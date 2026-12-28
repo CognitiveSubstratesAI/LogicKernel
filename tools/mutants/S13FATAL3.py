@@ -33,9 +33,9 @@ MUTANTS = [
     # the one exception and the port's report before it
     m("plain-error", INIT, "::Union{} = throw(ProcessEnded(128 + 6, report))", "::Union{} = error(report)", [N, N1, NX]),
     m("status", INIT, "throw(ProcessEnded(128 + 6, report))", "throw(ProcessEnded(1, report))", [N, NX]),
-    m("silent-fatal", INIT, "    fatalError(ld, msg)\n    process_ended(", "    process_ended(", [N, N1, N2]),
-    m("silent-system", INIT, "    sysError(ld, msg)\n    process_ended(", "    process_ended(", [N, N2]),
-    m("silent-api", INIT, "    PL_api_error(ld, msg)\n    process_ended(", "    process_ended(", [N, NX, WB]),
+    m("silent-fatal", INIT, "        fatalError(ld, msg)\n    finally\n        process_ended(", "    finally\n        process_ended(", [N, N1, N2]),
+    m("silent-system", INIT, "        sysError(ld, msg)\n    finally\n        process_ended(", "    finally\n        process_ended(", [N, N2]),
+    m("silent-api", INIT, "        PL_api_error(ld, msg)\n    finally\n        process_ended(", "    finally\n        process_ended(", [N, NX, WB]),
     m("no-engine-api", INIT, '    end\n    process_ended(string("ERROR: API error: ", msg))\n', "    end\n    return nothing\n", [N]),
     m("showerror", INIT, '"ProcessEnded: the process ended with status ", e.status, ": ", e.msg)', '"ProcessEnded: ", e.msg)', [N]),
     # the 12 checks

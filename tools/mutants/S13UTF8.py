@@ -33,7 +33,6 @@ MUTANTS = [
          old="if rc && !PL_get_nil_ex(ld, tail)", new="if rc && false"),
     dict(id="S13UTF8-13 codepoint_valid: an unassigned code is valid", file=U, targets=[T_U],
          old="return p.category != UTF8PROC_CATEGORY_CN ? FTRUE : FFALSE", new="return FTRUE"),
-    dict(id="S13UTF8-14 install: the normalisation hook is not installed", file=U, targets=[T_U],
-         old="    PL_atom_normalize_hook(gd, ld, _normalize_hook)\n", new="",
-         equivalent="pl-prologflag.jl ensure_unicode_normalize_hook installs the same function on the first request"),
+    dict(id="S13UTF8-14 install: the normalisation hook is not installed (KILL S13LAST uninstall_unicode4pl)", file=U, targets=[T_U],
+         old="    gd.atoms.unicode4pl_old_hook = PL_atom_normalize_hook(gd, ld, _normalize_hook)\n", new=""),
 ]

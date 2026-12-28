@@ -7,7 +7,9 @@
 #                 only as a substring of an ordinary name/word. Reviewed once (D-0650 item 1); adding a token is a
 #                 reviewed change to THIS file, with a row in tools/test_dterm.sh.
 #   d0164_added   a `git diff --full-index` on stdin -> its added lines (see at the function), without those of a file that
-#                 is upstream's own: its path AND its git blob id are an entry of tools/package_blobs.txt (audit D-1671 item 3).
+#                 is upstream's own: its path AND its git blob id are an entry of tools/package_blobs.txt (audit D-1671 item 3) or of
+#                 tools/swipl_test_blobs.txt (audit D-1697 item 1).
+#                 From one line of one blob of ours it deletes one keyed token (D0164_LINES, audit D-1699 item 2).
 #                 Nor is an added line read that is, whole, an entry of D0164_PATH_LINES at that entry's path (the owner's
 #                 word of 2026-12-25), or a file that is an entry of D0164_BLOBS, by path and blob id.
 #   d0164_filter  stdin -> stdout, line for line (plus one marker line per joined spelling, D-1616): every occurrence of an allowlisted token is deleted when it is a
@@ -158,6 +160,36 @@ D0164_ALLOW=(
     'test_seg''ment_messages'
     # packages/protobufs/demo/vector_demo.pl:386, the predicate in swipl's own listing of the file (test/library/test_s13protoex_swipl.out, row r01)
     'seg''ment_to_template/2'
+)
+
+# A NAME KEYED TO UPSTREAM'S FILE (audit D-1699 item 1). Each entry: `<blob id><TAB><upstream path><TAB><base name>`, an upstream
+# test file whose NAME holds a term. The base name counts as a whole token, like an entry of D0164_ALLOW, only while the
+# reviewed list of the test files (tools/swipl_test_blobs.txt) holds that blob id at vendor/swipl-devel/<upstream path>: the
+# name then may stand in the rows and calls that are ours. No pattern; nothing else of the scan is changed. Adding one is a
+# reviewed change to THIS file, with rows in tools/test_dterm.sh ("RD-*").
+D0164_NAMED=(
+    'e1ac41f349b909544302fa3d1b8aecb5baaf305a'$'\t''tests/debug/test_trace_redo_abo''rt.pl'$'\t''test_trace_redo_abo''rt.pl'
+)
+# d0164_named — the names of D0164_NAMED whose key holds, one a line
+d0164_named() {
+    local e b p t list
+    list="$(d0164_upstream_tests)" || return 0
+    for e in "${D0164_NAMED[@]}"; do
+        IFS=$'\t' read -r b p t <<< "$e"
+        case $'\n'"$list"$'\n' in
+        *$'\n'"$b"$'\t'"vendor/swipl-devel/$p"$'\n'*) printf '%s\n' "$t" ;;
+        esac
+    done
+}
+
+# LINES OF OUR OWN FILES (audit D-1699 item 2). Each entry: `<blob id><TAB><path><TAB><line><TAB><whole token>`. The token is
+# deleted only from the added line of that number of that path, and only while the file is that blob: d0164_added reads all
+# three from the diff. A change of the file is another blob id, so THE ENTRY IS REFITTED (blob id, and the line numbers) with
+# it; rows "LN-*" of tools/test_dterm.sh say so. Ruled: Winsock error 10053, its constant and upstream's message text.
+# No pattern. Adding one is a reviewed change to THIS file.
+D0164_LINES=(
+    '689828c7aadbff280953c87c93ec60e32876d329'$'\t''packages/clib/nonblockio-win.jl'$'\t''22'$'\t''"Software caused connection abo''rt"'
+    '689828c7aadbff280953c87c93ec60e32876d329'$'\t''packages/clib/nonblockio-win.jl'$'\t''92'$'\t'':wsaeconnabo''rted'
 )
 
 # EXACT LINES OF NAMED FILES (the owner's typed word, 2026-12-25, for this list and nothing else). Each entry is `<path>:<line>`: the
@@ -383,7 +415,7 @@ D0164_PATH_LINES=(
     # upstream file name: xpce 5d3ebfc00 prolog/lib/trace/icons/abo''rt.svg (a row of the package list)
     'tools/package_blobs.txt:100644 blob 671f5908fd748a79754c2bf660df6d9eb0ecf20e'$'\t''packages/xpce/prolog/lib/trace/icons/abo''rt.svg'
     # system constant ECONNABO''RTED (errno); symbol as upstream swipl-devel af9e2e7e packages/clib/nonblockio.c:733
-    'packages/clib/nonblockio.jl:    Libc.ENETUNREACH => :enetunreach, Libc.ECONNABO''RTED => :econnabo''rted,'
+    'packages/clib/nonblockio.jl:        Libc.ENETUNREACH => :enetunreach, Libc.ECONNABO''RTED => :econnabo''rted,'
     # swipl-devel 18168e629eab src/pl-pro.c:592-594 (the ball unwind/1 of an ended goal)
     'test/core_lang/test_s13divwam_print_wb.jl:# fails counts as printed, pl-error.c:1054-1057) and the more urgent of the two balls stays pending: the abo''rt'
     # swipl-devel 18168e629eab src/pl-pro.c:592-594
@@ -404,6 +436,28 @@ D0164_PATH_LINES=(
     'packages/xpce/src/ker/self.jl:        NAME_cra''sh, 0, nothing, cra''shPce,'
     # xpce 5d3ebfc00 src/ker/self.c:1260
     'packages/xpce/src/ker/self.jl:        NAME_debugging, "Write in an illegal address to force a cra''sh"'
+    # swipl-devel af9e2e7e src/pl-alloc.c:717-718, the text of a full stack without room for its ball
+    'src/pl-alloc.jl:            "ERROR: Out of global-stack.\nERROR: No room for exception term.  Abo''rting.\n"'
+    # the same text, expected
+    'test/core_lang/test_s13rule1o_wb.jl:        "ERROR: Out of global-stack.\nERROR: No room for exception term.  Abo''rting.\n"'
+    # the same text, expected
+    'test/core_lang/test_stack_limit.jl:        "\nERROR: Out of global-stack.\nERROR: No room for exception term.  Abo''rting.\n" *'
+    # swipl-devel af9e2e7e src/pl-event.c:81, the name of the event
+    'test/core_lang/test_s13rule1f_wb.jl:    @test _f1_call(db, "nb_setval(s13r1f, 0), prolog_listen(abo''rt, nb_setval(s13r1f, 1))")'
+    # swipl-devel af9e2e7e src/pl-trace.c, the echo of the key a, quoted from src/pl-trace.jl
+    'tools/mutants/S13RULE1I.py:         old="            PutString(\"abo''rt\\n\", out)                       # the echo of the key a\n",'
+    'tools/mutants/S13RULE1I.py:         new="            PutString(\"abo''rt\\n\", out)\n            unblockSignal(sig)\n"),'
+    # a row of ours, named after upstream's stream property close_on_abo''rt/1 (swipl-devel af9e2e7e src/os/pl-file.c)
+    'test/core_lang/test_s13keys_sset.out:t_close_on_abo''rt [instantiation_error,set_stream(stream,close_on_abo''rt(1)),set_stream(stream,close_on_abo''rt(on)),set_stream(stream,close_on_abo''rt(off)),set_stream(stream,close_on_abo''rt(true)),set_stream(stream,close_on_abo''rt(false))]-stream_property(stream,close_on_abo''rt(false))'
+    # the same row
+    'test/core_lang/test_s13keys_sset.pl:t_close_on_abo''rt(R) :- o([close_on_abo''rt(_), close_on_abo''rt(1), close_on_abo''rt(on), close_on_abo''rt(off), close_on_abo''rt(true), close_on_abo''rt(false)], close_on_abo''rt(_), R).'
+    'test/core_lang/test_s13keys_sset.pl:      t_close_on_abo''rt, t_record_position, t_record_position_on, t_line_position, t_file_name, t_timeout, t_timeout_float, t_timeout_neg, t_timeout_big, t_tty, t_encoding,'
+    # a test title: the ball of a full stack is the atom
+    'test/core_lang/test_s13rule1o_wb.jl:@testset "a ball without room is the atom abo''rt" begin'
+    # a fault row of ours
+    'tools/mutants/S13FIXD5.py:    dict(id="A1 the cells upstream refuses take the ball'\''s room (KILL a01, a02, a03: abo''rt)", file=AL,'
+    # a fault row of ours
+    'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
 )
 # WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".
@@ -474,6 +528,11 @@ d0164_join() {
 # upstream checkout: tools/vendor_packages.sh check (run by tools/test_dterm.sh) and test/test_vendored_packages.jl.
 # A list line with a second path (audit D-1674 item 1) is a file that lies at another path here: its entry is (blob id, the
 # second path). That row gives nothing to any other path, upstream's path on the same line included.
+# A SECOND LIST (audit D-1697 item 1), read by the same reader under the same rules: tools/swipl_test_blobs.txt names, one by
+# one, upstream's own test files at the pinned commit, unchanged, whose text holds the terms. Its rows go from tests/ to
+# vendor/swipl-devel/tests/, its commit is the one vendor/swipl-devel/PIN names, and it has a SHA-256 of its own. It is written and
+# checked by tools/vendor_swipl.sh (scan-list, scan-check); tools/test_dterm.sh holds it to the vendored files. Each list stands
+# alone: one that is not usable exempts nothing and does not touch the other.
 D0164_LIST="$(cd "${BASH_SOURCE[0]%/*}" 2> /dev/null && pwd)/../package_blobs.txt"
 # The pin is the commit the vendored files were copied from: vendor/swipl-devel/PIN; tools/SWIPL_VERSION only in a tree without that file.
 D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
@@ -484,7 +543,11 @@ D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 D0164_LIST_SHA256='18168e629eab641c3ff5ff6359db5855a0128c96 8a3ff55ef4e2881227e2389eed131f859a05f2af5cce3248adcab56b746ce1a7
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 3ba72d5d171c3f400bcc892f4f2b3c4d81ec187e9cd2db640f7c0f625b943ee5
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7'
-# stdin: the list; stdout: `<blob id><TAB><path here>` of each entry, only when the whole list is well formed
+D0164_TESTS_LIST="${D0164_LIST%/*}/swipl_test_blobs.txt"
+D0164_TESTS_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
+D0164_TESTS_LIST_SHA256='b0258597067287526ac688e292d3075727374eca5b18efdfaab97ffe4e491af0'
+# stdin: a list; stdout: `<blob id><TAB><path here>` of each entry, only when the whole list is well formed: upstream's path below
+# `from`, the path here below `to`
 D0164_LIST_AWK='
 NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; exit }; next }
 /^#/ { next }
@@ -492,77 +555,101 @@ NR == 1 { if (index($0, "# SWI-Prolog/swipl-devel " pin " ") != 1) { bad = 1; ex
     n = split($0, f, "\t")
     if (n < 2 || n > 3 || !match($0, /^100(644|755) blob [0-9a-f]+\t/) || RLENGTH != 53) { bad = 1; exit }
     here = f[n]
-    if (index(f[2], "packages/") != 1 || index(here, "packages/") != 1 || here in seen) { bad = 1; exit }
+    if (index(f[2], from) != 1 || index(here, to) != 1 || here in seen) { bad = 1; exit }
     seen[here] = 1
     out[++k] = substr($0, 13, 40) "\t" here
 }
 END { if (bad || !k) exit 1; for (i = 1; i <= k; i++) print out[i] }'
-# d0164_upstream — print the entries, or nothing, a reason on stderr and status 1
-d0164_upstream() {
+# d0164_list LIST PIN-FILE SHA256 FROM TO — print the entries of one list, or nothing, a reason on stderr and status 1
+d0164_list() {
     local text sum pin
-    text="$(cat "$D0164_LIST" 2> /dev/null)" && [ -n "$text" ] &&
+    text="$(cat "$1" 2> /dev/null)" && [ -n "$text" ] &&
         sum="$(printf '%s\n' "$text" | sha256sum 2> /dev/null)" && sum="${sum%% *}" && [ "${#sum}" = 64 ] &&
-        pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$D0164_PIN" 2> /dev/null)" && [ "${#pin}" = 40 ] &&
-        [[ $'\n'"$D0164_LIST_SHA256"$'\n' == *$'\n'"$pin $sum"$'\n'* ]] &&
-        printf '%s\n' "$text" | LC_ALL=C awk -v pin="$pin" "$D0164_LIST_AWK" && return 0
-    echo "dterm: tools/package_blobs.txt is missing, unreadable, not the reviewed list or not the pin's: no file counts as upstream's copy" >&2
+        pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$2" 2> /dev/null)" && [ "${#pin}" = 40 ] &&
+        { [ "$3" = "$sum" ] || [[ $'\n'"$3"$'\n' == *$'\n'"$pin $sum"$'\n'* ]]; } &&
+        printf '%s\n' "$text" | LC_ALL=C awk -v pin="$pin" -v from="$4" -v to="$5" "$D0164_LIST_AWK" && return 0
+    echo "dterm: tools/${1##*/} is missing, unreadable, not the reviewed list or not the pin's: no file of it counts as upstream's copy" >&2
     return 1
 }
+# d0164_upstream, d0164_upstream_tests — the entries of the packages' list and of the test files' list
+d0164_upstream() { d0164_list "$D0164_LIST" "$D0164_PIN" "$D0164_LIST_SHA256" packages/ packages/; }
+d0164_upstream_tests() { d0164_list "$D0164_TESTS_LIST" "$D0164_TESTS_PIN" "$D0164_TESTS_LIST_SHA256" tests/ vendor/swipl-devel/tests/; }
 
 # d0164_added — stdin: a `git diff --full-index`; stdout: its added lines (every `+` line inside a hunk). The callers feed this to
 # d0164_filter. EXEMPT from the joined-pieces rule, by exact path and nothing wider: tools/githooks/dterm.sh and
 # tools/test_dterm.sh, which are assembled from pieces on purpose so that they do not match their own grep. Their
 # added lines are still grepped for the plain terms: they are only tagged with \035, which d0164_join reads.
-# A file of the list above is skipped when the diff says so with certainty: a `diff --git` section whose `index` line
+# A file of the two lists above is skipped when the diff says so with certainty: a `diff --git` section whose `index` line
 # carries the FULL new blob id (the callers pass --full-index) and whose `+++ b/<path>` is that entry's path. A rename, a
 # copy, a rewrite, a binary section, a quoted path or an abbreviated id is never matched, so its added lines are read.
 # The number of skipped files goes to stderr.
 # A failing awk yields the sentinel (a broken or missing awk also fails the probe of d0164_filter).
 # awk's input is the entries (one of D0164_PATH_LINES starts with the byte \037), one line \034, then the diff.
 D0164_ADDED_AWK='
+function unkey(s, t,   out, i, a, b) {  # s without each occurrence of t that stands as a whole token
+    out = ""
+    while ((i = index(s, t)) > 0) {
+        a = (i > 1) ? substr(s, i - 1, 1) : substr(out, length(out), 1)
+        b = substr(s, i + length(t), 1)
+        if (a ~ /[A-Za-z0-9_]/ || b ~ /[A-Za-z0-9_]/) { out = out substr(s, 1, i); s = substr(s, i + 1) }
+        else { out = out substr(s, 1, i - 1); s = substr(s, i + length(t)) }
+    }
+    return out s
+}
 !started {
     if ($0 == "\034") started = 1
+    else if (substr($0, 1, 1) == "\036") { if (split(substr($0, 2), k, "\t") == 4) keyed[k[1] "\t" k[2] "\t" k[3]] = k[4] }
     else if (substr($0, 1, 1) == "\037") whole[substr($0, 2)] = 1
     else own[$0] = 1
     next
 }
-/^diff --/ { hunk = 0; exempt = 0; listed = 0; blob = ""; at = ""; plain = ($0 ~ /^diff --git /); next }
+/^diff --/ { hunk = 0; exempt = 0; listed = 0; blob = ""; key = ""; at = ""; plain = ($0 ~ /^diff --git /); next }
 !hunk && /^index / { n = split($2, id, /\.\./); blob = (n == 2 && length(id[2]) == 40) ? id[2] : ""; next }
 !hunk && /^(similarity |dissimilarity |rename |copy |Binary files |GIT binary patch)/ { plain = 0; next }
 !hunk && /^\+\+\+ / {
     exempt = ($0 == "+++ b/tools/githooks/dterm.sh" || $0 == "+++ b/tools/test_dterm.sh")
     listed = (plain && blob != "" && substr($0, 1, 6) == "+++ b/" && ((blob "\t" substr($0, 7)) in own))
     skipped += listed
+    key = (plain && blob != "" && substr($0, 1, 6) == "+++ b/") ? blob "\t" substr($0, 7) : ""
     at = (substr($0, 1, 6) == "+++ b/") ? substr($0, 7) ":" : ""
     next
 }
-/^@@/ { hunk = 1; next }
+/^@@/ { hunk = 1; ln = match($0, / \+[0-9]+/) ? substr($0, RSTART + 2, RLENGTH - 2) - 1 : 0; next }
+hunk && /^[+ ]/ { ln++ }
 hunk && /^\+/ && !listed && at != "" && ((at substr($0, 2)) in whole) { lines++; next }
-hunk && /^\+/ && !listed { print (exempt ? "\035" : "") $0 }
+hunk && /^\+/ && !listed {
+    line = $0
+    if (key != "" && ((key "\t" ln) in keyed)) line = "+" unkey(substr($0, 2), keyed[key "\t" ln])
+    print (exempt ? "\035" : "") line
+}
 END {
     if (!started) exit 1
-    if (skipped) print "dterm: " skipped " file(s) not read: each is upstream\047s own blob at its listed path (tools/package_blobs.txt)" > "/dev/stderr"
+    if (skipped) print "dterm: " skipped " file(s) not read: each is upstream\047s own blob at its listed path (tools/package_blobs.txt, tools/swipl_test_blobs.txt)" > "/dev/stderr"
     if (lines) print "dterm: " lines " line(s) not read: each is an entry of D0164_PATH_LINES at its path" > "/dev/stderr"
 }'
 d0164_added() {
-    local own st
+    local own tests st
     own="$(d0164_upstream)" || own=""
-    { [ -z "$own" ] || printf '%s\n' "$own"; printf '%s\n' "${D0164_BLOBS[@]/ /$'\t'}"; printf '\037%s\n' "${D0164_PATH_LINES[@]}"; printf '\034\n'; cat; } | LC_ALL=C awk "$D0164_ADDED_AWK"
+    tests="$(d0164_upstream_tests)" || tests=""
+    { [ -z "$own" ] || printf '%s\n' "$own"; [ -z "$tests" ] || printf '%s\n' "$tests"; printf '%s\n' "${D0164_BLOBS[@]/ /$'\t'}"; printf '\036%s\n' "${D0164_LINES[@]}"; printf '\037%s\n' "${D0164_PATH_LINES[@]}"; printf '\034\n'; cat; } | LC_ALL=C awk "$D0164_ADDED_AWK"
     st="${PIPESTATUS[*]}"
     [ "$st" = "0 0" ] || printf '%s\n' "$D0164_SENTINEL"
 }
 
 # d0164_prog — print the sed program for D0164_ALLOW (nothing, and a non-zero status, when sed fails)
 d0164_prog() {
-    local t esc all n=0 prog=":a;$D0164_GUARD"
+    local t esc all named want n=0 prog=":a;$D0164_GUARD"
     # one sed for all entries (an entry holds no newline byte); a sed that loses or blanks a line fails here
-    all="$(printf '%s\n' "${D0164_ALLOW[@]}" | sed 's/[][\.*^$(){}?+|/]/\\&/g')" || return 1
+    named="$(d0164_named)"
+    want=${#D0164_ALLOW[@]}
+    while IFS= read -r t; do [ -z "$t" ] || want=$((want + 1)); done <<< "$named"
+    all="$({ printf '%s\n' "${D0164_ALLOW[@]}"; [ -z "$named" ] || printf '%s\n' "$named"; } | sed 's/[][\.*^$(){}?+|/]/\\&/g')" || return 1
     while IFS= read -r esc; do
         [ -n "$esc" ] || return 1
         prog+=";s/(^|[^A-Za-z0-9_])${esc}([^A-Za-z0-9_]|\$)/\\1\\2/g"
         n=$((n + 1))
     done <<< "$all"
-    [ "$n" = "${#D0164_ALLOW[@]}" ] || return 1
+    [ "$n" = "$want" ] || return 1
     prog+=';ta'
     printf '%s' "$prog"
 }

@@ -116,7 +116,16 @@ t(t73, L) :- r(hkdf(k, [], '', sha1, utf8, a, B), B, L).
 
 % the kernel's own answers: a stream that is no hash stream, and a context read after its stream was closed
 d(d01, L) :- r((open_null_stream(N),
-                catch('_crypto_stream_hash_context'(N, _), error(domain_error(D, _), _), true)), D, L).
+                catch('_crypto_stream_hash_context'(N, _), error(type_error(D, _), _), true)), D, L).
 d(d02, L) :- r((open_null_stream(N), oh(N, O, []), write(O, abc), '_crypto_stream_hash_context'(O, C),
                 close(O), '_crypto_hash_context_hash'(C, H)), H, L).
 d(d03, L) :- r(hkdf(k, [], '', foo, utf8, 4, B), B, L).
+% 10.1.21: the rows below are the answers of its C (packages-ssl f855d2b), compiled and run in swipl 10.1.20
+hs(G, S, C) :- open_null_stream(N), '_crypto_context_new'(C, [algorithm(sha256), close_parent(true), encoding(octet)]), '_crypto_open_hash_stream'(N, S, C), call(G).
+t(t74, L) :- r((hs(true, S, C), '_crypto_stream_hash_context'(S, D), (C == D -> E = same ; E = other), close(S)), E, L).
+t(t75, L) :- r((open_null_stream(N), catch('_crypto_stream_hash_context'(N, _), error(type_error(E, _), _), true)), E, L).
+t(t76, L) :- r((hs(true, S, C), write(S, abc), close(S), '_crypto_hash_context_hash'(C, H), H = [A,B|_]), A-B, L).
+t(t77, L) :- r((open_null_stream(N), '_crypto_context_new'(C, [algorithm(sha256), close_parent(true), encoding(octet)]), '_crypto_open_hash_stream'(N, foo, C)), t, L).
+t(t78, L) :- r((open_null_stream(N), '_crypto_context_new'(C, [algorithm(sha256), close_parent(true), encoding(octet)]),
+    catch('_crypto_open_hash_stream'(N, foo, C), _, true), write(N, abc), '_crypto_open_hash_stream'(N, S, C), write(S, abc), close(S), '_crypto_hash_context_hash'(C, H), H = [A,B|_],
+    (is_stream(N) -> E = open ; E = closed)), A-B-E, L).

@@ -48,11 +48,11 @@ I = "src/pl-incl.jl"
 MUTANTS = [
     # ---- the blob type and its registration
     dict(id="D1-1 the clause blob type is not unique", file=B, targets=T,
-         old='''PL_BLOB_UNIQUE,\n    "clause",\n''',
-         new='''UInt32(0),\n    "clause",\n'''),
+         old='PL_BLOB_UNIQUE | PL_BLOB_LOCAL,\n    "clause",\n',
+         new='UInt32(0),\n    "clause",\n'),
     dict(id="D1-2 the clause blob type has another name", file=B, targets=T,
-         old='''PL_BLOB_UNIQUE,\n    "clause",\n''',
-         new='''PL_BLOB_UNIQUE,\n    "clauses",\n'''),
+         old='PL_BLOB_UNIQUE | PL_BLOB_LOCAL,\n    "clause",\n',
+         new='PL_BLOB_UNIQUE | PL_BLOB_LOCAL,\n    "clauses",\n'),
     dict(id="D1-3 initDBRef! registers nothing", file=B, targets=T,
          old='''    PL_register_blob_type(atoms, clause_blob, builtin_atom("clause"))''',
          new='''    nothing'''),
@@ -71,11 +71,11 @@ MUTANTS = [
          new='''const DBREF_CLAUSE = UInt32(0x0001)'''),
     # ---- the payload, the clause table and the mark
     dict(id="D1-5 acquire_clause_blob does not mark the clause", file=B, targets=T,
-         old='''    clause.flags |= DBREF_CLAUSE''',
-         new='''    clause.flags |= UInt32(0)'''),
+         old='''    ATOMIC_OR(clause, Val(:flags), DBREF_CLAUSE)''',
+         new='''    ATOMIC_OR(clause, Val(:flags), UInt32(0))'''),
     dict(id="D1-6 release_clause_blob does not clear the mark", file=B, targets=T,
-         old='''    clause.flags &= ~DBREF_CLAUSE  ''',
-         new='''    clause.flags &= ~UInt32(0)  '''),
+         old='''Val(:flags), flags, flags & ~DBREF_CLAUSE)''',
+         new='''Val(:flags), flags, flags)'''),
     dict(id="D1-7 release_clause_blob answers false", file=B, targets=T,
          old='''        unallocClause!(gd, clause)
     end
@@ -87,8 +87,8 @@ MUTANTS = [
          old='''    acquire_clause_blob,\n''',
          new='''    nothing,\n'''),
     dict(id="D1-9 lookup_clref acquires an atom it only found", file=B, targets=T,
-         old='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause)\n''',
-         new='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause)\n'''
+         old='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause, ld)\n''',
+         new='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause, ld)\n'''
              '''    acquire_clause_blob(clause, w)\n'''),
     dict(id="D1-10 the payload is not the table's number", file=B, targets=T,
          old='''_clref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))''',
@@ -112,8 +112,8 @@ MUTANTS = [
          new='''        nothing'''),
     # ---- the readers
     dict(id="D1-16 PL_unify_clref does not unify", file=B, targets=T,
-         old='    a = lookup_clref(gd, clause)\n    rc = PL_unify_atomic(ld, t, a)',
-         new='    a = lookup_clref(gd, clause)\n    rc = true'),
+         old='    a = lookup_clref(gd, clause, ld)\n    rc = PL_unify_atomic(ld, t, a)',
+         new='    a = lookup_clref(gd, clause, ld)\n    rc = true'),
     dict(id="D1-17 PL_put_clref does not put", file=B, targets=T,
          old='''    PL_put_atom(ld, t, a)                                       # _PL_put_atomic(t, a)''',
          new='''    nothing'''),
@@ -125,11 +125,9 @@ MUTANTS = [
          new='''    PL_error(ld, ERR_TYPE, mk_sym(T, :reference), t)         # no blob, or one of another type: goto error'''),
     dict(id="D1-20 PL_get_dbref answers an erased clause", file=B, targets=T,
          old='''        if (clause.flags & CL_ERASED) == 0
-            return (DB_REF_CLAUSE, clause)
-        end''',
+            if foreignLocalClause''',
          new='''        if true
-            return (DB_REF_CLAUSE, clause)
-        end'''),
+            if foreignLocalClause'''),
     dict(id="D1-21 PL_get_dbref says the reference is a record's", file=B, targets=T,
          old='''        return (DB_REF_CLAUSE, clause)''',
          new='''        return (DB_REF_RECORD, clause)'''),
@@ -158,37 +156,29 @@ MUTANTS = [
          old='''        return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 2, t)''',
          new='''        return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 1, t)'''),
     dict(id="D1-28 assertz/2 adds at the start", file=K, targets=T,
-         old='''    clause = assert_term!(gd, ld, A1, CL_END)''',
-         new='''    clause = assert_term!(gd, ld, A1, CL_START)'''),
+         old="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, A2) !==\n",
+         new="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, A2) !==\n"),
     dict(id="D1-29 asserta/2 adds at the end", file=K, targets=T,
-         old='''    clause = assert_term!(gd, ld, A1, CL_START)''',
-         new='''    clause = assert_term!(gd, ld, A1, CL_END)'''),
+         old="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, A2) !==\n",
+         new="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, A2) !==\n"),
     dict(id="D1-30 assertz/2 does not unify the reference", file=K, targets=T,
-         old='''    clause = assert_term!(gd, ld, A1, CL_END)
-    clause === nothing && return FFALSE
-    return PL_unify_clref(gd, ld, A2, clause) ? FTRUE : FFALSE''',
-         new='''    clause = assert_term!(gd, ld, A1, CL_END)
-    clause === nothing && return FFALSE
-    return FTRUE'''),
+         old="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, A2) !==\n",
+         new="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, 0) !==\n"),
     dict(id="D1-31 asserta/2 does not unify the reference", file=K, targets=T,
-         old='''    clause = assert_term!(gd, ld, A1, CL_START)
-    clause === nothing && return FFALSE
-    return PL_unify_clref(gd, ld, A2, clause) ? FTRUE : FFALSE''',
-         new='''    clause = assert_term!(gd, ld, A1, CL_START)
-    clause === nothing && return FFALSE
-    return FTRUE'''),
+         old="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, A2) !==\n",
+         new="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, 0) !==\n"),
     dict(id="D1-32 assertz/2 does not check its second argument", file=K, targets=T,
-         old='''    mustBeVar(ld, A2) || return FFALSE
-    gd = _query_gd(ld)
-    clause = assert_term!(gd, ld, A1, CL_END)''',
-         new='''    gd = _query_gd(ld)
-    clause = assert_term!(gd, ld, A1, CL_END)'''),
+         old=(
+             "    mustBeVar(ld, A2) || return FFALSE\n"
+             "    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, A2) !==\n"
+         ),
+         new="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, A2) !==\n"),
     dict(id="D1-33 asserta/2 does not check its second argument", file=K, targets=T,
-         old='''    mustBeVar(ld, A2) || return FFALSE
-    gd = _query_gd(ld)
-    clause = assert_term!(gd, ld, A1, CL_START)''',
-         new='''    gd = _query_gd(ld)
-    clause = assert_term!(gd, ld, A1, CL_START)'''),
+         old=(
+             "    mustBeVar(ld, A2) || return FFALSE\n"
+             "    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, A2) !==\n"
+         ),
+         new="    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, A2) !==\n"),
     dict(id="D1-40 assert/2 is not registered", file=K, targets=T,
          old='''    PL_extension("assert", 2, pl_assertz2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),
 ''',
@@ -259,7 +249,7 @@ MUTANTS = [
          old='''(mm === nothing || !isSuperModule(gd.modules, m, mm)) && return false''',
          new='''(mm === nothing || !isSuperModule(gd.modules, mm, m)) && return false'''),
     dict(id="D1-71 a bound module qualifier that is no atom is not turned away", file=K, targets=T8,
-         old='''                a === nothing && return false           # !PL_get_atom(h, &a)
+         old='''                    a === nothing && return false       # !PL_get_atom(h, &a)
 ''',
          new=''''''),
     dict(id="D1-72 the bound head's qualifier is not stripped", file=K, targets=T8,

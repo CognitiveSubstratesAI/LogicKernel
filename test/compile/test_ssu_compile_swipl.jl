@@ -355,6 +355,8 @@ end
 
 # ---- the compiled code: swipl 10.1.19's `vm_list/1` lines, ssu_rows.out v01-v10 (pinned verbatim; ssu_rows.pl's `vm/2` dropped the
 # lines naming an address). The first line names the predicate; the supervisor's lines come before the first clause's `i_chp`.
+# SYNC: 10.1.21: gmove and ht have their one head argument as `h_rfunctor` without `h_pop` (the C text of compileClause); the numbers, which
+# are not compared, are 10.1.19's.
 const _SU_VM = [
     (
         "m",
@@ -449,8 +451,7 @@ const _SU_VM = [
             "0 s_ssu_det",
             "1 s_trustme(clause(_))",
             "0 i_chp",
-            "1 h_functor(f/1)",
-            "3 h_pop",
+            "1 h_rfunctor(f/1)",
             "4 i_ssu_choice",
             "5 i_cut",
             "6 i_true",
@@ -520,9 +521,8 @@ const _SU_VM = [
             "0 s_ssu_det",
             "1 s_trustme(clause(_))",
             "0 i_chp",
-            "1 h_functor(f/1)",
+            "1 h_rfunctor(f/1)",
             "3 h_firstvar(1)",
-            "5 h_pop",
             "6 i_ssu_choice",
             "7 l_nolco('L1')",
             "9 i_lcall(ht2/2)",

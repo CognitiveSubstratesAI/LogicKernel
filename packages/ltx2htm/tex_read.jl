@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ltx2htm/tex.c @ b98007b75290
+# UPSTREAM: swipl-devel packages/ltx2htm/tex.c @ 77513ddd5e38
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2023, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

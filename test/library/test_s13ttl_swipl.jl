@@ -1,4 +1,5 @@
 # ORIGINAL: the rows of test_s13ttl_swipl.pl against swipl's answers in test_s13ttl_swipl.out (S13TTL4).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -34,7 +35,7 @@ end
         read(joinpath(@__DIR__, "test_s13ttl_swipl.out"), String), '\n'; keepempty=false
     )
     rows = [String.(split(line, '\t'; limit=2)) for line in lines]
-    @test length(rows) == 55
+    @test length(rows) == 56
     got = _ttls_rows(_TTLS, joinpath(@__DIR__, "test_s13ttl_swipl.pl"), first.(rows))
     for ((name, want), value) in zip(rows, got)
         @test (name, value) == (name, want)

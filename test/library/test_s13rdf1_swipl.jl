@@ -1,9 +1,10 @@
 # ORIGINAL: a differential of the foreign library ntriples (packages/semweb/ntriples.c) and library(semweb/rdf_ntriples)
-# against swipl 10.1.20 with this C file (swipl-ld -shared) and the vendored rdf_ntriples.pl.
+# against swipl 11.1.0 with this C file (swipl-ld -shared) and the vendored rdf_ntriples.pl.
 # test/library/test_s13rdf1_swipl.jl — one program (test_s13rdf1_swipl.pl: rows t(Name, Line)), the kernel's lines
 # compared with test_s13rdf1_swipl.out. The .out is written by that swipl; the swipl on PATH has no semweb package, so
 # no live run. The rows read and write files, in a temporary working directory.
 # NOT RUN when written (edit-only, S13RDF1): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -14,7 +15,7 @@ const _RDF1 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
 
 const _RDF1_PL = joinpath(@__DIR__, "test_s13rdf1_swipl.pl")
 const _RDF1_OUT = joinpath(@__DIR__, "test_s13rdf1_swipl.out")
-const _RDF1_NROWS = 45
+const _RDF1_NROWS = 47
 
 "Load the program into a fresh database: its engine."
 function _rdf1_load(::Type{T}) where {T}

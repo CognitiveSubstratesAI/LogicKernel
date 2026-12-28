@@ -75,7 +75,8 @@ function _bc_op(op, k::UInt8, w::UInt64, lits, procs, jump)::String
         elseif op == LK.H_SMALLINT || op == LK.B_SMALLINT || op == LK.L_SMALLINT
             _hlit(lk_gnd(_B, LK.valInt(w)))                             # the tagged word itself (L1d step 4)
         elseif op == LK.A_ADD_FC || op == LK.B_ARG_CF || op == LK.A_INTEGER ||
-            op == LK.A_FUNC || op == LK.A_ROUNDTOWARDS_A
+            op == LK.A_CMP_VV || op == LK.A_CMP_VI || op == LK.A_FUNC ||
+            op == LK.A_ROUNDTOWARDS_A
             _hlit(lk_gnd(_B, reinterpret(Int64, w)))                    # the integer itself (L1d step 4)
         else
             _hlit(lits[w])
@@ -247,7 +248,7 @@ const _BC_PINNED_CODE = [
         _bf("concatenate", _bcons(_bX, _bL1), _bL2, _bcons(_bX, _bL3)),
         _bf("concatenate", _bL1, _bL2, _bL3),
         [
-            "h_list_ff(3,4)", "h_void", "h_list", "h_var(3)", "h_firstvar(5)", "h_pop",
+            "h_list_ff(3,4)", "h_void", "h_rlist", "h_var(3)", "h_firstvar(5)",      # h_rlist: 10.1.21
             "i_enter", "l_nolco(L1)", "l_var(0,4)", "l_var(2,5)", "i_tcall", "L1:",
             "b_var(4)",
             "b_var1", "b_var(5)", "i_depart($(_bP("concatenate", 3)))", "i_exit"
@@ -958,11 +959,13 @@ const _BC_ARITH_CELLS = [
         @test (got !== nothing && any(startswith("a_add_fc"), got)) == refused
     end
     # under `optimise` upstream compiles arithmetic inline (compileArith, AR1 d3): the code of the
-    # comparison is A_ENTER, the operands, A_LT (the rows of `_BC_ARITH_O` pin the whole family)
+    # comparison is A_CMP_VI (10.1.21), or A_ENTER, the operands, A_LT when an operand is an expression (the rows of `_BC_ARITH_O` pin the whole family)
     ld = LK.PL_local_data{_B}(_BGD)
     LK.setPrologFlagMask!(ld, LK.PLFLAG_OPTIMISE)
     @test _bc_kernel(_bclause(_bf("po_ar", _bv(1)), _bf("<", _bv(1), _bg(3)); ld=ld)) ==
-        ["i_enter", "a_enter", "a_var0", "a_integer(i:3)", "a_lt", "i_exit"]
+        ["i_enter", "a_cmp_vi(i:1,0,i:3)", "i_exit"]
+    @test _bc_kernel(_bclause(_bf("po_ar", _bv(1)), _bf(">", _bg(3), _bv(1)); ld=ld)) ==
+        ["i_enter", "a_enter", "a_integer(i:3)", "a_var0", "a_gt", "i_exit"]
     if _BC_SWIPL_BIN !== nothing
         theirs = _bc_swipl([
             "bc_case_show(($(_bc_text(h, b))))" for (_, h, b, _) in _BC_ARITH_CELLS
@@ -971,8 +974,9 @@ const _BC_ARITH_CELLS = [
         for (k, (shape, h, b, refused)) in enumerate(_BC_ARITH_CELLS)
             k <= length(theirs) || break
             @test any(startswith("a_add_fc"), theirs[k]) == refused   # the A_ADD_FC cells
-            ours[k] == theirs[k] || println(stderr, "  ", shape, "\n    ours  ", ours[k],
-                "\n    swipl ", theirs[k])
+            ours[k] == theirs[k] ||
+                println(stderr, "  ", shape, "\n    ours  ", ours[k],
+                    "\n    swipl ", theirs[k])
             @test ours[k] == theirs[k]
         end
     end
@@ -992,9 +996,11 @@ const _BA_BIG20 = big(10)^20
 const _BA_BIG64 = parse(BigInt, "12345678901234567890")
 const _BC_ARITH_O = [
     ("A<B", _bf("ia1", _bv(1), _bv(2)), _bf("<", _bv(1), _bv(2)),
-        "i_enter a_enter a_var0 a_var1 a_lt i_exit"),
+        "i_enter a_cmp_vv(i:1,0,1) i_exit"),
     ("A=:=3", _bf("ia2", _bv(1)), _bf("=:=", _bv(1), _bg(3)),
-        "i_enter a_enter a_var0 a_integer(i:3) a_eq i_exit"),
+        "i_enter a_cmp_vi(i:6,0,i:3) i_exit"),
+    ("3=:=A", _bf("ia2l", _bv(1)), _bf("=:=", _bg(3), _bv(1)),
+        "i_enter a_enter a_integer(i:3) a_var0 a_eq i_exit"),
     ("A=\\=1.5", _bf("ia3", _bv(1)), _bf("=\\=", _bv(1), _bg(1.5)),
         "i_enter a_enter a_var0 a_double($(_hf(1.5))) a_ne i_exit"),
     ("A>10^20", _bf("ia4", _bv(1)), _bf(">", _bv(1), _bg(_BA_BIG20)),
@@ -1163,16 +1169,9 @@ const _BC_ARITH_O = [
         @test length(theirs) == length(_BC_ARITH_O)
         for k in eachindex(_BC_ARITH_O)
             k <= length(theirs) || break
-            # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): a row whose code holds an integer between the two
-            # tagged ranges. The branch (+-2^55, af9e2e7e) emits a_mpz(i:N) for 2^55 .. 2^56-1 and -2^56 .. -2^55-1 (the rows below
-            # say "is a_mpz"); swipl 10.1.20 (+-2^56) emits the tagged operand a_integer(i:N) there (TAG1-GATE: a_mpz(i:36028797018963968)
-            # ours against swipl's a_integer(...)). Such a row is skipped, the others are compared.
-            lk_range_edge_skip(
-                @__FILE__, "-O arithmetic row: $(_BC_ARITH_O[k][1])";
-                edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])
-            ) && continue
-            ours[k] == theirs[k] || println(stderr, "  -O ", _BC_ARITH_O[k][1],
-                "\n    ours  ", ours[k], "\n    swipl ", theirs[k])
+            ours[k] == theirs[k] ||
+                println(stderr, "  -O ", _BC_ARITH_O[k][1],
+                    "\n    ours  ", ours[k], "\n    swipl ", theirs[k])
             @test ours[k] == theirs[k]
         end
     end
@@ -1481,31 +1480,13 @@ const _BC_IS_REFUSED = ()
         # is_portable_constant): -2^23 .. 2^23-1 with 8 mask bits (af9e2e7e, the branch), -2^24 .. 2^24-1 with the 7 of
         # 10.1.20. A swipl with another mask (its tagged range differs) takes an integer between the two inline, as the
         # branch does only without `portable_vmi`: such a cell is compared with our code under the flag off.
-        old_mask = lk_range_edge_reason() !== nothing
-        ld_np = LK.PL_local_data{_B}(_BGD)
-        LK.clearPrologFlagMask!(ld_np, LK.PLFLAG_PORTABLE_VMI)
-        between(c) = any(
-            s -> lk_range_edge_in_band(
-                s, -(Int64(1) << 23), (Int64(1) << 23) - 1,
-                -(Int64(1) << 24), (Int64(1) << 24) - 1
-            ), c)
         for (k, (shape, h, b, instr)) in enumerate(_BC_IS_CELLS)
             k <= length(theirs) || break
             if ours[k] !== nothing                                  # compiled: swipl's own code
-                mine = if old_mask && (between(ours[k]) || between(theirs[k]))
-                    _bc_kernel(_bclause(h, b; ld=ld_np))
-                else
-                    ours[k]
-                end
-                # TAG1G: as the -O rows above, a cell whose code holds an integer between the two tagged ranges is skipped
-                lk_range_edge_skip(
-                    @__FILE__, "is/2 cell row: $shape";
-                    edge=lk_range_edge_in_band(mine) || lk_range_edge_in_band(theirs[k])
-                ) && continue
-                mine == theirs[k] ||
-                    println(stderr, "  ", shape, "\n    ours  ", mine,
+                ours[k] == theirs[k] ||
+                    println(stderr, "  ", shape, "\n    ours  ", ours[k],
                         "\n    swipl ", theirs[k])
-                @test mine == theirs[k]
+                @test ours[k] == theirs[k]
             else                                                    # refused: swipl emits it
                 any(startswith(instr), theirs[k]) ||
                     println(stderr, "  ", shape, ": swipl ", theirs[k])
@@ -1588,6 +1569,8 @@ end
     ours = [_bc_kernel(_bclause(h, b)) for (_, h, b) in _BC_MOVE_CELLS]
     named(n) = findfirst(c -> c[1] == n, _BC_MOVE_CELLS)
     @test !any(startswith("b_unify"), ours[named("compound")])        # head code only
+    @test startswith(ours[named("compound")][1], "h_rfunctor(") &&
+        !("h_pop" in ours[named("compound")])   # the last argument (10.1.21)
     @test any(startswith("b_unify"), ours[named("var = var: no move")]) ||
         any(startswith("i_true"), ours[named("var = var: no move")])
     # optimise_unify false: what swipl compiles under the flag false (V9a's code)
@@ -1684,7 +1667,8 @@ end
             end
         end
         @test bad == 0
-        @test _bc_swipl(shows; prelude="set_prolog_flag(optimise_unify, false)") == oursf
+        @test _bc_swipl(shows; prelude="set_prolog_flag(optimise_unify, false)") ==
+            oursf
         @test _bc_swipl([
             "(dynamic(dm1/1), bc_case_show((dm1(X) :- X = f(a), q(X))))"
         ])[1] == dyn
@@ -1878,6 +1862,7 @@ end
 const _BC_ARITH_DECOMPILED = Dict{String, String}(
     "ia1" => "':-'(ia1(A,B),'<'(A,B))",
     "ia2" => "':-'(ia2(A),'=:='(A,3))",
+    "ia2l" => "':-'(ia2l(A),'=:='(3,A))",                      # swipl 11.1.0
     "ia3" => "':-'(ia3(A),'=\\\\='(A,1.5))",
     "ia4" => "':-'(ia4(A),'>'(A,100000000000000000000))",
     "ia5" => "':-'(ia5(A,B),'=<'(A,'+'(B,1)))",
@@ -1982,15 +1967,15 @@ const _BC_DEC_DECOMPILED = Dict{String, String}(
         ["c_or(L1)", "i_call(P:[97]/0)", "c_jmp(L2)", "L1:", "i_call(P:[98]/0)"]
     @test named("a | b")[2:end] == named("a ; b")[2:end]        # `|` is `;`
     # balancing: the branch that leaves a variable unset makes it fresh, before its C_JMP or at
-    # its end — also a variable that lives in the other branch alone; a variable both branches
-    # set is not touched
+    # its end; a variable both branches set is not touched. Two variables that each live in one
+    # branch share a slot, so neither branch has one to balance (b9caf216b; swipl 11.1.0's code)
     @test count(startswith("c_var("), named("one variable to balance")) == 1
     @test count(startswith("c_var("), named("balance in the second branch")) == 1
     @test !any(startswith("c_var"), named("both branches set it"))
     @test named("a variable only inside") == [
         "i_enter", "c_or(L1)", "b_firstvar(0)", "i_call(P:[113]/1)", "b_var0",
-        "i_call(P:[114]/1)", "c_var(1)", "c_jmp(L2)", "L1:", "b_firstvar(1)", "b_var1",
-        "i_depart(P:[115]/2)", "c_var(0)", "L2:", "i_exit"
+        "i_call(P:[114]/1)", "c_jmp(L2)", "L1:", "b_firstvar(0)", "b_var0",
+        "i_depart(P:[115]/2)", "L2:", "i_exit"
     ]
     # upstream's `c_var` joins a slot to a run only when it follows the run's FIRST slot: four
     # slots in a row are two C_VAR_N of two, three are a C_VAR_N of two and a C_VAR
@@ -2131,32 +2116,47 @@ const _BC_DEC_DECOMPILED = Dict{String, String}(
                 @test theirs[k] == ["same"]
             end
         end
-        # mark_bvar_access reads A_VAR0..2 as it reads B_VAR0..2 (pl-comp.c:5736-5745): a unification
-        # moved into the head (`X = f(a)`, then an arithmetic goal on X) comes back as a goal; the pin's
-        # code is h_functor(f/1) h_atom(a) h_pop i_enter a_enter a_var0 a_integer(3) a_lt i_exit
-        # (the same for slots 1, 2 and 3: A_VAR1, A_VAR2, and A_VAR(3), whose operand is a CA1_VAR)
-        for (n, want) in (
-            ("dmv", "':-'(dmv(A),','('='(A,f(a)),'<'(A,3)))"),
-            ("dmv1", "':-'(dmv1(_,A),','('='(A,f(a)),'<'(A,3)))"),
-            ("dmv2", "':-'(dmv2(_,_,A),','('='(A,f(a)),'<'(A,3)))"),
-            ("dmv3", "':-'(dmv3(_,_,_,A),','('='(A,f(a)),'<'(A,3)))")
+        # mark_bvar_access reads A_VAR0..2 as it reads B_VAR0..2 (pl-comp.c:6608-6660): a unification
+        # moved into the head (`X = f(a)`, then an arithmetic goal on X) comes back as a goal. The
+        # comparison names X by A_VAR0, A_VAR1, A_VAR2 or A_VAR(3) when the integer is on its left,
+        # and by an operand of A_CMP_VI or A_CMP_VV when it is not. Texts and code: swipl 11.1.0
+        # (`clause/3`, `clause_vm/2`, optimise on)
+        for (n, k, goal, code, want) in (
+            ("emv", 1, x -> _bf("<", _bg(3), x), "a_var0", "'<'(3,A)"),
+            ("dmv1", 2, x -> _bf("<", _bg(3), x), "a_var1", "'<'(3,A)"),
+            ("dmv2", 3, x -> _bf("<", _bg(3), x), "a_var2", "'<'(3,A)"),
+            ("dmv3", 4, x -> _bf("<", _bg(3), x), "a_var(3)", "'<'(3,A)"),
+            ("dmv", 1, x -> _bf("<", x, _bg(3)), "a_cmp_vi(i:1,0,i:3)", "'<'(A,3)"),
+            ("cmv3", 4, x -> _bf("<", x, _bg(3)), "a_cmp_vi(i:1,3,i:3)", "'<'(A,3)")
         )
-            k = n == "dmv" ? 1 : parse(Int, n[4:end]) + 1           # the moved argument's slot
             mh = _bf(n, [_bv(i) for i in 1:k]...)
             mv = _bclause(
+                mh, _bconj(_bf("=", _bv(k), _bf("f", _bs("a"))), goal(_bv(k))); ld=lda
+            )
+            @test mv.flags & LK.CL_HEAD_TERMS != 0
+            @test code in _bc_kernel(mv)
+            args = join([fill("_", k - 1); "A"], ",")
+            @test _bnorm(_bc_text(_bdecompile(mv, mh)...)) ==
+                "':-'($n($args),','('='(A,f(a)),$want))"
+        end
+        # A_CMP_VV: each side in turn is the moved argument
+        for (n, l, r, code, want) in (
+            ("dv", 1, 2, "a_cmp_vv(i:1,0,1)", "'<'(A,B)"),
+            ("ew", 2, 1, "a_cmp_vv(i:1,1,0)", "'<'(B,A)")
+        )
+            mh = _bf(n, _bv(1), _bv(2))
+            mv = _bclause(
                 mh,
-                _bconj(_bf("=", _bv(k), _bf("f", _bs("a"))), _bf("<", _bv(k), _bg(3)));
+                _bconj(
+                    _bf("=", _bv(1), _bf("f", _bs("a"))), _bf("<", _bv(l), _bv(r))
+                );
                 ld=lda
             )
             @test mv.flags & LK.CL_HEAD_TERMS != 0
-            @test _bnorm(_bc_text(_bdecompile(mv, mh)...)) == want
+            @test code in _bc_kernel(mv)
+            @test _bnorm(_bc_text(_bdecompile(mv, mh)...)) ==
+                "':-'($n(A,B),','('='(A,f(a)),$want))"
         end
-        mv0 = _bclause(
-            _bf("dmv", _bv(1)),
-            _bconj(_bf("=", _bv(1), _bf("f", _bs("a"))), _bf("<", _bv(1), _bg(3)));
-            ld=lda
-        )
-        @test any(startswith("a_var0"), _bc_kernel(mv0))
     end
     @testset "clause/2 with a body (pl_clause!)" begin
         gd = LK.PL_global_data{_B}()

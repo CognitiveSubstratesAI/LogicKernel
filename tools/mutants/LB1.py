@@ -17,17 +17,17 @@ F = "src/os/pl-file.jl"
 MUTANTS = [
     # ---- the position terms
     dict(id="LB1-1 an atomic token's position is not unified", file=R, targets=TP + TU,
-         old='''    return _unify_position!(ld, positions, :-, (token.start, token.end_), ())  # FUNCTOR_minus2''',
+         old='''    return unify_range_position(ld, positions, :-, token.start, token.end_)    # FUNCTOR_minus2''',
          new='''    return true                                     # FUNCTOR_minus2'''),
     dict(id="LB1-2 a string's position is From-To", file=R, targets=TP + TU,
-         old='''    return _unify_position!(ld, positions, :string_position, (token.start, token.end_), ())''',
-         new='''    return _unify_position!(ld, positions, :-, (token.start, token.end_), ())'''),
+         old='''    return unify_range_position(ld, positions, :string_position, token.start, token.end_)''',
+         new='''    return unify_range_position(ld, positions, :-, token.start, token.end_)'''),
     dict(id="LB1-3 an atomic token's end is its start", file=R, targets=TP + TU,
-         old='''    return _unify_position!(ld, positions, :-, (token.start, token.end_), ())  # FUNCTOR_minus2''',
-         new='''    return _unify_position!(ld, positions, :-, (token.start, token.start), ())  # FUNCTOR_minus2'''),
+         old='''    return unify_range_position(ld, positions, :-, token.start, token.end_)    # FUNCTOR_minus2''',
+         new='''    return unify_range_position(ld, positions, :-, token.start, token.start)    # FUNCTOR_minus2'''),
     dict(id="LB1-4 a position term's integers are left unbound", file=R, targets=TP + TU,
-         old='''        v == _POS_VARIABLE && continue              # PL_VARIABLE''',
-         new='''        continue                                    # PL_VARIABLE'''),
+         old='''        v = ints[i]''',
+         new='''        continue'''),
     dict(id="LB1-5 get_int_arg reads the next argument", file=R, targets=TP + TU,
          old='''    return Int(valInt(ld.gstack[valPtr(w) + n]))''',
          new='''    return Int(valInt(ld.gstack[valPtr(w) + n + (n == 1 ? 1 : 0)]))'''),
@@ -106,8 +106,10 @@ MUTANTS = [
     if pv != 0
         set_range_position(rd.ld, f.pin, -1, tk.end_ - 1)'''),
     dict(id="LB1-23 a list's start is the first element's", file=R, targets=TP + TU,
-         old='''                (token.start, _POS_VARIABLE), (pv + 1, pv + 2)  #   PL_TERM, P_LIST, PL_TERM, P_TAIL''',
-         new='''                (token.end_, _POS_VARIABLE), (pv + 1, pv + 2)  #   PL_TERM, P_LIST, PL_TERM, P_TAIL'''),
+         old='''consInt(token.start)  # argp[0] = consInt(token->start)
+        ld.slots[pv + 1 + 1] = makeRefG(argp + 3) ''',
+         new='''consInt(token.end_)  # argp[0] = consInt(token->start)
+        ld.slots[pv + 1 + 1] = makeRefG(argp + 3) '''),
     dict(id="LB1-24 a parenthesised term is a brace term", file=R, targets=TP,
          old='''        fpos = :parentheses_term_position           # FUNCTOR_parentheses_term_position3''',
          new='''        fpos = :brace_term_position                 # FUNCTOR_parentheses_term_position3'''),
@@ -120,10 +122,10 @@ MUTANTS = [
          new='''    req.maxpri = OP_MAXPRIORITY + 1
     req.positions = 0'''),
     dict(id="LB1-27 a compound's name range is its start only", file=R, targets=TP + TU,
-         old='''                ld, f.pin, :term_position,          #   PL_INT64, token->start, PL_VARIABLE,
-                (token.start, _POS_VARIABLE, token.start, token.end_),  # PL_INT64 ×2,''',
-         new='''                ld, f.pin, :term_position,          #   PL_INT64, token->start, PL_VARIABLE,
-                (token.start, _POS_VARIABLE, token.start, token.start),  # PL_INT64 ×2,'''),
+         old='''        ld.gstack[argp + 4] = consInt(token.end_)   # argp[3] = consInt(token->end)
+''',
+         new='''        ld.gstack[argp + 4] = consInt(token.start)  # argp[3] = consInt(token->end)
+'''),
     dict(id="LB1-28 a compound's argument list is left open", file=R, targets=TP + TU,
          old='''    pv = f.compound_pv
     if pv != 0

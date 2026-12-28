@@ -229,6 +229,48 @@ end
     @test !(emp === cd.virgin)                                         # a copy, not the shared block
 end
 
+@testset "a thread that runs a replaced supervisor finds its clause references (S13PIN10)" begin
+    # upstream's supervisor holds the references itself and lingers; here `supervisor_crefs` finds the table of the code
+    gd, ld, st = _sg_load(_sg_file())
+    one = _sg_def(gd, "sg_one")
+    stop = Threads.Atomic{Bool}(false)
+    readers = [
+        Threads.@spawn begin
+            bad = 0
+            while !stop[]
+                codes = one.codes
+                if codes[1] == LK.S_TRUSTME
+                    yield()                         # the time a thread is stopped between the call and the operand
+                    refs = LK.supervisor_crefs(gd, one, codes)
+                    bad += refs.codes !== codes || length(refs) != 1
+                end
+                yield()
+            end
+            bad
+        end for _ in 1:3
+    ]
+    for _ in 1:500
+        LK.setDefaultSupervisor(gd, one)
+        yield()
+        LK.freeCodesDefinition!(gd, one, true)
+        yield()
+    end
+    stop[] = true
+    @test fetch.(readers) == [0, 0, 0]
+    # by hand: replaced twice, and each of the two is still found
+    @test LK.setDefaultSupervisor(gd, one)
+    c1, t1 = one.codes, one.codes_crefs
+    LK.freeCodesDefinition!(gd, one, true)
+    @test LK.supervisor_crefs(gd, one, c1) === t1
+    @test LK.setDefaultSupervisor(gd, one)
+    c2, t2 = one.codes, one.codes_crefs
+    @test c2 !== c1 && t2 !== t1
+    @test LK.setSupervisor!(gd, one, copy(c2), LK.ClauseRef{_SG}[t2[1], t2[1]]) === nothing
+    @test LK.supervisor_crefs(gd, one, c1) === t1 && LK.supervisor_crefs(gd, one, c2) === t2
+    LK.free_lingering!(one, LK.GEN_MAX, gd)         # no thread runs them any more: gone
+    @test_throws ErrorException LK.supervisor_crefs(gd, one, c1)
+end
+
 @testset "setSupervisor!: keep the old code when equal, else install and re-decide (pl-supervisor.c setSupervisor)" begin
     gd, ld, st = _sg_load(_sg_file())
     one = _sg_def(gd, "sg_one")
@@ -251,7 +293,7 @@ end
     other = LK.ClauseRef{_SG}[cref3]
     @test !(oldrefs[1] === cref3)
     @test LK.setSupervisor!(gd, one, copy(old), other) === nothing
-    @test one.codes_crefs === other
+    @test one.codes_crefs.crefs === other && one.codes_crefs.codes === one.codes
     @test one.codes == old && one.codes !== old
     @test one.impl_clauses.jiti_tried == 0                              # re-decided: reconsiderIndexes!
     # a shared block equals only itself (pl-supervisor.c equalSupervisors): its copy replaces it, equal in value
@@ -267,7 +309,7 @@ end
     codes = LK.code[LK.S_TRUSTME, LK.code(1)]
     refs = LK.ClauseRef{_SG}[cref3]
     @test LK.setSupervisor!(gd, three, codes, refs) === nothing
-    @test three.codes === codes && three.codes_crefs === refs
+    @test three.codes === codes && three.codes_crefs.crefs === refs
     # and back to what the predicate needs
     @test LK.setDefaultSupervisor(gd, three)
     @test three.codes === three.code_data.staticp
@@ -346,14 +388,15 @@ end
     for d in (one, three, dyn, lst)
         @test LK.setDefaultSupervisor(gd, d)
     end
-    # a shared block (static, dynamic) is 0 bytes: the predicate is its definition (128) and its clauses
+    # a shared block (static, dynamic) is 0 bytes: the predicate is its definition (152 bytes in 11.1.0, 128 in 10.1.20) and its clauses
+    # (swipl, predicate_property(P, size(S)) of three facts and of one: 488 and 280 in 11.1.0, 464 and 256 in 10.1.20)
     @test three.codes === three.code_data.staticp
-    @test LK.sizeof_predicate(three) == 128 + _sg_clause_bytes(three) > 128
+    @test LK.sizeof_predicate(three) == 152 + _sg_clause_bytes(three) > 152
     @test dyn.codes === dyn.code_data.dynamic
-    @test LK.sizeof_predicate(dyn) == 128 + _sg_clause_bytes(dyn) > 128
+    @test LK.sizeof_predicate(dyn) == 152 + _sg_clause_bytes(dyn) > 152
     # a block of its own is its words times 8: [S_TRUSTME, 1] is 16, [S_LIST, 0, 1, 2] is 32
-    @test LK.sizeof_predicate(one) == 128 + 16 + _sg_clause_bytes(one)
-    @test LK.sizeof_predicate(lst) == 128 + 32 + _sg_clause_bytes(lst)
+    @test LK.sizeof_predicate(one) == 152 + 16 + _sg_clause_bytes(one)
+    @test LK.sizeof_predicate(lst) == 152 + 32 + _sg_clause_bytes(lst)
     # a copy of the static block is not shared: counted
     @test LK.sizeof_supervisor(three.code_data, copy(three.codes)) == 16
 end
@@ -385,10 +428,63 @@ sg_wrap(ok) :- wrap_predicate(sg_w(_), n1, W, W).
     @test length(d.codes) == 4 && length(d.codes_crefs) == 1              # allocCodes(4), the wrapper clause
     # the wrapper supervisor is a block of its own: 4 words, 32 bytes, counted by sizeof_predicate
     @test LK.sizeof_supervisor(d.code_data, d.codes) == 32
-    @test LK.sizeof_predicate(d) == 128 + 32 + _sg_clause_bytes(d)
+    @test LK.sizeof_predicate(d) == 152 + 32 + _sg_clause_bytes(d)
     # the closure holds what the predicate had: the shared static block and its (empty) table
     c = LK.closure_of_word(gd, d.codes[i + 2])
     @test c.supervisor === plain
     # the wrapped predicate still answers
     @test _sg_ask(gd, ld, "sg_w") == "sg_w sg_w(1) sg_w(2) sg_w(3)"
+end
+
+const _SG_REMOVED_PROGRAM = raw"""
+sg_x(1).
+sg_xwrap(ok) :- wrap_predicate(sg_x(_), n1, W, W).
+sg_xunwrap(ok) :- unwrap_predicate(sg_x/1, n1).
+"""
+
+@testset "a thread in a wrapped supervisor finds its clause references after the wrapper was removed (S13RULE1E)" begin
+    # upstream's operand is the reference itself, so the thread runs on; here the table is found through the removed wrapper's
+    # supervisor, which lingers on the predicate and holds the closure
+    f = joinpath(mktempdir(), "supgap1x.pl")
+    write(f, _SG_REMOVED_PROGRAM)
+    gd, ld, st = _sg_load(f)
+    @test st == "ok"
+    d = _sg_def(gd, "sg_x")
+    @test _sg_ask(gd, ld, "sg_xwrap") == "sg_xwrap sg_xwrap(ok)"
+    @test _sg_ask(gd, ld, "sg_x") == "sg_x sg_x(1)"                       # S_WRAP made the supervisor
+    c = LK.closure_of_word(gd, d.codes[LK.skipWrapperPrefix(gd, d.codes) + 2])
+    codes, table = LK.installed_supervisor(c)
+    @test codes === c.supervisor && codes[1] == LK.S_TRUSTME && length(table) == 1
+    LK.freeCodesDefinition!(gd, d, true)                                  # a change of the wrapped predicate
+    @test c.supervisor === d.code_data.virgin
+    @test LK.supervisor_crefs(gd, d, codes) === table                     # it lingers on the closure's copy
+    @test _sg_ask(gd, ld, "sg_xunwrap") == "sg_xunwrap sg_xunwrap(ok)"
+    @test !LK.isCallWrapper(d.codes[LK.skipWrapperPrefix(gd, d.codes)])
+    @test LK.supervisor_crefs(gd, d, codes) === table                     # no wrapper of the chain names the closure any more
+    LK.free_lingering!(d, LK.GEN_MAX, gd, ld)                             # no thread runs it any more: gone
+    @test_throws ErrorException LK.supervisor_crefs(gd, d, codes)
+end
+
+@testset "installed_supervisor: code and side table are of one supervisor (S13RULE1E)" begin
+    gd, ld, st = _sg_load(_sg_file())
+    one = _sg_def(gd, "sg_one")
+    @test LK.setDefaultSupervisor(gd, one)
+    @test LK.installed_supervisor(one) === (one.codes, one.codes_crefs)
+    # the lock is the database's
+    @test one.code_data.supervisor_lock !==
+        LK.PL_global_data{typeof(gd).parameters[1]}().code_data.supervisor_lock
+    lock(one.code_data.supervisor_lock)                                   # a writer between its two stores
+    reader = try
+        one.codes_crefs = LK.supervisor_table(copy(one.codes), one.codes_crefs.crefs)
+        t = Threads.@spawn LK.installed_supervisor(one)
+        @test timedwait(() -> istaskdone(t), 0.3) === :timed_out          # it does not answer the old code with the new table
+        one.codes = one.codes_crefs.codes
+        t
+    finally
+        unlock(one.code_data.supervisor_lock)
+    end
+    @test fetch(reader) === (one.codes, one.codes_crefs)
+    # a shared block reads no table: no wait
+    LK.freeCodesDefinition!(gd, one, true)
+    @test LK.installed_supervisor(one)[1] === one.code_data.virgin
 end

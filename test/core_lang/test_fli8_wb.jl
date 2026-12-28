@@ -372,8 +372,9 @@ end
     @test LK.PL_put_pointer(ld, t, 0)                                       # NULL
     @test LK.PL_get_int64(ld, t) == 0
     t = _f8_var(ld)
-    @test LK.PL_put_pointer(ld, t, typemax(Int))
-    @test LK.PL_get_pointer_ex(ld, t) == typemax(Int)
+    @test !LK.PL_put_pointer(ld, t, typemax(Int))                           # past the tagged word: representation_error(address)
+    @test LK.PL_exception(ld, 0) != 0 && LK.PL_is_variable(ld, t)
+    LK.PL_clear_exception(ld)
     t = _f8_var(ld)
     @test LK.PL_put_pointer(ld, t, -7)                                      # (int64_t)i of a high address
     @test LK.PL_get_pointer_ex(ld, t) == -7
@@ -383,17 +384,16 @@ end
     @test LK.PL_get_int64(ld, v) == 4096
     @test LK.PL_unify_pointer(ld, v, 4096)
     @test !LK.PL_unify_pointer(ld, v, 4097)
-    @test LK.PL_unify_pointer(ld, _f8_int(ld, 8), 8)
+    @test !LK.PL_unify_pointer(ld, _f8_int(ld, 8), 8)                       # a plain integer is not the pointer (0bf03c7fb)
     @test !LK.PL_unify_pointer(ld, _f8_int(ld, 8), 9)
-    # unify_int64_ex(t, i, false): no type error for a term that is no integer
+    # PL_unify_atomic: no type error for a term that is no integer
     @test !LK.PL_unify_pointer(ld, _f8_atom(ld, "a"), 8)
     @test LK.PL_exception(ld, 0) == 0
-    # past the tagged range: a value-table integer
+    # past the tagged range: representation_error(address)
     v = _f8_var(ld)
-    @test LK.PL_unify_pointer(ld, v, typemax(Int))
-    @test LK.PL_get_pointer_ex(ld, v) == typemax(Int)
-    @test LK.PL_unify_pointer(ld, v, typemax(Int))
-    @test !LK.PL_unify_pointer(ld, v, typemax(Int) - 1)
+    @test !LK.PL_unify_pointer(ld, v, typemax(Int))
+    @test LK.PL_exception(ld, 0) != 0 && LK.PL_is_variable(ld, v)
+    LK.PL_clear_exception(ld)
 end
 
 @testset "PL_put_list (pl-fli.c:3322)" begin

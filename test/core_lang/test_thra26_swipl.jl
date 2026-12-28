@@ -524,7 +524,7 @@ end
     r = _try(() -> LK.signal_waiting_threads(ld, m2, _chan(LK.TWF_MODULE, m2)))
     @test r == 1
     @test e.thread_waiting_for.signalled
-    # another thread holds the lock of `m2`'s area: a registered caller does not wait for it (pl-thread.c:6647), its broadcast follows
+    # another thread holds the lock of `m2`'s area: the caller waits for it (the C of 10.1.21: `locked != m`)
     e.thread_waiting_for.signalled = false
     mx = m2.wait.mutex
     held = Base.Event()
@@ -538,7 +538,7 @@ end
     end
     wait(held)
     waker = Threads.@spawn LK.signal_waiting_threads(ld, m2, _chan(LK.TWF_MODULE, m2))
-    @test timedwait(() -> istaskdone(waker), 30.0) === :ok
+    @test timedwait(() -> istaskdone(waker), 0.5) === :timed_out
     notify(go)
     @test fetch(owner) && fetch(waker) == 1 && e.thread_waiting_for.signalled
     # `_cv_wake` with the lock held elsewhere: the waiter wakes once the lock is free

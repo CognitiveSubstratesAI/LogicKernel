@@ -185,7 +185,7 @@ end
     )
     @test seen && held === odef && odef !== def
     @test done && after === def
-    @test (own.flags & LK.PROC_IMPORTED) != 0
+    @test ((@atomic own.flags) & LK.PROC_IMPORTED) != 0
     @test m.mutex.lock_count == 0
 end
 

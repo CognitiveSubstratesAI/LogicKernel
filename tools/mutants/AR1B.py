@@ -30,8 +30,8 @@ MUTANTS = [
          old='ar_base = ld.arith_top\n',
          new='ar_base = 0\n'),
     dict(id='AR1-E4 A_VAR0 reads variable 1 (KILL the A_VAR0 row)', file='src/pl-wam.jl', targets=TV2,
-         old='av_off = Int(VAROFFSET(0))\n    @goto a_var_n',
-         new='av_off = Int(VAROFFSET(1))\n    @goto a_var_n'),
+         old="av_off = Int(VAROFFSET(0))\n    @A_VAR_T",
+         new="av_off = Int(VAROFFSET(1))\n    @A_VAR_T"),
     dict(id='AR1-E5 A_VAR2 reads variable 1 (KILL the A_VAR2 row: the third argument)', file='src/pl-wam.jl', targets=TV2,
          old='av_off = Int(VAROFFSET(2))',
          new='av_off = Int(VAROFFSET(1))'),
@@ -78,8 +78,14 @@ MUTANTS = [
          old='    if arv_atom\n        PL_error(ld, ERR_DOMAIN',
          new='    if !arv_atom\n        PL_error(ld, ERR_DOMAIN'),
     dict(id='AR1-E20 A_ADD leaves the stack top (KILL the A_ADD rows: top = top0)', file='src/pl-wam.jl', targets=TV2,
-         old='ld.arith_top = aa_top - 1',
-         new='ld.arith_top = aa_top'),
+         old=(
+             "aa_a0.i = aa_v                              # replace the two ints by the sum\n"
+             "            ld.arith_top = aa_top - 1"
+         ),
+         new=(
+             "aa_a0.i = aa_v                              # replace the two ints by the sum\n"
+             "            ld.arith_top = aa_top"
+         )),
     dict(id='AR1-E21 A_ADD moves the result onto the wrong place (KILL the A_ADD rows)', file='src/pl-wam.jl', targets=TV2,
          old='moveNumber(ld.arith_numbers[aa_top - 1], aa_r)',
          new='moveNumber(ld.arith_numbers[aa_top], aa_r)'),
@@ -90,8 +96,14 @@ MUTANTS = [
          old='am_rc = ar_mul(',
          new='am_rc = pl_ar_add('),
     dict(id='AR1-E24 A_MUL leaves the stack top (KILL the A_MUL rows: top = top0)', file='src/pl-wam.jl', targets=TV2,
-         old='ld.arith_top = am_top - 1',
-         new='ld.arith_top = am_top'),
+         old=(
+             "am_a0.i = am_v                              # replace the two ints by the product\n"
+             "            ld.arith_top = am_top - 1"
+         ),
+         new=(
+             "am_a0.i = am_v                              # replace the two ints by the product\n"
+             "            ld.arith_top = am_top"
+         )),
     dict(id='AR1-E25 A_LT compares as =< (KILL the (4,4) LT row)', file='src/pl-wam.jl', targets=TV2,
          old='    ac_what = LT\n',
          new='    ac_what = LE\n'),
@@ -321,8 +333,8 @@ MUTANTS = [
          old='    return Int(n.i)',
          new='    return Int(n.i) + 1'),
     dict(id='AR1-E100 compileSubClause: arithmetic is compiled inline without the optimise flag, and only without (KILL the no-flag test)', file='src/pl-comp.jl', targets=TD3,
-         old='truePrologFlag(ld, PLFLAG_OPTIMISE) && return compileArith!(ld, names, ci, arg)',
-         new='!truePrologFlag(ld, PLFLAG_OPTIMISE) && return compileArith!(ld, names, ci, arg)'),
+         old='truePrologFlag(ld, PLFLAG_OPTIMISE) && arithCompilable(ci.gd, arg) &&',
+         new='!truePrologFlag(ld, PLFLAG_OPTIMISE) && arithCompilable(ci.gd, arg) &&'),
     dict(id='AR1-E101 SubClauseNames: < and > swapped (KILL the < and > rows)', file='src/pl-funct.jl', targets=TD3,
          old='_name_key(T, "<"), _name_key(T, ">"), _name_key(T, "=<"),',
          new='_name_key(T, ">"), _name_key(T, "<"), _name_key(T, "=<"),'),

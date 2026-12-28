@@ -66,6 +66,45 @@ test(md5, []) :-
     crypt(Passwd, E),
     ground(E),
     crypt(Passwd, E).
+test(md5_wrong, fail) :-
+    phrase("$1$", E, _),
+    crypt("My password", E),
+    crypt("My passwore", E).
+test(md5_salt, true(A \== B)) :-
+    phrase("$1$", A, _), crypt("x", A),
+    phrase("$1$", B, _), crypt("x", B).
+test(empty_hash, fail) :-
+    crypt("x", "").
+test(sha512, []) :-                    % Only if supported by crypt()
+    (   catch(crypt(x, "$6$rounds=1000$abcdefgh$"), _, fail)
+    ->  true
+    ;   E0 = `$6$saltsalt$`,
+        (   catch(crypt("My password", E0), _, fail),
+            atom_codes(H, E0),
+            sub_atom(H, 0, _, _, '$6$saltsalt$')
+        ->  crypt("My password", H),
+            \+ crypt("My passwore", H)
+        ;   true
+        )
+    ).
+test(md5_threads, [ condition(current_prolog_flag(threads, true)),
+                     Wrong == 0
+                   ]) :-
+    phrase("$1$", E, _),
+    crypt("secret", E),
+    atom_codes(H, E),
+    numlist(1, 3, L),
+    setup_call_cleanup(
+        maplist([_,Id]>>thread_create(check_loop(H, 2000), Id), L, Ids),
+        aggregate_all(count,
+                      ( between(1, 2000, _),
+                        crypt("wrong", H) ),
+                      Wrong),
+        maplist(thread_join, Ids)).
+
+check_loop(H, N) :-
+    forall(between(1, N, _),
+           assertion(crypt("secret", H))).
 
 :- end_tests(crypt).
 
@@ -94,6 +133,34 @@ test(hmac, [true(Hash=[80, 49, 254, 61, 152, 156, 109, 21,
                       52, 99, 253, 174, 195, 183, 1, 55, 216,
                       40, 227, 106, 206, 34, 27, 208])]) :-
     hmac_sha(key, data, Hash, [algorithm(sha256)]).
+
+test(ctx, Hash == Direct) :-
+    sha_new_ctx(C0, [algorithm(sha256)]),
+    sha_hash_ctx(C0, foo, C1, _),
+    sha_hash_ctx(C1, bar, _, Hash),
+    sha_hash(foobar, Direct, [algorithm(sha256)]).
+test(ctx_init, C1 == C2) :-
+    sha_new_ctx(C1, [algorithm(sha512)]),
+    sha_new_ctx(C2, [algorithm(sha512)]).
+test(ctx_forged) :-
+    sha_new_ctx(C0, [algorithm(sha256)]),
+    string_codes(C0, Codes),
+    length(Codes, Len),
+    Max is min(Len-1, 64),
+    forall(between(4, Max, I),
+           forged(Codes, I)).
+
+forged(Codes, I) :-
+    length(Pre, I),
+    append(Pre, [_|Post], Codes),
+    append(Pre, [0xff|Post], Forged),
+    string_codes(C, Forged),
+    catch(( sha_hash_ctx(C, foo, _, Hash),
+            length(Hash, Len),
+            assertion(memberchk(Len, [20,28,32,48,64]))
+          ),
+          error(domain_error(_,_),_),
+          true).
 
 :- end_tests(sha).
 

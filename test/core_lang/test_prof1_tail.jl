@@ -218,15 +218,15 @@ end
     end
 end
 
-@testset "PROF1: '\$prof_statistics'/8 answers the walltime mode of the last profile" begin
+@testset "PROF1: '\$prof_statistics'/9 answers the walltime mode of the last profile" begin
     ld = _p1_ld(_TL)
     try
         @test _p1_profiler(ld, :walltime)
     finally
         LK.stopProfiler(ld)
     end
-    t = LK.PL_new_term_refs(ld, 8)
-    @test LK.pl_prof_statistics8_va(ld, t, 8, _p1_ctx(_TL)) == LK.FTRUE
+    t = LK.PL_new_term_refs(ld, 9)
+    @test LK.pl_prof_statistics9_va(ld, t, 9, _p1_ctx(_TL)) == LK.FTRUE
     mode = something(LK.PL_get_atom(ld, t + 7))
     @test LK.sym_key(mode) == LK.sym_key(LK.mk_sym(_TL, :walltime))
 end

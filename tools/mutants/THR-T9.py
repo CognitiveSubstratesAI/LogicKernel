@@ -8,6 +8,7 @@
 # thread table, the queues and the signal poll run under all of them), test_thr_b1_swipl.jl (rows b1-b17), test_thread_exit_swipl.jl
 # (thread_exit/1 ends through start_thread).
 TARGETS = [
+    'test/core_lang/test_sync10121_queue.jl',
     'test/core_lang/test_thr_t1_class_a_swipl.jl',
     'test/core_lang/test_thr_t2_class_a_swipl.jl',
     'test/core_lang/test_thr_t3_class_a_swipl.jl',
@@ -27,8 +28,8 @@ MUTANTS = [
     dict(
         id='T9-M1 the join of the calling thread is not refused as such (KILL b5, T9 r02)',
         file=T,
-        old='if info === ld.thread_info || info.detached ||',
-        new='if info.detached ||',
+        old='            info === ld.thread_info || info.detached || info.joining_by != 0 ||\n            info.task === nothing\n        refused ||',
+        new='            info.detached || info.joining_by != 0 ||\n            info.task === nothing\n        refused ||',
     ),
     dict(
         id='T9-M2 the message of the join of the calling thread (KILL b5)',
@@ -81,14 +82,14 @@ MUTANTS = [
     dict(
         id='T9-M10 thread_detach/1 detaches nothing (KILL T9 r02: `@test ok && info.detached` right after thread_detach/1; the join of w1 that follows waited forever and is now guarded by info.detached)',
         file=T,
-        old='        info.detached = true                            # pthread_detach(info->tid) succeeded',
-        new='        info.detached = false                           # pthread_detach(info->tid) succeeded',
+        old='                    info.detached = true                # pthread_detach(info->tid) succeeded',
+        new='                    info.detached = false               # pthread_detach(info->tid) succeeded',
     ),
     dict(
         id='T9-M11 a thread being joined is detached (KILL T9 r02)',
         file=T,
-        old='        if info.joining_by != 0\n            PL_UNLOCK(gd, L_THREAD)\n            return if PL_error(\n                ld, "", 0, "Thread is being joined"',
-        new='        if false\n            PL_UNLOCK(gd, L_THREAD)\n            return if PL_error(\n                ld, "", 0, "Thread is being joined"',
+        old='        joining = info !== nothing && !info.detached && info.joining_by != 0\n',
+        new='        joining = false\n',
     ),
     dict(
         id='T9-M12 a failing signal handler does not interrupt the join wait (KILL T9 r05)',
@@ -97,16 +98,16 @@ MUTANTS = [
         new='PL_handle_signals(ld) < -99 && return Int(Libc.EINTR)',
     ),
     dict(
-        id='T9-M13 exitPrologThreads! takes the join the wrong way round (KILL T9 r06, b17)',
+        id='T9-M13 exitPrologThreads! takes the join the wrong way round (KILL qu08)',
         file=T,
-        old='cas_failed = info.joining_by != 0\n',
-        new='cas_failed = info.joining_by == 0\n',
+        old='                    info.joining_by == 0\n                swapped &&',
+        new='                    info.joining_by != 0\n                swapped &&',
     ),
     dict(
-        id='T9-M14 exitPrologThreads! leaves a thread that ended with an exception (KILL T9 r06 c, b17)',
+        id='T9-M14 exitPrologThreads! leaves a thread that ended with an exception (KILL qu08)',
         file=T,
-        old='|| st == PL_THREAD_EXITED || st == PL_THREAD_EXCEPTION\n',
-        new='|| st == PL_THREAD_EXITED\n',
+        old='                st == PL_THREAD_EXCEPTION\n                PL_LOCK(gd, L_THREAD)\n                swapped',
+        new='                false\n                PL_LOCK(gd, L_THREAD)\n                swapped',
     ),
     dict(
         id='T9-M15 exitPrologThreads! visits a record whose local data is freed (KILL T9 r06 f)',

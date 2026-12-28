@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/xsd.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/xsd.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/xsd.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/xsd.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017, VU University Amsterdam
 #

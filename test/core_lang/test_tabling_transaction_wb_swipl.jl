@@ -199,7 +199,9 @@ end
     dt, dn = _tw_node(ld; wl=LK.WL_DYNAMIC, pred=def)           # its dynamic call
     @test LK.idg_add_child(ld, pn, dn, 0, 0)
     m = _TWM(LK.IDG_MDEP_MAGIC, true, UInt32(0), nothing, dn, Int[], 0, nothing)
-    dn.mono = LK.idg_mono{_TW, _TWN}(IdDict{_TWN, _TWM}(pn => m), 0, nothing)
+    deps = LK.name_table{_TWN, _TWM}()
+    deps[pn] = m
+    dn.mono = LK.idg_mono{_TW, _TWN}(deps, 0, nothing)
     @test LK.idg_mdeps(dn, pn) === m
 
     base = LK.GEN_TRANSACTION_BASE
@@ -380,7 +382,9 @@ function _tw_lazy_world(; lazy_child::Bool=true, force_parent::Bool=false)
     pt, pn = _tw_node(ld; lazy=true)
     LK.idg_add_child(ld, pn, cn, 0, 0)
     m = _TWM(LK.IDG_MDEP_MAGIC, true, UInt32(0), nothing, cn, Int[], 0, nothing)
-    cn.mono = LK.idg_mono{_TW, _TWN}(IdDict{_TWN, _TWM}(pn => m), 0, nothing)
+    deps = LK.name_table{_TWN, _TWM}()
+    deps[pn] = m
+    cn.mono = LK.idg_mono{_TW, _TWN}(deps, 0, nothing)
     pn.force_reeval = force_parent
     a1 = _tw_answer!(ct, 1)
     a2 = _tw_answer!(ct, 2)

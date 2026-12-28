@@ -97,3 +97,35 @@ t(t59, L) :- r(( protobuf_serialize_to_codes(_{name: "a.proto", package: "p"},
                                              '.google.protobuf.FileDescriptorProto', C2),
                  protobuf_parse_from_codes(C2, '.google.protobuf.FileDescriptorProto', D),
                  get_dict(name, D, N), get_dict(package, D, P) ), N-P, L).
+
+% utf8_codes_strict/2: t60 to t69, 10.1.21 (packages-protobufs 37f6ae2), values from protobufs.c and upstream's
+% test_protobufs.pl; the installed swipl is 10.1.20 and answers existence_error(procedure, ...).
+invalid_utf8([0xff]).
+invalid_utf8([0x80]).
+invalid_utf8([0xc0,0x80]).
+invalid_utf8([0xc2,0x41]).
+invalid_utf8([0xe0,0x9f,0xbf]).
+invalid_utf8([0xe1,0x80,0x41]).
+invalid_utf8([0xed,0xa0,0x80]).
+invalid_utf8([0xf0,0x8f,0xbf,0xbf]).
+invalid_utf8([0xf4,0x90,0x80,0x80]).
+invalid_utf8([0xf1,0x80,0x41,0x80]).
+invalid_utf8([0xf1,0x80,0x80,0x41]).
+invalid_utf8([0xf5,0x80,0x80,0x80]).
+invalid_utf8([0xe2,0x82]).
+invalid_utf8([0xf0,0x9f,0x98]).
+invalid_utf8([0x41,0xc3]).
+
+t(t60, L) :- r(findall(B, ( invalid_utf8(B), protobufs:utf8_codes_strict(_, B) ), Bs), Bs, L).
+t(t61, L) :-
+    r(protobufs:utf8_codes_strict(C, [0x41, 0xc3,0xa9, 0xe2,0x82,0xac, 0xf0,0x9f,0x98,0x80, 0xef,0xbf,0xbf]), C, L).
+t(t62, L) :- r(protobufs:utf8_codes_strict([0x41, 0xe9, 0x20ac, 0x1f600, 0xffff], B), B, L).
+t(t63, L) :- r(protobufs:utf8_codes_strict([0xd800], B), B, L).
+t(t64, L) :- r(protobufs:utf8_codes_strict([0'a|_], B), B, L).
+t(t65, L) :- r(protobufs:utf8_codes_strict(foo, B), B, L).
+t(t66, L) :- r(protobufs:utf8_codes_strict(C, [300]), C, L).
+t(t67, L) :- r(protobufs:utf8_codes_strict([65,66], [65,67]), x, L).
+t(t68, L) :-
+    r(protobufs:utf8_codes_strict(C, [0xc2,0x80, 0xdf,0xbf, 0xe0,0xa0,0x80, 0xed,0x9f,0xbf, 0xee,0x80,0x80,
+                                      0xf0,0x90,0x80,0x80, 0xf4,0x8f,0xbf,0xbf]), C, L).
+t(t69, L) :- r(( protobufs:utf8_codes_strict(C, []), protobufs:utf8_codes_strict([], B) ), C-B, L).

@@ -101,7 +101,7 @@ MUTANTS = [
     dict(id="LB3-F9 the missing-file message omits the path (KILL elif)", file=Q, targets=TQ,
          old='"Failed to open $path\\n"', new='"Failed to open\\n"'),
     dict(id="LB3-F10 clauses are asserted at the start of the predicate", file=Q, targets=TQ,
-         old="assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)\n    if clause !== nothing\n        # openPredicateWic(state", new="assert_term!(gd, ld, term, 0, CL_START, file, loc, 0)\n    if clause !== nothing\n        # openPredicateWic(state",
+         old="assert_term!(gd, ld, term, 0, CL_END, file, loc, 0, 0)\n    if clause !== nothing\n        # openPredicateWic(state", new="assert_term!(gd, ld, term, 0, CL_START, file, loc, 0, 0)\n    if clause !== nothing\n        # openPredicateWic(state",
          equivalent="src/pl-comp.jl:4026 assert_term! with the loc branch returning at :4119 BEFORE `assertProcedure!(..., where_)` (:4131), and src/pl-srcfile.jl:127 assertProcedureSource, which appends at CL_END itself: with a `loc` (addClauseWic always passes one) the `where_` argument is never read. Upstream is the same (pl-comp.c cbf4e189 assert_term: `where` is read at :4927 only under O_PROLOG_HOOK, not ported, and at :5067 after the `if (loc)` block's `return clause` at :5054). Run by hand 2026-11-01: the mutant leaves test_qlf_swipl.jl green (D-0299 item 4 read F10 as a survivor; it is the dead argument of the call, not a missing row)"),
     dict(id="LB3-F11 the failure of addClauseWic is not reported (KILL fail)", file=Q, targets=TQ,
          old='no state\n        return true\n    end\n\n    _qlf_Sdprintf!(ld, "Failed to compile: ")', new='no state\n        return true\n    end\n\n    _qlf_Sdprintf!(ld, "Failed: ")'),
@@ -156,7 +156,7 @@ MUTANTS = [
     dict(id="LB3-S3 pop_input_context does not restore the line (KILL loadable)", file=F, targets=TQ,
          old="        ld.read_source.position.lineno = c.term_line        # source_line_no   = c->term_line\n", new="        nothing\n"),
     dict(id="LB3-S4 pop_input_context does not restore the input stream (KILL stream: user_error current before the file)", file=F, targets=TQ,
-         old="        ld.IO_streams[SNO_CURRENT_INPUT + 1] = c.stream    # Scurin           = c->stream\n", new="        nothing\n"),
+         old="            s !== nothing && s.magic == SIO_MAGIC ? s : Suser_input(ld)\n", new="            Scurin(ld)\n"),
     dict(id="LB3-S5 pop_input_context leaves the context on the stack (KILL loadable)", file=F, targets=TQ,
          old="        c = pop!(ld.input_context_stack)\n", new="        c = last(ld.input_context_stack)\n"),
 ]

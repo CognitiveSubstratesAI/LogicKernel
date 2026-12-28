@@ -14,23 +14,23 @@ def _blob(flags, name, rel="nothing", cmp="nothing", write="nothing", acq="nothi
 
 
 def _clause(**kw):
-    a = dict(rel="release_clause_blob", write="write_clause_ref", acq="acquire_clause_blob",
+    a = dict(rel="release_clause_blob", cmp="compare_dbref", write="write_clause_ref", acq="acquire_clause_blob",
              save="save_clause_ref", load="load_clause_ref")
     a.update(kw)
-    return _blob("PL_BLOB_UNIQUE", "clause", **a)
+    return _blob("PL_BLOB_UNIQUE | PL_BLOB_LOCAL", "clause", **a)
 
 
 def _record(**kw):
-    a = dict(rel="release_record", write="write_record_ref", acq="acquire_record")
+    a = dict(rel="release_record", cmp="compare_dbref", write="write_record_ref", acq="acquire_record")
     a.update(kw)
-    return _blob("PL_BLOB_UNIQUE", "record", **a)
+    return _blob("PL_BLOB_UNIQUE | PL_BLOB_LOCAL", "record", **a)
 
 
 def _undo(**kw):
     a = dict(rel="release_undo_blob", write="write_undo_ref", acq="acquire_undo_blob",
              save="save_undo_ref", load="load_undo_ref")
     a.update(kw)
-    return _blob("PL_BLOB_UNIQUE", "undo", **a)
+    return _blob("PL_BLOB_NOCOPY | PL_BLOB_LOCAL", "undo", **a)
 
 
 def _closure(**kw):
@@ -41,10 +41,10 @@ def _closure(**kw):
 
 
 def _stream(**kw):
-    a = dict(rel="release_stream_ref", write="write_stream_ref", acq="acquire_stream_ref",
+    a = dict(rel="release_stream_ref", cmp="compare_stream_ref", write="write_stream_ref", acq="acquire_stream_ref",
              save="save_stream_ref", load="load_stream_ref")
     a.update(kw)
-    return _blob("PL_BLOB_UNIQUE", "stream", **a)
+    return _blob("PL_BLOB_UNIQUE | PL_BLOB_LOCAL", "stream", **a)
 
 
 def _thread(**kw):
@@ -105,14 +105,14 @@ MUTANTS = [
          old=_thread(),
          new=_thread(load="nothing")),
     dict(id='S13CM-13 the slot of write_trie_ref is not installed (KILL the slots testset)', file='src/pl-trie.jl', targets=TARGETS,
-         old='PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie,\n    load_trie',
-         new='PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, nothing, nothing, save_trie, load_trie'),
+         old='PL_BLOB_NOCOPY,\n    "trie",\n    release_trie_ref,\n    nothing,\n    write_trie_ref,\n    nothing,\n    save_trie,\n    load_trie',
+         new='PL_BLOB_NOCOPY,\n    "trie",\n    release_trie_ref,\n    nothing,\n    nothing,\n    nothing,\n    save_trie,\n    load_trie'),
     dict(id='S13CM-14 the slot of save_trie is not installed (KILL the slots testset)', file='src/pl-trie.jl', targets=TARGETS,
-         old='PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie,\n    load_trie',
-         new='PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, nothing, load_trie'),
+         old='PL_BLOB_NOCOPY,\n    "trie",\n    release_trie_ref,\n    nothing,\n    write_trie_ref,\n    nothing,\n    save_trie,\n    load_trie',
+         new='PL_BLOB_NOCOPY,\n    "trie",\n    release_trie_ref,\n    nothing,\n    write_trie_ref,\n    nothing,\n    nothing,\n    load_trie'),
     dict(id='S13CM-15 the slot of load_trie is not installed (KILL the slots testset)', file='src/pl-trie.jl', targets=TARGETS,
-         old='PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie,\n    load_trie',
-         new='PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie, nothing'),
+         old='PL_BLOB_NOCOPY,\n    "trie",\n    release_trie_ref,\n    nothing,\n    write_trie_ref,\n    nothing,\n    save_trie,\n    load_trie',
+         new='PL_BLOB_NOCOPY,\n    "trie",\n    release_trie_ref,\n    nothing,\n    write_trie_ref,\n    nothing,\n    save_trie,\n    nothing'),
     dict(id='S13CM-16 the load slot load_zipper is not installed (KILL the slots testset)', file='src/pl-zip.jl', targets=TARGETS,
          old=_blob("PL_BLOB_NOCOPY", "zipper", rel="release_zipper", write="write_zipper", acq="acquire_zipper", save="save_zipper", load="load_zipper"),
          new=_blob("PL_BLOB_NOCOPY", "zipper", rel="release_zipper", write="write_zipper", acq="acquire_zipper", save="save_zipper", load="nothing")),

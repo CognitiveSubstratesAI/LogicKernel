@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 56a624510a2d
-# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -40,8 +40,11 @@ function bio_write(bio::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Cint)::Cint
     BIO_clear_retry_flags(bio)
     data = Vector{UInt8}(undef, Int(len))
     GC.@preserve data unsafe_copyto!(pointer(data), buf, Int(len))
+    errors = ssl_error_queue_of()
+    lent = ssl_lend_errors!(errors)
     r = Sfwrite(data, 1, 1, Int(len), stream)
     Sflush(stream)
+    ssl_reclaim_errors!(errors, lent)
     if r < Int(len) && (stream.flags & SIO_TIMEOUT) != 0
         BIO_set_retry_write(bio)                # recoverable: see bio_control
     end
@@ -104,7 +107,7 @@ end
 
 # PORT: ssl4pl.c ssl_lib_init
 # DIVERGES: (2), (5). The index has no `new` callback (see `ssl_config_new`); an `SSL`'s configuration is at the fixed
-# index `SSL_IDX`, so only `ssl_orig_idx` is taken for it. The indexes are the database's, not statics. The message of the C's
+# index `SSL_IDX`, so only `ssl_orig_idx` is taken. The indexes are the database's, not statics. The message of the C's
 # `ssl_err` goes to `stderr`.
 "Take the index of an `SSL_CTX`'s configuration: 0, or -1 where libcrypto gives none."
 function ssl_lib_init(gd::PL_global_data{T})::Int where {T}
@@ -125,7 +128,7 @@ function ssl_lib_init(gd::PL_global_data{T})::Int where {T}
         print(_std_io(Base.stderr, 2), "Cannot register application data\n")
         return -1
     end
-    gd.ssl_orig_idx = ccall(                                # SSL_get_ex_new_index(0, "orig_config", NULL, NULL, NULL)
+    gd.ssl_orig_idx = ccall(
         (:CRYPTO_get_ex_new_index, libcrypto), Cint,
         (Cint, Clong, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
         CRYPTO_EX_INDEX_SSL, 0, C_NULL, C_NULL, C_NULL, C_NULL
@@ -207,14 +210,8 @@ function ssl_ssl_bio(
             host = config.host
             name = host === nothing ? UInt8[] : push!(copy(host), 0x00)
             GC.@preserve name begin
+                is_ip = false
                 namep = host === nothing ? Ptr{UInt8}(C_NULL) : pointer(name)
-                if host !== nothing
-                    ccall(
-                        (:SSL_ctrl, libssl), Clong, (Ptr{Cvoid}, Cint, Clong, Ptr{UInt8}),
-                        instance.ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME,
-                        TLSEXT_NAMETYPE_host_name, namep
-                    )
-                end
                 param = ccall(
                     (:SSL_get0_param, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), instance.ssl
                 )
@@ -223,10 +220,28 @@ function ssl_ssl_bio(
                     (:X509_VERIFY_PARAM_set_hostflags, libcrypto), Cvoid,
                     (Ptr{Cvoid}, Cuint), param, 0
                 )
-                ccall(
+                if host !== nothing &&
+                    ccall(
+                    (:X509_VERIFY_PARAM_set1_ip_asc, libcrypto), Cint,
+                    (Ptr{Cvoid}, Ptr{UInt8}), param, namep
+                ) != 0
+                    is_ip = true                            # IP address: check IP SAN
+                elseif ccall(
                     (:X509_VERIFY_PARAM_set1_host, libcrypto), Cint,
                     (Ptr{Cvoid}, Ptr{UInt8}, Csize_t), param, namep, 0
-                )
+                ) == 0
+                    ccall((:SSL_free, libssl), Cvoid, (Ptr{Cvoid},), instance.ssl)
+                    instance.ssl = C_NULL
+                    raise_ssl_error(ld, ERR_get_error())
+                    return nothing
+                end
+                if host !== nothing && !is_ip               # RFC 6066: no SNI for IP addresses
+                    ccall(
+                        (:SSL_ctrl, libssl), Clong, (Ptr{Cvoid}, Cint, Clong, Ptr{UInt8}),
+                        instance.ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME,
+                        TLSEXT_NAMETYPE_host_name, namep
+                    )
+                end
             end
         end
 
@@ -307,6 +322,16 @@ function Sfilter_read(
     ld = GLOBAL_LD()
     ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
+    return ssl_own_errors(ld.ssl_errors) do
+        ssl_read_own(ld, instance, mem, from, size)
+    end
+end
+
+# ORIGINAL: the body of `ssl_read`, where the engine is known and libcrypto's error queue is its own.
+function ssl_read_own(
+    ld::PL_local_data{T}, instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int,
+    size::Int
+)::Int where {T}
     ssl = instance.ssl
 
     @assert ssl != C_NULL
@@ -338,6 +363,16 @@ function Sfilter_write(
     ld = GLOBAL_LD()
     ld === nothing && return -1
     ld isa PL_local_data{T} || return -1
+    return ssl_own_errors(ld.ssl_errors) do
+        ssl_write_own(ld, instance, mem, from, size)
+    end
+end
+
+# ORIGINAL: the body of `ssl_write`, where the engine is known and libcrypto's error queue is its own.
+function ssl_write_own(
+    ld::PL_local_data{T}, instance::PL_SSL_INSTANCE{T}, mem::Vector{UInt8}, from::Int,
+    size::Int
+)::Int where {T}
     ssl = instance.ssl
 
     @assert ssl != C_NULL

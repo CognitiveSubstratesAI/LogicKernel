@@ -43,7 +43,7 @@
 :- use_module(library(plunit)).
 
 test_socket :-
-    run_tests([udp, tcp, ip_name]).
+    run_tests([udp, tcp, ip_name, address, close_race]).
 
 :- begin_tests(tcp).
 
@@ -258,3 +258,135 @@ ip('1::3:4:0:0:2', ip(1,0,0,3,4,0,0,2)).
 ip('abcd::',       ip(43981,0,0,0,0,0,0,0)).
 
 :- end_tests(ip_name).
+
+:- begin_tests(address).
+
+test(port_range, error(domain_error(port, 70000))) :-
+    setup_call_cleanup(
+        tcp_socket(S),
+        tcp_connect(S, localhost:70000),
+        tcp_close_socket(S)).
+test(ipv6_peer, Peer = ip(0,0,0,0,0,0,0,1)) :-
+    setup_call_cleanup(
+        tcp_socket(S),
+        ipv6_peer(S, Peer),
+        tcp_close_socket(S)).
+
+ipv6_peer(S, Peer) :-
+    catch(tcp_bind(S, ip(0,0,0,0,0,0,0,1):Port), _, fail),
+    !,
+    tcp_listen(S, 1),
+    tcp_connect(ip(0,0,0,0,0,0,0,1):Port, C, []),
+    tcp_accept(S, A, Peer),
+    tcp_close_socket(A),
+    close(C).
+ipv6_peer(_, ip(0,0,0,0,0,0,0,1)).      % No IPv6 support
+
+%   Connecting to a local port nobody listens on from that same port
+%   makes TCP connect the socket to itself.  This happened when
+%   `localhost` resolves to ::1 and 127.0.0.1, a server listens on
+%   127.0.0.1 and the client got the server's port number for ::1.
+
+%
+%   We force this by binding the client to the port it connects to.
+%   Linux lets that connect succeed, which is what we refuse.  macOS
+%   refuses it itself with EINVAL, though it does allow the same self
+%   connection if it picked the port.  On Windows the error is called
+%   wsaeconnrefused.
+
+test(self_connect,
+     true(memberchk(E, [econnrefused, einval, wsaeconnrefused]))) :-
+    catch(setup_call_cleanup(
+              tcp_socket(S),
+              ( tcp_bind(S, ip(127,0,0,1):Port),
+                tcp_connect(S, ip(127,0,0,1):Port)
+              ),
+              tcp_close_socket(S)),
+          error(socket_error(E, _), _),
+          true).
+
+:- end_tests(address).
+
+%   Closing the input and output stream of a socket concurrently from two
+%   threads lost updates of the socket flags.  This crashed atom-GC of
+%   the socket, double closed the socket or leaked it.
+
+:- begin_tests(close_race, [condition(current_prolog_flag(threads, true))]).
+
+test(concurrent_close) :-
+    tcp_socket(S),
+    tcp_bind(S, localhost:Port),
+    tcp_listen(S, 64),
+    thread_create(accept_and_close(S), _, [detached(true)]),
+    forall(between(1, 3000, _), close_concurrently(Port)),
+    garbage_collect_atoms,
+    tcp_close_socket(S).
+
+accept_and_close(S) :-
+    catch(tcp_accept(S, C, _), _, fail),
+    !,
+    tcp_close_socket(C),
+    accept_and_close(S).
+accept_and_close(_).
+
+close_concurrently(Port) :-
+    tcp_connect(localhost:Port, Pair, []),
+    stream_pair(Pair, In, Out),
+    message_queue_create(Q),
+    thread_create((thread_get_message(Q, go), close(In)), T1, []),
+    thread_create((thread_get_message(Q, go), close(Out)), T2, []),
+    thread_send_message(Q, go),
+    thread_send_message(Q, go),
+    thread_join(T1),
+    thread_join(T2),
+    message_queue_destroy(Q).
+
+:- end_tests(close_race).
+
+:- begin_tests(socks).
+
+%!  socks(+Address, +Reply, -Result)
+%
+%   Run the SOCKS5 client negotiation against a canned server reply.
+
+socks(Address, Reply, Result) :-
+    setup_call_cleanup(
+        socks_stream(Reply, Pair),
+        catch(( socket:negotiate_socks_connection(Address, Pair),
+                Result = true
+              ),
+              error(Result, _),
+              true),
+        close(Pair)).
+
+socks_stream(Reply, Pair) :-
+    atom_codes(Data, Reply),
+    open_string(Data, In),
+    set_stream(In, type(binary)),
+    open_null_stream(Out),
+    set_stream(Out, type(binary)),
+    stream_pair(Pair, In, Out).
+
+test(ipv4, R == true) :-
+    socks(host:80, [5,0, 5,0,0,1, 1,2,3,4, 0,80], R).
+test(ipv6, R == true) :-
+    length(IP6, 16), maplist(=(0), IP6),
+    append([[5,0, 5,0,0,4], IP6, [0,80]], Reply),
+    socks(host:80, Reply, R).
+test(name, R == true) :-
+    socks(host:80, [5,0, 5,0,0,3, 1,0'x, 0,80], R).
+test(utf8_name, R == true) :-
+    socks('héllo':80, [5,0, 5,0,0,1, 1,2,3,4, 0,80], R).
+test(auth, R == socks_error(invalid_authentication_method(0, 2))) :-
+    socks(host:80, [5,2], R).
+test(address_type, R == socks_error(invalid_address_type(9))) :-
+    socks(host:80, [5,0, 5,0,0,9], R).
+test(eof, R == socks_error(unexpected_eof)) :-
+    socks(host:80, [5,0, 5,0,0,3, 10,1], R).
+test(port, R = type_error(_,70000)) :-
+    socks(host:70000, [5,0], R).
+test(long_name, R = domain_error(socks_host_name, _)) :-
+    length(Codes, 256), maplist(=(0'a), Codes), atom_codes(Host, Codes),
+    socks(Host:80, [5,0], R).
+
+:- end_tests(socks).

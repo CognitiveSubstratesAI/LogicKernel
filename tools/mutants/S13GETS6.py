@@ -9,8 +9,8 @@ S = "src/os/pl-stream.jl"
 F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="S13GETS6-1 Sunlock keeps the reference of Slock", file=S, targets=B + L,
-         old="    unalloc = Sunreference(s) == 0 && s.erased\n",
-         new="    unalloc = s.references[] == 0 && s.erased\n"),
+         old="    unalloc = Sunreference_free(s)\n",
+         new="    unalloc = SIO_REF_COUNT(s.references[]) == 0 && s.erased\n"),
     dict(id="S13GETS6-2 the collector's warning leaves the error stream locked", file=F, targets=B,
          old="                Sunlock(serr)\n",
          new=""),

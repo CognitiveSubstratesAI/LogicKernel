@@ -1,0 +1,30 @@
+t_set_class [set_thread(main,class(console)),thread_property(main,class(console)),set_thread(main,class(system)),thread_property(main,class(system)),set_thread(main,class(background)),thread_property(main,class(background))]
+t_thread_keys [id,alias,status,detached,debug,debug_mode,engine,system_thread_id,size,class]
+t_thread_values [thread_property(main,id(1)),thread_property(main,alias(main)),thread_property(main,status(running)),thread_property(main,detached(false)),thread_property(main,debug(true)),thread_property(main,engine(false)),no,thread_property(main,class(background))]
+t_thread_bad [domain_error(thread_property,nokey('_')),type_error(thread_property,1),domain_error(thread_property,id),domain_error(thread_property,alias('_','_')),existence_error(thread,nothread),type_error(thread,1.0),type_error(bool,maybe),thread_property(main,detached(off)),no,no,domain_error(thread_property,nokey('_')),type_error(thread_property,"s")]
+t_thread_size positive
+t_thread_tid positive
+t_thread_done [thread_property(thread,status(false)),thread_property(thread,status(exception(x))),thread_property(thread,status(true)),thread_property(thread,status(exited(bye))),no,no,no,no,thread_property(thread,class(user)),thread_property(thread,debug(true)),thread_property(s13_e,status(running)),thread_property(s13_e,alias(s13_e)),thread_property(s13_e,class(console)),thread_property(s13_e,debug(false)),thread_property(s13_e,debug_mode(false))]
+t_set_thread [domain_error(thread_property,nokey(1)),type_error(property,1),type_error(property,alias),permission_error('re-alias',thread,main),type_error(atom,1),type_error(bool,maybe),set_thread(main,debug(on)),type_error(bool,maybe),set_thread(main,class(nocls)),type_error(atom,1),instantiation_error,set_thread(self,debug(true)),existence_error(thread,nothread),domain_error(thread_property,detached(true))]
+t_queue_keys [alias,size,max_size]
+t_queue_values [message_queue_property(s13_q,alias(s13_q)),message_queue_property(s13_q,size(1)),message_queue_property(s13_q,max_size(3)),no,message_queue_property(s13_q,alias(s13_q))]
+t_queue_anonymous [no,message_queue_property(message_queue,size(0)),no]
+t_queue_bad [domain_error(message_queue_property,nokey('_')),type_error(message_queue_property,1),domain_error(message_queue_property,size),existence_error(message_queue,noqueue),domain_error(message_queue_property,nokey('_')),no,message_queue_set(message_queue,max_size(2)),message_queue_property(message_queue,max_size(2)),domain_error(message_queue_property,size(2)),type_error(integer,a),type_error(compound,1),domain_error(not_less_than_zero,-1)]
+t_queue_options [type_error(atom,1),instantiation_error,type_error(integer,a),domain_error(not_less_than_zero,-1),type_error(option,alias),type_error(option,1),type_error(list,a),type_error(option,f(a,b)),type_error(variable,x),message_queue_create(x,[])]
+t_mutex_keys [alias,status]
+t_mutex_values [mutex_property(s13_m,alias(s13_m)),mutex_property(s13_m,status(locked(main,2))),mutex_unlock(s13_m),mutex_unlock(s13_m),mutex_property(s13_m,status(unlocked)),mutex_property(s13_m,alias(s13_m))]
+t_mutex_bad [domain_error(mutex_property,nokey('_')),type_error(mutex_property,1),no,existence_error(mutex,nomutex),type_error(mutex,1),domain_error(mutex_property,nokey('_')),type_error(atom,1),type_error(option,alias),uninstantiation_error(x),type_error(list,a)]
+t_create_bad [type_error(atom,1),type_error(bool,maybe),type_error(bool,maybe),type_error(integer,a),domain_error(not_less_than_zero,-1),type_error(integer,a),type_error(callable,1),existence_error(thread,nothread),type_error(integer,a),type_error(atom,1),uninstantiation_error(x),uninstantiation_error(x),type_error(callable,1),permission_error(create,thread,main),type_error(list,a),type_error(option,f(a,b)),type_error(option,alias)]
+t_create_class k(user,false,true)
+t_create_class_free [created] []
+t_create_queue 7
+t_create_limit 33554432
+t_create_id [thread_create(true,s13_t,[alias(s13_t)]),thread_join(s13_t,true)]
+t_engine_bad [type_error(atom,1),type_error(integer,a),type_error(option,alias),type_error(list,a),uninstantiation_error(x),'$engine_create'(thread,a-true,[inherit_from(nothread)])]
+t_engine_limit 33554432
+t_engine_limit_inf [type_error(integer,1.0Inf),domain_error(not_less_than_zero,-1)][engine_next(thread,a),engine_next(thread,a)]
+t_engine_props [thread_property(s13_eng,status(suspended)),thread_property(s13_eng,engine(true)),thread_property(s13_eng,alias(s13_eng)),thread_property(s13_eng,class(user)),no,thread_property(s13_eng,detached(true)),no,thread_property(s13_eng,debug(true)),is_engine(s13_eng)]
+t_engine_self main-running-true
+t_timeout [no,no,no,no,type_error(float,a),type_error(float,infinite),type_error(float,a),domain_error(signal_option,maybe),domain_error(signal_option,-1),no,no,type_error(option,timeout),type_error(list,a),no,thread_send_message(message_queue,a),no]
+t_wait [no,thread_wait(true,[timeout(0)]),type_error(bool,maybe),uninstantiation_error(a),type_error(float,a),type_error(atom,1),thread_wait(true,[wait_preds([+ (d/1)])]),no,no,type_error(list,a)]
+t_update [thread_update(true,[]),no,domain_error(notify_option,none),type_error(atom,1),thread_update(true,[notify(signal)]),type_error(atom,1),type_error(list,a)]

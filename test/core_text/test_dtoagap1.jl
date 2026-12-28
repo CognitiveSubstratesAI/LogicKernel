@@ -1,6 +1,6 @@
-# ORIGINAL: DTOAGAP1's gate for src/os/dtoa.jl (David Gay's dtoa.c as pl-dtoa.c compiles it): dtoa modes 0, 2 and 3 against swipl 10.1.20, gethex against Julia's own hexadecimal-float parser, the Bigint helpers against BigInt
+# ORIGINAL: DTOAGAP1's gate for src/os/dtoa.jl (David Gay's dtoa.c as pl-dtoa.c compiles it): dtoa modes 0, 2 and 3 against swipl 11.1.0, gethex against Julia's own hexadecimal-float parser, the Bigint helpers against BigInt
 # test/core_text/test_dtoagap1.jl — UNTESTED when written (DTOAGAP1 test writer, edit-only: no Julia was run).
-#   * dtoa mode 0 / 2 / 3: test_dtoagap1.out is swipl 10.1.20's answer (evidence/DTOAGAP1/probe_dtoa.pl): `write/1` of a float is mode 0,
+#   * dtoa mode 0 / 2 / 3: test_dtoagap1.out is swipl 11.1.0's answer (evidence/DTOAGAP1/probe_dtoa.pl): `write/1` of a float is mode 0,
 #     `format("~Ne")` mode 2 with N+1 digits, `format("~Nf")` mode 3 with N digits past the point. Each line is read back to (digits, decpt)
 #     and compared with `dtoa` of the same float;
 #   * the Ryu digit source of src/pl-write.jl (`_dtoa_mode0`, a declared DIVERGES of the digit source only) against `dtoa(d, 0, 0)` on a fixed
@@ -8,6 +8,7 @@
 #   * gethex: swipl's reader does not read a hexadecimal float (evidence/DTOAGAP1/probe_hexfloat_reader.out: syntax errors), so the expected
 #     values are Julia's `parse(Float64, ...)` (glibc strtod: correctly rounded) and the hand-computed ones;
 #   * the Bigint helpers, hi0bits/lo0bits, nrv_alloc: checked against BigInt arithmetic and the C's own definitions.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel, Random
 const LK = LogicKernel
 

@@ -7,8 +7,8 @@ P = "packages/nlp/double_metaphone.jl"
 
 MUTANTS = [
     dict(id='DMETA-upper', file=P, targets=T,
-         old='            s.str[i] = c - 0x20\n',
-         new='            s.str[i] = c\n'),
+         old='        s.str[i] = ccall(:toupper, Cint, (Cint,), c) % UInt8\n',
+         new='        s.str[i] = c\n'),
     dict(id='DMETA-vowely', file=P, targets=T,
          old="c == UInt8('U') || c == UInt8('Y')\nend\n",
          new="c == UInt8('U')\nend\n"),

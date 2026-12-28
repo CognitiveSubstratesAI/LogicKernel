@@ -229,11 +229,9 @@ _pc_codes(vs) = sort!([
             foreach(v -> println(stderr, "  port_check: ", v), r.violations)
         @test isempty(r.violations)
         # where the upstream names were looked up, exactly the listed names whose marker is in the tree are reported as new
-        # (the table is one for every branch: each tree carries its own subset of its markers); one extractor, both sides non-empty
+        # (the table has rows only while a sync runs; the fixture rows of the NEW_AT_TARGET testset below make both sides non-empty)
         if "swipl-devel" in r.existence_checked
-            marked = _pc_marked_rows(r.files, NEW_AT_TARGET)
-            @test !isempty(marked) && !isempty(r.new_at_target)
-            @test length(r.new_at_target) == length(marked)
+            @test length(r.new_at_target) == length(_pc_marked_rows(r.files, NEW_AT_TARGET))
         end
         isempty(r.existence_checked) &&
             @info "port_check: no upstream checkout here — structure and inventory checked, upstream existence NOT (checked on local runs with ~/dev-zone/swipl-devel)"
@@ -1181,40 +1179,37 @@ end
     # this machine is needed); the fixture uses two rows picked BY NAME, so no row of the table is assumed by position,
     # and its verdict goes through ONE extractor (`verdict`) on both sides.
     @testset "NEW_AT_TARGET: the listed (file, name, upstream path) may miss at the pin, nothing else; a contradicted row fails" begin
-        # the table is pinned by value: a row added, dropped or moved shows here
-        want_rows = [
-            ("src/pl-incl.jl", "VARIANT_BIT", "src/pl-data.h"),
-            ("src/pl-incl.jl", "TAGEX_MASK", "src/pl-data.h"),
-            ("src/pl-incl.jl", "KIND_MPQ", "src/pl-data.h"),
-            ("src/pl-incl.jl", "indKind", "src/pl-data.h"),
-            ("src/pl-incl.jl", "isMarkedOrIndHdr", "src/pl-data.h"),
-            ("src/pl-incl.jl", "hasTag", "src/pl-data.h"),
-            ("src/pl-incl.jl", "CELL_VAL_SHIFT", "src/pl-data.h"),
-            ("src/pl-incl.jl", "isPtrInt", "src/pl-data.h"),
-            ("src/pl-incl.jl", "consPtrInt", "src/pl-data.h"),
-            ("src/pl-incl.jl", "TAGEX_INDIRECT_MPQ", "src/pl-data.h"),
-            ("src/pl-incl.jl", "TAGEX_PTRINT", "src/pl-data.h"),
-            ("src/os/pl-table.jl", "htable_advance_kvs", "src/os/pl-table.c"),
-            ("src/pl-hash.jl", "MurmurHashWide", "src/pl-hash.c"),
-            ("src/pl-alloc.jl", "alloc_lazy_zeroed", "src/pl-alloc.c"),
-            ("src/pl-alloc.jl", "free_lazy_zeroed", "src/pl-alloc.c"),
-            ("src/pl-alloc.jl", "idleLocalSweep", "src/pl-atom.c"),
-            ("src/pl-incl.jl", "CL_SHARED_SLOTS", "src/pl-incl.h"),
-            ("src/pl-qlf.jl", "CLAUSE_SHARED_SLOTS", "src/pl-qlf.c"),
-            ("src/pl-trace.jl", "context_refs", "src/pl-trace.c"),
-            ("src/pl-trace.jl", "save_context", "src/pl-trace.c"),
-            ("src/pl-trace.jl", "restore_context", "src/pl-trace.c"),
-            ("src/pl-trace.jl", "writeContextFrameSafe", "src/pl-trace.c"),
-            ("packages/ssl/ssl4pl.jl", "ssl_switch_config", "packages/ssl/ssl4pl.c"),
-            ("packages/yaml/yaml4pl.jl", "emit_event", "packages/yaml/yaml4pl.c")
-        ]
-        @test [(k.file, k.name, k.upstream) for k in NEW_AT_TARGET] == want_rows
-        @test all(
-            k ->
-                k.new_at == "af9e2e7e" &&
-                contains(k.reason, "new at the target, the pin stays older"),
-            NEW_AT_TARGET
+        # tools/SYNC_TARGET is there exactly while a sync runs, and the table has no rows without it: a pin move that leaves
+        # either behind shows here
+        @test isfile(joinpath(@__DIR__, "..", "tools", "SYNC_TARGET")) ==
+            !isempty(NEW_AT_TARGET)
+        target8 = "af9e2e7e"
+        saved = copy(NEW_AT_TARGET)
+        # the fixture's rows, in the table itself for this testset: the default (`new_names === nothing`) is what is judged
+        append!(
+            empty!(NEW_AT_TARGET),
+            NewAtTarget[
+                (file=f, name=n, upstream=u, new_at=target8, reason="new at the target") for
+                (f, n, u) in (
+                    ("src/pl-incl.jl", "VARIANT_BIT", "src/pl-data.h"),
+                    ("src/pl-incl.jl", "TAGEX_MASK", "src/pl-data.h"),
+                    ("src/os/pl-table.jl", "htable_advance_kvs", "src/os/pl-table.c"),
+                    ("src/pl-hash.jl", "MurmurHashWide", "src/pl-hash.c"),
+                    ("packages/yaml/yaml4pl.jl", "emit_event", "packages/yaml/yaml4pl.c")
+                )
+            ]
         )
+        mktempdir() do root                             # the reader: no file, one line, no line, two lines
+            @test sync_target(root) === nothing
+            file = joinpath(root, "tools", "SYNC_TARGET")
+            line = "commit: " * "0123456789"^4 * "\n"
+            _pc_write(root, "tools/SYNC_TARGET", "# x\n" * line)
+            @test sync_target(root) == "0123456789"^4
+            for bad in ("", "commit: af9e2e7e\n", line * line)
+                write(file, bad)
+                @test_throws ErrorException sync_target(root)
+            end
+        end
         row(name) = only(filter(k -> k.name == name, NEW_AT_TARGET))
         mktempdir() do base
             up = joinpath(base, "swipl-devel")
@@ -1280,7 +1275,7 @@ end
             end
             both = [("NEW-AT-TARGET", "pl-incl.jl"), ("NEW-AT-TARGET", "pl-table.jl")]
 
-            # ROW 1: listed and missing at the pin: no violation, two NEW-AT-TARGET lines; the other eleven rows have no
+            # ROW 1: listed and missing at the pin: no violation, two NEW-AT-TARGET lines; the other rows have no
             # marker in this tree and stay inert
             got, hits, r = verdict(tree("listed"))
             @test r.existence_checked == ["swipl-devel"]
@@ -1289,7 +1284,7 @@ end
             @test length(r.new_at_target) ==
                 length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 2
             @test hits == both
-            @test all(l -> occursin("NEW at af9e2e7e", l), r.new_at_target)
+            @test all(l -> occursin("NEW at $target8", l), r.new_at_target)
             # with no checkout the name is not looked up: the rows count neither as new nor as stale
             got, hits, r = verdict(tree("nocheckout"); upstream_dirs=Dict{String, String}())
             @test isempty(r.existence_checked) && sum(f -> length(f.markers), r.files) == 2
@@ -1401,6 +1396,7 @@ end
                 ("MARKER-FILE-UNKNOWN", "pl-incl.jl"), ("NEW-AT-TARGET-STALE", "pl-incl.jl")
             ]
         end
+        append!(empty!(NEW_AT_TARGET), saved)
     end
 end
 
@@ -1604,12 +1600,12 @@ end
         @test codes((row,)) == [("PACKAGE-LISTED-STALE", "a.jl")]
         @test package_pin_violations(d, nothing, ()) == (String[], String[])     # no pin file: no rule
     end
-    # LogicKernel's own tree: every package recorded, and exactly the listed headers disagree
+    # LogicKernel's own tree: every package recorded, and no header disagrees
     repo = joinpath(@__DIR__, "..")
     v, hits = package_pin_violations(repo, read_pin(repo), PACKAGE_COMMIT_LISTED)
     @test v == String[]
-    @test length(hits) == length(PACKAGE_COMMIT_LISTED) == 2
-    @test read_package_pins(repo)["plunit"] == "bdac3ecf684bb34e1cf8d30f57fa992fcd2b4895"
+    @test length(hits) == length(PACKAGE_COMMIT_LISTED) == 0
+    @test read_package_pins(repo)["plunit"] == "5d986bf9e8f22777103f230472505834e28986c8"
 end
 
 # ── markers that name a finished plan step (the divergence audit; user, 2026-10-06) ──────────────

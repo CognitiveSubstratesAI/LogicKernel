@@ -99,7 +99,8 @@ end
         s = open_stream()
         text = _gw_text("closed", s)
         @test LK.release_stream_ref(ld, LK.stream_ref(0, s.context))
-        @test s.references[] == 0 && s.magic != LK.SIO_MAGIC
+        # the count: a closed stream keeps the bit SIO_REF_CLOSED (pl-stream.h)
+        @test LK.SIO_REF_COUNT(s.references[]) == 0 && s.magic != LK.SIO_MAGIC
         @test errtext() == text
     end
 end

@@ -59,8 +59,8 @@ t13(R) :- ans(L, ( findall(M, ( between(1, 60, K), X is 3**(K*500), M is X mod 1
         L = Len-S ), R).
 
 % pl-prof.c prof_release_def, free_relatives: the profiler's tables after a reset
-t14(R) :- ans(L, ( reset_profiler, '$prof_statistics'(A, B, C, D, E, F, G, H), L = [A, B, C, D, E, F, G, H] ), R).
-t15(R) :- ans(L, ( reset_profiler, reset_profiler, '$prof_statistics'(A, B, C, _, E, _, _, H), L = [A, B, C, E, H] ), R).
+t14(R) :- ans(L, ( reset_profiler, prof_statistics(A, B, C, D, E, F, G, H), L = [A, B, C, D, E, F, G, H] ), R).
+t15(R) :- ans(L, ( reset_profiler, reset_profiler, prof_statistics(A, B, C, _, E, _, _, H), L = [A, B, C, E, H] ), R).
 
 % pl-vmi.c VMH: the helper of the attributed-variable wakeup and the helpers of trie_gen_compiled/2 (S_TRIE_GEN)
 t16(R) :- ans(Y-W, ( freeze(X, Y = 1), freeze(Z, W = 2), f(X, Z) = f(a, b) ), R).
@@ -79,3 +79,7 @@ t22(R) :- ans(L, ( X is 2**60-1, Y is X+1, compare(O, X, Y), Y =:= 2**60, Y == 1
         Y2 is Y-1, Y2 == X,
         msort([1152921504606846976, 1152921504606846975, 9223372036854775808, -9223372036854775809, 0, 18446744073709551616], M),
         L = O-M ), R).
+
+% '$prof_statistics' and '$prof_procedure_data' have 9 arguments since 11.1.0 (the last: the global stack), 8 in 10.1.20
+prof_statistics(A, B, C, D, E, F, G, H) :-
+    catch('$prof_statistics'(A, B, C, D, E, F, G, H, _), error(existence_error(_, _), _), '$prof_statistics'(A, B, C, D, E, F, G, H)).

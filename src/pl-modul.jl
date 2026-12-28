@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-modul.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-table.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-modul.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-util.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -51,16 +51,266 @@ ReadingSource(ld::PL_local_data{T}) where {T} =
 MODULE_parse(ld::PL_local_data{T}) where {T} =
     ReadingSource(ld) ? ld.modules_source : ld.modules_typein
 
+# ── MODULE GC ───────────────────────────────────────────────────────────────────────────────────
+# SYNC: 11.1.0 77c3148da
+#=
+Module garbage collection (pl-modul.c, af9e2e7e)
+
+Modules created at runtime, e.g., by call(M:G) for some new M, are never removed.  Module GC reclaims modules that are empty and
+unreferenced.  It is modelled after procedure GC (see src/pl-proc.jl):
+
+  - Kernel code may keep a module it found, as it always could. Lookups that do not count the reference, such as lookupModule and
+    isCurrentModule, therefore pin the module (MG_PINNED): it is never collected.  So do PL_context(), stripModule for the context
+    module, the compiler if it needs the module in the code and all other ways for foreign code to get a module.
+  - Code that only needs a module for a while uses a counted reference (`gc_references`) using acquireModuleRef and releaseModuleRef.
+    Module enumeration (advanceModuleEnum) does so for the current module.  A missed path pins the module, i.e., it only stops collection.
+  - The meta-call (resolveVolatileModule) protects an unpinned module using the engine's hazard `ld.hazard`, which remains until the
+    engine resolves the next module.  By then, the frame of the meta-call is pushed.  This frame references the module as its context
+    or through its predicate, which keeps the module alive.
+  - `definitions` counts the definitions that belong to the module.  These are freed by clause and procedure GC.  Lingering definitions
+    (see lingerDefinition) are not counted; they are freed with the module.  An unpinned module is a candidate for collection when it is
+    created, when its last definition is freed and when it is abolished using abolish_module/1 (`modules_candidates`, MG_CANDIDATE).
+  - Source files that list a module (sf.modules) hold it, counted in `source_refs`.  abolish_module/1 removes these.
+  - Temporary modules (see in_temporary_module/3) are pinned while they are used, but these pins are soft (MG_TEMPORARY): references to
+    them are counted as if they are not pinned, and '$destroy_module'/1 abolishes the module and drops the pins of the module and its
+    procedures.  See destroyTemporaryModule.
+  - collectVolatileModules runs as part of the clause GC pass after procedure GC, under `clauses_cgc_active` and `modules_mutex`.  It sets
+    MG_DESTROY on unreferenced empty candidates, then, for each engine, clears MG_DESTROY for the hazard, the source and typein modules,
+    the context modules of the frames and the modules of lingering definitions referenced by frames.  It unlinks and frees the others.
+
+The hazard or reference is set before checking MG_DESTROY, while the collector sets MG_DESTROY before checking the hazards and references.
+A lookup that sees MG_DESTROY waits for the collector by locking the mutex and retries.
+
+DIVERGES: the record of a collected module is not reused, only its index is (`code_gc_lists`), so a stale record keeps MG_DESTROY and a
+lookup that read it retries; the test of the name in protectModule is kept.
+=#
+
+# PORT: pl-modul.c MODULE_GC_MIN_CREATED
+"Volatile modules created before the collector is asked for (pl-modul.c, see `considerModuleGC`)."
+const MODULE_GC_MIN_CREATED = 1000
+# PORT: pl-modul.c MODULE_GC_BACKLOG
+"Temporary modules destroyed before the destroying thread collects itself (pl-modul.c, see `destroyedTemporaryModule`)."
+const MODULE_GC_BACKLOG = 4000
+
+# PORT: pl-modul.c waitModuleGC
+"Wait for a running module collection (pl-modul.c)."
+function waitModuleGC(sync::code_gc_sync)::Nothing
+    lock(sync.modules_mutex)
+    unlock(sync.modules_mutex)
+    return nothing
+end
+
+# PORT: pl-incl.h gcCodeLevel
+"The level of the flag `gc_code` (pl-incl.h)."
+gcCodeLevel(sync::code_gc_sync)::Int = @atomic sync.gc_level
+
+# PORT: pl-modul.c moduleGCEnabled
+# If it is disabled, modules are created pinned and temporary modules are not made MG_TEMPORARY, i.e., '$destroy_module'/1 only abolishes them.
+"Whether module GC is enabled: the flag `gc_code` is `module` (pl-modul.c)."
+moduleGCEnabled(sync::code_gc_sync)::Bool = gcCodeLevel(sync) >= GC_CODE_MODULE
+
+# PORT: pl-modul.c isPermanentFlags
+# A permanent module is pinned and not temporary.  References to it are not counted.  The pins of a temporary module are dropped by
+# '$destroy_module'/1, so references to these are counted.  As a module never stops being permanent, a reference counted while the module
+# was not permanent may be released after it became permanent without decrementing: this only keeps the count positive for a module that
+# is never collected anyway.
+"Whether the `gc_flags` are those of a permanent module (pl-modul.c)."
+isPermanentFlags(flags::UInt32)::Bool = flags & (MG_PINNED | MG_TEMPORARY) == MG_PINNED
+
+# PORT: pl-modul.c isPermanentModule
+"Whether `m` is pinned and not temporary (pl-modul.c)."
+isPermanentModule(m::module_t)::Bool = isPermanentFlags(@atomic m.gc_flags)
+
+# PORT: pl-modul.c pushModuleCandidates
+"Push the list from `head` to `tail` onto the candidates (pl-modul.c)."
+function pushModuleCandidates(
+    gc::code_gc_lists{T}, head::module_candidate{T}, tail::module_candidate{T}
+)::Nothing where {T}
+    while true
+        o = @atomic gc.modules_candidates
+        tail.next = o
+        (@atomicreplace gc.modules_candidates o => head).success && return nothing
+    end
+end
+
+# PORT: pl-modul.c takeModuleCandidates
+"Take the list of candidates (pl-modul.c)."
+takeModuleCandidates(
+    gc::code_gc_lists{T}
+) where {T} =
+    (@atomicswap gc.modules_candidates = nothing)::Union{Nothing, module_candidate{T}}
+
+# PORT: pl-modul.c considerModuleGC
+"An unpinned module was made: ask for the collector when there are many (pl-modul.c)."
+function considerModuleGC(sync::code_gc_sync, ld::PL_local_data)::Nothing
+    created = @atomic sync.modules_created += 1
+
+    if created >= MODULE_GC_MIN_CREATED &&
+        created >= (@atomic sync.statistics_modules) ÷ 4 &&
+        !isSignalledGCThread(ld, SIG_CLAUSE_GC)
+        signalGCThread(ld, SIG_CLAUSE_GC)
+    end
+    return nothing
+end
+
+# PORT: pl-modul.c destroyedTemporaryModule
+# Temporary modules are reclaimed by the clause GC pass.  If threads destroy temporary modules faster than the gc thread can reclaim them,
+# memory usage grows without bounds.  Therefore, if many temporary modules were destroyed since the last pass, the destroying thread runs
+# the pass itself or waits for the running pass to complete.
+"Called after destroying a temporary module (pl-modul.c)."
+function destroyedTemporaryModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}
+)::Nothing where {T}
+    sync = gd.modules.gc_sync
+    destroyed = @atomic sync.modules_destroyed += 1
+
+    if destroyed >= MODULE_GC_MIN_CREATED
+        isSignalledGCThread(ld, SIG_CLAUSE_GC) || signalGCThread(ld, SIG_CLAUSE_GC)
+        if destroyed >= MODULE_GC_BACKLOG
+            pl_garbage_collect_clauses!(gd, ld)
+            while (@atomic gd.clauses_cgc_active) &&
+                  (@atomic sync.modules_destroyed) >= MODULE_GC_BACKLOG
+                Pause(ld, 0.0002)
+            end
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-modul.c moduleGCCandidate
+# Called when an unpinned module is created, when its last definition is freed and by abolish_module/1.
+"Make `m` a candidate for module GC if it is not pinned (pl-modul.c)."
+function moduleGCCandidate(gd::PL_global_data{T}, m::module_t{T})::Nothing where {T}
+    while true
+        flags = @atomic m.gc_flags
+        flags & (MG_PINNED | MG_CANDIDATE) != 0 && return nothing
+        (@atomicreplace m.gc_flags flags => flags | MG_CANDIDATE).success && break
+    end
+
+    cell = module_candidate{T}(m, nothing)
+    pushModuleCandidates(gd.modules.gc, cell, cell)
+    return nothing
+end
+
+# PORT: pl-modul.c findModule
+# DIVERGES: the table is the database's `module_table`: the name's `sym_key` in its name index, where upstream's is a hash table by atom.
+# Each thread's cache of its 8 most recent lookups (pl-modul.c:273-288, flushed by `GD->modules.generation`) is left out: it returns what the
+# table returns, so it is representation only (D-0149 MQ2); re-open if `M:G` metacalls show the lookup above a few percent.
+"The module `name` without protecting it, or `nothing`: only for pinning or protecting it (pl-modul.c)."
+findModule(modules::module_table{T}, name::T) where {T} =
+    get(modules.names, sym_key(name), nothing)::Union{Nothing, module_t{T}}
+
+# PORT: pl-modul.c pinModule
+"Pin `m`, found as `name`: the (possibly re-looked-up) module or `nothing` if it no longer exists (pl-modul.c)."
+function pinModule(
+    modules::module_table{T}, name::T, m::module_t{T}
+)::Union{Nothing, module_t{T}} where {T}
+    while true
+        flags = @atomic m.gc_flags
+
+        if flags & MG_PINNED != 0
+            return m
+        elseif flags & MG_DESTROY != 0
+            waitModuleGC(modules.gc_sync)
+        elseif (@atomicreplace m.gc_flags flags => flags | MG_PINNED).success
+            findModule(modules, name) === m && return m
+            # stale; we pinned one that was collected
+        else
+            continue
+        end
+
+        m1 = findModule(modules, name)
+        m1 === nothing && return nothing
+        m = m1
+    end
+end
+
+# PORT: pl-modul.c pinModulePtr
+"Pin `m`, which the caller has protected, e.g., because it is the context module of a frame (pl-modul.c)."
+function pinModulePtr(m::module_t{T})::module_t{T} where {T}
+    while true
+        flags = @atomic m.gc_flags
+
+        flags & MG_PINNED != 0 && return m
+        if flags & MG_DESTROY != 0
+            waitModuleGC(m.code_gc)
+        elseif (@atomicreplace m.gc_flags flags => flags | MG_PINNED).success
+            return m
+        end
+    end
+end
+
+# PORT: pl-modul.c MP_HAZARD
+"`protectModule`: publish the module in the engine's hazard (pl-modul.c)."
+const MP_HAZARD = 0
+# PORT: pl-modul.c MP_REF
+"`protectModule`: add a counted reference (pl-modul.c)."
+const MP_REF = 1
+
+# PORT: pl-modul.c protectModule
+# DIVERGES: `protectModule_` (the slow half, split off for inlining) is part of it; `*ref` is the second value.
+"""
+    protectModule(modules, ld, name, how) -> (module or nothing, ref)
+
+Find module `name` and protect it against module GC without pinning it (pl-modul.c): `MP_HAZARD` publishes it in `ld.hazard`, `MP_REF` adds a
+counted reference; then the caller must call `releaseModuleRef(ref)`. Pinned modules get no reference; `ref` is `nothing` for these.
+"""
+function protectModule(
+    modules::module_table{T}, ld::Union{Nothing, PL_local_data{T}}, name::T, how::Int
+)::Tuple{Union{Nothing, module_t{T}}, Union{Nothing, module_t{T}}} where {T}
+    while true
+        m = findModule(modules, name)
+        m === nothing && return (nothing, nothing)
+        isPermanentModule(m) && return (m, nothing)
+        if how == MP_HAZARD
+            @atomic (ld::PL_local_data{T}).hazard = m
+        else
+            @atomic m.gc_references += UInt32(1)    # seq_cst; see collector
+        end
+        if (@atomic m.gc_flags) & MG_DESTROY == 0 && m.name == sym_key(name)
+            return (m, m)
+        end
+        how == MP_REF && (@atomic m.gc_references -= UInt32(1))
+        waitModuleGC(modules.gc_sync)
+    end
+end
+
+# PORT: pl-modul.c releaseModuleRef
+"Release a counted reference; `nothing` is none (pl-modul.c)."
+function releaseModuleRef(ref::module_t)::Nothing
+    @atomic ref.gc_references -= UInt32(1)
+    return nothing
+end
+releaseModuleRef(::Nothing)::Nothing = nothing
+
+# PORT: pl-modul.c allocModule
+# DIVERGES: the index of the new module (the record is made by `createModule!`): one of a collected module, or the next of the table.
+"An index for a new module. Collected ones are reused from the next collection onwards (pl-modul.c, see module GC)."
+function allocModule(modules::module_table)::Int
+    gc = modules.gc
+
+    lock(gc.modules_free_mutex)
+    try
+        isempty(gc.modules_free) || return pop!(gc.modules_free)
+    finally
+        unlock(gc.modules_free_mutex)
+    end
+    return length(modules.modules) + 1
+end
+
 # PORT: pl-modul.c isCurrentModule
-# DIVERGES: the table is the database's `module_table`: the name's `sym_key` in its name index, where
-# upstream's is a hash table by atom. NOT PORTED: the per-thread cache of the 8 most recent lookups,
-# flushed by `GD->modules.generation` (new at cbf4e189): it returns what the table returns, so it is
-# representation only (D-0149 MQ2); re-open if `M:G` metacalls show the lookup above a few percent.
-"The module named `name` (a symbol) in `modules`, or `nothing` (pl-modul.c)."
+# SYNC: 11.1.0 77c3148da
+"The module named `name` (a symbol) in `modules`, pinned, or `nothing` (pl-modul.c)."
 function isCurrentModule(
     modules::module_table{T}, name::T
 )::Union{Nothing, module_t{T}} where {T}
-    return get(modules.names, sym_key(name), nothing)
+    m = findModule(modules, name)
+
+    if m !== nothing && (@atomic m.gc_flags) & MG_PINNED == 0
+        m = pinModule(modules, name, m)
+    end
+
+    return m
 end
 
 # PORT: pl-modul.c cannotSetSuperModule
@@ -205,11 +455,12 @@ function setSuperModule(
     s === m && return cannotSetSuperModule(ld, m, s)
     supers = @atomic :acquire m.supers
     if length(supers) == 1                          # m->supers && !m->supers->next
+        # SYNC: 11.1.0 64b11557e: also when `s` is already the import module, which happens for each (re)load of a module file
         if supers[1] != s.index
             @atomic :release m.supers = [s.index]   # m->supers->value = s
             m.level = s.level + 1
-            return true
         end
+        return true
     end
     clearSupersModule_no_lock(m)
     return addSuperModule_no_lock(modules, ld, m, s, 'A')
@@ -233,8 +484,62 @@ function _lookupModule!(
     modules::module_table{T}, cd::PL_code_data, name::T, traditional::Bool=false,
     atoms::Union{Nothing, atoms_t}=nothing, syms::Union{Nothing, atom_symbols{T}}=nothing
 )::module_t{T} where {T}
-    m0 = isCurrentModule(modules, name)             # lookupHTableWP(GD->tables.modules, name)
+    # SYNC: 11.1.0 77c3148da: if the module is being collected, we wait for the collector, which does not use L_MODULE
+    m0 = isCurrentModule(modules, name)             # the loop of upstream is `pinModule`'s
     m0 === nothing || return m0
+    return createModule!(
+        modules, nothing, cd, name, MG_PINNED, MP_REF, traditional, atoms, syms
+    )[1]
+end
+
+# PORT: pl-modul.c _lookupTemporaryModule as _lookupTemporaryModule!
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the arguments of `_lookupModule!`.
+"""
+Find or create module `name` for `set_module(name:class(temporary))` (pl-modul.c). If the module is new or not pinned, it is pinned as a
+temporary module (see `destroyTemporaryModule`). Otherwise it is returned as is. Must be called with `L_MODULE` held.
+"""
+function _lookupTemporaryModule!(
+    modules::module_table{T}, cd::PL_code_data, name::T, traditional::Bool,
+    atoms::Union{Nothing, atoms_t}, syms::Union{Nothing, atom_symbols{T}}
+)::module_t{T} where {T}
+    moduleGCEnabled(modules.gc_sync) ||
+        return _lookupModule!(modules, cd, name, traditional, atoms, syms)
+
+    while true
+        m = findModule(modules, name)
+        m === nothing && break
+        flags = @atomic m.gc_flags
+
+        flags & MG_PINNED != 0 && return m
+        if flags & MG_DESTROY != 0
+            waitModuleGC(modules.gc_sync)
+        elseif (@atomicreplace m.gc_flags flags => flags | MG_PINNED | MG_TEMPORARY).success
+            return m
+        end
+    end
+
+    return createModule!(
+        modules, nothing, cd, name, MG_PINNED | MG_TEMPORARY, MP_REF, traditional, atoms,
+        syms
+    )[1]
+end
+
+# PORT: pl-modul.c createModule as createModule!
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the arguments of `_lookupModule!`, and `ld` for the hazard and the call of the collector (`nothing` for a pinned module);
+# `*ref` is the second value. The record is new, so it need not hide behind MG_DESTROY while it is filled: no thread has it.
+"""
+    createModule!(modules, ld, cd, name, pinned, how, traditional, atoms, syms) -> (module, ref)
+
+Create module `name` (pl-modul.c). Must be called with `L_MODULE` held after verifying the module does not exist. If `pinned` is 0, the
+module is created unpinned and is protected as described with `protectModule`.
+"""
+function createModule!(
+    modules::module_table{T}, ld::Union{Nothing, PL_local_data{T}}, cd::PL_code_data,
+    name::T, pinned::UInt32, how::Int, traditional::Bool,
+    atoms::Union{Nothing, atoms_t}, syms::Union{Nothing, atom_symbols{T}}
+)::Tuple{module_t{T}, Union{Nothing, module_t{T}}} where {T}
     flags = M_CHARESCAPE                            # set(m, M_CHARESCAPE)
     if !traditional                                 # !GD->options.traditional
         flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX
@@ -256,23 +561,53 @@ function _lookupModule!(
         super = isCurrentModule(modules, mk_sym(T, :user))
         super === nothing && error("_lookupModule: a module before `user`")
     end
+    index = allocModule(modules)
     m = module_t{T}(
-        sym_key(name), name, length(modules.modules) + 1, class, 0,
+        sym_key(name), name, index, class, 0,
         procedure_table{procedure{definition{T}}}(),
         procedure_table{procedure{definition{T}}}(), key_order{Tuple{UInt64, Int}}(),
         name_table{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}(), Int[],
-        nothing, 0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
+        nothing, 0, 0, 0, 0, flags, 0, gen_t(0), MG_DESTROY, modules.gc_sync, cd
     )
     if super !== nothing                            # TBD: Better error-handling
         addSuperModule_no_lock(modules, nothing, m, super, 'A') ||
             error("Could not add super-module")
     end
-    push!(modules.modules, m)                       # addNewHTableWP(GD->tables.modules, name, m)
-    modules.names[m.name] = m
-    if atoms !== nothing && syms !== nothing
-        _registered_atom_word!(atoms, syms, name)   # PL_register_atom(name)
+    ref = nothing
+    if pinned != 0 || flags & M_SYSTEM != 0         # if ( pinned || ison(m, M_SYSTEM) )
+        @atomic m.gc_flags = MG_PINNED | (pinned & MG_TEMPORARY)
+    else
+        if how == MP_HAZARD
+            @atomic (ld::PL_local_data{T}).hazard = m
+        else
+            @atomic m.gc_references += UInt32(1)
+        end
+        ref = m
+        @atomic m.gc_flags = MG_CANDIDATE
     end
-    return m
+
+    if index > length(modules.modules)              # addNewHTableWP(GD->tables.modules, name, m)
+        push!(modules.modules, m)
+    else
+        modules.modules[index] = m                  # the place of a collected module
+    end
+    modules.names[m.name] = m
+    @atomic modules.gc_sync.statistics_modules += 1
+    w = if atoms !== nothing && syms !== nothing
+        _registered_atom_word!(atoms, syms, name)   # PL_register_atom(name)
+    else
+        i = findfirst(==(sym_text(name)), _BUILTIN_ATOM_IDS)    # `initModules!`: ATOM_system, ATOM_user
+        i === nothing ? word(0) : MK_ATOM(UInt64(i))            # 0: a white-box call without an atom table, not enumerated
+    end
+    w == 0 || addHTable(modules.order, w, UInt64(index))
+
+    if (@atomic m.gc_flags) & MG_PINNED == 0
+        cell = module_candidate{T}(m, nothing)
+        pushModuleCandidates(modules.gc, cell, cell)
+        ld === nothing || considerModuleGC(modules.gc_sync, ld)   # nothing: `_lookupModule!`, whose module is pinned
+    end
+
+    return (m, ref)
 end
 
 # PORT: pl-modul.c lookupModule
@@ -297,7 +632,7 @@ end
 # PORT: pl-modul.c initModules as initModules!
 # DIVERGES: the table (`modules`) and the supervisors (`cd`) are arguments, and the two modules are returned (`GD->modules.system`,
 # `GD->modules.user` are fields of the database built from them: src/pl-setup.jl `setupProlog`). Not kept: `PL_LOCK(L_MODULE)`
-# (no threads), `if ( !GD->tables.modules )` (the table is made by the caller, once per database), `initPrologThreads()` and
+# (the database is being made: no other thread has it yet), `if ( !GD->tables.modules )` (the table is made by the caller, once per database), `initPrologThreads()` and
 # `initFunctors()` (setupProlog runs `initFunctors!` itself, after the atoms), the table's `free_symbol = unallocModuleSymbol`
 # (the memory is the garbage collector's: a destroyed module keeps its record, see `unallocModule`).
 "Create the modules `system` and then `user` in `modules`; returns `(system, user)` (pl-modul.c)."
@@ -355,6 +690,10 @@ end
 # PORT: pl-incl.h SM_NOCREATE
 "Flag of `stripModule_cells`: do not create modules (pl-incl.h)."
 const SM_NOCREATE = 1
+# PORT: pl-incl.h SM_VOLATILE
+# SYNC: 11.1.0 77c3148da
+"Flag of `stripModule_cells`: a meta-call; do not pin the module (pl-incl.h)."
+const SM_VOLATILE = 2
 
 # PORT: pl-modul.c stripModule as stripModule_cells
 # DIVERGES: on a location, as `stripModuleName_cells`; returns `(ok, plain, module)`, the module as its
@@ -374,14 +713,45 @@ function stripModule_cells(
                 cm = isCurrentModule(gd.modules, _atom_value(ld, nm))
                 cm === nothing && return (false, rc, 0)         # return NULL
                 m = cm.index
+            elseif (flags & SM_VOLATILE) != 0       # (SYNC: 11.1.0 77c3148da, as the pin below)
+                m = resolveVolatileModule(gd, ld, _atom_value(ld, nm)).index
             else
                 m = lookupModule(gd, _atom_value(ld, nm)).index # *module = lookupModule(mname)
             end
         elseif ld.environment_frame != 0            # environment_frame ? contextModule(…) : MODULE_user
             m = contextModule(gd, ld, ld.environment_frame)
+            (flags & SM_VOLATILE) == 0 && pinModulePtr(gd.modules[m])   # see module GC
         end
     end
     return (ok, rc, m)
+end
+
+# PORT: pl-modul.c stripModuleRef as stripModuleRef_cells
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: as `stripModule_cells`; `*ref` is the fourth value.
+"""
+    stripModuleRef_cells(gd, ld, l, flags) -> (ok, plain, module, ref)
+
+As `stripModule_cells`, but do not pin the module (pl-modul.c). If the module is not pinned, `ref` is the module and the caller must call
+`releaseModuleRef(ref)` when done. Otherwise `ref` is `nothing`. The context module needs no reference as it is protected by the frame.
+"""
+function stripModuleRef_cells(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, l::Int, flags::Int=0
+)::Tuple{Bool, Tuple{UInt8, word, Int}, Int, Union{Nothing, module_t{T}}} where {T}
+    ok, rc, nm = stripModuleName_cells(ld, l)
+    ok || return (false, rc, 0, nothing)
+    if nm != 0                                      # if ( mname )
+        if (flags & SM_NOCREATE) != 0
+            cm, ref = acquireModuleRef(gd, _atom_value(ld, nm))
+            cm === nothing && return (false, rc, 0, nothing)    # return NULL
+            return (true, rc, cm.index, ref)
+        end
+        m, ref = lookupModuleRef(gd, ld, _atom_value(ld, nm))
+        return (true, rc, m.index, ref)
+    elseif ld.environment_frame != 0
+        return (true, rc, contextModule(gd, ld, ld.environment_frame), nothing)
+    end
+    return (true, rc, MODULE_user(gd).index, nothing)
 end
 
 # PORT: pl-modul.c inheritUnknown
@@ -409,6 +779,29 @@ function getUnknownModule(gd::PL_global_data{T}, m::module_t{T})::UInt32 where {
 end
 
 # ── the Prolog connection (pl-modul.c) ──────────────────────────────────────────────────────────
+
+# PORT: pl-modul.c hasProceduresModule
+# SYNC: 11.1.0 77c3148da
+"Whether `m` has defined procedures. A destroyed temporary module only has undefined (abolished) procedures (pl-modul.c)."
+function hasProceduresModule(gd::PL_global_data{T}, m::module_t{T})::Bool where {T}
+    for proc in values(m.procedures)
+        !isVolatileProcedure(proc) && isDefinedProcedure(gd, proc) && return true
+    end
+    return false
+end
+
+# PORT: pl-modul.c isTemporaryClassProperty
+# SYNC: 11.1.0 77c3148da
+"Whether the term `prop` is `class(temporary)` (pl-modul.c)."
+function isTemporaryClassProperty(ld::PL_local_data{T}, prop::term_t)::Bool where {T}
+    na = PL_get_name_arity(ld, prop)
+    (na === nothing || na[2] != 1 || sym_key(na[1]) != sym_key(mk_sym(T, :class))) &&
+        return false
+    arg = PL_new_term_ref(ld)
+    _PL_get_arg(ld, 1, prop, arg)
+    a = PL_get_atom(ld, arg)
+    return a !== nothing && sym_key(a) == sym_key(mk_sym(T, :temporary))
+end
 
 # PORT: pl-modul.c set_module
 # DIVERGES: the database and the local data are arguments.
@@ -446,7 +839,10 @@ function set_module(
                 m.class = class
                 return true
             elseif sym_key(class) == sym_key(mk_sym(T, :temporary))
-                if sym_key(m.class) == sym_key(mk_sym(T, :user)) && isempty(m.procedures)
+                if (
+                    sym_key(m.class) == sym_key(mk_sym(T, :user)) ||
+                    sym_key(m.class) == sym_key(mk_sym(T, :temporary))  # destroyed, not collected
+                ) && !hasProceduresModule(gd, m)                        # (SYNC: 11.1.0 77c3148da)
                     m.class = class
                 else
                     return PL_error(
@@ -464,7 +860,7 @@ function set_module(
                 return PL_error(ld, ERR_DOMAIN, mk_sym(T, :module_class), arg)
             end
         elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))
-            limit = PL_get_size_ex(ld, arg)
+            limit = _get_size_bits(ld, arg)
             limit === nothing && return false
             if limit != 0 && limit % UInt < m.code_size % UInt    # limit && limit < m->code_size (size_t)
                 ex = PL_new_term_ref(ld)
@@ -501,14 +897,20 @@ function pl_set_module1_va(
 
     PL_LOCK(gd, L_MODULE)                               # pl-modul.c set_module/1
     try
-        m = if mname != 0                                # _lookupModule(mname) : MODULE_parse
-            _lookupModule!(
+        m = if mname == 0
+            gd.modules[MODULE_parse(ld)]
+        elseif isTemporaryClassProperty(ld, prop)       # (SYNC: 11.1.0 77c3148da)
+            _lookupTemporaryModule!(
                 gd.modules, gd.code_data, _atom_value(ld, mname),
                 gd.options.traditional,
                 gd.atoms, gd.atom_symbols
             )
         else
-            gd.modules[MODULE_parse(ld)]
+            _lookupModule!(
+                gd.modules, gd.code_data, _atom_value(ld, mname),
+                gd.options.traditional,
+                gd.atoms, gd.atom_symbols
+            )
         end
         return set_module(gd, ld, m, prop) ? FTRUE : FFALSE
     finally
@@ -520,7 +922,9 @@ end
 # (PRED_IMPL("import_module", 2, import_module, PL_FA_NONDETERMINISTIC)) — pl-modul.c:876-918; `ForeignRedoInt(i+1)` is
 # `PL_retry(i + 1)`. The supers are walked by position in the vector taken at the call, as upstream's
 # integers, which survive a change of the list.
-# DIVERGES: the list `m->supers` is `m.supers`, a vector of module indices.
+# DIVERGES: the list `m->supers` is `m.supers`, a vector of module indices that is never changed in place. Effect: one call sees the list
+# of one moment, where the C follows the links while another thread may change them (pl-modul.c:1834-1847 at af9e2e7e). Between two
+# answers both go on by position. Pinned in test/core_lang/test_s13supers_wb.jl and test/core_lang/test_s13ruled1_wb.jl.
 "`import_module(+Module, ?Import)`: the super modules of `Module`, in order; a module never seen is made (pl-modul.c)."
 function pl_import_module2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -618,9 +1022,8 @@ end
 # PORT: pl-modul.c $current_module as pl_current_module2_va
 # (PRED_IMPL("$current_module", 2, current_module, PL_FA_NONDETERMINISTIC)) — pl-modul.c:983-1075. The state is a record of
 # `ld.module_enums` (`newModuleEnum`), its index the `REDO_PTR` context (`PL_retry_address`); `FRG_CUTTED` frees it.
-# DIVERGES: hash-table order (pl-table.c); the kernel enumerates in creation order — the class of D-0145, D-0149 item 1, D-0157
-# item 2 with current_op/3 (src/pl-op.jl): a multi-answer enumeration gives upstream's answers as a SET in another order, so
-# rows compare sorted. Re-check trigger: pl-table.c ported with atom handles that match.
+# ORDER (S13ORDER2): the walk of `module_table.order`, a table of upstream's size, hash and keys; a module named by an atom outside src/ATOMS may
+# come at another place than in swipl (the atom's number differs).
 """
     pl_current_module2_va(ld, A1, 2, ctx)
 
@@ -640,9 +1043,10 @@ function pl_current_module2_va(
         # deterministic case: module --> file
         name = PL_get_atom(ld, module_)
         if name !== nothing
-            cm = isCurrentModule(gd.modules, name)
+            cm, ref = acquireModuleRef(gd, name)        # SYNC: 11.1.0 77c3148da
             if cm !== nothing
                 f = cm.file == 0 ? mk_nil(T) : gd.files_array[cm.file].name   # !m->file ? ATOM_nil : m->file->name
+                releaseModuleRef(ref)
                 return PL_unify_atom(ld, file, f) ? FTRUE : FFALSE
             end
 
@@ -680,7 +1084,7 @@ function pl_current_module2_va(
                     PL_UNLOCK(gd, L_PREDICATE)          # out:
                 end
             end
-            releaseSourceFile(sf)
+            releaseSourceFile(gd, ld, sf)
 
             return rc ? FTRUE : FFALSE                  # source-file has no modules
         end
@@ -769,18 +1173,45 @@ function pl_set_source_module1_va(
     return FTRUE
 end
 
+# ORIGINAL (S13ORDER2): `FOR_TABLE(m->public, name, value)`: the exports go, in the order they were made, into a table of upstream's start size by
+# their functors, and are read back in its order. That is upstream's order for functors with upstream's words, as long as no export was
+# taken back (upstream keeps the bucket of a deleted key until the table grows).
+"The exported procedures of module `m`, in the order of upstream's table."
+function _public_in_order(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Vector{Procedure{T}} where {T}
+    procs = Procedure{T}[]
+    ht = newHTable(PUBLICHASHSIZE)
+    for key in m.public_order
+        proc = get(m.public_, key, nothing)
+        proc === nothing && continue                    # (another thread took it off the table)
+        push!(procs, proc)
+        def = proc.definition
+        w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, def.name, ld)
+        addHTable(
+            ht, lookupFunctorDef(gd.functors, w, def.arity, ld), UInt64(length(procs))
+        )
+    end
+    out = Procedure{T}[]
+    e = newTableEnum(ht)
+    while true
+        more, _, i = advanceTableEnum(e)
+        more || break
+        push!(out, procs[Int(i)])
+    end
+    freeTableEnum(e)
+    return out
+end
+
 # PORT: pl-modul.c unify_export_list
-# DIVERGES: `public` (a Julia keyword since 1.11) is `pub`; the public table is walked in the order its procedures were added (`public_order`), where
-# upstream walks its hash table (D-0149 item 1).
+# DIVERGES: `public` (a Julia keyword since 1.11) is `pub`; the public table is walked by `_public_in_order`.
 "Unify the term reference `pub` with the list of `Name/Arity` of module `m`'s public predicates (pl-modul.c)."
 function unify_export_list(
     ld::PL_local_data{T}, pub::term_t, m::module_t{T}
 )::Bool where {T}
     head = PL_new_term_ref(ld)
     list = PL_copy_term_ref(ld, pub)
-    for key in m.public_order
-        proc = get(m.public_, key, nothing)
-        proc === nothing && continue                    # (another thread took it off the table)
+    for proc in _public_in_order(_query_gd(ld), ld, m)
         if !(
             PL_unify_list(ld, list, head, list) &&
             unify_functor(ld, head, proc.definition, GP_NAMEARITY)
@@ -847,7 +1278,7 @@ function export_pi1(
     if ReadingSource(ld)
         sf = lookupSourceFile(gd, ld.read_source.file::T, true)::SourceFile{T}
         rc = exportProcedureSource(sf, mod, proc)
-        releaseSourceFile(sf)
+        releaseSourceFile(gd, ld, sf)
         return rc
     else
         return exportProcedure(mod, proc)
@@ -903,9 +1334,7 @@ function pl_undefined_export2_va(
     end
     tail = PL_copy_term_ref(ld, A2)
     head = PL_new_term_ref(ld)
-    for key in module_.public_order
-        proc = get(module_.public_, key, nothing)
-        proc === nothing && continue                    # (another thread took it off the table)
+    for proc in _public_in_order(gd, ld, module_)
         def = proc.definition
         if !isDefinedProcedure(gd, proc) &&             # not defined
             def.module_ == module_.index &&             # not imported
@@ -949,8 +1378,8 @@ function fixExportModule(
 end
 
 # PORT: pl-modul.c fixExport
-# DIVERGES: the database `gd` is an argument; a destroyed module (`M_DESTROYED`: its name left the table) is not
-# in upstream's table, so it is skipped.
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the database `gd` is an argument; a collected module is not in upstream's table: here its record says MG_DESTROY.
 "Patch the definition `old` to `new` in every module (pl-modul.c)."
 function fixExport(
     gd::PL_global_data{T}, old::Definition{T}, new::Definition{T}
@@ -958,8 +1387,13 @@ function fixExport(
     PL_LOCK(gd, L_MODULE)                               # Otherwise tmp modules may disappear
     try
         for m in gd.modules
-            (m.flags & M_DESTROYED) != 0 && continue
-            fixExportModule(gd, m, old, new)
+            if isPermanentModule(m)
+                fixExportModule(gd, m, old, new)
+            else                                        # see module GC
+                @atomic m.gc_references += UInt32(1)
+                (@atomic m.gc_flags) & MG_DESTROY == 0 && fixExportModule(gd, m, old, new)
+                @atomic m.gc_references -= UInt32(1)
+            end
         end
     finally
         PL_UNLOCK(gd, L_MODULE)
@@ -1004,7 +1438,7 @@ function import_(
     end
 
     @label retry
-    old = isCurrentProcedure(
+    old = pinCurrentProcedure(
         proc.definition.functor_name, proc.definition.arity, destination
     )
     if old !== nothing
@@ -1024,7 +1458,7 @@ function import_(
                 else
                     lingerDefinition(gd, odef)
                 end
-                old.flags |= pflags | PROC_IMPORTED             # set(old, pflags|PROC_IMPORTED)
+                @atomic old.flags |= pflags | PROC_IMPORTED     # set(old, pflags|PROC_IMPORTED)
                 linked = true
             end
             odefm = old.definition.module_                      # (read under the lock, as upstream's two tests below)
@@ -1083,7 +1517,7 @@ function import_(
         ) || return false
     end
 
-    nproc = Procedure{T}(proc.definition, pflags, UInt32(0))    # nproc->flags = pflags; source_no = 0
+    nproc = Procedure{T}(proc.definition, pflags | PROC_PINNED, UInt32(0))  # nproc->flags = pflags|PROC_PINNED; source_no = 0
     shareDefinition(proc.definition)
     old = addHTable(
         destination.procedures,
@@ -1106,7 +1540,7 @@ function pl_import1_va(
     return import_(_query_gd(ld), ld, PL__t0, 0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-modul.c import as pl_import2_va
+# PORT: pl-modul.c $import as pl_import2_va
 # (PRED_IMPL("\$import", 2, import, PL_FA_TRANSPARENT))
 "`'\$import'(+PI, +Strength)`: import with strength `weak` or `strong` (pl-modul.c)."
 function pl_import2_va(
@@ -1211,35 +1645,98 @@ function pl_def_modules2_va(
     return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
 end
 
-# PORT: pl-modul.c acquireModule
-# (pl-modul.c:201-212 at the pin) DIVERGES: the database `gd` is an argument.
-"The module named `name`, or `nothing`; a temporary module gets a reference (pl-modul.c)."
-function acquireModule(
-    gd::PL_global_data{T}, name::T
-)::Union{Nothing, module_t{T}} where {T}
-    PL_LOCK(gd, L_MODULE)
-    try
-        m = isCurrentModule(gd.modules, name)
-        if m !== nothing && sym_key(m.class) == sym_key(mk_sym(T, :temporary))
-            m.references += 1
+# PORT: pl-modul.c acquireModuleRef
+# SYNC: 11.1.0 77c3148da
+"""
+    acquireModuleRef(gd, name) -> (module or nothing, ref)
+
+Find module `name`, adding a counted reference if it is not pinned (pl-modul.c). The caller must call `releaseModuleRef(ref)`. Does not
+create the module.
+"""
+acquireModuleRef(gd::PL_global_data{T}, name::T) where {T} =
+    protectModule(gd.modules, nothing, name, MP_REF)
+
+# PORT: pl-modul.c volatileModule
+# SYNC: 11.1.0 77c3148da
+"Find or create module `name` without pinning it, protected as described with `protectModule`: `(module, ref)` (pl-modul.c)."
+function volatileModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, how::Int
+)::Tuple{module_t{T}, Union{Nothing, module_t{T}}} where {T}
+    while true
+        m, ref = protectModule(gd.modules, ld, name, how)
+        m === nothing || return (m, ref)
+
+        PL_LOCK(gd, L_MODULE)
+        try
+            if findModule(gd.modules, name) === nothing
+                return createModule!(
+                    gd.modules, ld, gd.code_data, name,
+                    moduleGCEnabled(gd.modules.gc_sync) ? UInt32(0) : MG_PINNED, how,
+                    gd.options.traditional, gd.atoms, gd.atom_symbols
+                )
+            end
+        finally
+            PL_UNLOCK(gd, L_MODULE)
         end
-        return m
-    finally
-        PL_UNLOCK(gd, L_MODULE)
     end
 end
 
+# PORT: pl-modul.c resolveVolatileModule
+# SYNC: 11.1.0 77c3148da
+# Representation: the first look of `volatileModule` is made here: its pair (module, ref) is an allocation, the C's `*ref` is none
+# (test/core_lang/test_zero_exports.jl counts them).
+"""
+Find or create module `name` for the meta-call (pl-modul.c). An unpinned module is protected by the engine's hazard until the engine
+resolves the next module. The caller must push a frame that refers to the module before that.
+"""
+function resolveVolatileModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, name::T
+)::module_t{T} where {T}
+    m, _ = @inline protectModule(gd.modules, ld, name, MP_HAZARD)
+    return m === nothing ? volatileModule(gd, ld, name, MP_HAZARD)[1] : m
+end
+
+# PORT: pl-modul.c lookupModuleRef
+# SYNC: 11.1.0 77c3148da
+"As `lookupModule`, but an unpinned module gets a counted reference: `(module, ref)`, the caller calls `releaseModuleRef(ref)` (pl-modul.c)."
+lookupModuleRef(gd::PL_global_data{T}, ld::PL_local_data{T}, name::T) where {T} =
+    volatileModule(gd, ld, name, MP_REF)
+
+# PORT: pl-modul.c acquireModule
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the database `gd` is an argument.
+"""
+The module named `name`, or `nothing`, protected for a while against module GC, including temporary modules that are destroyed using
+`'\$destroy_module'/1` (pl-modul.c). Must be balanced by `releaseModule`. Unlike `lookupModule`, this does not create the module.
+"""
+acquireModule(gd::PL_global_data{T}, name::T) where {T} = acquireModuleRef(gd, name)[1]
+
 # PORT: pl-modul.c acquireModulePtr
-# (pl-modul.c:214-221 at the pin) DIVERGES: the database `gd` is an argument.
-"Count a reference to `m` when it is a temporary module (pl-modul.c)."
+# SYNC: 11.1.0 77c3148da: also used for the modules in the code of clauses, e.g., from I_CONTEXT and I_CALLM.
+# DIVERGES: the database `gd` is an argument its callers pass; it is not used.
+"Protect `m`, which the caller already protects; balanced by `releaseModule` (pl-modul.c)."
 function acquireModulePtr(gd::PL_global_data{T}, m::module_t{T})::Nothing where {T}
-    if sym_key(m.class) == sym_key(mk_sym(T, :temporary))
-        PL_LOCK(gd, L_MODULE)
-        m.references += 1
-        PL_UNLOCK(gd, L_MODULE)
-    end
+    isPermanentModule(m) || (@atomic m.gc_references += UInt32(1))
     return nothing
 end
+
+# PORT: pl-modul.c releaseModule
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the database and the local data are arguments its callers pass; they are not used.
+"Release the reference of `acquireModule` or `acquireModulePtr` (pl-modul.c)."
+function releaseModule(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, m::module_t{T}
+)::Nothing where {T}
+    isPermanentModule(m) || (@atomic m.gc_references -= UInt32(1))
+    return nothing
+end
+
+# PORT: pl-modul.c releaseModuleCodeRef
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: no test for `CLN_DATA`: a module that was freed before a clause which refers to it is still a readable record.
+"Release the reference of a clause to `m` (pl-modul.c)."
+releaseModuleCodeRef(gd::PL_global_data{T}, m::module_t{T}) where {T} =
+    releaseModule(gd, nothing, m)
 
 # PORT: pl-modul.c freeLingeringDefinitions
 # DIVERGES: MEMORY: `freeHeap(c, sizeof(*c))` of each cell is the garbage collector's (the caller drops the list). The database is an
@@ -1250,6 +1747,10 @@ function freeLingeringDefinitions(
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
     while c !== nothing                                 # for(; c; c=n)
+        if (c.value.flags & P_LOCALISED) == 0           # see lingerDefinition() (SYNC: 11.1.0 77c3148da)
+            dm = _definition_module(gd, c.value)
+            dm === nothing || (@atomic dm.definitions += 1)
+        end
         unallocDefinition!(gd, c.value, ld)               # Definition def = c->value; n = c->next
         c = c.next
     end
@@ -1270,12 +1771,14 @@ function unallocModule(
     ld.modules_typein == m.index && (ld.modules_typein = user.index)
 
     _clear_public!(m)                                   # if ( m->public ) destroyHTableWP(m->public)
+    purgeProcedureCandidates(gd, m)                     # (SYNC: 11.1.0 ff01f74d8)
     procedures = collect(m.procedures)                  # if ( m->procedures ) destroyHTableWP(m->procedures)
     empty!(m.procedures)
     for (name, proc) in procedures
         unallocProcedureSymbol(gd, name, proc, ld)
     end
     empty!(m.operators)                                 # if ( m->operators ) destroyHTableWP(m->operators)
+    m.operator_names = nothing
     @atomic :release m.supers = Int[]                   # if ( m->supers ) unallocList(m->supers): a reader keeps the vector it took
     if m.wait !== nothing                               # if ( m->wait ) free_wait_area(m->wait)
         free_wait_area(m.wait::thread_wait_area)
@@ -1330,10 +1833,12 @@ function cleanupModules!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing w
         empty!(t.names)                                 # GD->tables.modules = NULL: no name finds a module
         # t->free_symbol = empty_module; destroyHTableWP(t)
         for m in collect(t.modules)
-            empty_module(gd, ld, m)
+            # (a collected module is not in upstream's table)
+            (@atomic m.gc_flags) & MG_DESTROY == 0 && empty_module(gd, ld, m)
         end
         empty!(t.modules)
     end
+    cleanupModuleGC(gd)                                 # SYNC: 11.1.0 77c3148da
     return nothing
 end
 
@@ -1363,8 +1868,10 @@ end
 # DIVERGES: the bit vector is a `BitVector` indexed from 0 (element `i + 1`).
 "Mark the source files `proc` was defined in: its one file, or all when it has several (pl-modul.c)."
 function markSourceFilesProcedure(proc::Procedure{T}, v::BitVector)::Nothing where {T}
-    if (proc.flags & PROC_MULTISOURCE) == 0
-        v[Int(proc.source_no) + 1] = true
+    no = Int(proc.source_no)
+
+    if (@atomic proc.flags) & PROC_MULTISOURCE == 0 && no < length(v)   # SYNC: 11.1.0 77c3148da
+        v[no + 1] = true
     else
         fill!(v, true)
     end
@@ -1372,110 +1879,422 @@ function markSourceFilesProcedure(proc::Procedure{T}, v::BitVector)::Nothing whe
 end
 
 # PORT: pl-modul.c unlinkSourceFilesModule
-"Remove the source-file administration's links to `m`, and release the file `m` was declared in (pl-modul.c)."
-function unlinkSourceFilesModule(gd::PL_global_data{T}, m::module_t{T})::Nothing where {T}
+# SYNC: 11.1.0 77c3148da 4f52c2a1c
+# DIVERGES: the database and the local data are arguments.
+"""
+Remove the source-file administration's links to `m`, and release the file `m` was declared in (pl-modul.c). As the files' lists of modules
+hold `m`, module GC does not collect modules that are listed by a source file (`source_refs`). A source file may be registered after `high`
+was computed; in that case all files are marked.
+"""
+function unlinkSourceFilesModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
     high = highSourceFileIndex(gd)
     vec = falses(high + 1)
-    for proc in values(m.procedures)
-        markSourceFilesProcedure(proc, vec)
+    for (name, proc) in m.procedures
+        if acquireTableProcedure(m, name, proc)
+            markSourceFilesProcedure(proc, vec)
+            releaseProcedureRef(proc)
+        end
     end
     for i in 1:high
         if vec[i + 1]
-            sf = indexToSourceFile(gd, i)
-            sf === nothing || unlinkSourceFileModule(sf, m)
+            sf = acquireIndexSourceFile(gd, i)
+            if sf !== nothing
+                unlinkSourceFileModule(gd, ld, sf, m)
+                releaseSourceFile(gd, ld, sf)
+            end
         end
     end
+    # files without procedures for m
+    for i in 1:high
+        (@atomic m.source_refs) > 0 || break
+        sf = acquireIndexSourceFile(gd, i)
+        if sf !== nothing
+            isempty(sf.modules) || unlinkSourceFileModule(gd, ld, sf, m)
+            releaseSourceFile(gd, ld, sf)
+        end
+    end
+
     if m.file != 0
         sf = gd.files_array[m.file]
         m.file = 0
-        releaseSourceFile(sf)
+        releaseSourceFile(gd, ld, sf)
     end
     return nothing
 end
 
-# PORT: pl-modul.c releaseModule_unlocked
-# (pl-modul.c:223-237 at the pin) DIVERGES: the database and the local data are arguments. `GD->statistics.modules` is `_statistics_modules`,
-# read from the table. The wait area is freed by `unallocModule`, once.
-"Drop a reference to the temporary module `m`; the last one of a destroyed module frees it (pl-modul.c)."
-function releaseModule_unlocked(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+# PORT: pl-modul.c abolishProceduresModule
+# SYNC: 11.1.0 534ec274c 4f52c2a1c
+"Abolish the procedures of `m`, dropping their pins if `unpin` (pl-modul.c)."
+function abolishProceduresModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, unpin::Bool
 )::Nothing where {T}
-    m.references -= 1
-    if m.references == 0 && (m.flags & M_DESTROYED) != 0
-        unlinkSourceFilesModule(gd, m)
-        PL_unregister_atom(ld, m.atom)              # taken by _lookupModule!
-        unallocModule(gd, ld, m)
+    for (name, proc) in m.procedures
+        (isVolatileProcedure(proc) || !acquireTableProcedure(m, name, proc)) && continue
+        def = proc.definition
+        if !(def.module_ == m.index && (def.flags & P_THREAD_LOCAL) != 0)
+            unpin && unpinProcedure(gd, proc, m)
+            abolishProcedure!(gd, ld, proc, m)
+        end
+        releaseProcedureRef(proc)
     end
     return nothing
 end
 
-# PORT: pl-modul.c releaseModule
-"Drop a reference to `m` when it is a temporary module (pl-modul.c)."
-function releaseModule(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+# PORT: pl-modul.c MODULE_RESET_FLAGS
+# SYNC: 11.1.0 534ec274c
+"The module flags `abolishModule` keeps (pl-modul.c)."
+const MODULE_RESET_FLAGS = M_WAITED_FOR
+
+# PORT: pl-modul.c abolishModule
+# SYNC: 11.1.0 534ec274c
+# DIVERGES: the database and the local data are arguments; no debug message; no `hook` (see `unallocModule`).
+"""
+    abolishModule(gd, ld, m, unpin) -> Bool
+
+abolish_module/1 (pl-modul.c): reset the module to the state of a new module.
+
+  - All predicates are abolished. Their clauses are reclaimed by clause GC, and unpinned procedures by procedure GC. Predicates imported
+    into other modules become undefined.
+  - Exports and local operators are removed.
+  - The import modules are reset to `user`.
+  - Links from source files are removed.
+  - Class and flags are reset.
+
+The module keeps its identity. This is safe while code of the module is running and if clauses of other modules refer to its predicates.
+If `unpin` is true, we are called by `'\$destroy_module'/1` for a temporary module and also drop the pins of its procedures (see
+`unpinProcedure`).
+"""
+function abolishModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, unpin::Bool
+)::Bool where {T}
+    unlinkSourceFilesModule(gd, ld, m)                  # before procedure GC may
+    abolishProceduresModule(gd, ld, m, unpin)           # collect the procedures
+    _clear_public!(m)                                   # clearHTableWP(m->public)
+    clearOperatorsModule(gd, m)
+
+    PL_LOCK(gd, L_MODULE)
+    try
+        m.line_no = 0
+        if sym_key(m.class) != sym_key(mk_sym(T, :temporary))
+            m.class = mk_sym(T, :user)
+        end
+        flags = (m.flags & MODULE_RESET_FLAGS) | M_CHARESCAPE
+        if !gd.options.traditional
+            flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX
+        end
+        m.flags = flags
+        m.var_prefix = 0
+        rc = setSuperModule(gd.modules, ld, m, MODULE_user(gd))
+        m.last_modified = global_generation(gd)
+        return rc
+    finally
+        PL_UNLOCK(gd, L_MODULE)
+    end
+end
+
+# PORT: pl-modul.c isEmptyModule
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: no `hook` (see `unallocModule`).
+"""
+Whether the unpinned module `m` is in the state of a new module, so we can collect it (pl-modul.c). Most of these properties can only be
+changed through paths that pin the module. Lingering definitions (see `lingerDefinition`) are not counted in `definitions` and are freed
+with the module.
+"""
+function isEmptyModule(gd::PL_global_data{T}, m::module_t{T})::Bool where {T}
+    supers = @atomic :acquire m.supers
+    return (@atomic m.definitions) == 0 &&
+           isempty(m.procedures) &&
+           isempty(m.public_) &&
+           !hasOperatorsModule(m) &&
+           m.file == 0 &&
+           (@atomic m.source_refs) == 0 &&
+           m.wait === nothing &&
+           (
+               sym_key(m.class) == sym_key(mk_sym(T, :user)) ||
+               sym_key(m.class) == sym_key(mk_sym(T, :temporary))
+           ) &&
+           (m.flags & M_SYSTEM) == 0 &&
+           length(supers) == 1 &&
+           supers[1] == MODULE_user(gd).index
+end
+
+# ORIGINAL: upstream's `marking` is one table from a pointer, a module or a definition, to the candidate; here one table for each.
+"The marked candidates of module GC by module index, and by lingering definition."
+struct module_marking{T}
+    modules::Dict{Int, module_candidate{T}}
+    definitions::IdDict{Definition{T}, module_candidate{T}}
+end
+
+# PORT: pl-modul.c keepVolatileModule
+# SYNC: 11.1.0 77c3148da
+"Clear MG_DESTROY of the candidate `c` (pl-modul.c)."
+function keepVolatileModule(c::Union{Nothing, module_candidate})::Nothing
+    c === nothing || (@atomic c.module_.gc_flags &= ~MG_DESTROY)
+    return nothing
+end
+
+# PORT: pl-modul.c markVolatileModules
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: walks the live frame records where upstream scans every word of the local stack for a frame, as `markPredicatesInEnvironments!`;
+# `fr.context` is read only where FR_CONTEXT says it is set.
+"""
+Clear MG_DESTROY for the modules that `ld` may use (pl-modul.c): its hazard, its source and typein modules, the context modules of its
+frames and the modules of lingering definitions referenced by its frames and predicate references. The hazard must be scanned before the
+stack.
+"""
+function markVolatileModules(
+    ld::PL_local_data{T}, marking::module_marking{T}
 )::Nothing where {T}
-    if sym_key(m.class) == sym_key(mk_sym(T, :temporary))
-        PL_LOCK(gd, L_MODULE)
-        try
-            releaseModule_unlocked(gd, ld, m)
-        finally
-            PL_UNLOCK(gd, L_MODULE)
+    (@atomic ld.magic) == 0 && return nothing           # thread is exiting
+
+    hazard = @atomic ld.hazard
+    hazard === nothing ||
+        keepVolatileModule(get(marking.modules, hazard.index, nothing))
+    keepVolatileModule(get(marking.modules, ld.modules_source, nothing))
+    keepVolatileModule(get(marking.modules, ld.modules_typein, nothing))
+
+    for i in 1:ld.nframes
+        fr = ld.frames[i]
+        if isFrame(fr)
+            (fr.flags & FR_CONTEXT) != 0 &&
+                keepVolatileModule(get(marking.modules, fr.context, nothing))
+            def = fr.predicate
+            is_pointer_like(def) &&
+                keepVolatileModule(get(marking.definitions, def::Definition{T}, nothing))
         end
     end
+
+    for_predicate_references(ld) do def
+        keepVolatileModule(get(marking.definitions, def, nothing))
+    end
     return nothing
 end
 
-# ORIGINAL: `GD->statistics.modules`, which upstream counts up in `_lookupModule` and down in `releaseModule_unlocked`; a destroyed module
-# counts until its last reference goes, and its record stays in the table here.
-"The number of modules of the database that are not freed."
-function _statistics_modules(gd::PL_global_data)::Int
-    return count(m -> (m.flags & M_DESTROYED) == 0 || m.references > 0, gd.modules)
+# PORT: pl-modul.c destroyVolatileModule
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the tables, the mutex and the record are Julia's collector's; `GD->modules.generation` is not raised (see `findModule`). The
+# record keeps MG_DESTROY for a thread that still holds it; its index is reused from the next collection onwards.
+"Unlink `m` and free its resources (pl-modul.c)."
+function destroyVolatileModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
+    @assert findModule(gd.modules, m.atom) === m
+    delete!(gd.modules.names, m.name)                   # deleteHTableWP(GD->tables.modules, m->name)
+    deleteHTable(
+        gd.modules.order, _uncounted_atom_word!(gd.atoms, gd.atom_symbols, m.atom, ld)
+    )
+
+    @assert isempty(m.procedures)                       # so no procedure candidates
+    empty!(m.operators)                                 # only cleared entries
+    m.operator_names = nothing
+    @atomic :release m.supers = Int[]                   # unallocList(m->supers)
+    if m.lingering !== nothing
+        freeLingeringDefinitions(gd, m.lingering, ld)
+        m.lingering = nothing
+    end
+    @atomic gd.modules.gc_sync.statistics_modules -= 1
+    PL_unregister_atom(ld, m.atom)                      # taken by createModule!
+
+    push!(gd.modules.gc.modules_pending, m.index)
+    return nothing
 end
+
+# PORT: pl-modul.c keepReferencedModule
+# SYNC: 11.1.0 77c3148da
+"""
+After setting MG_DESTROY, check that no counted reference exists (pl-modul.c). This pairs with `protectModule`, which increments the
+references before checking MG_DESTROY. If we keep it, clear MG_DESTROY.
+"""
+function keepReferencedModule(m::module_t)::Bool
+    if (@atomic m.gc_references) > 0
+        @atomic m.gc_flags &= ~MG_DESTROY
+        return true
+    end
+
+    return false
+end
+
+# PORT: pl-modul.c collectVolatileModules
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the database and the local data are arguments. The engines the host made share a thread record, so they are asked too
+# (`_host_engines`, as in `collectFunctors`). No debug message.
+"""
+    collectVolatileModules(gd, ld) -> Int
+
+Collect the modules that are empty and unreferenced (pl-modul.c). Called from `pl_garbage_collect_clauses!` after procedure GC while
+holding `clauses_cgc_active`. Returns the number of collected modules.
+
+Candidates that are pinned or have definitions are dropped. If the last definition is freed, the module becomes a candidate again (see
+`unallocDefinition!`). (*) If another thread freed it after we checked, that thread saw MG_CANDIDATE, so we re-add the module. Candidates
+that are not empty for other reasons can only become empty using abolish_module/1, which makes them a candidate again. Candidates that are
+referenced are kept.
+
+(**) A thread may have added a procedure or definition to the module after we tested `isEmptyModule` and before we set MG_DESTROY, while
+holding a hazard or reference that it released before we checked them. For example, a meta-call creates an undefined procedure and assertz/1
+adds a clause. Its update precedes its release, so we see it by testing again after marking. Updates by threads that still hold a hazard or
+reference clear MG_DESTROY.
+"""
+function collectVolatileModules(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
+    sync = gd.modules.gc_sync
+    gc = gd.modules.gc
+    collected = 0
+    keep = nothing
+    keep_tail = nothing
+    marked = module_candidate{T}[]
+
+    @atomic sync.modules_destroyed = 0
+    ((@atomic gc.modules_candidates) === nothing || !moduleGCEnabled(sync)) && return 0
+
+    lock(sync.modules_mutex)
+    try
+        @atomic sync.modules_created = 0
+        if !isempty(gc.modules_pending)                 # make pending available
+            lock(gc.modules_free_mutex)
+            try
+                append!(gc.modules_free, gc.modules_pending)
+            finally
+                unlock(gc.modules_free_mutex)
+            end
+            empty!(gc.modules_pending)
+        end
+
+        marking = module_marking{T}(
+            Dict{Int, module_candidate{T}}(), IdDict{Definition{T}, module_candidate{T}}()
+        )
+        c = takeModuleCandidates(gc)
+        while c !== nothing
+            m = c.module_
+            next = c.next
+            flags = @atomic m.gc_flags
+
+            if flags & MG_PINNED == 0 &&
+                (@atomic m.gc_references) == 0 &&
+                isEmptyModule(gd, m) &&
+                (@atomicreplace m.gc_flags flags => flags | MG_DESTROY).success &&
+                !keepReferencedModule(m)
+                marking.modules[m.index] = c
+                l = m.lingering
+                while l !== nothing
+                    marking.definitions[l.value] = c
+                    l = l.next
+                end
+                push!(marked, c)
+            else
+                flags = @atomic m.gc_flags
+                if (
+                    flags & MG_PINNED != 0 || (@atomic m.definitions) > 0 ||
+                    !isEmptyModule(gd, m)
+                ) && (@atomicreplace m.gc_flags flags => flags & ~MG_CANDIDATE).success
+                    # pinned or not empty
+                    isEmptyModule(gd, m) && moduleGCCandidate(gd, m)    # last definition was freed (*)
+                else
+                    keep_tail === nothing && (keep_tail = c)
+                    c.next = keep
+                    keep = c
+                end
+            end
+            c = next
+        end
+
+        if !isempty(marked)
+            Threads.atomic_fence()                      # MEMORY_BARRIER()
+            markVolatileModules(ld, marking)
+            forThreadLocalDataUnsuspended(ld, markVolatileModules, marking)
+            for e in _host_engines(gd)                  # see DIVERGES
+                markVolatileModules(e, marking)
+            end
+
+            for c in Iterators.reverse(marked)          # upstream's list has the last one first
+                m = c.module_
+                if (@atomic m.gc_flags) & MG_DESTROY != 0 && isEmptyModule(gd, m)   # see (**)
+                    destroyVolatileModule(gd, ld, m)
+                    collected += 1
+                else
+                    @atomic m.gc_flags &= ~MG_DESTROY
+                    keep_tail === nothing && (keep_tail = c)
+                    c.next = keep
+                    keep = c
+                end
+            end
+        end
+
+        keep === nothing || pushModuleCandidates(gc, keep, keep_tail::module_candidate{T})
+
+        sync.modules_collected += collected
+    finally
+        unlock(sync.modules_mutex)
+    end
+
+    return collected
+end
+
+# PORT: pl-modul.c cleanupModuleGC
+# SYNC: 11.1.0 77c3148da
+"Called by `cleanupModules!` at halt: drop the candidates and the free lists (pl-modul.c)."
+function cleanupModuleGC(gd::PL_global_data)::Nothing
+    gc = gd.modules.gc
+    takeModuleCandidates(gc)
+    empty!(gc.modules_pending)
+    empty!(gc.modules_free)
+    return nothing
+end
+
+# ORIGINAL: `GD->statistics.modules` (SYNC: 11.1.0 77c3148da: counted as upstream, in `createModule!` and `destroyVolatileModule`).
+"The number of modules of the database that are not freed."
+_statistics_modules(gd::PL_global_data)::Int = @atomic gd.modules.gc_sync.statistics_modules
 
 # PORT: pl-modul.c newModuleEnum
 # DIVERGES: the state is a record of `ld.module_enums` and the result its index (`alloc_foreign_state!`), where upstream `malloc`s
-# it and returns NULL when it cannot (`PL_no_memory()` in the caller: not reachable here); `tenum` starts at the first place.
+# it and returns NULL when it cannot (`PL_no_memory()` in the caller: not reachable here); the first `advanceModuleEnum` makes `tenum`.
 "A state for an enumeration of the module table, `flags` `MENUM_TEMP` or 0: its index in the pool (pl-modul.c)."
 function newModuleEnum(ld::PL_local_data, flags::Int)::Int
     pool = ld.module_enums
     k = alloc_foreign_state!(pool)                      # malloc(sizeof(*en)); newTableEnumWP(GD->tables.modules)
     en = pool.states[k]
-    en.next = 1
-    en.current = 0                                      # en->current = NULL
+    en.tenum = nothing
+    en.gc_ref = 0                                       # en->gc_ref = NULL
     en.flags = flags
     return k
 end
 
 # PORT: pl-modul.c advanceModuleEnum
-# DIVERGES: the table is the database's `module_table`, walked in creation order (D-0149 item 1); a record whose name is
-# not mapped back to its index is a DESTROYED module (`destroyModule` took the name out) and is not in the table, as upstream's
+# DIVERGES: the table walked is `module_table.order`, whose values are module indices; a record whose name is
+# not mapped back to its index is a collected module (`destroyVolatileModule` took the name out) and is not in the table, as upstream's
 # deleted entry is not enumerated.
-"The next module of the table, or `nothing`; a temporary one only with `MENUM_TEMP`, then it is referenced (pl-modul.c)."
+# SYNC: 11.1.0 77c3148da
+"The next module of the table, or `nothing`; a temporary one only with `MENUM_TEMP`; one that is not permanent is referenced (pl-modul.c)."
 function advanceModuleEnum(
     gd::PL_global_data{T}, ld::PL_local_data{T}, en::module_enum
 )::Union{Nothing, module_t{T}} where {T}
     table = gd.modules
     temporary = sym_key(mk_sym(T, :temporary))
+    en.tenum === nothing && (en.tenum = newTableEnum(table.order))
+    tenum = en.tenum::TableEnum{Nothing, Nothing}
     PL_LOCK(gd, L_MODULE)
     try
         while true
             i = 0                                       # advanceTableEnum(en->tenum, NULL, &v)
-            while i == 0 && en.next <= length(table.modules)
-                c = table.modules[en.next]
-                en.next += 1
+            while i == 0
+                found, _, v = advanceTableEnum(tenum)
+                found || break
+                c = table.modules[Int(v)]
                 get(table.names, c.name, nothing) === c && (i = c.index)
             end
             i == 0 && return nothing                    # m = NULL
             m = table.modules[i]
 
-            if sym_key(m.class) == temporary
-                (en.flags & MENUM_TEMP) == 0 && continue
-                m.references += 1
-                if en.current != 0
-                    cur = table.modules[en.current]
-                    sym_key(cur.class) == temporary && releaseModule_unlocked(gd, ld, cur)
+            sym_key(m.class) == temporary && (en.flags & MENUM_TEMP) == 0 && continue
+            # see module GC
+            if !isPermanentModule(m)
+                @atomic m.gc_references += UInt32(1)
+                if (@atomic m.gc_flags) & MG_DESTROY != 0
+                    @atomic m.gc_references -= UInt32(1)
+                    continue
                 end
-                en.current = m.index
+                en.gc_ref != 0 && releaseModuleRef(table.modules[en.gc_ref])
+                en.gc_ref = m.index
             end
             return m
         end
@@ -1486,48 +2305,50 @@ end
 
 # PORT: pl-modul.c freeModuleEnum
 # DIVERGES: the state goes back to the pool of `ld` (`free_foreign_state!`), where upstream frees the table enumeration and `en`. As upstream,
-# the module is released without `L_MODULE` here (pl-modul.c:288-294).
-"Release the temporary module an enumeration holds and give its state at index `k` back (pl-modul.c)."
+# the module is released without `L_MODULE` here.
+"Release the module an enumeration holds and give its state at index `k` back (pl-modul.c)."
 function freeModuleEnum(
     gd::PL_global_data{T}, ld::PL_local_data{T}, k::Int
 )::Nothing where {T}
     pool = ld.module_enums
     en = pool.states[k]
-    if en.current != 0
-        cur = gd.modules.modules[en.current]
-        sym_key(cur.class) == sym_key(mk_sym(T, :temporary)) &&
-            releaseModule_unlocked(gd, ld, cur)
-        en.current = 0
+    if en.gc_ref != 0
+        releaseModuleRef(gd.modules.modules[en.gc_ref])
+        en.gc_ref = 0
     end
-    free_foreign_state!(pool, k)                        # freeTableEnum(en->tenum); free(en)
+    freeTableEnum(en.tenum)                             # freeTableEnum(en->tenum)
+    en.tenum = nothing
+    free_foreign_state!(pool, k)                        # free(en)
     return nothing
 end
 
-# PORT: pl-modul.c destroyModule
-# (pl-modul.c:428-450 at the pin) DIVERGES: `GD->modules.generation`, which flushes the lookup caches of the threads, is not raised: see `isCurrentModule`.
-"Take the name of `m` out of the module table and mark it destroyed; free it at its last reference (pl-modul.c)."
-function destroyModule(
+# PORT: pl-modul.c destroyTemporaryModule
+# SYNC: 11.1.0 77c3148da
+"""
+    destroyTemporaryModule(gd, ld, m) -> Bool
+
+`'\$destroy_module'/1`, which is used by in_temporary_module/3 (pl-modul.c). It abolishes the module (see `abolishModule`) and leaves it to
+procedure and module GC to reclaim the procedures and the module when they are no longer referenced.
+
+A temporary module and its procedures are pinned as usual while the module is used, e.g., while loading code into it. If the module was a
+new or unpinned module when it became temporary (MG_TEMPORARY, see set_module/1), references to it are counted as if it is not pinned and
+destroying it drops the pins of the module and its procedures. This assumes that, after it is destroyed, the module is no longer used
+through a pointer obtained by a path that pins it. Pins after destroying the module are permanent. Clauses that refer to the module hold a
+counted reference (see acquireClauseModule()).
+"""
+function destroyTemporaryModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Bool where {T}
-    if sym_key(m.class) == sym_key(mk_sym(T, :temporary)) && m.references <= 0
-        _fli_stream_text(                               # Sdprintf("Module %s: class %s; refs %d\n", ...)
-            Serror(ld),
-            "Module $(sym_text(m.atom)): class $(sym_text(m.class)); refs $(m.references)\n"
-        )
+    soft = (@atomic m.gc_flags) & MG_TEMPORARY != 0
+    rc = abolishModule(gd, ld, m, soft)
+
+    if soft
+        @atomic m.gc_flags &= ~(MG_PINNED | MG_TEMPORARY)
+        moduleGCCandidate(gd, m)
+        destroyedTemporaryModule(gd, ld)
     end
 
-    PL_LOCK(gd, L_MODULE)
-    try
-        if get(gd.modules.names, m.name, nothing) === m     # deleteHTableWP(GD->tables.modules, m->name) == m
-            delete!(gd.modules.names, m.name)
-            m.flags |= M_DESTROYED
-        end
-    finally
-        PL_UNLOCK(gd, L_MODULE)
-    end
-
-    releaseModule(gd, ld, m)
-    return true
+    return rc
 end
 
 # PORT: pl-modul.c destroy_module as pl_destroy_module1_va
@@ -1543,7 +2364,10 @@ function pl_destroy_module1_va(
     m = acquireModule(gd, name)
     if m !== nothing
         if sym_key(m.class) == sym_key(mk_sym(T, :temporary))
-            return destroyModule(gd, ld, m) ? FTRUE : FFALSE
+            rc = destroyTemporaryModule(gd, ld, m)
+
+            releaseModule(gd, ld, m)
+            return rc ? FTRUE : FFALSE
         else
             releaseModule(gd, ld, m)
             return if PL_error(
@@ -1558,6 +2382,38 @@ function pl_destroy_module1_va(
     end
 
     return FTRUE                                        # non-existing
+end
+
+# PORT: pl-modul.c abolish_module as pl_abolish_module1_va
+# SYNC: 11.1.0 534ec274c
+# (PRED_IMPL("\$abolish_module", 1, abolish_module, 0))
+"`'\$abolish_module'(+Module)`: abolish a module (see `abolishModule`); does nothing if the module does not exist (pl-modul.c)."
+function pl_abolish_module1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    name = PL_get_atom_ex(ld, PL__t0)
+    name === nothing && return FFALSE
+
+    m, ref = acquireModuleRef(gd, name)
+    m === nothing && return FTRUE
+    if sym_key(name) == sym_key(mk_sym(T, :user)) ||
+        sym_key(name) == sym_key(mk_sym(T, :system)) ||
+        (m.flags & M_SYSTEM) != 0 ||
+        sym_key(m.class) == sym_key(mk_sym(T, :system))
+        releaseModuleRef(ref)
+        PL_error(
+            ld, "abolish_module", 1, "system module", ERR_PERMISSION, mk_sym(T, :abolish),
+            mk_sym(T, :module), PL__t0
+        )
+        return FFALSE
+    end
+
+    rc = abolishModule(gd, ld, m, false)
+    moduleGCCandidate(gd, m)
+    releaseModuleRef(ref)
+
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-util.c text_summary as _text_summary
@@ -1594,6 +2450,11 @@ function _text_summary(
     q === nothing || print(io, q)                       # if ( q ) addBuffer(b, q, char)
     return String(take!(io))
 end
+
+# ORIGINAL: the text of an atom where upstream prints `stringAtom(a)` or `PL_atom_chars(a)` in a message with `%s`. A blob without a text
+# is `<blob>`, as `atom_summary` has it: upstream prints the bytes of the blob's data up to the first 0, which no answer can depend on.
+"The text of the atom `a` for a message: `<blob>` for a blob without a text."
+_message_text(a::T) where {T} = (is_blob(a) ? "<blob>" : sym_text(a))::String
 
 # PORT: pl-util.c atom_summary
 # (pl-util.c:105 at the pin 18168e62)
@@ -1656,7 +2517,12 @@ function declareModule(
             if sf.reload !== nothing
                 registerReloadModule(sf, module_)
             else
-                for proc in values(module_.procedures)
+                for (pname, proc) in module_.procedures
+                    # SYNC: 11.1.0 ff01f74d8
+                    (
+                        isVolatileProcedure(proc) ||
+                        !acquireTableProcedure(module_, pname, proc)
+                    ) && continue
                     def = proc.definition
 
                     if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0
@@ -1675,6 +2541,7 @@ function declareModule(
                         end
                         abolishProcedure!(gd, ld, proc, module_)
                     end
+                    releaseProcedureRef(proc)
                 end
                 _clear_public!(module_)                         # clearHTableWP(module->public)
             end
@@ -1746,8 +2613,8 @@ function pl_declare_module6_va(
     return declareModule(gd, ld, mname, cname, sname, sf, line_no, rdef) ? FTRUE : FFALSE
 end
 
-"`sizeof(struct module)` on a 64-bit build (pl-incl.h): 128."
-const SIZEOF_MODULE = 128
+"`sizeof(struct module)` on a 64-bit build (pl-incl.h): 144 (SYNC: 11.1.0 77c3148da)."
+const SIZEOF_MODULE = 144
 # PORT: pl-incl.h PROCEDUREHASHSIZE
 "The places the procedure table of modules `user` and `system` is made with (pl-incl.h)."
 const PROCEDUREHASHSIZE = 1024
@@ -1792,14 +2659,16 @@ function sizeof_module(
         )
     end
 
-    for proc in values(m.procedures)
-        def = proc.definition
-
+    for (name, proc) in m.procedures
         size += SIZEOF_PROC - SIZEOF_DEFINITION             # sizeof(*proc)
+        # SYNC: 11.1.0 ff01f74d8
+        (isVolatileProcedure(proc) || !acquireTableProcedure(m, name, proc)) && continue
+        def = proc.definition
 
         if def.module_ == m.index && (def.flags & P_FOREIGN) == 0
             size += sizeof_predicate(getProcDefinition(gd, ld, proc))
         end
+        releaseProcedureRef(proc)
     end
 
     return size
@@ -1916,6 +2785,7 @@ const PL_predicates_from_module = (
     PL_extension("export", 1, pl_export1_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),
     PL_extension("\$undefined_export", 2, pl_undefined_export2_va, PL_FA_VARARGS),
     PL_extension("\$destroy_module", 1, pl_destroy_module1_va, PL_FA_VARARGS),
+    PL_extension("\$abolish_module", 1, pl_abolish_module1_va, PL_FA_VARARGS),
     PL_extension(
         "\$current_source_module", 1, pl_current_source_module1_va, PL_FA_VARARGS
     ),

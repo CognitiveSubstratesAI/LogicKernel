@@ -41,19 +41,19 @@ end
 
 @testset "re_utf8_seek (pcre4pl.c utf8_seek)" begin
     len = length(_PCRE_S)
-    # character offset k -> byte offset (python: seek [0, 1, 3, 6, 10, -1, -1, -1])
-    for (k, want) in ((0, 0), (1, 1), (2, 3), (3, 6), (4, 10), (5, -1), (6, -1), (7, -1))
+    # character offset k -> byte offset (10.1.21: the end, 11, is an offset too)
+    for (k, want) in ((0, 0), (1, 1), (2, 3), (3, 6), (4, 10), (5, 11), (6, -1), (7, -1))
         @test LK.re_utf8_seek(_PCRE_S, len, k) == want
     end
-    # the check is `s >= e` AFTER each skip: offset == number of characters is -1
+    # the check is `s >= e` BEFORE each skip: offset == number of characters is the end
     @test LK.re_utf8_seek(UInt8[], 0, 0) == 0
     @test LK.re_utf8_seek(UInt8[], 0, 1) == -1
-    @test [LK.re_utf8_seek(_PCRE_LONE, 3, k) for k in 0:4] == [0, 2, -1, -1, -1]
-    @test [LK.re_utf8_seek(_PCRE_ASCII_CB, 3, k) for k in 0:4] == [0, 1, 2, -1, -1]
-    @test [LK.re_utf8_seek(_PCRE_TRUNC, 2, k) for k in 0:4] == [0, -1, -1, -1, -1]
+    @test [LK.re_utf8_seek(_PCRE_LONE, 3, k) for k in 0:4] == [0, 2, 3, -1, -1]
+    @test [LK.re_utf8_seek(_PCRE_ASCII_CB, 3, k) for k in 0:4] == [0, 1, 2, 3, -1]
+    @test [LK.re_utf8_seek(_PCRE_TRUNC, 2, k) for k in 0:4] == [0, 2, -1, -1, -1]
     # `len` limits the walk, not the vector: the same bytes with len 3 end after "a" and "é"
     @test LK.re_utf8_seek(_PCRE_S, 3, 1) == 1
-    @test LK.re_utf8_seek(_PCRE_S, 3, 2) == -1
+    @test LK.re_utf8_seek(_PCRE_S, 3, 2) == 3
     @test LK.re_utf8_seek(_PCRE_S, 3, 3) == -1
 end
 

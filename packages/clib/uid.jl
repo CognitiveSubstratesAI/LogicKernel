@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/uid.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/uid.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, VU University Amsterdam
 #
@@ -63,7 +63,7 @@ function _uid_get_int_ex(
     i = PL_get_integer_ex(ld, t)
     i === nothing && return nothing
     if !(typemin(Cint) <= i <= typemax(Cint))
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int))
+        int_range_error(ld, t, mk_sym(T, :int), false)    # SYNC: 10.1.21
         return nothing
     end
     return Cint(i)
@@ -146,7 +146,34 @@ function pl_getegid1_va(
     return _uid_unify_id(ld, PL__t0, id) ? FTRUE : FFALSE
 end
 
+# PORT: uid.c MAX_INFO_BUFSIZE
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+"The buffer of a get*_r() call is not made larger from this size on (uid.c)."
+const MAX_INFO_BUFSIZE = 1024 * 1024
+
+# PORT: uid.c retry_info
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: `buf` knows its size and is made larger in place; the memory is the garbage collector's.
+"""
+    retry_info(ld, rc, buf, type, obj) -> Int
+
+Deal with the result `rc` of a `get*_r()` call: 1 to call again, 0 on an error (raised), -1 if there is a result. On
+`ERANGE` the buffer is enlarged (uid.c).
+"""
+function retry_info(
+    ld::PL_local_data{T}, rc::Int, buf::Vector{UInt8}, type::String, obj::term_t
+)::Int where {T}
+    rc == 0 && return -1
+    rc == CLIB_EINTR && return PL_handle_signals(ld) < 0 ? 0 : 1
+    if rc == CLIB_ERANGE && length(buf) < MAX_INFO_BUFSIZE
+        resize!(buf, length(buf) * 2)
+        return 1
+    end
+    return Int(uid_error(ld, rc, "info", type, obj))
+end
+
 # PORT: uid.c pl_user_info as pl_user_info2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (PL_register_foreign("user_info", 2, pl_user_info, 0))
 # DIVERGES: (2) varargs; (4) the record; the garbage collector owns `buf`.
 "`user_info(+User, -Info)`: the passwd record of a user id or name (uid.c)."
@@ -156,7 +183,7 @@ function pl_user_info2_va(
     user, info = PL__t0, PL__t0 + 1
     pwd = Ref{clib_passwd}()
     pwdp = Ref{Ptr{clib_passwd}}(C_NULL)
-    buf = Vector{UInt8}(undef, 1000)
+    buf = Vector{UInt8}(undef, 1024)
     uid = PL_get_integer(ld, user)
     by_id = uid !== nothing && typemin(Cint) <= uid <= typemax(Cint)
     name = by_id ? nothing : PL_get_chars(ld, user, UInt32(CVT_ATOMIC | REP_MB))
@@ -165,9 +192,9 @@ function pl_user_info2_va(
     end
 
     GC.@preserve buf pwd begin
-        while true                                          # again1:/again2:
-            Libc.errno(0)
-            rc = if by_id
+        rc = 1
+        while rc == 1
+            err = if by_id
                 # getpwuid_r(uid, &pwd, buf, sizeof(buf), &pwdp)
                 ccall(
                     (:getpwuid_r, LIBC), Cint,
@@ -189,14 +216,9 @@ function pl_user_info2_va(
                     nul, pwd, pointer(buf), length(buf), pwdp
                 )
             end
-            rc == 0 && break
-            err = Int(Libc.errno())
-            if err == CLIB_EINTR
-                PL_handle_signals(ld) < 0 && return FFALSE
-                continue
-            end
-            return uid_error(ld, err, "info", "user", user) ? FTRUE : FFALSE
+            rc = retry_info(ld, Int(err), buf, "user", user)
         end
+        rc == -1 || return FFALSE
 
         if pwdp[] == C_NULL
             return PL_existence_error(ld, "user", user) ? FTRUE : FFALSE
@@ -217,6 +239,7 @@ function pl_user_info2_va(
 end
 
 # PORT: uid.c pl_group_info as pl_group_info2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (PL_register_foreign("group_info", 2, pl_group_info, 0))
 # DIVERGES: (2) varargs; (4) the record; the garbage collector owns `buf`.
 "`group_info(+Group, -Info)`: the group record of a group id or name (uid.c)."
@@ -226,7 +249,7 @@ function pl_group_info2_va(
     group, info = PL__t0, PL__t0 + 1
     grp = Ref{clib_group}()
     pgrp = Ref{Ptr{clib_group}}(C_NULL)
-    buf = Vector{UInt8}(undef, 1000)
+    buf = Vector{UInt8}(undef, 1024)
     members = PL_new_term_ref(ld)
     tail = PL_copy_term_ref(ld, members)
     head = PL_new_term_ref(ld)
@@ -238,9 +261,9 @@ function pl_group_info2_va(
     end
 
     GC.@preserve buf grp begin
-        while true                                          # again1:/again2:
-            Libc.errno(0)
-            rc = if by_id
+        rc = 1
+        while rc == 1
+            err = if by_id
                 # getgrgid_r(gid, &grp, buf, sizeof(buf), &pgrp)
                 ccall(
                     (:getgrgid_r, LIBC), Cint,
@@ -262,14 +285,9 @@ function pl_group_info2_va(
                     nul, grp, pointer(buf), length(buf), pgrp
                 )
             end
-            rc == 0 && break
-            err = Int(Libc.errno())
-            if err == CLIB_EINTR
-                PL_handle_signals(ld) < 0 && return FFALSE
-                continue
-            end
-            return uid_error(ld, err, "info", "group", group) ? FTRUE : FFALSE
+            rc = retry_info(ld, Int(err), buf, "group", group)
         end
+        rc == -1 || return FFALSE
 
         if pgrp[] == C_NULL
             return PL_existence_error(ld, "group", group) ? FTRUE : FFALSE

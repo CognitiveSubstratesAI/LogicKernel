@@ -228,6 +228,28 @@ end
     @test rc == -1 && e == Libc.EBADF
 end
 
+@testset "S13ROWS11: the read without the line editor waits: a signal is its EINTR, a task may write the byte" begin
+    gd, ld = _e3_engine()
+    ctx = _e3_wrap(gd, 4720)
+    fds = zeros(Cint, 2)
+    @test (@ccall pipe(fds::Ptr{Cint})::Cint) == 0
+    s, _ = LK.Sfdopen(Int(fds[1]), "r")                 # not user_input: PL_ttymode() is PL_NOTTY
+    @test s isa LK.IOSTREAM && LK.PL_ttymode(ld, s) == LK.PL_NOTTY
+    ctx.istream = s
+    es = LK.el_stream{_E3}(ctx, s, s.functions, nothing)
+    mem = zeros(UInt8, 4)
+    @atomic ld.gc.sig_pending = 1
+    rc, e = LK.Sread_libedit(es, mem, 1, 4), Libc.errno()
+    @test rc == -1 && e == LK.EL_EINTR
+    @atomic ld.gc.sig_pending = 0
+    @async (sleep(0.1); @ccall write(fds[2]::Cint, "x"::Cstring, 1::Csize_t)::Cssize_t)
+    @test LK.Sread_libedit(es, mem, 1, 4) == 1          # (on this very Julia thread)
+    @test mem[1] == UInt8('x')
+    ctx.istream = nothing
+    LK.Sclose(s, ld)                                    # (it owns the reading end)
+    @ccall close(fds[2]::Cint)::Cint
+end
+
 @testset "get_key compares signed characters" begin
     @test LK.get_key(Vector{UInt8}("^A")) == 1
     @test LK.get_key(UInt8['^', 0xc3]) === nothing       # `s[1] >= '@'` fails for a negative char

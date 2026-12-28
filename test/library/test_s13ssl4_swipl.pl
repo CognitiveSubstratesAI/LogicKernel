@@ -48,3 +48,33 @@ t(t24, L) :- r((pub(U), rsa_sign(U, sha1, utf8, abc, G)), G, L).
 t(t25, L) :- r((priv(K), pub(U), rsa_public_encrypt(U, hello, C, []), rsa_private_decrypt(K, C, P, [])), P, L).
 t(t26, L) :- r((priv(K), pub(U), rsa_private_encrypt(K, hello, C, []), rsa_public_decrypt(U, C, P, [])), P, L).
 t(t27, L) :- r((pub(U), rsa_public_encrypt(U, hello, C, [padding(sslv23)])), ok, L).
+% 10.1.21: t20 and the rows below are the answers of its C (packages-ssl f855d2b), compiled and run in swipl 10.1.20
+enc(A, K, I, N, R) :- '_crypto_data_encrypt'(hello, A, K, I, N, T, C, []), string_codes(C, Cs), R = T-Cs.
+dec(Bs, A, K, I, T, P) :- atom_codes(C, Bs), '_crypto_data_decrypt'(C, A, K, I, T, P, []).
+t(t28, L) :- r(enc('aes-128-cbc', abc, '0123456789abcdef', -1, R), R, L).
+t(t29, L) :- r((k16(K), enc('aes-128-cbc', K, abc, -1, R)), R, L).
+t(t30, L) :- r((k16(K), atom_concat(K, x, K1), enc('aes-128-cbc', K1, K, -1, R)), R, L).
+t(t31, L) :- r((k16(K), enc('aes-128-ecb', K, abc, -1, R)), R, L).
+t(t32, L) :- r((k32(K), k16(I), enc('aes-256-gcm', K, I, 16, R)), R, L).
+t(t33, L) :- r((k32(K), enc('aes-256-gcm', K, '', 16, R)), R, L).
+t(t34, L) :- r((k32(K), k12(I), enc('aes-256-gcm', K, I, -1, R)), R, L).
+t(t35, L) :- r((k32(K), k12(I), enc('aes-256-gcm', K, I, 17, R)), R, L).
+t(t36, L) :- r((k32(K), k12(I), dec([1,2,3], 'aes-256-gcm', K, I, [], P)), P, L).
+t(t37, L) :- r((k16(K), dec([1,2,3], 'aes-128-cbc', K, K, [], P)), P, L).
+t(t38, L) :- r((k16(K), findall(X, between(1, 16, X), Xs), dec(Xs, 'aes-128-cbc', K, K, [], P)), P, L).
+t(t39, L) :- r((k16(K), dec([1,2,3], 'aes-128-cbc', K, K, foo, P)), P, L).
+t(t40, L) :- r((k16(K), dec([1,2,3], 'aes-128-cbc', abc, K, [], P)), P, L).
+t(t41, L) :- r((k16(K), dec([1,2,3], nocipher, K, K, [], P)), P, L).
+t(t42, L) :- r((k16(K), '_crypto_data_encrypt'('', 'aes-128-cbc', K, K, -1, _, C, []), '_crypto_data_decrypt'(C, 'aes-128-cbc', K, K, [], P, [])), P, L).
+t(t43, L) :- r('_crypto_password_hash_bcrypt'(secret, '$2a$19$abcdefghijklmnopqrstuu', H), H, L).
+t(t44, L) :- r('_crypto_password_hash_bcrypt'(secret, '$2a$99$', H), H, L).
+t(t45, L) :- r('_crypto_password_hash_bcrypt'(secret, '$2a$99', H), H, L).
+t(t46, L) :- r('_crypto_password_hash_bcrypt'([0'a, 0, 0'b], '$2a$04$abcdefghijklmnopqrstuu', H), H, L).
+t(t47, L) :- r('_crypto_password_hash_pbkdf2'(secret, [1,2,3], 0, H), H, L).
+t(t48, L) :- r('_crypto_password_hash_pbkdf2'(secret, [1,2,3], -5, H), H, L).
+t(t49, L) :- r('_crypto_password_hash_pbkdf2'(secret, [1,2,3], 16777217, H), H, L).
+t(t50, L) :- r(('_crypto_password_hash_pbkdf2'(secret, [1,2,3], 1, H), H = [A,B|_]), A-B, L).
+t(t51, L) :- r(crypto_n_random_bytes(2147483648, H), H, L).
+t(t52, L) :- r(crypto_n_random_bytes(0, H), H, L).
+t(t53, L) :- r((k32(K), k12(I), '_crypto_data_encrypt'(hello, 'aes-256-gcm', K, I, 16, T, C, []), T = [A|As], B is A xor 1, '_crypto_data_decrypt'(C, 'aes-256-gcm', K, I, [B|As], P, [])), P, L).
+t(t54, L) :- r((k16(K), enc('bf-cbc', abc, K, -1, R)), R, L).

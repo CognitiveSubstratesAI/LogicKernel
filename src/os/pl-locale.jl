@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/os/pl-locale.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-locale.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-thread.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-thread.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2022, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -15,18 +15,17 @@
 #     enumerates several locales is NOT upstream's (rows must not enumerate more than one locale).
 #   * The strings are `String`s (upstream `wchar_t *`). `ls_to_wcs` reads the bytes of `localeconv()` in the thread's locale, as
 #     upstream; an illegal sequence, or 16 or more characters (`LSTR_MAX`), print "Illegal locale string: ..." on stderr (`Sdprintf`).
-#   * A stream holds a SNAPSHOT of its locale's three strings (`IOSTREAM.locale`, a `PL_locale`, src/os/pl-stream.jl), not the
-#     shared object: `setlocale/3`'s `update_locale` of the default locale does not reach a stream made before it (path to
-#     close: `PL_locale_rec` non-parametric and defined before `IOSTREAM`). `Snew` has no engine, so `initStreamLocale` is called
+#   * A stream holds the number of its locale and a SNAPSHOT of its three strings (`IOSTREAM.locale`, a `PL_locale`, src/os/pl-stream.jl), not
+#     the shared object; format/2 reads the object by that number (`_stream_locale`), so `setlocale/3`'s `update_locale` of the default
+#     locale reaches a stream made before it, as upstream. `Snew` has no engine, so `initStreamLocale` is called
 #     by the creators that have one (`setupOutputRedirect`, `tellString`, `open/4`,
 #     `set_standard_stream!`), and `initDefaultsStreamsLocale` by `initIO`; a stream made elsewhere (`Sopen_string`, the
-#     `Sopen_file`/`Sopenmem` of a library helper) has no locale (`nothing`: the C locale in format/2). `locale(L)` of open/4 and
-#     set_stream/2 and `stream_property(S, locale(L))` stay the refusal of src/os/pl-file.jl.
+#     `Sopen_file`/`Sopenmem` of a library helper) has no locale (`nothing`: the C locale in format/2).
 #   * The blob type has all its hooks; the atom collector calls `release` (`_agc_may_free`, src/pl-fli.jl).
 #     A stream counts a reference on the locale of its snapshot (`Ssetlocale`, `S__close`). The blob's payload is the number of the locale in `gd.locale.refs` (`PL_locale_rec.serial`).
 #   * `LD->locale.current` is `ld.locale_current`: a new thread takes its creator's (`copy_local_data!`), a finished one releases it.
-#   * `fill_locale_from_name!` returns `(ok, errno)`; the `#else` branch (`setlocale` save/restore under `L_LOCALE`) is NOT
-#     PORTED (glibc has `newlocale`). `PL_no_memory` paths are dropped (Julia throws).
+#   * `fill_locale_from_name!` returns `(ok, errno)`; the `#else` branch (`setlocale` save/restore) is `_fill_locale_setlocale!`, run on
+#     Windows. `PL_no_memory` paths are dropped (Julia throws).
 #   * `locale_property/2`'s retry state is one `Int` (`_lenc`): the position in the table (or the number of the locale), the two
 #     flags and the property index; upstream's `lprop_enum` is a foreign state. A locale destroyed between two retries is
 #     seen as the next table position.
@@ -52,9 +51,15 @@ const MAX_GROUPING = 10
 "`CHAR_MAX`, the grouping entry for `no more groups`."
 const CHAR_MAX = 127
 
-# ORIGINAL: glibc's `LC_CTYPE_MASK | LC_NUMERIC_MASK` (`1 << category`), the categories `newlocale` is asked for.
-"`LC_NUMERIC_MASK|LC_CTYPE_MASK` (glibc: a bit per category)."
-const LOCALE_NEWLOCALE_MASK = (1 << Int(LC_CTYPE)) | (1 << Int(LC_NUMERIC))
+# ORIGINAL: `LC_NUMERIC_MASK|LC_CTYPE_MASK`, the categories `newlocale` is asked for; 0 on Windows, which has no `newlocale`.
+"`LC_NUMERIC_MASK|LC_CTYPE_MASK` of this system (a bit per category)."
+const LOCALE_NEWLOCALE_MASK =
+    something(os_number(:LC_CTYPE_MASK), 0) | something(os_number(:LC_NUMERIC_MASK), 0)
+
+# ORIGINAL (S13PLAT6): the lock of `_fill_locale_setlocale!`. Upstream takes L_LOCALE; the locale that is changed is the process's,
+# not a database's, and `new_locale` has no database.
+# ORIGINAL (S13PLAT5): the lock under which the process's LC_NUMERIC is changed for a moment (a comment, for the global-state lint).
+const SETLOCALE_LOCK = ReentrantLock()
 
 # ── the numeric strings ──────────────────────────────────────────────────────────────────────────────
 
@@ -144,12 +149,13 @@ end
 
 # PORT: pl-locale.c fill_locale_from_name
 # DIVERGES: returns `(ok, errno)`: `errno` is cleared before `newlocale` and read after it (the pl-sys.jl `_libc_setlocale`
-# note: glibc leaves it 0 for a name it has failed to find before); the `#else` branch is NOT PORTED. The thread's locale is
+# note: glibc leaves it 0 for a name it has failed to find before); the `#else` branch is `_fill_locale_setlocale!`. The thread's locale is
 # set by `uselocale` between two ccalls without a yield, so no other OS thread can run this task in between.
 "Fill `l` with the LC_NUMERIC conventions of the locale `lname` (\"\": the environment) without changing the process locale; `(false, errno)` when libc has no such locale (pl-locale.c)."
 function fill_locale_from_name!(
     l::PL_locale_rec{T}, lname::String
 )::Tuple{Bool, Int} where {T}
+    Sys.iswindows() && return _fill_locale_setlocale!(l, lname)
     Base.Libc.errno(0)
     loc = ccall(
         (:newlocale, LIBC), Ptr{Cvoid}, (Cint, Cstring, Ptr{Cvoid}),
@@ -164,6 +170,25 @@ function fill_locale_from_name!(
     return (rc, 0)
 end
 
+# ORIGINAL (S13PLAT6): `fill_locale_from_name`'s branch for a system without `newlocale` (Windows): the process's LC_NUMERIC is set
+# to `lname`, read and put back. A function of its own, as every C library can run it.
+"`fill_locale_from_name!` by `setlocale` alone; `(false, errno)` when the C library has no such locale (pl-locale.c)."
+function _fill_locale_setlocale!(
+    l::PL_locale_rec{T}, lname::String
+)::Tuple{Bool, Int} where {T}
+    lock(SETLOCALE_LOCK)
+    try
+        old, _ = _libc_setlocale(LC_NUMERIC, nothing)
+        new, e = _libc_setlocale(LC_NUMERIC, lname)
+        new === nothing && return (false, e)
+        rc = init_locale_strings!(l, _read_lconv())
+        old === nothing || _libc_setlocale(LC_NUMERIC, old)
+        return (rc, 0)
+    finally
+        unlock(SETLOCALE_LOCK)
+    end
+end
+
 # ── the locale object ────────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-locale.c new_locale
@@ -173,7 +198,7 @@ function new_locale(
     ::Type{T}, proto::Union{Nothing, PL_locale_rec{T}}
 )::PL_locale_rec{T} where {T}
     l = PL_locale_rec{T}(
-        nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0
+        nothing, nothing, LOCALE_MAGIC, Threads.Atomic{Int}(0), "", "", Int[0], 0, nothing
     )
     if proto !== nothing
         l.decimal_point = my_wcsdup(proto.decimal_point)        # wcsdup(proto->decimal_point)
@@ -197,7 +222,7 @@ function free_locale_strings!(l::PL_locale_rec{T})::Nothing where {T}
 end
 
 # PORT: pl-locale.c free_locale
-# DIVERGES: `PL_free` has no twin (Julia's GC); `PL_unregister_atom(l->alias)` is left out because the alias is `nothing` at every
+# DIVERGES: `PL_free` is the slot of the locale's number in `gd.locale.refs`, which is emptied; `PL_unregister_atom(l->alias)` is left out because the alias is `nothing` at every
 # call: the alias holds a reference on the locale, so it is not freed while it has one. The locale is marked freed (`magic` 0) so
 # `getLocale`'s assertion would see a stale reference.
 "Free the locale `l` (pl-locale.c)."
@@ -205,6 +230,11 @@ function free_locale(l::PL_locale_rec{T})::Nothing where {T}
     free_locale_strings!(l)
     l.alias = nothing
     l.magic = 0
+    refs = l.refs
+    if refs !== nothing                                 # PL_free(l)
+        l.refs = nothing
+        refs[l.serial] = nothing
+    end
     return nothing
 end
 
@@ -230,9 +260,21 @@ end
 # PORT: pl-locale.c releaseLocale
 "Drop a reference to `l`; free it when nothing names it any more (pl-locale.c)."
 function releaseLocale(l::PL_locale_rec{T})::Nothing where {T}
-    @assert l.references[] > 0
-    Threads.atomic_sub!(l.references, 1)
-    if l.references[] == 0 && l.symbol === nothing && l.alias === nothing
+    refs = Threads.atomic_sub!(l.references, 1) - 1     # ATOMIC_DEC(&l->references) (SYNC: 10.1.21 19fdf17e1)
+    @assert refs >= 0
+    if refs == 0 && l.symbol === nothing && l.alias === nothing
+        free_locale(l)
+    end
+    return nothing
+end
+
+# ORIGINAL: the end of upstream's `releaseLocale(lo)` in `Ssetlocale`: a stream has the number of its locale and the count it shares with it
+# (`PL_locale`), not the object, so the object is freed here when the stream's was the last reference.
+"Free the locale of the snapshot `old` a stream gave up when nothing names it any more."
+function free_stream_locale(ld::PL_local_data, old::Union{Nothing, PL_locale})::Nothing
+    (old === nothing || old.serial == 0 || old.references[] != 0) && return nothing
+    l = _query_gd(ld).locale.refs[old.serial]
+    if l !== nothing && l.symbol === nothing && l.alias === nothing
         free_locale(l)
     end
     return nothing
@@ -364,6 +406,7 @@ function _locale_serial!(gd::PL_global_data{T}, l::PL_locale_rec{T})::Int where 
         lock(refs.lock)                                         # two threads may want the first number
         try
             if l.serial == 0
+                l.refs = refs
                 l.serial = registry_add!(refs, l)
             end
         finally
@@ -382,13 +425,12 @@ function acquire_locale_ref(l::PL_locale_rec{T})::Nothing where {T}
 end
 
 # PORT: pl-locale.c release_locale_ref
-# DIVERGES: the database is an argument; no `PL_LOCK(L_LOCALE)`: its caller is the atom collector (`_agc_may_free`, src/pl-fli.jl), which
-# runs beside no other thread.
+# DIVERGES: the database is an argument; no `PL_LOCK(L_LOCALE)`, here nor in `releaseLocale`: upstream's
+# lock lets one of the two free the memory, once. `free_locale` only drops strings, a second call or none at all does no harm (Julia's GC).
 "The blob `aref` goes: its locale loses the blob's reference and is freed with the last one, else forgets its blob handle (pl-locale.c)."
 function release_locale_ref(gd::PL_global_data{T}, aref::T)::Bool where {T}
     l = _locale_blob_ref(gd, aref)::PL_locale_rec{T}            # locale_ref *ref = PL_blob_data(aref, NULL, NULL)
-    Threads.atomic_sub!(l.references, 1)
-    if l.references[] == 0
+    if Threads.atomic_sub!(l.references, 1) - 1 == 0            # ATOMIC_DEC(&ref->data->references) == 0
         free_locale(l)
     else
         l.symbol = nothing                                      # ref->data->symbol = 0
@@ -399,6 +441,7 @@ end
 "The `release` slot of `locale_blob`: `release_locale_ref` of the locale the atom word holds."
 function release_locale_ref(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
+    gd.locale.refs[_locale_word_serial(ld, aref)] === nothing && return true    # released before
     return release_locale_ref(gd, _blob_term!(gd.atoms, gd.atom_symbols, T, aref))
 end
 
@@ -531,7 +574,8 @@ function locale_decimal_point_property(
     ld::PL_local_data{T}, l::PL_locale_rec{T}, prop::term_t
 )::Bool where {T}
     isempty(l.decimal_point) && return false
-    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.decimal_point))))      # PL_unify_wchars(prop, PL_ATOM, ...)
+    a = _local_atom!(ld, mk_sym(T, _sym_of_text(String(l.decimal_point))))
+    return PL_unify_atom(ld, prop, a)               # PL_unify_wchars(prop, PL_ATOM, ...)
 end
 
 # PORT: pl-locale.c locale_thousands_sep_property
@@ -540,7 +584,8 @@ function locale_thousands_sep_property(
     ld::PL_local_data{T}, l::PL_locale_rec{T}, prop::term_t
 )::Bool where {T}
     isempty(l.thousands_sep) && return false
-    return PL_unify_atom(ld, prop, mk_sym(T, _sym_of_text(String(l.thousands_sep))))
+    a = _local_atom!(ld, mk_sym(T, _sym_of_text(String(l.thousands_sep))))
+    return PL_unify_atom(ld, prop, a)
 end
 
 # ORIGINAL: `s[i]` of a C string held as a vector ended by 0: the 0 past its end.
@@ -649,7 +694,7 @@ end
 "End the enumeration: release the locale a bound `Locale` acquired (pl-locale.c)."
 function free_lstate(gd::PL_global_data{T}, x::Int, e::Int)::Nothing where {T}
     if e == 0 && x != 0
-        releaseLocale(gd.locale.refs[x])
+        releaseLocale(gd.locale.refs[x]::PL_locale_rec{T})      # acquired: not freed
     end
     return nothing
 end
@@ -769,14 +814,6 @@ end
 
 # ── locale_create/3 ──────────────────────────────────────────────────────────────────────────────────
 
-# ORIGINAL: the text up to its first NUL, as a C string sees it.
-"The text `s` up to its first NUL."
-function _cstr(s::String)::String
-    i = findfirst('\0', s)
-    i === nothing && return s
-    return s[1:prevind(s, i)]
-end
-
 # ORIGINAL: a text of any encoding as a `String` (`text_string` refuses a wide text).
 "The text `txt` holds as a `String`, from its code points."
 _locale_text_string(txt::PL_chars_t)::String =
@@ -788,7 +825,8 @@ _locale_text_string(txt::PL_chars_t)::String =
 function set_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
     txt = PL_get_text(ld, t, UInt32(CVT_ATOM | CVT_EXCEPTION))  # PL_get_wchars(t, NULL, &s, CVT_ATOM|CVT_EXCEPTION)
     txt === nothing && return nothing
-    return _cstr(_locale_text_string(txt))
+    nul_terminated_text(ld, t, txt, UInt32(CVT_ATOM | CVT_EXCEPTION)) || return nothing
+    return _locale_text_string(txt)
 end
 
 # PORT: pl-locale.c get_group_size_ex
@@ -841,8 +879,7 @@ end
 
 # PORT: pl-locale.c locale_create as pl_locale_create3_va
 # (PRED_IMPL("locale_create", 3, locale_create, 0))
-# DIVERGES: a failed `newlocale` that left errno 0 is the not-found case (the pl-sys.jl `setlocale/3` note); a name with a
-# NUL is cut there as a C string; the options are read before the alias is entered, as upstream.
+# DIVERGES: a failed `newlocale` that left errno 0 is the not-found case (the pl-sys.jl `setlocale/3` note); the options are read before the alias is entered, as upstream.
 "`locale_create(-Locale, +Default, +Options)` (pl-locale.c)."
 function pl_locale_create3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -856,9 +893,10 @@ function pl_locale_create3_va(
         nl = new_locale(T, def)
         releaseLocale(def)
     else
-        txt = PL_get_text(ld, A2, UInt32(CVT_LIST | CVT_STRING | CVT_ATOM))
-        if txt !== nothing
-            lname = _cstr(_locale_text_string(txt))
+        flags = UInt32(CVT_LIST | CVT_STRING | CVT_ATOM)
+        txt = PL_get_text(ld, A2, flags)
+        if txt !== nothing && nul_terminated_text(ld, A2, txt, flags)
+            lname = _locale_text_string(txt)
             if lname == "default"
                 nl = new_locale(T, nothing)
             else
@@ -870,7 +908,8 @@ function pl_locale_create3_va(
                     "",
                     "",
                     Int[0],
-                    0
+                    0,
+                    nothing
                 )
                 ok, e = fill_locale_from_name!(nl, lname)
                 if !ok
@@ -993,7 +1032,7 @@ function pl_set_locale1_va(
         snap = _locale_snapshot(gd, l)
         for i in 1:5                                            # set locale of standard streams
             st = ld.IO_streams[i]
-            st === nothing || Ssetlocale(st, snap)
+            st === nothing || free_stream_locale(ld, Ssetlocale(st, snap))
         end
     end
     return FTRUE
@@ -1021,6 +1060,19 @@ function _locale_snapshot(gd::PL_global_data{T}, l::PL_locale_rec{T})::PL_locale
         l.decimal_point, l.thousands_sep, copy(l.grouping), _locale_serial!(gd, l),
         l.references
     )
+end
+
+# ORIGINAL (S13RULE1M): `fd->locale` where do_format reads it: the strings the locale object has now, not those of the stream's snapshot;
+# the C locale for a stream without one.
+"The locale format/2 writes to `s` with."
+function _stream_locale(ld::PL_local_data{T}, s::IOSTREAM)::PL_locale where {T}
+    l = s.locale
+    l === nothing && return prolog_locale
+    l.serial == 0 && return l
+    gd = _query_gd(ld)
+    rec = gd.locale.refs[l.serial]
+    rec === nothing && return l
+    return _locale_snapshot(gd, rec::PL_locale_rec{T})
 end
 
 # PORT: pl-locale.c initStreamLocale

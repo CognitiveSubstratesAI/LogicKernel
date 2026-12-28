@@ -33,6 +33,15 @@ end
             @test read(o, String) == "cat\n"
             missing_ = joinpath(d, "none")
             @test _sw(["-i", missing_], "") == (1, "", "file " * missing_ * " not found\n")
+            # S13THIN16: measured with the C program: a directory opens and is empty, a file that may not be read is not found
+            @test _sw(["-i", d], "") == (0, "", "")
+            below = joinpath(i, "x")
+            @test _sw(["-i", below], "") == (1, "", "file " * below * " not found\n")
+            chmod(i, 0o000)
+            if ccall(:access, Cint, (Cstring, Cint), i, 4) != 0      # (root may read it)
+                @test _sw(["-i", i], "") == (1, "", "file " * i * " not found\n")
+            end
+            chmod(i, 0o600)
         end
     end
 

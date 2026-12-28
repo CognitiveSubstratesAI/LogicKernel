@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/odbc/odbc.c @ 8bc416c67403
+# UPSTREAM: swipl-devel packages/odbc/odbc.c @ 86c46b486439
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2025, University of Amsterdam,
 #            VU University Amsterdam, SWI-Prolog Solutions b.v.
@@ -12,7 +12,7 @@
 #     atoms and functors the C makes here are made where they are used.
 # (3) libodbc is not linked: loading the library succeeds without a driver manager, and
 #     the first call that needs libodbc raises `error(shared_object(open, Message), _)`.
-# (4) a static extension has no uninstall function: `uninstall_odbc` is not ported.
+# (4) nothing unloads a static extension, so the kernel does not call `uninstall_odbc`.
 
 # No upstream twin: the address of the C's static variables, `GD->` being an argument here.
 "The `odbc_state` of the database `ld` runs in; `install_odbc4pl` made it."
@@ -332,6 +332,24 @@ function install_odbc4pl(
         bindForeign!(
             gd, ld, m, e.predicate_name, e.arity, _EXT_ODBC4PL_FIRST + k, e.flags
         )
+    end
+    return nothing
+end
+
+# PORT: odbc.c uninstall_odbc
+# DIVERGES: the engine (for the error of a missing libodbc) and the state are arguments; an environment that exists was made
+# by libodbc, so `SQLFreeEnv` is found there. (upstream: TBD, make sure the library is not in use)
+"Free the ODBC environment (odbc.c)."
+function uninstall_odbc(ld::PL_local_data{T}, st::odbc_state{T})::Nothing where {T}
+    lock(st.mutex)
+    try
+        if st.henv != C_NULL
+            fn = odbc_symbol(ld, st, "SQLFreeEnv")
+            fn === nothing || @ccall gc_safe = true $fn(st.henv::SQLHANDLE)::SQLRETURN
+            st.henv = C_NULL
+        end
+    finally
+        unlock(st.mutex)
     end
     return nothing
 end

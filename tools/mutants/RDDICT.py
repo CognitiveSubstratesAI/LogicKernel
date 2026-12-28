@@ -30,7 +30,6 @@ P = "src/os/pl-prologflag.jl"
 KT = "t == TK_NAME || t == TK_QNAME || t == TK_FUNCTOR || t == TK_DICT"
 PH = "    pv = f.dict_pv\n\n    if pv != 0\n"
 PU = PH + "        set_range_position(rd.ld, f.pin, -1, token.end_)\n        PL_unify_nil(rd.ld, pv + 1) || return 0     # P_ARG\n"
-SD = "                ld, f.pin, :dict_position,          #   PL_INT64, token->start, PL_VARIABLE,\n"
 CMP = "compareStandard_cells(ld, value, vp, true) != CMP_EQUAL"
 MUTANTS = [
     dict(id="RDDICT-K1 is_key_token refuses a quoted name as a key (KILL `_{'a b':1}`, `_{'':1}`: rd29, rd32)", file=R, targets=TARGETS,
@@ -42,8 +41,8 @@ MUTANTS = [
     dict(id="RDDICT-K4 is_key_token accepts `|`, `,` and the closing brackets as keys (KILL rd72, rd129, rd130, rd131)", file=R, targets=TARGETS,
          old="c == Int('}') || c == Int(']') || c == Int('|') || c == Int(',')", new="c == Int('}')"),
     dict(id="RDDICT-S1 read_dict_start: the tag's position ends at its start (KILL rd115, rd116, rd118)", file=R, targets=TARGETS,
-         old=SD + "                (token.start, _POS_VARIABLE, token.start, token.end_),",
-         new=SD + "                (token.start, _POS_VARIABLE, token.start, token.start),"),
+         old="consInt(token.end_)   # argp[3] = consInt(token->end): key-value pairs",
+         new="consInt(token.start)  # argp[3] = consInt(token->end): key-value pairs"),
     dict(id="RDDICT-S2 read_dict_start: an empty dict `{}` is read as a key (KILL rd01, rd02, rd06, rd117)", file=R, targets=TARGETS,
          old="if tstart.type == TK_NAME &&\n        sym_key(_token_atom(tstart)) == sym_key(mk_sym(T, Symbol(\"{}\")))",
          new="if false &&\n        sym_key(_token_atom(tstart)) == sym_key(mk_sym(T, Symbol(\"{}\")))"),

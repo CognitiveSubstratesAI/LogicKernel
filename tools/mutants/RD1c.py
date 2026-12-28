@@ -91,7 +91,7 @@ MUTANTS = [
     m("RD1-D1 $is_named_var also holds for the names the style check marks as not named (-1, 0) (KILL rt201, rt202, rt203, rt204, rt213, rt216)",
       "atom_is_named_var(codeunits(sym_text(name))) == 1 ? FTRUE : FFALSE", "atom_is_named_var(codeunits(sym_text(name))) != 0 ? FTRUE : FFALSE"),
     m("RD1-D2 $is_named_var on a non-atom goes on with no atom (KILL rt208, rt209, rt210, rt211)",
-      "    name === nothing && return FFALSE\n    return atom_is_named_var", "    return atom_is_named_var"),
+      "    name === nothing && return FFALSE\n    is_blob(name) && return FTRUE ", "    is_blob(name) && return FTRUE "),
     # ── the registrations: the ISO flag is read by predicate_property/2 and the ISO-mode checks, no row calls those ──
     m("RD1-E1 read_term/3 is registered without PL_FA_ISO",
       'PL_extension("read_term", 3, pl_read_term3_va, PL_FA_ISO | PL_FA_VARARGS),', 'PL_extension("read_term", 3, pl_read_term3_va, PL_FA_VARARGS),',

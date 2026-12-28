@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/os/pl-text.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-text.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-text.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -303,21 +303,22 @@ const ERR_TEXT_ILLEGAL_UTF8 = -1
 const ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE = -3
 
 # ORIGINAL (S13MB1): the `mbrtowc` loop that the `ENC_ANSI` cases of pl-text.c (`PL_canonicalise_text`, `PL_text_recode`,
-# `unify_text`) each write out; the bytes are fed one by one, the state keeping a partial sequence. `nothing` for upstream's
-# error: `mbrtowc` gives -1 or 0 (a NUL byte), or the text ends inside a sequence.
-"The wide characters of the first `n` bytes of `s` in the process locale, or `nothing` for an illegal sequence or a NUL."
-function _ansi_code_points(s::Vector{UInt8}, n::Int)::Union{Nothing, Vector{Int}}
+# `unify_text`) each write out; the bytes are fed one by one, the state keeping a partial sequence. For upstream's error the
+# code of `PL_canonicalise_text` (af9e2e7e pl-text.c:1427-1430): `mbrtowc` gives -1 or 0 (a NUL byte), or the text ends inside
+# a sequence (-2); the other two callers have one error for all.
+"The wide characters of the first `n` bytes of `s` in the process locale, or the `ERR_TEXT_*` code of a sequence that is none."
+function _ansi_code_points(s::Vector{UInt8}, n::Int)::Union{Int, Vector{Int}}
     ansi_locale_init()
     mbs = zeros(UInt8, MBSTATE_BYTES)                       # memset(&mbs, 0, sizeof(mbs))
     cps = Int[]
     partial = false
     for i in 1:n
         rc, wc = ansi_mbrtowc(s[i], mbs)
-        (rc == -1 || rc == 0) && return nothing
+        (rc == -1 || rc == 0) && return ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE
         partial = rc == -2
         partial || push!(cps, wc)
     end
-    return partial ? nothing : cps
+    return partial ? ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE : cps
 end
 
 # PORT: pl-text.c PL_promote_text
@@ -470,7 +471,7 @@ function PL_canonicalise_text(text::PL_chars_t, ld::L=nothing)::Int where {L}
             end
         elseif enc === ENC_ANSI
             r_ansi = _ansi_code_points(text.text, text.length)
-            r_ansi === nothing && return ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE
+            r_ansi isa Int && return r_ansi
             if any(>(0xff), r_ansi)                         # wide
                 text.text = Vector{UInt8}(reinterpret(UInt8, UInt32.(r_ansi)))
                 text.encoding = ENC_WCHAR
@@ -537,6 +538,30 @@ function textToAtom(ld::PL_local_data{T}, text::PL_chars_t)::Union{Nothing, T} w
     else
         text_error(ld, rc)
         nothing
+    end
+    PL_STRINGS_RELEASE(ld, mark)
+    return a
+end
+
+# PORT: pl-text.c textToLocalAtom
+# SYNC: 10.1.21
+# Representation: upstream's callers `unify_text` and the reader's tokens hold the term type's symbol of the text here; they come by `_local_atom_word!`
+# (src/pl-inline.jl), which records the symbol of the atom made here.
+"""
+As `textToAtom`, but a new atom is local to the engine `ld` (pl-text.c). The reference does not promote it: the caller must drop it or keep it in data
+of this thread.
+"""
+function textToLocalAtom(ld::PL_local_data, text::PL_chars_t)::UInt64
+    mark = PL_STRINGS_MARK(ld)
+    rc = PL_canonicalise_text(text, ld)
+    a = if rc != 1
+        text_error(ld, rc)
+        UInt64(0)
+    elseif text.encoding === ENC_ISO_LATIN_1
+        lookupLocalAtom(ld.atoms, text.text, text.length, ld)
+    else
+        chars = reinterpret(UInt32, view(text.text, 1:(4 * text.length)))
+        lookupLocalUCSAtom(ld.atoms, chars, text.length, ld)
     end
     PL_STRINGS_RELEASE(ld, mark)
     return a
@@ -906,7 +931,7 @@ function unify_text(
     if type == PL_ATOM
         a = textToAtom(ld, text)
         a === nothing && return false                               # text_error() raised
-        return PL_unify_atom(ld, term, a)
+        return PL_unify_atom(ld, term, _local_atom!(ld, a))         # SYNC: 11.1.0. a = textToLocalAtom(text)
     elseif type == PL_STRING
         rc = PL_canonicalise_text(text, ld)
         rc == 1 || return text_error(ld, rc)
@@ -932,7 +957,7 @@ function unify_text(
             else
                 error("unify_text: a list of a text in $enc")       # default: assert(0)
             end
-            cps === nothing && return PL_error(
+            cps isa Int && return PL_error(
                 ld, "", 0, "cannot represent text in current locale",
                 ERR_REPRESENTATION, mk_sym(T, :encoding)
             )

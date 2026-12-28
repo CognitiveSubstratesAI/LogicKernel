@@ -10,7 +10,7 @@ N = "packages/clib/nonblockio.jl"
 
 MUTANTS = [
     dict(id="DC-P1 a start that fails in exec raises in the parent", file=P, targets=T_PROC,
-         old="    if rc != 0 && rc != ENOMEM && rc != EAGAIN ", new="    if false "),
+         old="    if method != PCREATE_SPAWN && rc != 0 && rc != ENOMEM && rc != EAGAIN ", new="    if false "),
     dict(id="DC-P2 the reason of a failed chdir is not looked for", file=P, targets=T_PROC,
          old="_PROC_X_OK) == 0 ||\n            return Int(Libc.errno())", new="_PROC_X_OK) == 0 ||\n            return 0"),
     dict(id="DC-P3 a file passes for a directory", file=P, targets=T_PROC,
@@ -26,7 +26,7 @@ MUTANTS = [
     dict(id="DC-N1 a blocking socket does not dispatch", file=N, targets=T_SOCK,
          old="        in === nothing || return PL_dispatch(gd, ld, in, PL_DISPATCH_WAIT)\n", new=""),
     dict(id="DC-N2 dispatch(false) still dispatches", file=N, targets=T_SOCK,
-         old="    if (s.flags & PLSOCK_DISPATCH) != 0\n        gd = ", new="    if true\n        gd = "),
+         old="    if ((@atomic s.flags) & PLSOCK_DISPATCH) != 0\n        gd = ", new="    if true\n        gd = "),
     dict(id="DC-N3 a closed socket can be waited for", file=N, targets=T_SOCK,
-         old="    is_nbio_socket(s) || return -1                              # VALID", new="    true || return -1                              # VALID"),
+         old="    VALID_SOCKET(s) || return -1\n    return wait_socket(ld, s) ? 0 : -1\n", new="    return wait_socket(ld, s) ? 0 : -1\n"),
 ]

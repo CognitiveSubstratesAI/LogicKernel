@@ -1,8 +1,9 @@
-# ORIGINAL: a differential of the foreign library tex (packages/ltx2htm/tex.c) against swipl 10.1.20's tex.so.
+# ORIGINAL: a differential of the foreign library tex (packages/ltx2htm/tex.c) against swipl 11.1.0's tex.so.
 # test/library/test_s13tex4_swipl.jl — one program (test_s13tex4_swipl.pl: rows t(Name, Line); t32 the guard of an empty environment name) that loads the library with
 # use_foreign_library/1 and goes through the parser; the kernel's lines are compared with test_s13tex4_swipl.out, written by
 # that swipl from the same program (the directive naming tex.so with install_tex, `--no-debug`).
 # NOT RUN on the kernel when written (edit-only, S13TEX4): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

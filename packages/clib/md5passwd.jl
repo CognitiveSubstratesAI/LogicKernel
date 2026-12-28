@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/md5passwd.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/md5passwd.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: "THE BEER-WARE LICENSE" (Revision 42):
 # COPYRIGHT: <phk@login.dknet.dk> wrote this file.  As long as you retain this notice you

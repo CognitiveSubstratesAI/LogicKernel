@@ -1,0 +1,11 @@
+fr_magic fastrw_magic_expected 1 1 1
+fr_magic_line2 fastrw_magic_expected 2 0 1
+fr_int_short fastrw_integer 1 1 4
+fr_int_long fastrw_integer 1 8 2
+fr_atom_type fastrw_atom_type 1 2 2
+fr_atom_short fastrw_atom 1 2 4
+fr_term_short fastrw_term 2 0 5
+fr_term_big fastrw_term 1 8 7
+fr_size fastrw_size 1 1 2
+fr_size_over fastrw_size 1 10 11
+fr_illegal illegal_fastrw_record 1 1 2

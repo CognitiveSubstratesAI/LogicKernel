@@ -122,7 +122,9 @@ _freed(gd, info, tid::Int) =
         @test ok && lk_eq(st, answer)
         @test istaskdone(tk)                                    # the join waited for the end of the task
         @test _freed(gd, info, tid)
-        @test info.joining_by == 0 && info.return_value === nothing && info.goal === nothing
+        # `joining_by` stays the joiner's: "keep joining_by: see discard_thread()" (pl-thread.c:3155 at 11.1.0)
+        @test info.joining_by == LK.PL_thread_self(ld)
+        @test info.return_value === nothing && info.goal === nothing
         @test !haskey(ts.thread_table, LK.sym_key(_rs("j$i")))  # the alias went with the record
         @test lk_lock_free(gd, LK.L_THREAD)
         # a second join: the thread is gone
@@ -232,14 +234,14 @@ end
     @test _freed(gd, info, tid)
     ok, _ = _call(ld, _DETACH, idref)                                   # and now it is gone
     @test !ok && _formal(ld) == ["existence_error", "thread", "d1"]
-    # a thread that has ended and is detached afterwards keeps its record (pthread_detach of an ended thread succeeds)
+    # the record of a thread that has ended is freed by the detach (pl-thread.c:3197, :3211 at af9e2e7e); swipl 11.1.0: existence_error(thread, d2)
     ok, idref, info = _create(gd, ld, _rs("true"), _opts(_rf("alias", _rs("d2"))))
     @test _ended(info)
+    tid = info.pl_tid
     ok, _ = _call(ld, _DETACH, idref)
-    @test ok && info.detached && ts.infos[info.pl_tid] === info &&
-        info.status == LK.PL_THREAD_SUCCEEDED
+    @test ok && !info.detached && _freed(gd, info, tid)
     ok, _ = _join(ld, idref)
-    @test !ok && _formal(ld) == ["permission_error", "join", "thread", "d2"]
+    @test !ok && _formal(ld) == ["existence_error", "thread", "d2"]
     # the option detached(true) frees at the end: a join finds nothing
     ok, idref, info = _create(
         gd, ld, _rs("true"), _opts(_rf("detached", _rs("true")), _rf("alias", _rs("d3")))
@@ -345,25 +347,29 @@ end
     gd, ld = _gd_ld()
     ts = gd.thread
     me = LK.PL_thread_self(ld)
-    # white-box records: alloc_thread gives a local data; the status is set by hand
+    # white-box records: alloc_thread gives a local data; the status is set by hand. Their tasks end when `gate` opens, 0.3 s into the call
+    gate = Base.Event()
     mk(status, joining) = begin
         info = LK.alloc_thread(gd)
         info.status = status
         info.joining_by = joining
-        info.task = Threads.@spawn nothing
+        info.has_tid = true                 # `start_thread` sets it: only a thread with one is joined (pl-thread.c:1215)
+        info.task = Threads.@spawn wait(gate)
         info
     end
-    a = mk(LK.PL_THREAD_EXITED, 0)          # nobody joins: joining_by becomes the caller
-    b = mk(LK.PL_THREAD_FAILED, 99)         # someone joins: waits for the task, joining_by stays
+    a = mk(LK.PL_THREAD_EXITED, 0)          # nobody joins: joining_by becomes the caller, the task is waited for
+    b = mk(LK.PL_THREAD_FAILED, 99)         # someone joins: not joined here, joining_by stays
     c = mk(LK.PL_THREAD_EXCEPTION, 0)
-    d = mk(LK.PL_THREAD_SUCCEEDED, 0)       # not in the switch of upstream
+    d = mk(LK.PL_THREAD_SUCCEEDED, 0)       # joined as well since 11.1.0 (pl-thread.c:1207)
     e = mk(LK.PL_THREAD_RUNNING, 0)         # would need an exit request (R6): left alone
     f = mk(LK.PL_THREAD_EXITED, 0)
     f.thread_data = nothing                 # freed already: not visited
+    Timer(_ -> notify(gate), 0.3)
     @test LK.exitPrologThreads!(gd, ld)
     @test a.joining_by == me && b.joining_by == 99 && c.joining_by == me
-    @test d.joining_by == 0 && e.joining_by == 0 && f.joining_by == 0
-    @test istaskdone(b.task::Task)
+    @test d.joining_by == me && istaskdone(d.task::Task)
+    @test e.joining_by == 0 && f.joining_by == 0
+    @test istaskdone(a.task::Task) && istaskdone(c.task::Task)
     @test lk_lock_free(gd, LK.L_THREAD)
     # the calling thread itself is not visited
     ts.infos[1].status = LK.PL_THREAD_EXITED

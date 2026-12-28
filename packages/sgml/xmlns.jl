@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/xmlns.c @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/xmlns.c @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2023, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -21,7 +21,7 @@ function xmlns_find(p::dtd_parser, ns::Union{Nothing, dtd_symbol})::Union{Nothin
             n.name === ns && return n
             n = n.next
         end
-        env = env.parent
+        env = env.ns_parent                             # skip envs without xmlns
     end
     n = p.xmlns
     while n !== nothing

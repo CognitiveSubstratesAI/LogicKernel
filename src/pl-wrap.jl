@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-wrap.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-wrap.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-wrap.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-wrap.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2019-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -60,19 +60,23 @@ end
 "Unify `t` with a new closure blob holding a copy of `def`, wrapping `supervisor` (pl-wrap.c)."
 function unify_closure(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, def::Definition{T},
-    supervisor::Vector{code}, supervisor_crefs::Vector{ClauseRef{T}}
+    supervisor::Vector{code}, supervisor_crefs::AbstractVector{ClauseRef{T}}
 )::Bool where {T}
     cl = ClauseList{T}()                                        # c.def.lingering = NULL; the union's clause list is not read
-    cl.args = def.impl_clauses.args
+    @atomic :release cl.args = @atomic :acquire def.impl_clauses.args
     cdef = definition{T}(                                       # c.def = *def
         def.functor_name, def.arity, cl, def.flags, def.name,
         def.code_data.wrapper,                                  # c.def.codes = SUPERVISOR(wrapper)
         ClauseRef{T}[], def.code_data, def.impl_foreign_function, def.module_, def.shared
     )
+    cdef.functor = def.functor                                  # (held by `def`: a closure's copy is never given to `unallocDefinition!`)
     cdef.tabling = def.tabling
     cdef.events = def.events
     cdef.last_modified = def.last_modified                      # c.def = *def copies it
-    c = closure{T}(cdef, def, supervisor, supervisor_crefs)    # impl.wrapped.predicate / .supervisor
+    cdef.last_erased = def.last_erased                          # and these two (SYNC: 11.1.0 bc07dc370)
+    @atomic cdef.erased_args = @atomic def.erased_args
+    refs = supervisor_table(supervisor, supervisor_crefs)
+    c = closure{T}(cdef, def, supervisor, refs, nothing)        # impl.wrapped.predicate / .supervisor
     number = registry_add!(gd.closure_refs, c)                  # two threads that wrap get two numbers
     # DIVERGES (WRAP1, docs/architecture.md): upstream's `impl` union holds `impl.closure` (the `wrapped` member) in the
     # copy, so `impl.any.defined` is true for a closure definition; here the copy's `impl_foreign_function` is the closure's
@@ -124,10 +128,23 @@ function skipWrapperPrefix(
     end
 end
 
+# PORT: pl-wrap.c free_wrapper_cref
+# SYNC: 10.1.21
+# DIVERGES: the argument is the clause, not a `void*` to its reference; the database and the engine are arguments, as in `free_codes_ptr`.
+"The `linger()` callback of `\$c_wrap_predicate`: release the clause of a replaced wrapper (pl-wrap.c)."
+function free_wrapper_cref(
+    ptr::Clause{T}, gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}
+)::Nothing where {T}
+    return release_clause!(gd, ptr, ld)                 # freeClauseRef(ptr)
+end
+
 # PORT: pl-wrap.c unregisterWrappedSupervisor
+# SYNC: 10.1.21
+# DIVERGES: `codes[1]` indexes a side table the caller does not have, so the clause the supervisor holds is found through its closure
+# (`closure.wrapper`), which the supervisor's atom reference keeps: it is released first, as upstream.
 # DIVERGES: the database is an argument (its atom table holds the counts); without one nothing is counted. `ld` is the engine upstream's
 # `PL_unregister_atom` finds in its thread (`GET_LD`).
-"Drop the references a wrapper supervisor `codes` holds on its closure atom and its wrapper name (pl-wrap.c)."
+"Drop the references a wrapper supervisor `codes` holds on its clause, its closure atom and its wrapper name (pl-wrap.c)."
 function unregisterWrappedSupervisor(
     gd::Union{Nothing, PL_global_data}, codes::Vector{code}, ld::L=nothing
 )::Nothing where {L}
@@ -137,7 +154,12 @@ function unregisterWrappedSupervisor(
     if isCallWrapper(codes[i])
         aref = codes[i + 2]
         wname = codes[i + 3]
-
+        c = closure_of_word(gd, aref)
+        cl = c === nothing ? nothing : c.wrapper
+        if c !== nothing && cl !== nothing
+            c.wrapper = nothing
+            release_clause!(gd, cl, ld)                      # freeClauseRef(code2ptr(ClauseRef, codes[1]))
+        end
         PL_unregister_atom(gd.atoms, aref, ld)               # taken by `$c_wrap_predicate`
         PL_unregister_atom(gd.atoms, wname, ld)              # taken by `$c_wrap_predicate`
     end
@@ -165,9 +187,15 @@ function resetWrappedSupervisor(
         cw = skipWrapperPrefix(gd, codes)
     end
     @assert c !== nothing                                       # assert(def != def0): def is the definition inside the closure
-    c.supervisor = def0.code_data.virgin                        # def->impl.wrapped.supervisor = SUPERVISOR(virgin)
-    c.supervisor_crefs = ClauseRef{T}[]
-    freeSupervisor(gd, c.def, codes, do_linger, ld)
+    lock(def0.code_data.supervisor_lock)
+    try
+        codes, crefs = _supervisor_fields(c)                    # what is installed now (`_create_wrapped_supervisor!` of another thread)
+        c.supervisor = def0.code_data.virgin                    # def->impl.wrapped.supervisor = SUPERVISOR(virgin)
+        c.supervisor_crefs = supervisor_table(c.supervisor, ClauseRef{T}[])
+        freeSupervisor(gd, c.def, codes, do_linger, ld, crefs)
+    finally
+        unlock(def0.code_data.supervisor_lock)
+    end
     return nothing
 end
 
@@ -178,15 +206,13 @@ end
 "The wrapper of `def` named by the atom word `name`: `(codes, crefs, index)`, or `nothing` (pl-wrap.c)."
 function find_wrapper(
     gd::PL_global_data{T}, def::Definition{T}, name::word
-)::Union{Nothing, Tuple{Vector{code}, Vector{ClauseRef{T}}, Int}} where {T}
-    codes = def.codes
-    crefs = def.codes_crefs
+)::Union{Nothing, Tuple{Vector{code}, supervisor_table{ClauseRef{T}}, Int}} where {T}
+    codes, crefs = installed_supervisor(def)
     i = skipWrapperPrefix(gd, codes)
     while isCallWrapper(codes[i])
         codes[i + 3] == name && return (codes, crefs, i)        # codes[3] == (code)name
         c = closure_of_word(gd, codes[i + 2])::closure{T}       # PL_blob_data(codes[2], NULL, NULL)
-        codes = c.supervisor                                    # c->def.impl.wrapped.supervisor
-        crefs = c.supervisor_crefs
+        codes, crefs = installed_supervisor(c)                  # c->def.impl.wrapped.supervisor
         i = skipWrapperPrefix(gd, codes)
     end
     return nothing
@@ -194,27 +220,88 @@ end
 
 # ORIGINAL (WRAP1; upstream's supervisor operands hold the clause reference itself, `code2ptr(ClauseRef, *PC)`)
 # DIVERGES: a supervisor operand here indexes a side table (`definition.codes_crefs`, `closure.supervisor_crefs`), and after
-# `S_WRAP` the frame's predicate is the wrapped one while the supervisor that runs is the closure's, not `def.codes`. This
-# finds the side table of the running supervisor `codes`: `def.codes_crefs` when `codes === def.codes` (the hot path: no
-# wrapper), else the table of the wrapper-chain member (from `def.codes` inward) whose `supervisor` is `codes`.
+# `S_WRAP` the frame's predicate is the wrapped one while the supervisor that runs is the closure's, not `def.codes`; and another thread
+# may have replaced the supervisor that runs. This finds the side table of the running supervisor `codes`: `def.codes_crefs` when it is
+# of `codes` (the hot path: no wrapper), else a lingering one of `def`, else the same two of each member of the wrapper chain (from
+# `def.codes` inward), else those of the wrappers that were removed: their supervisors linger on `def` and hold their closures, as in the C.
+# A thread that finds none may have looked while one is being replaced: it looks again under `supervisor_lock`.
 "The clause-reference side table of the supervisor `codes` running for `def` (a wrapped predicate: the closure's)."
 function supervisor_crefs(
     gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code}
-)::Vector{ClauseRef{T}} where {T}
-    codes === def.codes && return def.codes_crefs
-    cur = def.codes
-    i = skipWrapperPrefix(gd, cur)
-    while isCallWrapper(cur[i])
-        c = closure_of_word(gd, cur[i + 2])::closure{T}
-        c.supervisor === codes && return c.supervisor_crefs
-        cur = c.supervisor
-        i = skipWrapperPrefix(gd, cur)
+)::supervisor_table{ClauseRef{T}} where {T}
+    table = def.codes_crefs
+    table.codes === codes && return table
+    found = _find_supervisor_table(gd, def, codes)
+    if found === nothing
+        lock(def.code_data.supervisor_lock)
+        try
+            found = _find_supervisor_table(gd, def, codes)
+        finally
+            unlock(def.code_data.supervisor_lock)
+        end
     end
+    found === nothing || return found
     error(
         "supervisor_crefs: the running supervisor of ",
         def.name,
         " is not in its wrapper chain"
     )
+end
+
+# ORIGINAL (S13PIN10): see `supervisor_crefs`.
+"The side table of the supervisor `codes` of `def`: installed, lingering or a wrapper's; `nothing` when none is found."
+function _find_supervisor_table(
+    gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code}
+)::Union{Nothing, supervisor_table{ClauseRef{T}}} where {T}
+    table = def.codes_crefs
+    table.codes === codes && return table
+    found = _lingering_supervisor_table(def, codes)
+    found === nothing || return found
+    found = _wrapped_supervisor_table(gd, def.codes, codes)
+    found === nothing || return found
+    cell = @atomic def.lingering
+    while cell !== nothing                                      # a removed wrapper
+        object = cell.object
+        if object isa supervisor_table{ClauseRef{T}}
+            found = _wrapped_supervisor_table(gd, object.codes, codes)
+            found === nothing || return found
+        end
+        cell = @atomic cell.next
+    end
+    return nothing
+end
+
+# ORIGINAL (S13PIN10): see `supervisor_crefs`.
+"The side table of the supervisor `codes` in the wrapper chain that begins with the supervisor `cur`: a closure's or lingering on one; else `nothing`."
+function _wrapped_supervisor_table(
+    gd::PL_global_data{T}, cur::Vector{code}, codes::Vector{code}
+)::Union{Nothing, supervisor_table{ClauseRef{T}}} where {T}
+    i = skipWrapperPrefix(gd, cur)
+    while isCallWrapper(cur[i])
+        c = closure_of_word(gd, cur[i + 2])
+        c === nothing && return nothing                         # a lingering wrapper freed just now
+        table = c.supervisor_crefs
+        table.codes === codes && return table
+        found = _lingering_supervisor_table(c.def, codes)
+        found === nothing || return found
+        cur = c.supervisor
+        i = skipWrapperPrefix(gd, cur)
+    end
+    return nothing
+end
+
+# ORIGINAL (S13PIN10): see `supervisor_crefs`.
+"The side table of the replaced supervisor `codes` on the lingering list of `def`, or `nothing`."
+function _lingering_supervisor_table(
+    def::Definition{T}, codes::Vector{code}
+)::Union{Nothing, supervisor_table{ClauseRef{T}}} where {T}
+    cell = @atomic def.lingering
+    while cell !== nothing
+        object = cell.object
+        object isa supervisor_table{ClauseRef{T}} && object.codes === codes && return object
+        cell = @atomic cell.next
+    end
+    return nothing
 end
 
 # ORIGINAL (WRAP1; upstream's choice point holds the code pointer itself, `ch->value.PC`)
@@ -224,27 +311,25 @@ end
 "The innermost supervisor of `def` under its wrapper chain: `(codes, crefs)`; `def`'s own when it has no wrapper."
 function innermost_supervisor(
     gd::PL_global_data{T}, def::Definition{T}
-)::Tuple{Vector{code}, Vector{ClauseRef{T}}} where {T}
-    codes = def.codes
-    crefs = def.codes_crefs
+)::Tuple{Vector{code}, supervisor_table{ClauseRef{T}}} where {T}
+    codes, crefs = installed_supervisor(def)
     i = skipWrapperPrefix(gd, codes)
     while isCallWrapper(codes[i])
         c = closure_of_word(gd, codes[i + 2])::closure{T}
-        codes = c.supervisor
-        crefs = c.supervisor_crefs
+        codes, crefs = installed_supervisor(c)
         i = skipWrapperPrefix(gd, codes)
     end
     return codes, crefs
 end
 
 # PORT: pl-wrap.c assert_wrapper
-# DIVERGES: the database and the local data are arguments; no `acquire_def`/`release_def` (threads only: left out, as
-# `getClauses`).
+# DIVERGES: the database and the local data are arguments; no `acquire_def`/`release_def`: the walk compares references only, whose memory is
+# Julia's (see `acquire_def`, src/pl-proc.jl).
 "Assert the clause in `clause` at the end of its predicate; its clause reference, `nothing` when it is refused (pl-wrap.c)."
 function assert_wrapper(
     gd::PL_global_data{T}, ld::PL_local_data{T}, clause::term_t
 )::Union{Nothing, ClauseRef{T}} where {T}
-    cl = assert_term!(gd, ld, clause, 0, CL_END, nothing, nothing, 0)   # assert_term(clause, NULL, CL_END, NULL_ATOM, NULL, 0)
+    cl = assert_term!(gd, ld, clause, 0, CL_END, nothing, nothing, 0, 0)   # assert_term(clause, NULL, CL_END, NULL_ATOM, NULL, 0, 0)
     cl === nothing && return nothing
     def = cl.predicate
     dref = pushPredicateAccessObj!(ld, gd, def)
@@ -297,14 +382,17 @@ function wrapper_vmi(def::Definition{T}, wname::T)::code where {T}
 end
 
 # PORT: pl-wrap.c $c_wrap_predicate as pl_c_wrap_predicate5_va
+# SYNC: 10.1.21
+# The supervisor holds a private clause reference to the wrapper clause in '$wrap$P'. As this clause belongs to '$wrap$P' rather than P,
+# changes to '$wrap$P' such as redefining or retracting it do not reset P's supervisor.
 # (PRED_IMPL("$c_wrap_predicate", 5, c_wrap_predicate, PL_FA_TRANSPARENT))
 # DIVERGES: the wrapper supervisor is the code vector and side table of the file header, installed by assigning
 # `def.codes`/`def.codes_crefs` where upstream calls `allocCodes` and `chainPredicateSupervisor`; the closure's supervisor is
 # the definition's current one (`def.codes`, `def.codes_crefs`), taken before the install. The install itself is upstream's:
 # `def.codes` is the shared virgin block, then `setSupervisor!` (so `reconsiderIndexes!` runs, as upstream's does).
 # Replacing a wrapper's
-# body puts the replaced clause reference on `def.lingering` (STRUCT-C; `linger_always!`, pl-wrap.c:379), where upstream's
-# `free_wrapper_cref` would later free it: here the list only records it (see `linger_list`).
+# body puts the replaced clause reference on `def.lingering` (STRUCT-C; `linger_always!`, pl-wrap.c:379), where
+# `free_wrapper_cref` later releases it.
 "`'\$c_wrap_predicate'(:Head, +Name, -Closure, -Wrapped, +Body)`: install a wrapper named `Name` for the predicate `Head` (pl-wrap.c)."
 function pl_c_wrap_predicate5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -332,14 +420,16 @@ function pl_c_wrap_predicate5_va(
         if cref !== nothing
             oldref = crefs[Int(codes[i + 1])]                   # ClauseRef old = code2ptr(ClauseRef, codes[1])
             old = oldref.clause::Clause{T}                      # old->value.clause
-            crefs[Int(codes[i + 1])] = cref                     # codes[1] = ptr2code(cref)
+            crefs[Int(codes[i + 1])] = newClauseRef(cref.clause::Clause{T}, word(0))   # codes[1] = ptr2code(newClauseRef(cref->value.clause, 0))
+            (closure_of_word(gd, codes[i + 2])::closure{T}).wrapper = cref.clause   # the hold on `old` goes to the lingering cell
             codes[i] = wrapper_vmi(def, wname)
             retractClauseDefinition!(gd, old.predicate, old, false)
             linger_always!(gd, def, LINGER_FREE_WRAPPER_CREF, oldref)   # linger(&def->lingering, free_wrapper_cref, old)
             return FTRUE
         end
     else
-        if unify_closure(gd, ld, clo, def, def.codes, def.codes_crefs)
+        wrapped, wrapped_crefs = installed_supervisor(def)
+        if unify_closure(gd, ld, clo, def, wrapped, wrapped_crefs)
             aref = PL_get_atom_ex(ld, clo)
             aref === nothing && return FFALSE
             unify_wrapped(ld, A4, aref, head) || return FFALSE  # something really wrong
@@ -347,16 +437,25 @@ function pl_c_wrap_predicate5_va(
             cref = assert_wrapper(gd, ld, A5)
             if cref !== nothing
                 arefw = _atom_word!(ld, aref)
-                PL_register_atom(gd.atoms, arefw)            # PL_register_atom(aref)
-                PL_register_atom(gd.atoms, wnamew)           # PL_register_atom(wname)
+                PL_register_atom(gd.atoms, arefw, ld)            # PL_register_atom(aref)
+                PL_register_atom(gd.atoms, wnamew, ld)           # PL_register_atom(wname)
+                (closure_of_word(gd, arefw)::closure{T}).wrapper = cref.clause
                 codes = code[
                     wrapper_vmi(def, wname), code(1), arefw, wnamew
                 ]                                               # allocCodes(4): the operand 1 indexes the side table
-                crefs = ClauseRef{T}[cref]
+                crefs = ClauseRef{T}[newClauseRef(cref.clause::Clause{T}, word(0))]   # the supervisor's own reference
                 codes, crefs = chainPredicateSupervisor(def, (codes, crefs))
 
-                def.codes = def.code_data.virgin                # def->codes = SUPERVISOR(virgin)
-                def.codes_crefs = ClauseRef{T}[]                # the closure holds the old side table: virgin has none
+                # DIVERGES: the first call of another thread may have installed a supervisor since the closure took `wrapped`. Upstream drops it
+                # and never frees it, so its thread runs on; here it lingers, where that thread finds its table.
+                lock(def.code_data.supervisor_lock)
+                try
+                    now, now_crefs = _supervisor_fields(def)
+                    def.codes = def.code_data.virgin            # def->codes = SUPERVISOR(virgin); the old side table stays for a thread that runs it
+                    now === wrapped || freeSupervisor(gd, def, now, true, ld, now_crefs)
+                finally
+                    unlock(def.code_data.supervisor_lock)
+                end
                 setSupervisor!(gd, def, codes, crefs)               # setSupervisor(def, codes): virgin never equals `codes`
                 return FTRUE
             end
@@ -384,7 +483,9 @@ end
 # PORT: pl-wrap.c unwrap_predicate as pl_unwrap_predicate2_va
 # (PRED_IMPL("unwrap_predicate", 2, uwrap_predicate, PL_FA_TRANSPARENT))
 # DIVERGES: the code pointer `cp` is the pair (`holder`, `codes`/`crefs`): `holder === nothing` is `&def->codes`, else the
-# closure whose `supervisor` (`&cls->def.impl.wrapped.supervisor`) it is; the splice assigns code AND side table.
+# closure whose `supervisor` (`&cls->def.impl.wrapped.supervisor`) it is; the splice assigns code AND side table, so it is done under
+# `supervisor_lock`, where the C stores one pointer (pl-wrap.c:538 at af9e2e7e). The order is otherwise the C's: neither takes a
+# lock over a whole wrap or unwrap. Pinned in test/core_lang/test_s13ruled1_wb.jl.
 "`unwrap_predicate(:PI, ?Name)`: remove the wrapper named `Name` (an unbound `Name`: the outermost) from the predicate (pl-wrap.c)."
 function pl_unwrap_predicate2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -395,8 +496,7 @@ function pl_unwrap_predicate2_va(
     proc === nothing && return FFALSE
     def = proc.definition
     holder = nothing                                            # Code *cp = &def->codes
-    codes = def.codes
-    crefs = def.codes_crefs
+    codes, crefs = installed_supervisor(def)
     cw = skipWrapperPrefix(gd, codes)
     while isCallWrapper(codes[cw])
         cref = crefs[Int(codes[cw + 1])]                        # code2ptr(ClauseRef, cw[1])
@@ -405,22 +505,29 @@ function pl_unwrap_predicate2_va(
         wname = _atom_value(ld, codes[cw + 3])
         if !PL_unify_atom(ld, A2, wname)
             holder = c                                          # cp = &cls->def.impl.wrapped.supervisor
-            codes = c.supervisor
-            crefs = c.supervisor_crefs
+            codes, crefs = installed_supervisor(c)
             cw = skipWrapperPrefix(gd, codes)
             continue
         end
 
         retractClauseDefinition!(gd, cl.predicate, cl, false)
-        if holder === nothing                                   # *cp = cls->def.impl.wrapped.supervisor
-            def.codes = c.supervisor
-            def.codes_crefs = c.supervisor_crefs
-        else
-            holder.supervisor = c.supervisor
-            holder.supervisor_crefs = c.supervisor_crefs
-        end
+        lock(def.code_data.supervisor_lock)
+        try
+            inner, inner_crefs = _supervisor_fields(c)
+            if holder === nothing                               # *cp = cls->def.impl.wrapped.supervisor
+                def.codes_crefs = inner_crefs
+                Threads.atomic_fence()                          # a thread that sees the code sees its table
+                def.codes = inner
+            else
+                holder.supervisor_crefs = inner_crefs
+                Threads.atomic_fence()
+                holder.supervisor = inner
+            end
 
-        freeSupervisor(gd, def, codes, true)
+            freeSupervisor(gd, def, codes, true, nothing, crefs)
+        finally
+            unlock(def.code_data.supervisor_lock)
+        end
 
         return FTRUE
     end
@@ -440,8 +547,7 @@ function pl_wrapped_predicate2_va(
     proc = get_procedure_resolve_head(gd, ld, A1, 0)            # get_procedure(A1, &proc, 0, GP_RESOLVE)
     proc === nothing && return FFALSE
     def = proc.definition
-    codes = def.codes
-    crefs = def.codes_crefs
+    codes, crefs = installed_supervisor(def)
     cw = skipWrapperPrefix(gd, codes)
 
     if isCallWrapper(codes[cw])
@@ -461,8 +567,7 @@ function pl_wrapped_predicate2_va(
             PL_unify_arg(ld, 1, head, nt) || return FFALSE      # PL_ATOM, code2atom(codes[3])
             PL_unify_arg(ld, 2, head, ct) || return FFALSE      # PL_TERM, ct
 
-            codes = c.supervisor                                # c->def.impl.wrapped.supervisor
-            crefs = c.supervisor_crefs
+            codes, crefs = installed_supervisor(c)              # c->def.impl.wrapped.supervisor
             cw = skipWrapperPrefix(gd, codes)
             isCallWrapper(codes[cw]) || return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
         end
@@ -546,7 +651,7 @@ function release_closure(ld::PL_local_data{T}, aref::word)::Bool where {T}
 end
 
 # PORT: pl-wrap.c save_closure
-# DIVERGES: no caller of the `save` slot (no saved states of blobs); `fd` is unused and left out, as upstream; the closure is the
+# DIVERGES: `fd` is unused and left out, as upstream; the closure is the
 # argument and its predicate's text is `write_closure`'s (`predicateName(&c->def)`).
 "Refuse to save the closure `c`: a warning, and false (pl-wrap.c `save_closure`)."
 function save_closure(

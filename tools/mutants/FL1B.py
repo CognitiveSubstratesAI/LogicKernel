@@ -60,7 +60,7 @@ MUTANTS = [
          new="n.i < PLMAXTAGGEDINT"),
     dict(id="FL1B-m set_flag: an integer beyond the range answers true, no representation_error (KILL fg08, fg18, the LK-ONLY w_big)",
          file=P, targets=TF,
-         old="return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int64_t))",
+         old="return int_range_error(ld, value, mk_sym(T, :int64_t), false)",
          new="return true"),
     dict(id="FL1B-m2 set_flag: an Int64 beyond the range is not an integer error, it falls to the type error (KILL fg18, fg19, fg29, fg31)",
          file=P, targets=TF,

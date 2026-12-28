@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/windows/plregtry.c @ 7b6759776199
+# UPSTREAM: swipl-devel packages/windows/plregtry.c @ be0ec6148b9a
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, University of Amsterdam
 # allow-new-artifact: packages/windows C port (Phase 1), plregtry.c
@@ -10,6 +10,9 @@
 # DIVERGES (the file): `ld`, `w` and the statics `st` of `APIError` are arguments; an `HKEY` is a `Ptr{Cvoid}`; the atoms and
 # functors of `init_constants` are compared by name where they are used, so the function has no code; a C string is a byte vector
 # (the `A` functions of the API: bytes of the ANSI code page, as upstream compiled without UNICODE).
+
+# NOT PORTED: dlltest.c, the whole file (`pl_say_hello`, `pl_rlc_color`, `initMClock`, `mclock`, `pl_mclock`, the function that ends the
+# process, and its `install`, `uninstall`), an example of a DLL with predicates that the package's CMakeLists.txt does not compile.
 
 # ORIGINAL (S13WIN0): <winreg.h>, <winnt.h> and <winerror.h>: the numbers the file compares or passes. Not in the pin.
 "A predefined registry root of <winreg.h>: `((HKEY)(ULONG_PTR)((LONG)n))`, sign extended to the pointer."

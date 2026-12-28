@@ -509,12 +509,12 @@ end
     ccall((:BN_free, LK.libcrypto), Cvoid, (Ptr{Cvoid},), bn)
 
     @test !LK.unify_asn1_time(ld, LK.PL_new_term_ref(ld), Ptr{Cvoid}(C_NULL))
-    time = _sslt_asn1(LK.V_ASN1_UTCTIME, "700101000010Z")
+    time = _sslt_asn1(23, "700101000010Z")                      # V_ASN1_UTCTIME
     u = LK.PL_new_term_ref(ld)
     @test LK.unify_asn1_time(ld, u, time)
     @test _sslt_text(ld, u) == "10"
     _sslt_asn1_free(time)
-    short = _sslt_asn1(LK.V_ASN1_UTCTIME, "700101Z")
+    short = _sslt_asn1(23, "700101Z")
     @test !LK.unify_asn1_time(ld, LK.PL_new_term_ref(ld), short)
     _sslt_asn1_free(short)
 
@@ -668,7 +668,11 @@ end
     gd, ld = _sslt_engine(_SSLT)
     mktempdir() do dir
         prog = joinpath(dir, "hooks.pl")
-        write(prog, "s13_pw(_, secret).\ns13_bad(_, f(x)).\ns13_sni(C, _, C).\n")
+        # PL_warning starts the tracer under the flag debug_on_error, true in an engine without a toplevel (pl-init.c vwarning)
+        write(
+            prog,
+            ":- set_prolog_flag(debug_on_error, false).\ns13_pw(_, secret).\ns13_bad(_, f(x)).\ns13_sni(C, _, C).\ns13_no_sni(_, _, _) :- fail.\n"
+        )
         st, ball = LK.load_file!(gd, ld, prog)
         @test st === :ok && ball === nothing
     end
@@ -683,7 +687,13 @@ end
     conf.cb_pem_passwd = closure("s13_bad")
     @test LK.pl_pem_passwd_hook(ld, conf, 100) === nothing        # a warning is printed
     conf.cb_sni = closure("s13_sni")
-    @test LK.pl_sni_hook(ld, conf, Vector{UInt8}("host")) === conf
+    @test LK.pl_sni_hook(ld, conf, Vector{UInt8}("host")) === (conf, false)
+    # an exception of the hook is printed and is an error, a failure is none
+    conf.cb_sni = closure("throw")
+    @test LK.pl_sni_hook(ld, conf, Vector{UInt8}("host")) === (nothing, true)
+    @test LK.PL_exception(ld, 0) == 0
+    conf.cb_sni = closure("s13_no_sni")
+    @test LK.pl_sni_hook(ld, conf, Vector{UInt8}("host")) === (nothing, false)
 end
 
 "What `pl_cert_verify_hook` answers with `name` as the closure, and the text of the exception it leaves."
@@ -743,19 +753,23 @@ end
 
 @testset "ssl4pl GeneralizedTime (DIVERGES 1, 4)" begin
     _, ld = _sslt_engine(_SSLT)
-    # expected: the values ssl4pl.c 56a624510a2d computes for these texts (the third one also read by swipl 10.1.12 from
-    # a certificate)
-    function at(text)
-        time = _sslt_asn1(24, text)                           # V_ASN1_GENERALIZEDTIME
+    # expected: ASN1_TIME_diff of OpenSSL 3.0.13 from the epoch, called from C as unify_asn1_time of ssl4pl.c does
+    function at(text, type=24)                                # V_ASN1_GENERALIZEDTIME
+        time = _sslt_asn1(type, text)
         t = LK.PL_new_term_ref(ld)
         r = LK.unify_asn1_time(ld, t, time) ? _sslt_text(ld, t) : nothing
         _sslt_asn1_free(time)
         return r
     end
-    @test at("19700101000010Z") == "1727744400"
-    @test at("19700101000010.5Z") == "1727744400"
-    @test at("20810925082240Z") == "1789002502"
-    @test at("197001010000") === nothing                       # fewer than 13 characters
+    @test at("19700101000010Z") == "10"
+    @test at("19700101000010.5Z") == "10"
+    @test at("20810925082240Z") == "3526014160"
+    @test at("19691231235959Z") == "-1"
+    @test at("20260101000000+0130") == "1767220200"
+    @test at("21500101000000Z") == "5680281600"
+    @test at("197001010000") === nothing                       # no time zone
+    @test at("491231235959Z", 23) == "2524607999"              # V_ASN1_UTCTIME
+    @test at("500101000000Z", 23) == "-631152000"
 end
 
 # S13JOINCK: each of these called PL_erase or PL_duplicate_record without the database.
@@ -865,6 +879,28 @@ end
         @test endswith(
             text, "revocations([revoked('1234',1796120430),revoked('ABCDEF',1796206830)])]"
         )
+        # the next update is optional (ssl4pl.c unify_crl): its argument stays unbound
+        parsed = open(crl) do io
+            pem_text = read(io)
+            bio = ccall(
+                (:BIO_new_mem_buf, LK.libcrypto), Ptr{Cvoid}, (Ptr{UInt8}, Cint), pem_text,
+                length(pem_text)
+            )
+            GC.@preserve pem_text ccall(
+                (:PEM_read_bio_X509_CRL, LK.libcrypto), Ptr{Cvoid},
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), bio, C_NULL, C_NULL,
+                C_NULL
+            )
+        end
+        @test parsed != C_NULL
+        @test ccall(
+            (:X509_CRL_set1_nextUpdate, LK.libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}),
+            parsed, C_NULL
+        ) == 1
+        u = LK.PL_new_term_ref(ld)
+        @test LK.unify_crl(ld, u, parsed)
+        @test occursin("next_update(_)", _sslt_text(ld, u))
+        ccall((:X509_CRL_free, LK.libcrypto), Cvoid, (Ptr{Cvoid},), parsed)
     end
 end
 
@@ -888,7 +924,7 @@ end
         ((5, 8), "bad_crl_signature"), ((6,), "bad_issuer_key"), ((4, 7), "bad_signature"),
         ((9,), "not_yet_valid"), ((10,), "expired"), ((13, 14, 15, 16), "bad_time"),
         ((18, 19), "self_signed_cert"), ((23,), "revoked"), ((79,), "invalid_ca"),
-        ((26, 35), "bad_certificate_use"), ((62,), "hostname_mismatch"),
+        ((26, 35), "bad_certificate_use"), ((62, 64), "hostname_mismatch"),
         ((1, 24, 50), nothing)
     )
         for code in codes
@@ -924,12 +960,30 @@ end
     conf2 = LK.ssl_new(gd)
     conf2.ctx = _sslt_new_ctx()
     ssl = ccall((:SSL_new, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},), conf2.ctx)
-    @test LK.ssl_sni_select(ld, conf2, ssl) == 3                # SSL_TLSEXT_ERR_NOACK
+    ad = Ref{Cint}(0)
+    select() = GC.@preserve ad LK.ssl_sni_select(
+        ld, conf2, ssl, Base.unsafe_convert(Ptr{Cint}, ad)
+    )
+    @test select() == 3                                         # SSL_TLSEXT_ERR_NOACK
     conf2.certificate_file = Vector{UInt8}("some.pem")
-    @test LK.ssl_sni_select(ld, conf2, ssl) == 0                # SSL_TLSEXT_ERR_OK
+    @test select() == 0                                         # SSL_TLSEXT_ERR_OK
     conf2.certificate_file = nothing
     push!(conf2.cert_key_pairs, LK.PL_CERT_KEY_PAIR(C_NULL, nothing, nothing))
-    @test LK.ssl_sni_select(ld, conf2, ssl) == 0
+    @test select() == 0 && ad[] == 0
+    # A name that cannot be asked for is not served (the C has no such case: a pthread that runs libssl has its engine).
+    ccall(
+        (:SSL_ctrl, LK.libssl), Clong, (Ptr{Cvoid}, Cint, Clong, Cstring), ssl, 55, 0,
+        "one.example"
+    )
+    @test GC.@preserve(
+        ad, LK.ssl_sni_select(nothing, conf2, ssl, Base.unsafe_convert(Ptr{Cint}, ad))
+    ) == 2 && ad[] == 80                                        # SSL_TLSEXT_ERR_ALERT_FATAL, SSL_AD_INTERNAL_ERROR
+    ad[] = 0
+    other = Ref(0)                                              # no configuration: a Julia exception in the callback
+    @test GC.@preserve(
+        ad, other,
+        LK.ssl_cb_sni(ssl, Base.unsafe_convert(Ptr{Cint}, ad), pointer_from_objref(other))
+    ) == 2 && ad[] == 80
     ccall((:SSL_free, LK.libssl), Cvoid, (Ptr{Cvoid},), ssl)
 end
 
@@ -1002,6 +1056,30 @@ _sslt_stored(ctx) = LK.sk_num(
         @test LK.load_system_cacerts_file(ld, bytes(both), roots) == (2, true)
         @test LK.sk_num(roots) == 2
         @test LK.ERR_get_error() == 0                           # the end of the file leaves no error
+
+        # S13PLAT2: the certificates of a macOS keychain and of a Windows store, as DER texts
+        ders = map(0:1) do i
+            x = LK.sk_value(roots, i)
+            len = ccall(
+                (:i2d_X509, LK.libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), x, C_NULL
+            )
+            der = zeros(UInt8, len)
+            GC.@preserve der begin
+                p = Ref{Ptr{UInt8}}(pointer(der))
+                ccall((:i2d_X509, LK.libcrypto), Cint, (Ptr{Cvoid}, Ptr{Ptr{UInt8}}), x, p)
+            end
+            der
+        end
+        broken = [ders[1], UInt8[1, 2, 3], ders[2]]
+        chain_ = LK.sk_new_null()
+        @test LK.load_system_cacerts_keychain(() -> nothing, ld, chain_) == (-1, true)
+        @test LK.load_system_cacerts_keychain(() -> broken, ld, chain_) == (2, true)
+        @test LK.sk_num(chain_) == 2 && LK.ERR_get_error() == 0
+        LK.setPrologFlag(gd, "system_cacert_filename", LK.FT_ATOM, "keychain")
+        @test LK.load_system_cacerts(gd, ld, chain_, () -> ders) && LK.sk_num(chain_) == 4
+        store = LK.sk_new_null()
+        @test LK.load_system_cacerts_store(ld, broken, store) && LK.sk_num(store) == 2
+        ccall((:ERR_clear_error, LK.libcrypto), Cvoid, ())      # as the C, the store's loop leaves it
         LK.setPrologFlag(gd, "system_cacert_filename", LK.FT_ATOM, both)
         @test LK.system_cacert_filename(gd, ld) == codeunits(both)
         found = LK.system_root_certificates(gd, ld)
@@ -1074,12 +1152,12 @@ end
         @test LK.ssl_use_certificates(ld, conf)
         @test conf.cert_key_pairs[1].certificate_X509 != C_NULL
 
-        # a peer certificate already fetched is not fetched again
-        conf.peer_cert = Ptr{Cvoid}(8)
+        # the certificate of the peer is the connection's: none before a handshake
+        ssl = ccall((:SSL_new, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},), conf.ctx)
         instance = LK.PL_SSL_INSTANCE{_SSLT}(
-            conf, C_NULL, nothing, nothing, nothing, nothing, 0, false, C_NULL, C_NULL
+            conf, ssl, nothing, nothing, nothing, nothing, 0, false, C_NULL, C_NULL
         )
-        @test LK.ssl_peer_certificate(instance) == Ptr{Cvoid}(8)
-        conf.peer_cert = Ptr{Cvoid}(C_NULL)
+        @test LK.ssl_peer_certificate(instance) == C_NULL
+        ccall((:SSL_free, LK.libssl), Cvoid, (Ptr{Cvoid},), ssl)
     end
 end

@@ -76,6 +76,7 @@ MUTANTS = [
     dict(id="TL-M5 setThreadLocalDefinition!: the per-thread vector is not made (KILL tl25-tl31, white-box, THR-T14 r03)",
          file=PR, targets=TL + T14,
          old='''            def.local_ = new_ldef_vector(T)
+            MEMORY_RELEASE()
             set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)
 ''',
          new='''            set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)
@@ -121,10 +122,11 @@ MUTANTS = [
 '''),
     dict(id="TL-M13 getLocalProcDefinition ignores P_THREAD_LOCAL (KILL tl25-tl35, THR-T14 r02 r04)",
          file=PW, targets=TL + T14,
-         old='''    (def.flags & P_THREAD_LOCAL) != 0 && return localDefinition(gd, ld, def)
-    return def
+         old='''    if (def.flags & P_THREAD_LOCAL) != 0
+        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!
 ''',
-         new='''    return def
+         new='''    if false
+        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!
 '''),
     # ---- the routed sites
     dict(id="TL-M14 compileClause: the clause is made for the shared definition (KILL tl33 erase, tl32 retract, THR-T14, clause ref files)",
@@ -153,20 +155,13 @@ MUTANTS = [
 '''),
     dict(id="TL-M17 assert_term! reads the shared definition at its first site (pl-comp.c:4972) (KILL tl25 tl26 tl27 tl32)",
          file=PC, targets=TL + T14 + OTHER,
-         old='''    def = getProcDefinition(gd, ld, proc)
-
-    # If loc is defined, we are called from '$record_clause'/2.''',
-         new='''    def = proc.definition
-
-    # If loc is defined, we are called from '$record_clause'/2.'''),
-    dict(id="TL-M18 assert_term! reads the shared definition after overruleImportedProcedure (pl-comp.c:5002, `may be changed`) (KILL a thread-local predicate imported or redefined by a file clause)",
-         file=PC, targets=TL + NTH + OTHER,
-         old="        def = getProcDefinition(gd, ld, proc)                   # may be changed\n",
-         new="        def = proc.definition                                   # may be changed\n"),
-    dict(id="TL-M19 assertProcedure! adds to the shared definition (pl-proc.c:1502) (KILL tl25-tl35)",
+         old="    def = getProcDefinition(gd, ld, proc)\n    if loc === nothing &&",
+         new="    def = proc.definition\n    if loc === nothing &&"),
+    # TL-M18 removed: upstream 11.1.0 (af9e2e7e) overrules the import before the compilation, so assert_proc reads the definition once: TL-M17.
+    dict(id="TL-M19 assertDynamicProcedure! adds to the shared definition (pl-proc.c:1502) (KILL tl25-tl35)",
          file=PR, targets=TL + T14 + OTHER,
-         old=") where {T} = assertDefinition!(gd, ld, getProcDefinition(gd, ld, proc), clause, where_)\n",
-         new=") where {T} = assertDefinition!(gd, ld, proc.definition, clause, where_)\n"),
+         old="gd, ld, getProcDefinition(gd, ld, proc), clause, where_, AD_DYNAMIC, proc",
+         new="gd, ld, proc.definition, clause, where_, AD_DYNAMIC, proc"),
     dict(id="TL-M20 retract/1 reads the shared definition (KILL tl32, tl27)",
          file=PR, targets=TL + OTHER,
          old='''        def = getProcDefinition(gd, ld, proc)

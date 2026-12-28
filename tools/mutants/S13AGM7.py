@@ -21,7 +21,7 @@ MUTANTS = [
     dict(id='S13AGM7-T1 a discarded clause keeps the trie\'s reference', file=TR,
          old='            PL_unregister_atom(gd.atoms, dbref, ld)\n', new='            nothing\n'),
     dict(id='S13AGM7-B1 the trail takes no reference on its table', file=TB,
-         old='        PL_register_atom(ld.atoms, symbol)       # PL_register_atom(symbol)\n', new=''),
+         old='        registerAtomLocally(ld.atoms, symbol)    # SYNC', new='        # SYNC'),
     dict(id='S13AGM7-B2 the trail does not give its table back', file=TB,
          old="    PL_unregister_atom(atoms, k, ld)             # PL_unregister_atom(symbol): `tt_add_table`'s\n", new=''),
 ]

@@ -148,6 +148,9 @@ verifies the tree, `tools/gen_library_index.sh` generates the five `INDEX.pl` fi
 own: swipl's build writes them), and `tools/build_home.jl` builds the home tree of relative links over `vendor/` and `packages/plunit`
 (`home`, gitignored) that the `home` Prolog flag names. The formatter, Codecov and the port check leave `vendor/` alone.
 
+**The manual for `help/1`.** The repository holds no manual and none of its sources (`docs/architecture.md`, "What is not in this repository, and why"). It is built from upstream's
+own sources, a git checkout of swipl-devel.
+
 ## Testing
 
 ```bash

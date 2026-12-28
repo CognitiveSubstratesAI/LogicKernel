@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/api.c @ 7e3802e5d8ae
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/utilities.c @ 7e3802e5d8ae
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/header.h @ 7e3802e5d8ae
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/api.h @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/api.c @ b8570e776407
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/utilities.c @ b8570e776407
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/header.h @ b8570e776407
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/runtime/api.h @ b8570e776407
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/nlp/libstemmer_c/runtime/api.c (licence: the package's)
 # UPSTREAM NOTICE: none in packages/nlp/libstemmer_c/runtime/utilities.c (licence: the package's)
@@ -194,7 +194,8 @@ function out_grouping_b_U(z::SN_env, s::Vector{UInt8}, min::Int, max::Int, repea
     return 0
 end
 
-# The C's non-UTF-8 groupings (`in_grouping` and its three siblings) are not called by the UTF-8 stemmers and are not here.
+# The C's non-UTF-8 groupings (`in_grouping`, `in_grouping_b`, `out_grouping`, `out_grouping_b`) are not called by the UTF-8 stemmers and are
+# not here; `debug` of utilities.c is inside `#if 0`.
 
 # PORT: utilities.c eq_s
 "Is `s` next in the text; then move over it (utilities.c)."

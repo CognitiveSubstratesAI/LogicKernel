@@ -110,3 +110,55 @@ end
     @test a.work.left == 50 && a.work.arity == 1 && a.work.data === :d3
     @test isempty(log)
 end
+
+# No expected value comes from swipl: no goal reaches these two (no file at the target defines AC_TERM_WALK_LRS); read off the C.
+@testset "nextTermAgendaLRS and clearTermAgendaLRS (nextCellAgendaLRS!, clearCellAgendaLRS!)" begin
+    # UNVERIFIED on the kernel: gate decides
+    _, ld = _tw_engine()
+    b1 = _tw_base(ld, _tw_compound(ld, "c"))
+    b2 = _tw_base(ld, _tw_compound(ld, nothing))
+    c, va, vb = (LK._atom_word!(ld, _twa(x)) for x in ("c", "a", "b"))
+    log = Tuple{Int, Int, Symbol}[]
+    pop = (l::Int, r::Int, d::Symbol) -> push!(log, (l, r, d))
+
+    a = LK.initCellAgendaLRS(b1, b2, 3, pop, :outer)
+    r = LK.nextCellAgendaLRS!(ld, a)
+    @test r !== nothing
+    @test r[1][1] == LK.DU_WORD && r[1][2] == c             # X of the left one is bound to `c`: deRef2()
+    @test r[2][1] == LK.DU_CELL                             # X of the right one is unbound
+    @test a.work.arg == 1 && isempty(log)
+    # work pushed in the middle of a pair of compounds comes first; its pop is called when its last pair was handed out
+    @test LK.pushWorkCellAgendaLRS!(a, b2, b1, 3, :inner)
+    r = LK.nextCellAgendaLRS!(ld, a)
+    @test r !== nothing && r[1][1] == LK.DU_CELL && r[2][2] == c
+    r = LK.nextCellAgendaLRS!(ld, a)
+    @test r !== nothing && r[1][2] == va && r[2][2] == va
+    r = LK.nextCellAgendaLRS!(ld, a)
+    @test r !== nothing && r[1][2] == vb && r[2][2] == vb
+    @test isempty(log)
+    r = LK.nextCellAgendaLRS!(ld, a)                        # the inner pair ends: its pop, then the outer pair goes on
+    @test log == [(b2, b1, :inner)]
+    @test r !== nothing && r[1][2] == va && r[1][3] == b1 + 2 && r[2][3] == b2 + 2
+    r = LK.nextCellAgendaLRS!(ld, a)
+    @test r !== nothing && r[1][2] == vb
+    @test LK.nextCellAgendaLRS!(ld, a) === nothing
+    @test log == [(b2, b1, :inner), (b1, b2, :outer)]
+    @test a.work.arg == -1
+    LK.clearCellAgendaLRS!(a)                               # after the end: no pop is called twice
+    @test length(log) == 2
+
+    # an early end: both pops, the innermost first
+    empty!(log)
+    a = LK.initCellAgendaLRS(b1, b2, 3, pop, :outer)
+    @test LK.nextCellAgendaLRS!(ld, a) !== nothing
+    @test LK.pushWorkCellAgendaLRS!(a, b2, b1, 3, :inner)
+    @test LK.clearCellAgendaLRS!(a) === nothing
+    @test log == [(b2, b1, :inner), (b1, b2, :outer)]
+    @test isempty(a.stack)
+
+    # compounds without arguments: the pop, and nothing to hand out
+    empty!(log)
+    a = LK.initCellAgendaLRS(b1, b2, 0, pop, :none)
+    @test LK.nextCellAgendaLRS!(ld, a) === nothing
+    @test log == [(b1, b2, :none)]
+end

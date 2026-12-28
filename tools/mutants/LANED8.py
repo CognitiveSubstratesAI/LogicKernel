@@ -53,7 +53,7 @@ MUTANTS = [
          old='            Sseterr(s, SIO_WARN, "EOF in UCS character")\n            return UTF8_MALFORMED_REPLACEMENT\n',
          new='            return -1\n'),
     dict(id="LD8-15 Sgetcode: wchar_t reads the high byte first (KILL: d358)", file=G, targets=TL,
-         old="    return Int(reinterpret(Int32, chr)[1])\n",
-         new="    return Int(reinterpret(Int32, reverse(chr))[1])\n"),
+         old="    c = Int(reinterpret(Int32, chr)[1])\n",
+         new="    c = Int(reinterpret(Int32, reverse(chr))[1])\n"),
     # LD8-16, LD8-17, LD8-19 retired (S13STRM3): the ENC_ANSI refusals they mutated are gone; S13STRM1.py's ANSIR rows cover the read side
 ]

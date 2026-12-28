@@ -2,6 +2,7 @@
 # (test_s13pkgload_swipl.pl: rows t(Name, Line), one library each) and compares the kernel's lines with
 # test_s13pkgload_swipl.out. The .out is /usr/local/bin/swipl's (10.1.12), except t09: that swipl has no
 # library(pcre), so its line is written by hand. Needs the system's zlib, libarchive and libpcre2.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same; t09 is by hand, the build asked has no library(pcre).
 
 using Test, LogicKernel
 const LK = LogicKernel

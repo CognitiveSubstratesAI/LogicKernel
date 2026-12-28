@@ -1,7 +1,7 @@
 % The rows of test_s13zlib_swipl.jl: library(zlib) end to end through use_foreign_library(foreign(zlib4pl))
 % (packages/zlib/zlib4pl.c), over the package's own tests/*.gz. ONE program on both sides; t(Name, Dir, Line)
 % takes the directory of the .gz files.
-:- use_foreign_library(foreign(zlib4pl)).
+% a foreign library is installed once, in the module that loads it first (library(shlib)): the library loads it alone
 :- use_module(library(zlib)).
 :- discontiguous t/3.
 

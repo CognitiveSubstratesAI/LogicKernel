@@ -1,11 +1,13 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 56a624510a2d
-# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/ssl_applink.h @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # Also (cryptolib.c): Copyright (c)  2004-2023, SWI-Prolog Solutions b.v.
+# Also (ssl_applink.h): Copyright (c)  2023, SWI-Prolog Solutions b.v.
 # allow-new-artifact: packages/ssl C port (Phase 1)
 #
 # S13SSL3: the first part of the foreign library ssl4pl (library(ssl)): the types, the term helpers, ASN.1 times,
@@ -22,6 +24,59 @@
 #     `HAVE_TIMEGM` hold.
 # (5) a configuration is rooted in `PL_global_data.ssl_contexts` once for its `SSL_CTX` and once for its blob (the C's
 #     `malloc`); the database is a field of it, for the callbacks libssl makes.
+# `HAVE_SECURITY_SECURITY_H` (Apple's Security framework) is `Sys.isapple()`: `load_system_cacerts_keychain`, below.
+
+# ── ssl_applink.h: the C library that a `FILE *` for libcrypto comes from ──
+# On Windows a DLL may have a C library of its own, and a `FILE *` of one library is no `FILE *` of another. OpenSSL asks the main program for
+# the file functions to use: the table its `OPENSSL_Applink` answers. A file for `PEM_read_X509` or `PEM_read_X509_CRL` is opened and closed with the
+# functions of that table when the program has it, else with the C library's `fopen` and `fclose`. The header is compiled under
+# `HAVE_OPENSSL_APPLINK_C`; the other systems have no such table, and `app_fopen` and `app_fclose` are `fopen` and `fclose` there.
+
+# No upstream twin: `APPLINK_FCLOSE` and `APPLINK_FOPEN`, the places in the table (OpenSSL 3.0 ms/applink.c:19, :21).
+const APPLINK_FCLOSE = 10
+const APPLINK_FOPEN = 11
+
+# ORIGINAL: the first half of `applink`, the table of the main program.
+# Different from upstream: looked up at each call, where the C keeps `applink_done` and `applink_table`: the main program of a process does not change, and the
+# port keeps no module-level state.
+"The table of file functions that the main program offers OpenSSL, `C_NULL` when there is none."
+function _applink_table()::Ptr{Ptr{Cvoid}}
+    @static if Sys.iswindows()
+        mod = ccall(
+            (:GetModuleHandleW, "kernel32"), stdcall, Ptr{Cvoid}, (Ptr{UInt16},), C_NULL
+        )
+        f = ccall(
+            (:GetProcAddress, "kernel32"), stdcall, Ptr{Cvoid}, (Ptr{Cvoid}, Cstring), mod,
+            "OPENSSL_Applink"
+        )
+        f == C_NULL || return ccall(f, Ptr{Ptr{Cvoid}}, ())
+    end
+    return Ptr{Ptr{Cvoid}}(C_NULL)
+end
+
+# PORT: ssl_applink.h applink
+"Entry `n` of the table of file functions, `C_NULL` without a table (ssl_applink.h)."
+function applink(n::Int, applink_table::Ptr{Ptr{Cvoid}}=_applink_table())::Ptr{Cvoid}
+    return applink_table != C_NULL ? unsafe_load(applink_table, n + 1) : C_NULL
+end
+
+# PORT: ssl_applink.h app_fopen
+# DIVERGES: `name` is a byte vector with a 0 byte at its end.
+"Open a file for libcrypto, `C_NULL` when that fails (ssl_applink.h)."
+function app_fopen(
+    name::Vector{UInt8}, mode::String, f_fopen::Ptr{Cvoid}=applink(APPLINK_FOPEN)
+)::Ptr{Cvoid}
+    f_fopen != C_NULL &&
+        return ccall(f_fopen, Ptr{Cvoid}, (Ptr{UInt8}, Cstring), name, mode)
+    return ccall(:fopen, Ptr{Cvoid}, (Ptr{UInt8}, Cstring), name, mode)
+end
+
+# PORT: ssl_applink.h app_fclose
+"Close a file that `app_fopen` opened (ssl_applink.h)."
+function app_fclose(fp::Ptr{Cvoid}, f_fclose::Ptr{Cvoid}=applink(APPLINK_FCLOSE))::Cint
+    f_fclose != C_NULL && return ccall(f_fclose, Cint, (Ptr{Cvoid},), fp)
+    return ccall(:fclose, Cint, (Ptr{Cvoid},), fp)
+end
 
 # No upstream twin: C's `SSL_CONFIG_MAGIC`, `SSL_MAX_CERT_KEY_PAIRS` and `SSL_CERT_VERIFY_MORE`.
 const SSL_CONFIG_MAGIC = 0x539dbe3a
@@ -52,7 +107,7 @@ end
 const SYSTEM_CACERT_FILENAME =
     Sys.isapple() ? "/etc/ssl/cert.pem" : configure_system_cacert_filename(CERT_CANDIDATES)
 const CACERT_KEYCHAIN = "keychain"
-const libssl = "libssl.so.3"
+const libssl = os_ssl_library("libssl.so.3", "ssl")
 
 # PORT: ssl4pl.c PL_SSL_ROLE
 @enum PL_SSL_ROLE PL_SSL_NONE PL_SSL_SERVER PL_SSL_CLIENT
@@ -108,7 +163,6 @@ mutable struct PL_SSL{T} <: AbstractSfilter
     close_notify::Bool
     ctx::Ptr{Cvoid}                             # SSL_CTX *
     idx::Int
-    peer_cert::Ptr{Cvoid}                       # X509 *
     host::Union{Nothing, Vector{UInt8}}
     cacerts::Union{Nothing, cacert_stack}
     certificate_file::Union{Nothing, Vector{UInt8}}
@@ -251,8 +305,7 @@ end
 #                  *        ASN.1 VALUES        *
 #                  ******************************
 
-# ORIGINAL: C's `V_ASN1_UTCTIME`, the three `NID_ecdsa_with_SHA*` and `EVP_MAX_MD_SIZE`.
-const V_ASN1_UTCTIME = 23
+# ORIGINAL: C's three `NID_ecdsa_with_SHA*` and `EVP_MAX_MD_SIZE`.
 const NID_ecdsa_with_SHA1 = 416
 const NID_ecdsa_with_SHA256 = 794
 const NID_ecdsa_with_SHA384 = 795
@@ -276,88 +329,28 @@ function c_string_bytes(p::Ptr{UInt8})::Vector{UInt8}
 end
 
 # PORT: ssl4pl.c unify_asn1_time
-# DIVERGES: (1), (4). The bytes are a copy followed by zeros and the C's `buffer` grows as needed, so a long time
-# text stays inside both; a NULL time fails.
-"Unify `term` with the seconds since the epoch of the ASN1_TIME `time`; the seconds of the text are read, fractions not."
+# DIVERGES: (1), (4).
+"Unify `term` with the ASN1_TIME `time` as the seconds since the epoch (ssl4pl.c)."
 function unify_asn1_time(
     ld::PL_local_data{T}, term::term_t, time::Ptr{Cvoid}
 )::Bool where {T}
-    time == C_NULL && return false
-    buffer = UInt8[]
-    len = ASN1_STRING_length(time)
-    source = asn1_string_bytes(time)
-    append!(source, zeros(UInt8, 24))
-    s = 1                                       # source
-    if ccall((:ASN1_STRING_type, libcrypto), Cint, (Ptr{Cvoid},), time) == V_ASN1_UTCTIME
-        if len < 11 || len > 17
-            ssl_deb(2, "Unable to parse time - expected either 11 or 17 chars, not $len")
-            return false
-        end
-        # Otherwise just get the first 10 chars - ignore seconds
-        append!(buffer, view(source, 1:10))
-        s += 10
-        len -= 10
-    else
-        if len < 13
-            ssl_deb(2, "Unable to parse time - expected at least 13 chars, not $len")
-            return false
-        end
-        # Otherwise just get the first 12 chars - ignore seconds
-        append!(buffer, view(source, 1:12))
-        s += 12
-        len -= 12
-    end
-    # Next find end of string
-    if source[s] == UInt8('Z') || source[s] == UInt8('-') || source[s] == UInt8('+')
-        push!(buffer, UInt8('0'), UInt8('0'))
-    else
-        push!(buffer, source[s], source[s + 1])
-        s += 2
-        if source[s] == UInt8('.')
-            s += 1
-            while UInt8('0') <= source[s] <= UInt8('9')
-                s += 1
-            end
-        end
-    end
-    push!(buffer, UInt8('Z'))
-    # If not UTC, calculate offset
-    lSecondsFromUTC = 0
-    if source[s] != UInt8('Z')
-        if len < 6 || (source[s] != UInt8('+') && source[s + 5] != UInt8('-'))
-            ssl_deb(2, "Unable to parse time. Missing UTC offset")
-            return false
-        end
-        zero_digit = Int('0')
-        lSecondsFromUTC =
-            ((source[s + 1] - zero_digit) * 10 + (source[s + 2] - zero_digit)) * 60
-        lSecondsFromUTC += (source[s + 3] - zero_digit) * 10 + (source[s + 4] - zero_digit)
-        if source[s] == UInt8('-')
-            lSecondsFromUTC = -lSecondsFromUTC
-        end
-    end
-    # Parse date: `struct tm` is nine ints, then `tm_gmtoff` and `tm_zone`
-    digit = (i::Int) -> Int(buffer[i + 1]) - Int('0')
-    time_tm = zeros(Cint, 14)
-    time_tm[1] = digit(10) * 10 + digit(11)     # tm_sec
-    time_tm[2] = digit(8) * 10 + digit(9)       # tm_min
-    time_tm[3] = digit(6) * 10 + digit(7)       # tm_hour
-    time_tm[4] = digit(4) * 10 + digit(5)       # tm_mday
-    time_tm[5] = digit(2) * 10 + digit(3) - 1   # tm_mon
-    year = digit(0) * 10 + digit(1)
-    if year < 50
-        year += 100                             # according to RFC 2459
-    end
-    time_tm[6] = year                           # tm_year
+    day = Ref{Cint}(0)
+    sec = Ref{Cint}(0)
 
-    result = Int(ccall(:timegm, Clong, (Ptr{Cint},), time_tm))
-    if result == -1
-        ssl_deb(2, "timegm() failed")
+    time == C_NULL && return false
+    epoch = ccall((:ASN1_TIME_set, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Clong), C_NULL, 0)
+    epoch == C_NULL && return PL_resource_error(ld, "memory")
+    rc = ccall(
+        (:ASN1_TIME_diff, libcrypto), Cint, (Ref{Cint}, Ref{Cint}, Ptr{Cvoid}, Ptr{Cvoid}),
+        day, sec, epoch, time
+    )
+    ccall((:ASN1_TIME_free, libcrypto), Cvoid, (Ptr{Cvoid},), epoch)
+    if rc == 0
+        ssl_deb(2, "Unable to parse time")
         return false
     end
-    result += lSecondsFromUTC
 
-    return PL_unify_int64(ld, term, Int64(result))
+    return PL_unify_int64(ld, term, Int64(day[]) * 86400 + sec[])
 end
 
 #                  ******************************
@@ -456,7 +449,7 @@ function unify_name(ld::PL_local_data{T}, term::term_t, name::Ptr{Cvoid})::Bool 
             PL_resource_error(ld, "memory")
             return false
         end
-        utf8_data = c_string_bytes(out[])
+        utf8_data = copy(unsafe_wrap(Vector{UInt8}, out[], Int(len)))
         OPENSSL_free(out[])
         object = ccall(
             (:X509_NAME_ENTRY_get_object, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), e
@@ -469,7 +462,7 @@ function unify_name(ld::PL_local_data{T}, term::term_t, name::Ptr{Cvoid})::Bool 
                 _query_gd(ld), ld, item,
                 PL_FUNCTOR_CHARS, codeunits("="), 2,
                 PL_CHARS, sn,
-                PL_UTF8_CHARS, utf8_data
+                PL_NUTF8_CHARS, Int(len), utf8_data
             )
         rc || return false
         ni += 1
@@ -511,7 +504,7 @@ function BIO_free(b::Ptr{Cvoid})::Nothing
 end
 
 # PORT: ssl4pl.c unify_crl
-# DIVERGES: (1), (2). The memory BIO is also freed where the first unification fails.
+# DIVERGES: (1), (2).
 "Unify `term` with the description of the revocation list `crl`: issuer, signature, hash, next update, revocations."
 function unify_crl(ld::PL_local_data{T}, term::term_t, crl::Ptr{Cvoid})::Bool where {T}
     revoked = ccall((:X509_CRL_get_REVOKED, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), crl)
@@ -545,7 +538,7 @@ function unify_crl(ld::PL_local_data{T}, term::term_t, crl::Ptr{Cvoid})::Bool wh
     described =
         unify_name(ld, issuer, crl_issuer) &&
         unify_hash(ld, hash, algorithm, hash_X509_crl_digest_wrapper, crl) &&
-        unify_asn1_time(ld, next_update, update) &&
+        (update == C_NULL || unify_asn1_time(ld, next_update, update)) &&     # optional
         unify_bytes_hex(ld, signature, ASN1_STRING_length(psig), asn1_string_bytes(psig)) &&
         PL_unify_term(
             _query_gd(ld), ld, term,
@@ -860,7 +853,10 @@ function bio_read(bio::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Cint)::Cint
     stream = bio_stream(bio)
     BIO_clear_retry_flags(bio)
     data = Vector{UInt8}(undef, Int(len))
+    errors = ssl_error_queue_of()
+    lent = ssl_lend_errors!(errors)
     rc = Sread_pending(stream, data, Int(len), SIO_RP_BLOCK)
+    ssl_reclaim_errors!(errors, lent)
     if rc > 0
         GC.@preserve data unsafe_copyto!(buf, pointer(data), rc)
     end
@@ -873,6 +869,8 @@ end
 # PORT: cryptolib.c bio_gets
 function bio_gets(bio::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Cint)::Cint
     stream = bio_stream(bio)
+    errors = ssl_error_queue_of()
+    lent = ssl_lend_errors!(errors)
     r = 0
     while r < len - 1
         c = Sgetc(stream)
@@ -888,12 +886,21 @@ function bio_gets(bio::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Cint)::Cint
         end
         r += 1
     end
+    ssl_reclaim_errors!(errors, lent)
     return Cint(r)
 end
 
 # PORT: cryptolib.c bio_control
 function bio_control(bio::Ptr{Cvoid}, cmd::Cint, num::Clong, ptr::Ptr{Cvoid})::Clong
-    stream = bio_stream(bio)
+    errors = ssl_error_queue_of()
+    lent = ssl_lend_errors!(errors)
+    rc = bio_stream_control(bio_stream(bio), cmd, num)
+    ssl_reclaim_errors!(errors, lent)
+    return rc
+end
+
+# ORIGINAL: the `switch` of `bio_control`.
+function bio_stream_control(stream::IOSTREAM, cmd::Cint, num::Clong)::Clong
     if cmd == 11                                # BIO_CTRL_FLUSH
         Sflush(stream)
         return Clong(1)
@@ -1149,7 +1156,13 @@ end
 #                  ******************************
 
 # ORIGINAL: the format test of the load predicates: an ASN.1 sequence is taken as DER, anything else as PEM.
-is_der(stream::IOSTREAM)::Bool = Speekcode(stream) == 0x30
+function is_der(stream::IOSTREAM)::Bool
+    errors = ssl_error_queue_of()
+    lent = ssl_lend_errors!(errors)                 # the stream may wait, or run Prolog
+    c = Speekcode(stream)
+    ssl_reclaim_errors!(errors, lent)
+    return c == 0x30
+end
 
 # PORT: ssl4pl.c pl_load_public_key
 # DIVERGES: (1).
@@ -1302,7 +1315,7 @@ function load_certificates_from_file(
     ld::PL_local_data{T}, filename::String, certs::Ptr{Cvoid}
 )::foreign_t where {T}
     count = 0
-    fp = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), filename, "r")
+    fp = app_fopen(push!(Vector{UInt8}(filename), 0x00), "r")
 
     if fp == C_NULL
         name = PL_new_term_ref(ld)
@@ -1319,7 +1332,7 @@ function load_certificates_from_file(
         sk_push(certs, cert)
         count += 1
     end
-    ccall(:fclose, Cint, (Ptr{Cvoid},), fp)
+    app_fclose(fp)
 
     return count > 0 ? FTRUE : FFALSE
 end
@@ -1356,8 +1369,7 @@ end
 # ORIGINAL: the members `type` and, at the next word, the union `d` of a `GENERAL_NAME`, as a string.
 general_name_type(name::Ptr{Cvoid})::Int = Int(unsafe_load(Ptr{Cint}(name)))
 function general_name_text(name::Ptr{Cvoid})::Vector{UInt8}
-    s = unsafe_load(Ptr{Ptr{Cvoid}}(name + 8))
-    return c_string_bytes(ASN1_STRING_get0_data(s))
+    return asn1_string_bytes(unsafe_load(Ptr{Ptr{Cvoid}}(name + 8)))
 end
 
 # ORIGINAL: the signature of a certificate and the OID of its algorithm (`palg->algorithm`).
@@ -1429,13 +1441,13 @@ function fetch_not_after(
 end
 
 # PORT: ssl4pl.c fetch_public_key
-# DIVERGES: (1). A key libcrypto cannot give fails.
+# DIVERGES: (1).
 function fetch_public_key(
     ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid}
 )::Bool where {T}
     arg = PL_new_term_ref(ld)
     key = ccall((:X509_get_pubkey, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), cert)
-    key == C_NULL && return false
+    key == C_NULL && return false               # e.g., unsupported algorithm
     rc = unify_key(ld, key, nothing, arg)
     ccall((:EVP_PKEY_free, libcrypto), Cvoid, (Ptr{Cvoid},), key)
     # Code calls memberchk(key(Key), Cert) and passes Key on; certificate_field(Cert, public_key(Key)) then binds
@@ -1448,7 +1460,7 @@ function fetch_public_key(
 end
 
 # PORT: ssl4pl.c fetch_crls
-# DIVERGES: (1). A distribution point given relative to the issuer (not a full name) is passed over.
+# DIVERGES: (1).
 function fetch_crls(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool where {T}
     X509_has_ext(cert, NID_crl_distribution_points) || return PL_unify_nil(ld, field) # no CRL
     distpoints = X509_ext_d2i(cert, NID_crl_distribution_points)
@@ -1469,9 +1481,10 @@ function fetch_crls(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool
         for j in 0:(sk_num(fullname) - 1)
             name = sk_value(fullname, j)
             if name != C_NULL && general_name_type(name) == GEN_URI
+                text = general_name_text(name)
                 if !(
                     PL_unify_list(ld, crl_list, crl_item, crl_list) &&
-                    PL_unify_atom_chars(ld, crl_item, general_name_text(name))
+                    PL_unify_chars(ld, crl_item, Int(PL_ATOM), length(text), text)
                 )
                     free_points()
                     return false
@@ -1501,9 +1514,10 @@ function fetch_sans(ld::PL_local_data{T}, field::term_t, cert::Ptr{Cvoid})::Bool
     for i in 0:(sk_num(san_names) - 1)
         name = sk_value(san_names, i)
         if name != C_NULL && general_name_type(name) == GEN_DNS
+            text = general_name_text(name)
             if !(
                 PL_unify_list(ld, san_list, san_item, san_list) &&
-                PL_unify_atom_chars(ld, san_item, general_name_text(name))
+                PL_unify_chars(ld, san_item, Int(PL_ATOM), length(text), text)
             )
                 free_names()
                 return false
@@ -1688,12 +1702,15 @@ end
 # The C counts a character while `Sputcode` returns non-zero.
 function bio_write_text(bio::Ptr{Cvoid}, buf::Ptr{UInt8}, len::Cint)::Cint
     stream = bio_stream(bio)
+    errors = ssl_error_queue_of()
+    lent = ssl_lend_errors!(errors)
     r = 0
     for i in 1:Int(len)
         Sputcode(Int(unsafe_load(buf, i)), stream) != 0 || break
         r += 1
     end
     Sflush(stream)
+    ssl_reclaim_errors!(errors, lent)
     return Cint(r)
 end
 
@@ -1901,6 +1918,7 @@ end
 function pl_pem_passwd_hook(
     ld::PL_local_data{T}, config::PL_SSL{T}, size::Int
 )::Union{Nothing, Vector{UInt8}} where {T}
+    lent = ssl_lend_errors!(ld.ssl_errors)
     fid = PL_open_foreign_frame(ld)
     av = PL_new_term_refs(ld, 3)
     call3 = PL_predicate(ld, "call", 3, nothing)
@@ -1925,21 +1943,52 @@ function pl_pem_passwd_hook(
     end
 
     PL_close_foreign_frame(ld, fid)
+    ssl_reclaim_errors!(ld.ssl_errors, lent)
 
     return passwd
 end
 
+# PORT: ssl4pl.c print_hook_exception
+# DIVERGES: (1).
+"""
+Print and clear a pending exception raised by a hook that is called from an OpenSSL callback: it cannot be passed to
+Prolog from there (ssl4pl.c).
+"""
+function print_hook_exception(ld::PL_local_data{T})::Nothing where {T}
+    ex = PL_exception(ld, 0)
+    if ex != 0
+        av = PL_new_term_refs(ld, 2)
+
+        if PL_put_atom_chars(ld, av + 0, codeunits("error")) &&
+            PL_put_term_api(ld, av + 1, ex)
+            PL_clear_exception(ld)
+            PL_call_predicate(
+                _query_gd(ld), ld, nothing, PL_Q_NODEBUG | PL_Q_CATCH_EXCEPTION,
+                PL_predicate(ld, "print_message", 2, "system"), av
+            )
+        else
+            PL_clear_exception(ld)
+        end
+    end
+    return nothing
+end
+
 # PORT: ssl4pl.c pl_sni_hook
-# DIVERGES: (1). `host` is the name's bytes.
-"The configuration the closure of `config` gives by `call(CB, +SSL0, +Hostname, -SSL)`, or `nothing`."
+# DIVERGES: (1). `host` is the name's bytes. The C's `*error` is the second value.
+"""
+The configuration the closure of `config` gives by `call(CB, +SSL0, +Hostname, -SSL)`, or `nothing`; and whether the
+closure raised an exception, which is printed.
+"""
 function pl_sni_hook(
     ld::PL_local_data{T}, config::PL_SSL{T}, host::Vector{UInt8}
-)::Union{Nothing, PL_SSL{T}} where {T}
+)::Tuple{Union{Nothing, PL_SSL{T}}, Bool} where {T}
+    lent = ssl_lend_errors!(ld.ssl_errors)
     fid = PL_open_foreign_frame(ld)
     av = PL_new_term_refs(ld, 4)
 
     call4 = PL_predicate(ld, "call", 4, nothing)
     new_config = nothing
+    error = false
 
     # call(CB, +SSL0, +Hostname, -SSL)
     PL_recorded(ld, config.cb_sni.goal::record{T}, av + 0)
@@ -1950,10 +1999,14 @@ function pl_sni_hook(
     )
         new_config = get_conf(ld, av + 3)
         new_config === nothing && PL_warning(config.gd, ld, "sni_hook returned wrong type")
+    elseif PL_exception(ld, 0) != 0
+        print_hook_exception(ld)
+        error = true
     end
 
     PL_close_foreign_frame(ld, fid)
-    return new_config
+    ssl_reclaim_errors!(ld.ssl_errors, lent)
+    return (new_config, error)
 end
 
 # PORT: ssl4pl.c pl_cert_verify_hook
@@ -1963,6 +2016,7 @@ function pl_cert_verify_hook(
     ld::PL_local_data{T}, config::PL_SSL{T}, cert::Ptr{Cvoid}, ctx::Ptr{Cvoid},
     error::AbstractVector{UInt8}, error_unknown::Bool
 )::Bool where {T}
+    lent = ssl_lend_errors!(ld.ssl_errors)
     fid = PL_open_foreign_frame(ld)
     av = PL_new_term_refs(ld, 6)
     error_term = PL_new_term_ref(ld)
@@ -1994,6 +2048,7 @@ function pl_cert_verify_hook(
     )
 
     PL_close_foreign_frame(ld, fid)
+    ssl_reclaim_errors!(ld.ssl_errors, lent)
 
     return val
 end
@@ -2161,7 +2216,6 @@ function ssl_new(gd::PL_global_data{T})::PL_SSL{T} where {T}
         false,                                          # close_notify
         C_NULL,                                         # ctx
         -1,                                             # idx
-        C_NULL,                                         # peer_cert
         nothing,                                        # host
         nothing,                                        # cacerts
         nothing,                                        # certificate_file
@@ -2213,7 +2267,6 @@ function ssl_free(config::Union{Nothing, PL_SSL})::Nothing
             pair.key = nothing
         end
         config.password = nothing
-        ccall((:X509_free, libcrypto), Cvoid, (Ptr{Cvoid},), config.peer_cert)
 
         config.cb_sni.goal === nothing || PL_erase(config.gd, config.cb_sni.goal)
         config.cb_pem_passwd.goal === nothing ||
@@ -2290,6 +2343,7 @@ const SSL_IDX = Cint(0)
 const TLSEXT_NAMETYPE_host_name = Cint(0)
 const SSL_TLSEXT_ERR_OK = Cint(0)
 const SSL_TLSEXT_ERR_NOACK = Cint(3)
+const SSL_AD_INTERNAL_ERROR = Cint(80)
 const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT = 2
 const X509_V_ERR_UNABLE_TO_GET_CRL = 3
 const X509_V_ERR_UNABLE_TO_DECRYPT_CERT_SIGNATURE = 4
@@ -2312,6 +2366,7 @@ const X509_V_ERR_INVALID_PURPOSE = 26
 const X509_V_ERR_CERT_UNTRUSTED = 27
 const X509_V_ERR_KEYUSAGE_NO_CRL_SIGN = 35
 const X509_V_ERR_HOSTNAME_MISMATCH = 62
+const X509_V_ERR_IP_ADDRESS_MISMATCH = 64       # (SYNC: 11.1.0, ssl 293da8fc7)
 const X509_V_ERR_INVALID_CA = 79
 
 # ORIGINAL: the `error` the C's switch of `ssl_cb_cert_verify` gives for `err`, or `nothing` for its default arm.
@@ -2350,7 +2405,7 @@ function cert_verify_error_name(err::Int)::Union{Nothing, String}
         return "invalid_ca"
     elseif err == X509_V_ERR_KEYUSAGE_NO_CRL_SIGN || err == X509_V_ERR_INVALID_PURPOSE
         return "bad_certificate_use"
-    elseif err == X509_V_ERR_HOSTNAME_MISMATCH
+    elseif err == X509_V_ERR_HOSTNAME_MISMATCH || err == X509_V_ERR_IP_ADDRESS_MISMATCH
         return "hostname_mismatch"
     end
     return nothing
@@ -2407,6 +2462,20 @@ function ssl_verify_report(
     ld::Union{Nothing, AbstractLocalData}, config::PL_SSL{T}, preverify_ok::Cint,
     ctx::Ptr{Cvoid}
 )::Cint where {T}
+    # A client that did not specify host(Host) cannot verify that the certificate belongs to the server it wants to talk
+    # to. OpenSSL then skips the hostname check. Fail as for a hostname mismatch, so the connection is rejected unless the
+    # cert_verify_hook accepts it. Use peer_cert(false) to disable verification.
+    if preverify_ok != 0 && config.role == PL_SSL_CLIENT && config.host === nothing &&
+        ccall(
+            (:X509_STORE_CTX_get_error_depth, libcrypto), Cint, (Ptr{Cvoid},), ctx
+        ) == 0
+        preverify_ok = Cint(0)
+        ccall(
+            (:X509_STORE_CTX_set_error, libcrypto), Cvoid, (Ptr{Cvoid}, Cint), ctx,
+            X509_V_ERR_HOSTNAME_MISMATCH
+        )
+    end
+
     if preverify_ok == 0 || config.cb_cert_verify.goal !== nothing
         error_unknown = false
         # Get certificate
@@ -2510,21 +2579,27 @@ function ssl_pem_passwd_fill(
     return Cint(len)
 end
 
+# ORIGINAL: `SSL_get_ex_data(ssl, idx)` of libssl as the address, and as the configuration it is.
+ssl_get_ex_data(ssl::Ptr{Cvoid}, idx::Cint)::Ptr{Cvoid} =
+    ccall((:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), ssl, idx)
+function ssl_ex_config(
+    ::Type{PL_SSL{T}}, ssl::Ptr{Cvoid}, idx::Cint
+)::Union{Nothing, PL_SSL{T}} where {T}
+    p = ssl_get_ex_data(ssl, idx)
+    return p == C_NULL ? nothing : unsafe_pointer_to_objref(p)::PL_SSL{T}
+end
+
 # PORT: ssl4pl.c ssl_switch_config
-# (ssl4pl.c:2283-2305 at 5c57311a, the revision of the target af9e2e7e; the pin's callbacks call `SSL_set_SSL_CTX` alone, which leaves
-# the new configuration to the atom collector while its context is in use)
 """
-Make the connection `s` use the context of `new_config`, which the `sni_hook` or the `alpn_protocol_hook` has selected (ssl4pl.c): its
-verification settings are copied, the verification callback finds it, and its atom is held until the connection is closed (`ssl_close`).
+Make the connection use the context of `new_config` after selecting it from the sni_hook or alpn_protocol_hook. As
+SSL_set_SSL_CTX() does not copy the verification settings, we copy these and make the verification callback use the new
+config. The new config is kept alive until the connection is closed, see `ssl_close` (ssl4pl.c).
 """
 function ssl_switch_config(s::Ptr{Cvoid}, new_config::PL_SSL{T})::Nothing where {T}
-    old = ccall((:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), s, SSL_IDX)
-    new = pointer_from_objref(new_config)
+    old = ssl_ex_config(PL_SSL{T}, s, SSL_IDX)
 
-    new == old && return nothing
+    new_config === old && return nothing
 
-    atoms = new_config.gd.atoms
-    orig_idx = new_config.gd.ssl_orig_idx
     ccall(
         (:SSL_set_SSL_CTX, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), s, new_config.ctx
     )
@@ -2536,48 +2611,60 @@ function ssl_switch_config(s::Ptr{Cvoid}, new_config::PL_SSL{T})::Nothing where 
             new_config.ctx
         )
     )
+    atoms = new_config.gd.atoms
     PL_register_atom(atoms, new_config.atom)
     ccall(
-        (:SSL_set_ex_data, libssl), Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), s, SSL_IDX, new
+        (:SSL_set_ex_data, libssl), Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), s, SSL_IDX,
+        pointer_from_objref(new_config)
     )
-    if old != C_NULL &&
-        old !=
-       ccall((:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), s, orig_idx)
-        PL_unregister_atom(atoms, (unsafe_pointer_to_objref(old)::PL_SSL{T}).atom)  # switched twice
+    if old !== nothing && old !== ssl_ex_config(PL_SSL{T}, s, new_config.gd.ssl_orig_idx)
+        PL_unregister_atom(atoms, old.atom)                 # switched twice
     end
     return nothing
 end
 
 # PORT: ssl4pl.c ssl_cb_sni
-# DIVERGES: (1). The engine is the calling task's (`GLOBAL_LD`); a Julia exception is printed, gives NOACK and does not
-# cross the C frames.
+# DIVERGES: (1). The engine is the calling task's (`GLOBAL_LD`); a Julia exception is printed, ends the handshake with
+# an alert as an exception of the hook does, and does not cross the C frames.
 "The server name indication callback of an `SSL_CTX`; `arg` is the configuration."
 function ssl_cb_sni(s::Ptr{Cvoid}, ad::Ptr{Cint}, arg::Ptr{Cvoid})::Cint
     try
         config = unsafe_pointer_to_objref(arg)::PL_SSL
         # A dynamic call: the callback does not know the term type of `config`, and a direct call would make inference go through the kernel without it.
-        return Base.invokelatest(ssl_sni_select, GLOBAL_LD(), config, s)::Cint
+        return Base.invokelatest(ssl_sni_select, GLOBAL_LD(), config, s, ad)::Cint
     catch e
         text = Base.invokelatest(sprint, showerror, e)::String
         ssl_deb(0, "ssl_cb_sni: $text\n")
-        return SSL_TLSEXT_ERR_NOACK
+        unsafe_store!(ad, SSL_AD_INTERNAL_ERROR)
+        return SSL_TLSEXT_ERR_ALERT_FATAL
     end
 end
 
-# ORIGINAL: the body of `ssl_cb_sni`, where the configuration and the engine are known.
+# ORIGINAL: the body of `ssl_cb_sni`, where the configuration and the engine are known. A task with no engine cannot ask
+# the hook: no name is served then, never the certificate of the first context.
 function ssl_sni_select(
-    ld::Union{Nothing, AbstractLocalData}, config::PL_SSL{T}, s::Ptr{Cvoid}
+    ld::Union{Nothing, AbstractLocalData}, config::PL_SSL{T}, s::Ptr{Cvoid}, ad::Ptr{Cint}
 )::Cint where {T}
     new_config = nothing
+    error = false
 
     servername = ccall(
         (:SSL_get_servername, libssl), Ptr{UInt8}, (Ptr{Cvoid}, Cint), s,
         TLSEXT_NAMETYPE_host_name
     )
-    if servername != C_NULL && ld !== nothing && ld isa PL_local_data{T}
-        new_config = pl_sni_hook(
-            ld, config, Vector{UInt8}(codeunits(unsafe_string(servername)))
-        )
+    if servername != C_NULL
+        if ld !== nothing && ld isa PL_local_data{T}
+            new_config, error = pl_sni_hook(
+                ld, config, Vector{UInt8}(codeunits(unsafe_string(servername)))
+            )
+        else
+            error = true
+        end
+    end
+
+    if error
+        unsafe_store!(ad, SSL_AD_INTERNAL_ERROR)
+        return SSL_TLSEXT_ERR_ALERT_FATAL
     end
 
     if new_config === nothing &&
@@ -2609,15 +2696,10 @@ function ssl_close(instance::Union{Nothing, PL_SSL_INSTANCE})::Int
         end
 
         if instance.ssl != C_NULL
-            used = ccall(
-                (:SSL_get_ex_data, libssl), Ptr{Cvoid}, (Ptr{Cvoid}, Cint), instance.ssl,
-                SSL_IDX
-            )
-            if used != C_NULL && used != pointer_from_objref(instance.config)
-                PL_unregister_atom(                         # see ssl_switch_config()
-                    instance.config.gd.atoms,
-                    (unsafe_pointer_to_objref(used)::PL_SSL).atom
-                )
+            used = ssl_ex_config(typeof(instance.config), instance.ssl, SSL_IDX)
+
+            if used !== nothing && used !== instance.config
+                PL_unregister_atom(used.gd.atoms, used.atom)    # see ssl_switch_config()
             end
             ccall((:SSL_free, libssl), Cvoid, (Ptr{Cvoid},), instance.ssl)
             instance.ssl = C_NULL
@@ -2643,15 +2725,14 @@ function ssl_close(instance::Union{Nothing, PL_SSL_INSTANCE})::Int
 end
 
 # PORT: ssl4pl.c ssl_peer_certificate
-"The peer's certificate, taken once from the connection."
+"""
+A new reference to the peer certificate of this connection. Must be freed using X509_free(). Note that we cannot cache it
+in the config as this is shared by connections (ssl4pl.c).
+"""
 function ssl_peer_certificate(instance::PL_SSL_INSTANCE{T})::Ptr{Cvoid} where {T}
-    if instance.config.peer_cert == C_NULL
-        instance.config.peer_cert = ccall(
-            (:SSL_get1_peer_certificate, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), instance.ssl
-        )
-    end
-
-    return instance.config.peer_cert
+    return ccall(
+        (:SSL_get1_peer_certificate, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), instance.ssl
+    )
 end
 
 # PORT: ssl4pl.c ERR_print_errors_pl
@@ -2747,13 +2828,17 @@ end
 function ssl_cacerts_warning(
     gd::PL_global_data{T}, ld::PL_local_data{T}, id::String, culprit::AbstractVector{UInt8}
 )::Bool where {T}
+    lent = ssl_lend_errors!(ld.ssl_errors)
     msg = PL_new_term_ref(ld)
-    return PL_unify_term(
-        gd, ld, msg,
-        PL_FUNCTOR_CHARS, codeunits("ssl_cacerts"), 2,
-        PL_CHARS, codeunits(id),
-        PL_CHARS, culprit
-    ) && PL_print_message(ld, PL_new_atom(ld, codeunits("warning")), msg)
+    rc =
+        PL_unify_term(
+            gd, ld, msg,
+            PL_FUNCTOR_CHARS, codeunits("ssl_cacerts"), 2,
+            PL_CHARS, codeunits(id),
+            PL_CHARS, culprit
+        ) && PL_print_message(ld, PL_new_atom(ld, codeunits("warning")), msg)
+    ssl_reclaim_errors!(ld.ssl_errors, lent)
+    return rc
 end
 
 # PORT: ssl4pl.c load_system_cacerts_file
@@ -2766,7 +2851,7 @@ function load_system_cacerts_file(
     ok = true
 
     (filename === nothing || isempty(filename)) && return (-1, ok)
-    cafile = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), String(copy(filename)), "rb")
+    cafile = app_fopen(push!(copy(filename), 0x00), "rb")
     cafile == C_NULL && return (-1, ok)
 
     ssl_deb(1, "cacert_filename = $(String(copy(filename)))\n")
@@ -2786,34 +2871,152 @@ function load_system_cacerts_file(
         end
     end
     ccall((:ERR_clear_error, libcrypto), Cvoid, ())     # the loop ends on PEM_R_NO_START_LINE
-    ccall(:fclose, Cint, (Ptr{Cvoid},), cafile)
+    app_fclose(cafile)
 
     return (count, ok)
 end
 
+# PORT: ssl4pl.c load_system_cacerts_keychain
+# DIVERGES: (1). `anchors()` gives the DER text of `SecTrustCopyAnchorCertificates`' certificates, or `nothing` when it fails. The C's
+# `bool *ok` is the second of the result `(count, ok)`.
+"Add the trust anchors of the macOS keychain to `system_certs`: their number, or -1 if there is no access."
+function load_system_cacerts_keychain(
+    anchors::F, ld::PL_local_data{T}, system_certs::Ptr{Cvoid}
+)::Tuple{Int, Bool} where {F, T}
+    certs = anchors()
+    certs === nothing && return (-1, true)
+    ssl_deb(1, "loading trust anchors from the keychain\n")
+    count = 0
+    for der in certs
+        x509 = d2i_x509(der)
+        if x509 == C_NULL
+            ccall((:ERR_clear_error, libcrypto), Cvoid, ())
+        elseif sk_push(system_certs, x509)
+            count += 1
+        else
+            ccall((:X509_free, libcrypto), Cvoid, (Ptr{Cvoid},), x509)
+            return (count, PL_resource_error(ld, "memory"))
+        end
+    end
+    return (count, true)
+end
+
+# ORIGINAL (S13PLAT2): the loop of `ssl_system_verify_locations` over the certificates of the Windows store "ROOT".
+"Add the certificates `ders` (DER) to `system_certs`; false with an exception pending."
+function load_system_cacerts_store(
+    ld::PL_local_data{T}, ders::Vector{Vector{UInt8}}, system_certs::Ptr{Cvoid}
+)::Bool where {T}
+    for der in ders
+        cert = d2i_x509(der)
+        cert == C_NULL || sk_push(system_certs, cert) ||
+            return PL_resource_error(ld, "memory")
+    end
+    return true
+end
+
+"`d2i_X509(NULL, &der, len)`: the certificate, or C_NULL."
+function d2i_x509(der::Vector{UInt8})::Ptr{Cvoid}
+    return GC.@preserve der begin
+        p = Ref{Ptr{UInt8}}(pointer(der))
+        ccall(
+            (:d2i_X509, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Ptr{UInt8}}, Clong),
+            C_NULL, p,
+            length(der)
+        )
+    end
+end
+
+if Sys.isapple()
+    const _CF = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+    const _SECURITY = "/System/Library/Frameworks/Security.framework/Security"
+
+    "The trust anchors of macOS as DER, or `nothing` when `SecTrustCopyAnchorCertificates` fails. (`CFIndex` is a `long`.)"
+    function keychain_anchors()::Union{Nothing, Vector{Vector{UInt8}}}
+        certs = Ref{Ptr{Cvoid}}(C_NULL)
+        rc = @ccall _SECURITY.SecTrustCopyAnchorCertificates(certs::Ref{Ptr{Cvoid}})::Int32
+        rc == 0 || return nothing                               # errSecSuccess
+        ders = Vector{UInt8}[]
+        n = @ccall _CF.CFArrayGetCount(certs[]::Ptr{Cvoid})::Clong
+        for i in 0:(n - 1)
+            cert = @ccall _CF.CFArrayGetValueAtIndex(
+                certs[]::Ptr{Cvoid}, i::Clong
+            )::Ptr{Cvoid}
+            data = @ccall _SECURITY.SecCertificateCopyData(cert::Ptr{Cvoid})::Ptr{Cvoid}
+            data == C_NULL && continue
+            p = @ccall _CF.CFDataGetBytePtr(data::Ptr{Cvoid})::Ptr{UInt8}
+            len = @ccall _CF.CFDataGetLength(data::Ptr{Cvoid})::Clong
+            push!(ders, copy(unsafe_wrap(Vector{UInt8}, p, len)))
+            @ccall _CF.CFRelease(data::Ptr{Cvoid})::Cvoid
+        end
+        @ccall _CF.CFRelease(certs[]::Ptr{Cvoid})::Cvoid
+        return ders
+    end
+elseif Sys.iswindows()
+    "`CERT_CONTEXT` of <wincrypt.h>."
+    struct CERT_CONTEXT
+        dwCertEncodingType::UInt32
+        pbCertEncoded::Ptr{UInt8}
+        cbCertEncoded::UInt32
+        pCertInfo::Ptr{Cvoid}
+        hCertStore::Ptr{Cvoid}
+    end
+
+    "The certificates of the system store \"ROOT\" of Windows as DER; none when it cannot be opened."
+    function windows_root_certificates()::Vector{Vector{UInt8}}
+        ders = Vector{UInt8}[]
+        store = @ccall "crypt32".CertOpenSystemStoreA(0::UInt, "ROOT"::Cstring)::Ptr{Cvoid}
+        store == C_NULL && return ders
+        ctx = Ptr{CERT_CONTEXT}(C_NULL)
+        while true
+            ctx = @ccall "crypt32".CertEnumCertificatesInStore(
+                store::Ptr{Cvoid}, ctx::Ptr{CERT_CONTEXT}
+            )::Ptr{CERT_CONTEXT}
+            ctx == C_NULL && break
+            c = unsafe_load(ctx)
+            push!(ders, copy(unsafe_wrap(Vector{UInt8}, c.pbCertEncoded, c.cbCertEncoded)))
+        end
+        @ccall "crypt32".CertCloseStore(store::Ptr{Cvoid}, 0::UInt32)::Cint
+        return ders
+    end
+end
+
 # PORT: ssl4pl.c load_system_cacerts
-# DIVERGES: (1). Linux only: the C's arms without `HAVE_SECURITY_SECURITY_H`, so there is no keychain.
+# DIVERGES: (1). `keychain` is `keychain_anchors` on macOS (`HAVE_SECURITY_SECURITY_H`), `nothing` elsewhere: there is no keychain.
 "Add the system's trusted certificates to `system_certs`; false with an exception pending."
 function load_system_cacerts(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, system_certs::Ptr{Cvoid}
-)::Bool where {T}
+    gd::PL_global_data{T}, ld::PL_local_data{T}, system_certs::Ptr{Cvoid},
+    keychain::F=(@static Sys.isapple() ? keychain_anchors : nothing)
+)::Bool where {F, T}
     filename = system_cacert_filename(gd, ld)
     if filename === nothing
         filename = Vector{UInt8}(codeunits(SYSTEM_CACERT_FILENAME))
     end
 
     if filename == codeunits(CACERT_KEYCHAIN)
+        if keychain !== nothing
+            count, ok = load_system_cacerts_keychain(keychain, ld, system_certs)
+            count < 0 && ok &&
+                return ssl_cacerts_warning(gd, ld, "no_anchors", codeunits(CACERT_KEYCHAIN))
+            return ok
+        end
         return ssl_cacerts_warning(gd, ld, "no_keychain", codeunits(CACERT_KEYCHAIN))
     end
 
     count, ok = load_system_cacerts_file(ld, filename, system_certs)
     (count > 0 || !ok) && return ok
 
+    if keychain !== nothing
+        ssl_cacerts_warning(gd, ld, "keychain_fallback", filename) || return false
+        count, ok = load_system_cacerts_keychain(keychain, ld, system_certs)
+        count < 0 && ok &&
+            return ssl_cacerts_warning(gd, ld, "no_anchors", codeunits(CACERT_KEYCHAIN))
+        return ok
+    end
     return ssl_cacerts_warning(gd, ld, "no_certificates", filename)
 end
 
 # PORT: ssl4pl.c ssl_system_verify_locations
-# DIVERGES: (1). Not Windows: the store of the system is read by `load_system_cacerts`. `C_NULL` is the C's NULL.
+# DIVERGES: (1). `C_NULL` is the C's NULL.
 "A new `STACK_OF(X509)` of the system's trusted certificates, or `C_NULL` with an exception pending."
 function ssl_system_verify_locations(
     gd::PL_global_data{T}, ld::PL_local_data{T}
@@ -2822,7 +3025,12 @@ function ssl_system_verify_locations(
 
     system_certs == C_NULL && return C_NULL
 
-    if load_system_cacerts(gd, ld, system_certs)
+    ok = @static if Sys.iswindows()
+        load_system_cacerts_store(ld, windows_root_certificates(), system_certs)
+    else
+        load_system_cacerts(gd, ld, system_certs)
+    end
+    if ok
         return system_certs
     else
         ccall(
@@ -2840,7 +3048,9 @@ end
 function system_root_certificates(
     gd::PL_global_data{T}, ld::PL_local_data{T}
 )::Ptr{Cvoid} where {T}
+    lent = ssl_lend_errors!(ld.ssl_errors)          # the wait lets other tasks run
     lock(gd.ssl_root_store_lock)
+    ssl_reclaim_errors!(ld.ssl_errors, lent)
     try
         if gd.ssl_system_root_store == C_NULL
             gd.ssl_system_root_store = ssl_system_verify_locations(gd, ld)  # else retry

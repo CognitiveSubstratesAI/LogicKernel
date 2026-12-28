@@ -1,10 +1,10 @@
-# UPSTREAM: swipl-devel packages/clib/win_error.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/win_error.c @ ed3593ebb246
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/clib/win_error.c (licence: the package's)
 #
 # S13REST1: the last error of a Win32 call as a Prolog error. Upstream includes this file only inside the `__WINDOWS__` branches of files.c
-# (files.c:59) and process.c (process.c:861), so all of it is behind `Sys.iswindows()`. Those two branches are not in files.jl and process.jl,
-# so nothing calls `win_error` yet. NOT RUN: no Windows build was at hand.
+# (files.c:59) and process.c (process.c:861), so all of it is behind `Sys.iswindows()`. Its callers are
+# files.jl and process-win.jl. NOT RUN: no Windows build was at hand.
 # `win_init_errors` only makes two functor handles; a functor is made here where it is used.
 
 if Sys.iswindows()

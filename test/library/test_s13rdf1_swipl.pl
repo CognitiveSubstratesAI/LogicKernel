@@ -1,6 +1,6 @@
 % The rows of test_s13rdf1_swipl.jl: the foreign library ntriples (packages/semweb/ntriples.c) and
 % library(semweb/rdf_ntriples). ONE program on both sides; the files are written in the working directory.
-:- use_foreign_library(foreign(ntriples)).
+% The library loads the foreign library itself: loaded here first, its predicates would be user's and the exports undefined.
 :- use_module(library(semweb/rdf_ntriples)).
 :- use_module(library(lists)).
 :- use_module(library(yall)).
@@ -88,3 +88,6 @@ t(t45, L) :-
         rdf_read_ntriples(lk_s13rdf1_in, T0, [anon_prefix(node(_))]),
         T0 = [rdf(node(A), _, node(B)), rdf(node(C), _, node(D))],
         A == D, B == C, A \== B -> T = shared ; T = differ ), T, L).
+% 10.1.21 (packages-semweb b8907ab): a code above 0x10ffff, also one that overflows C's int. Expected values from ntriples.c.
+t(t46, L) :- r(nt("<a:s> <a:p> \"\\U00110000\" .\n", T), T, L).
+t(t47, L) :- r(nt("<a:s> <a:p> \"\\UFFFFFFFF\" .\n", T), T, L).

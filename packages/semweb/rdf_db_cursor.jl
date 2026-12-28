@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -60,7 +60,7 @@ function _xsd_double_id(ld::PL_local_data)::atom_id
         ld, PL_new_atom(ld, codeunits("http://www.w3.org/2001/XMLSchema#double"))
     )
     if ATOM_REF_COUNT(@atomic atomValue(ld.atoms, a).references) == 0
-        PL_register_atom(ld.atoms, a)
+        PL_register_atom(ld.atoms, a, ld)
     end
     return ATOM_ID(a)
 end

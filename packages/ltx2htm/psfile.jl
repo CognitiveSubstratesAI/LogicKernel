@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ltx2htm/psfile.c @ b98007b75290
+# UPSTREAM: swipl-devel packages/ltx2htm/psfile.c @ 77513ddd5e38
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2011, University of Amsterdam
 #

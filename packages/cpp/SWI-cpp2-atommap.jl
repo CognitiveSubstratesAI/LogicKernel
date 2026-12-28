@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2-atommap.h @ 362e083c11f7
+# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2-atommap.h @ 264f8d3b74d5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -99,8 +99,8 @@ end
 # ORIGINAL (S13CPPX3): `is_null()` and `operator !=` of the two value types, a `PlAtom` and a `PlTerm`
 # (SWI-cpp2.h: `PlTerm::operator ==(const PlTerm&)` is `PL_compare() == 0`).
 _atommap_is_null(v)::Bool = v === nothing || v === 0
-_atommap_equal(::PL_local_data{T}, ::AtomMap_PlAtom{T}, a::T, b::T) where {T} =
-    (a == b)::Bool
+_atommap_equal(ld::PL_local_data{T}, ::AtomMap_PlAtom{T}, a::T, b::T) where {T} =
+    _atom_word!(ld, a) == _atom_word!(ld, b)        # PlAtom::operator ==: C_ == v.C_
 _atommap_equal(ld::PL_local_data{T}, ::AtomMap_PlTerm{T}, a::term_t, b::term_t) where {T} =
     PL_compare(ld, a, b) == 0
 

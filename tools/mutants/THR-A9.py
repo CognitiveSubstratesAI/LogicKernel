@@ -172,7 +172,7 @@ MUTANTS = [
     dict(id="A9-M53 prolog_skip_level: a size is shifted (KILL skip_level testset)", file=TR, targets=TARGETS_NT,
          old="    ld.debugstatus_skiplevel = UInt(sl)\n", new="    ld.debugstatus_skiplevel = UInt(sl) >> 1\n"),
     dict(id="A9-M54 prolog_skip_level: a size past the Int range is an error (KILL skip_level testset)", file=TR, targets=TARGETS_NT,
-         old="    sl = PL_get_size_ex(ld, new, UInt64)", new="    sl = PL_get_size_ex(ld, new)"),
+         old="    sl = PL_get_size_ex(ld, new, UInt64)", new="    sl = _get_size_bits(ld, new)"),
     dict(id="A9-M55 prolog_skip_level: a bad level succeeds (KILL skip_level testset)", file=TR, targets=TARGETS_NT,
          old="    sl === nothing && return FFALSE\n    ld.debugstatus_skiplevel = UInt(sl)\n",
          new="    sl === nothing && return FTRUE\n    ld.debugstatus_skiplevel = UInt(sl)\n"),

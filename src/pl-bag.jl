@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-bag.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-bag.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -103,7 +103,7 @@ function add_findall_bag(
     end
 end
 
-# PORT: pl-bag.c add_findall_bag as pl_add_findall_bag1_va
+# PORT: pl-bag.c $add_findall_bag as pl_add_findall_bag1_va
 # (PRED_IMPL("$add_findall_bag", 1, add_findall_bag, 0))
 "`'\$add_findall_bag'(+Term)`: record `Term` in the current bag, and fail (pl-bag.c)."
 function pl_add_findall_bag1_va(
@@ -114,7 +114,7 @@ function pl_add_findall_bag1_va(
     return add_findall_bag(ld, A1, 0)
 end
 
-# PORT: pl-bag.c add_findall_bag as pl_add_findall_bag2_va
+# PORT: pl-bag.c $add_findall_bag as pl_add_findall_bag2_va
 # (PRED_IMPL("$add_findall_bag", 2, add_findall_bag, 0))
 "`'\$add_findall_bag'(+Term, -Count)`: record `Term`; `Count` is the answers so far (pl-bag.c)."
 function pl_add_findall_bag2_va(
@@ -397,17 +397,23 @@ end
 # PORT: pl-bag.c markAtomsAnswers
 # DIVERGES: `data` is the record (upstream: a pointer to the `Record` cell of the chunked stack); the local data is an argument.
 "Mark the atoms of the answer record `r` for the atom GC (pl-bag.c)."
-function markAtomsAnswers(ld::PL_local_data{T}, r::record{T})::Nothing where {T}
-    markAtomsRecord(ld, r)
+function markAtomsAnswers(
+    ld::PL_local_data{T}, r::record{T}, mark::F=a -> markAtom(ld.atoms, a),
+    functors::Bool=false
+)::Nothing where {T, F}
+    markAtomsRecord(ld, r, mark, functors)              # SYNC: 10.1.21
     return nothing
 end
 
 # PORT: pl-bag.c markAtomsFindall
+# `markLocalAtomsAnswers` (11.1.0: `markAtomsAnswers` with `markLocalAtom`) is `markAtomsAnswers` above with another `mark`.
 # DIVERGES: `state->mutex` is `ld.bags_mutex`; the bags are `ld.bags` (the
 # vector always exists: an empty one is upstream's NULL `ld->bags`, and it is locked too), walked from the innermost (`state->bags`) to the outermost
 # (`parent`), each bag's answers last to first (`scanSegStack`), the suspended ones included.
 "Mark the atoms of every answer of every bag of the thread `ld` for the atom GC (pl-bag.c): their records are `R_NOLOCK`, this mark is all that holds their atoms."
-function markAtomsFindall(ld::PL_local_data)::Nothing
+function markAtomsFindall(
+    ld::PL_local_data, mark::F=a -> markAtom(ld.atoms, a), functors::Bool=false
+)::Nothing where {F}
     countingMutexLock(ld.bags_mutex)                # simpleMutexLock(&state->mutex)
     try
         i = length(ld.bags)
@@ -417,7 +423,7 @@ function markAtomsFindall(ld::PL_local_data)::Nothing
             j = length(bag.answers)
 
             while j >= 1                                # scanSegStack(&bag->answers, markAtomsAnswers)
-                markAtomsAnswers(ld, bag.answers[j])
+                markAtomsAnswers(ld, bag.answers[j], mark, functors)
                 j -= 1
             end
 

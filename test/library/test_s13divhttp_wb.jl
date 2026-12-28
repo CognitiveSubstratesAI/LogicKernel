@@ -106,16 +106,16 @@ function _hw_locked(ld)::Bool
     return islocked((s.mutex::LK.recursiveMutex).lock)
 end
 
-# cgi_stream.c cgi_set: `return FALSE` where the other errors `goto out`; swipl: another thread then waits for the stream.
-@testset "cgi_set/2 with a bad encoding keeps the stream ($LK_TERM_IMPL)" begin
+# cgi_stream.c cgi_set: every error is a `goto out` (upstream 10.1.21).
+@testset "cgi_set/2 with a bad encoding releases the stream ($LK_TERM_IMPL)" begin
     cd(mktempdir()) do
         _, ld = _hw_db()
         @test _hw_run(ld, :cgi_new)
         @test !_hw_locked(ld)
         @test _hw_run(ld, :cgi_good)
         @test !_hw_locked(ld)
-        @test _hw_run(ld, :cgi_bad)                             # `return FALSE`, not `goto out`
-        @test _hw_locked(ld)
+        @test _hw_run(ld, :cgi_bad)
+        @test !_hw_locked(ld)
         @test _hw_run(ld, :done)
     end
 end

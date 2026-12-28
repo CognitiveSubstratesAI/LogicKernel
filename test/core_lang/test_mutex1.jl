@@ -34,6 +34,7 @@ function _anon(ld)
     LK.mutex_create1(ld, v) || error("mutex_create/1 failed")
     m = LK.get_mutex(ld, v, false)
     m === nothing && error("get_mutex")
+    LK.put_mutex(ld, m)                                 # get_mutex claims the mutex (10.1.21)
     return m
 end
 

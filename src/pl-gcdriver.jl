@@ -1,5 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-debug.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -93,8 +95,8 @@ end
 # PORT: pl-gc.c setStartOfVMI as gc_walk_start_of_vmi!
 # DIVERGES: (1) the code is the clause's `codes` vector, `vm.pc`/`vm.pc_start_vmi` are 1-based indexes into it (0 = NULL), `argp`/`argp0` positions
 # (`argp` only a slot of the frame here: a write-mode ARGP on the global stack is never read at `adepth > 0`); (2) `stepPC` is `pc + 1 + codeTable(op).arguments`;
-# (3) the `assert`s are debug-only upstream and are not kept; (4) `H_SMALLINTW` and the other `CODES_PER_WORD` variants do not exist; (5) as at the pin there is NO case
-# for `H_RFUNCTOR`/`H_RLIST`/`B_RFUNCTOR`/`B_RLIST`: they neither change `adepth` nor move `argp` (ported as is). The pure part of `setStartOfVMI`: the walk over one clause's code;
+# (3) SYNC: 10.1.21:
+# `H_RFUNCTOR` and `H_RLIST` at `adepth` 0 open the last head argument; elsewhere they, and `B_RFUNCTOR`/`B_RLIST`, change nothing (as in the C). The pure part of `setStartOfVMI`: the walk over one clause's code;
 # `as`: the C function is split in two, and `setStartOfVMI` below (the finder, which picks the clause's code) carries the C name.
 "Walk the clause code from its start to the instruction that holds `vm.pc`, tracking `argp`, `argp0`, `adepth`, `in_body`; sets `vm.pc_start_vmi` (0 when none holds it) (pl-gc.c `setStartOfVMI`)."
 function gc_walk_start_of_vmi!(
@@ -111,12 +113,14 @@ function gc_walk_start_of_vmi!(
         end
         if op == H_STRING || op == H_MPZ || op == H_MPQ || op == H_LIST_FF ||
             op == H_FIRSTVAR || op == H_VAR || op == H_ATOM || op == H_SMALLINT ||
-            op == H_NIL || op == H_FLOAT || op == H_VOID
+            op == H_NIL || op == H_FLOAT || op == H_VOID || op == H_PTRINT ||
+            op == H_SMALLINTW
             vm.adepth == 0 && (vm.argp += 1)
         elseif op == H_VOID_N
             vm.adepth == 0 && (vm.argp += Int(codes[pc + 1]))
         elseif op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
             vm.argp = varFrameP(base, Int(codes[pc + 1]))
+            @assert vm.adepth == 0
         elseif op == H_FUNCTOR || op == H_LIST
             if vm.adepth == 0
                 vm.argp0 = vm.argp
@@ -125,12 +129,23 @@ function gc_walk_start_of_vmi!(
             vm.adepth += 1
         elseif op == B_FUNCTOR || op == B_LIST
             vm.adepth += 1
+        elseif op == H_RFUNCTOR || op == H_RLIST        # last head argument: no H_POP (10.1.21)
+            if vm.adepth == 0
+                vm.argp0 = vm.argp
+                vm.argp += 1
+                vm.adepth = GC_NO_ADEPTH                # no H_POP follows
+            end
         elseif op == H_POP || op == B_POP
             vm.adepth -= 1
             vm.adepth == 0 && (vm.argp0 = 0)
+        elseif op == B_UNIFY_EXIT
+            @assert vm.adepth == 0
         elseif op == I_ENTER || op == I_SSU_COMMIT || op == I_SSU_CHOICE
             vm.in_body = true
-        end                                             # B_UNIFY_EXIT: nothing (an assert upstream)
+            @assert vm.adepth == 0 || vm.adepth == GC_NO_ADEPTH
+            vm.adepth = 0
+            vm.argp0 = 0
+        end
         pc = nxt
     end
     vm.pc_start_vmi = 0
@@ -257,7 +272,289 @@ function setLTopInBody(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
+# ── GENERATIONAL COLLECTION (pl-gc.c:4607-4912 at V10.1.21; doc/gc-generational.md) ──────────────
+#
+# Generational GC, enabled by the flag gc_generational. After each GC `ld.gen_bar` is set to `gTop`. The old generation is the
+# positions `1:gen_bar`. Old cells that may point into the young generation are found on the trail (bindings at or below `mark_bar`) and in
+# the remembered set. The latter holds all other stores into old cells: untrailed bindings (`_bind_const!`, `TrailAssignment!`), nb_setarg/3
+# and friends and `gen_assign`. Note that the barrier must not change what is trailed, as that would change what is undone on backtracking.
+#
+# A minor GC only marks and compacts the young generation. The old cells that point into the young generation are copied into term references
+# before marking and their relocated values are written back after the GC.
+#
+# THE KERNEL'S WORDS: `gen_bar` and `young_base` are HEIGHTS, so C's `p < bar` is `p <= bar` and `p >= young_base` is `p > young_base`; 0 is
+# `gBase`, no old generation. A value-table word points to its box: the entries of the old
+# boxes are the first `ld.gc.old_boxes` of the table (`gen_young_base!`), the minor collection's bound for such words. A position stays valid when a stack grows, so `gen_bar` and the
+# remembered cells keep their values there (upstream's `update_stacks` relocates both). The BASE PREFIX (`mark_base_cells`, src/pl-gcmark.jl) is written
+# in place by the engine without a barrier (upstream's are cells of the local stack): `gen_scan_roots` looks at its old cells every time.
+
+# PORT: pl-gc.c GEN_REMEMBERED_MAX
+# SYNC: 10.1.21 25ebf765d
+"The size the remembered set never passes: the next collection is a major one (pl-gc.c)."
+const GEN_REMEMBERED_MAX = 1 << 20
+
+# PORT: pl-gc.c gen_remember
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: `p` is a position; the array is a vector that `resize!` grows (upstream's failing `realloc` is an error of the process here).
+"Remember that the old global cell at position `p` is written without a trail entry (pl-gc.c)."
+@noinline function gen_remember(ld::PL_local_data, p::Int)::Nothing
+    r = ld.gc.remembered
+    c = r.count
+
+    c > 0 && r.addrs[c] == p && return nothing
+    if c == length(r.addrs)
+        nsize = c != 0 ? c * 2 : 256
+
+        if nsize > GEN_REMEMBERED_MAX
+            r.overflow = true
+            return nothing
+        end
+        resize!(r.addrs, nsize)
+    end
+    r.addrs[c + 1] = p
+    r.count = c + 1
+    return nothing
+end
+
+# PORT: pl-inline.h gen_assign
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: `p` is a position: `p < LD->gen_bar` is `p <= ld.gen_bar`.
+"""
+    gen_assign(ld, p, w)
+
+Write `w` into the global cell `p` without trailing (pl-inline.h). This is used to fill cells of a term under construction. If GC was called
+between allocating the cell and filling it, the cell may have been promoted to the old generation and we must tell the GC about the
+old-to-young pointer we create.
+"""
+@inline function gen_assign(ld::PL_local_data, p::Int, w::word)::Nothing
+    p <= ld.gen_bar && gen_remember(ld, p)
+    ld.gstack[p] = w
+    return nothing
+end
+
+# PORT: pl-gc.c gen_forget
+# SYNC: 10.1.21 25ebf765d
+"Empty the remembered set (pl-gc.c)."
+function gen_forget(ld::PL_local_data)::Nothing
+    ld.gc.remembered.count = 0
+    ld.gc.remembered.overflow = false
+    return nothing
+end
+
+# ORIGINAL: `LD->gc.young_base = p` (pl-gc.c `garbageCollect`) with its count of value-table entries (ruling D1). A new entry's box is the new top
+# cell, a lowered `gTop` takes the entries above it away, and a collection keeps the order: the boxes ascend (`_check_vbox!`), so the entries
+# boxed at or below `h` are the first ones of the table.
+"Set the height `h` of the generation this collection leaves alone (0: none), and the number of value-table entries boxed in it."
+function gen_young_base!(ld::PL_local_data, h::Int)::Nothing
+    ld.gc.young_base = h
+    ld.gc.old_boxes = h == 0 ? 0 : searchsortedlast(ld.vbox, h)
+    return nothing
+end
+
+# PORT: pl-gc.c gen_minor_gc
+# SYNC: 10.1.21 25ebf765d
+"Decide on a minor GC. Called before `gcEnsureSpace` (pl-gc.c)."
+function gen_minor_gc(ld::PL_local_data, reason::Int)::Bool
+    if ld.gc.force_major
+        ld.gc.force_major = false
+        return false
+    end
+    if !truePrologFlag(ld, PLFLAG_GC_GENERATIONAL) || reason == GC_USER ||
+        ld.gc.remembered.overflow || ld.trim_stack_requested
+        return false
+    end
+    (ld.gen_bar <= 0 || ld.gen_bar > ld.gTop) && return false
+    old = ld.gen_bar                                # LD->gen_bar - gBase
+    old > 2 * ld.gc.major_live + 1024 * 1024 ÷ 8 && return false
+    ld.gc.minor_count >= 50 && return false
+
+    return true
+end
+
+# PORT: pl-gc.c gen_points_young
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: a value-table word names an entry (`_gc_is_global_ref`); one the table no longer has is upstream's pointer above `gTop`: a
+# remembered old cell may hold a word that has died.
+"Does the global cell at position `p` point into the young generation (pl-gc.c)?"
+@inline function gen_points_young(ld::PL_local_data, p::Int)::Bool
+    w = ld.gstack[p]
+    _gc_is_global_ptr(w) || return false
+    _is_vword(w) && return ld.gc.old_boxes < valPtr(w) <= length(ld.vbox)
+    return ld.gc.young_base < valPtr(w) <= ld.gTop
+end
+
+# PORT: pl-gc.c gen_scan_roots
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: `ld.gc.gen_roots` is a vector, filled by `push!`; the old cells of the base prefix are looked at too (the head of this section).
+"""
+    gen_scan_roots(ld, collect) -> Int
+
+Scan the trail and remembered set for old cells pointing into the young generation. If `collect` is true, add the positions to
+`ld.gc.gen_roots`. Returns the count (pl-gc.c).
+"""
+function gen_scan_roots(ld::PL_local_data, collect::Bool)::Int
+    count = 0
+    yb = ld.gc.young_base
+
+    collect && empty!(ld.gc.gen_roots)
+    yb == 0 && return 0                             # if ( yb == gBase ) return 0
+
+    if ld.tmp_cells != 0                            # DIVERGES: the base prefix
+        for p in 1:min(ld.tmp_cells + TMP_PTR_SIZE - 1, yb)
+            if gen_points_young(ld, p)
+                collect && push!(ld.gc.gen_roots, p)
+                count += 1
+            end
+        end
+    end
+    for e in ld.trail                               # for(TrailEntry te = tBase; te < tTop; te++)
+        (e == 0 || isTrailVal(e)) && continue
+        p = _trail_loc(e)
+        if 0 < p <= yb && gen_points_young(ld, p)
+            collect && push!(ld.gc.gen_roots, p)
+            count += 1
+        end
+    end
+    for i in 1:(ld.gc.remembered.count)
+        p = ld.gc.remembered.addrs[i]
+
+        if p <= yb && gen_points_young(ld, p)
+            collect && push!(ld.gc.gen_roots, p)
+            count += 1
+        end
+    end
+
+    return count
+end
+
+# PORT: pl-gc.c gen_verify
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: upstream has it in a debug build only (`O_DEBUG`), where it prints the first ten and reports the system error. Here it
+# answers the positions, prints none of them, and its caller reports the system error (the topic `MSG_GC_GEN_VERIFY`, `gen_verify_enabled`).
+"""
+    gen_verify(ld) -> Vector{Int}
+
+The old cells that point into the young generation and are not in `ld.gc.gen_roots`; none, if the barrier is complete. Must be called after
+collecting the roots and before marking (pl-gc.c).
+"""
+function gen_verify(ld::PL_local_data)::Vector{Int}
+    sorted = sort(ld.gc.gen_roots)                  # qsort(sorted, n, sizeof(Word), cmp_word_ptr)
+    missing_roots = Int[]
+    for p in 1:(ld.gc.young_base)
+        if gen_points_young(ld, p) && isempty(searchsorted(sorted, p))
+            push!(missing_roots, p)
+        end
+    end
+    return missing_roots
+end
+
+# PORT: pl-debug.h MSG_GC_GEN_VERIFY
+const MSG_GC_GEN_VERIFY = 130
+
+# PORT: pl-gc.c gen_verify_enabled
+# SYNC: 10.1.21 25ebf765d
+# `#define gen_verify_enabled() DEBUGGING(MSG_GC_GEN_VERIFY)` (swipl-devel af9e2e7e, src/pl-gc.c:4795; `DEBUGGING`: src/pl-builtin.h:510,
+# the topic's bit of `GD->debug_topics`).
+# DIVERGES: upstream has it in a debug build only (`O_DEBUG`, else false: pl-gc.c:4818); here it is read at run time, only read. Off until
+# `prolog_debug('MSG_GC_GEN_VERIFY')`; false for an engine with no database.
+"Is the check of the generational barrier on (pl-gc.c): the debug topic `MSG_GC_GEN_VERIFY`?"
+function gen_verify_enabled(ld::PL_local_data{T})::Bool where {T}
+    gd = ld.GD
+    return gd !== nothing && MSG_GC_GEN_VERIFY in gd.debug_topics
+end
+
+# PORT: pl-gc.c gen_check_no_marks
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: as `gen_verify`: the number of cells with a mark or first bit, none printed; its caller reports the system error.
+"The number of global cells that still have a GC mark bit (pl-gc.c); 0 outside a collection."
+function gen_check_no_marks(ld::PL_local_data)::Int
+    return count(p -> (ld.gstack[p] & GC_MASK) != 0, 1:(ld.gTop))
+end
+
+# PORT: pl-gc.c gen_roots_to_term_refs
+# SYNC: 10.1.21 25ebf765d
+"""
+    gen_roots_to_term_refs(ld) -> Int
+
+Copy the values of the old cells that point into the young generation into term references, so the normal machinery marks and relocates
+them. The frame's handle, 0 for a major collection (pl-gc.c).
+"""
+function gen_roots_to_term_refs(ld::PL_local_data{T})::Int where {T}
+    if gen_verify_enabled(ld)
+        bad = gen_check_no_marks(ld)
+        bad == 0 || sysError(ld, "GEN: $bad cells with mark bits")
+    end
+    ld.gc.young_base == 0 && return 0
+    n = gen_scan_roots(ld, true)
+
+    if gen_verify_enabled(ld)
+        missing_count = length(gen_verify(ld))
+        missing_count == 0 ||
+            sysError(ld, "GEN: $missing_count missing old-to-young pointers")
+    end
+
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && error("GC: no local space for gen_roots_to_term_refs")
+    for i in 1:n
+        gc_new_term_ref!(ld, ld.gstack[ld.gc.gen_roots[i]])
+    end
+
+    return fid
+end
+
+# PORT: pl-gc.c gen_remember_trailed_assignments
+# SYNC: 10.1.21 25ebf765d
+"""
+    gen_remember_trailed_assignments(ld)
+
+If survivors are not promoted, backtracking may restore a young saved value of a trailed assignment into an old cell. Such cells must be in
+the remembered set. Called after `untag_trail` (pl-gc.c).
+"""
+function gen_remember_trailed_assignments(ld::PL_local_data)::Nothing
+    trail = ld.trail
+    for i in 2:length(trail)                        # for(TrailEntry te = tBase+1; te < tTop; te++)
+        if isTrailVal(trail[i])
+            gp = trailValP(trail[i])
+            p = _trail_loc(trail[i - 1])
+
+            isOldCell(ld, p) && gen_points_young(ld, gp) && gen_remember(ld, p)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-gc.c gen_term_refs_to_roots
+# SYNC: 10.1.21 25ebf765d
+"""
+    gen_term_refs_to_roots(ld, fid, keep)
+
+Write the relocated values back into the old cells. If the young generation is not promoted (`keep`), the GC may have deleted the trail
+entries for some of these cells. Hence, we must add them to the remembered set (pl-gc.c).
+"""
+function gen_term_refs_to_roots(
+    ld::PL_local_data{T}, fid::Int, keep::Bool
+)::Nothing where {T}
+    if fid != 0
+        f = ld.fliframes[fliFrameOfFid(ld, fid)]
+        n = length(ld.gc.gen_roots)
+
+        f.size == n ||                              # assert(fr->size == n)
+            error("GC: gen_term_refs_to_roots: $(n) roots for a frame of $(f.size)")
+        for i in 1:n
+            p = ld.gc.gen_roots[i]
+
+            ld.gstack[p] = gc_get_value(ld.slots[_gc_fli_slot(f, i - 1)])
+            keep && gen_points_young(ld, p) && gen_remember(ld, p)
+        end
+
+        PL_close_foreign_frame(ld, fid)
+    end
+    empty!(ld.gc.gen_roots)
+    return nothing
+end
+
 # PORT: pl-gc.c gcEnsureSpace
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: (1) `lneeded` is in positions; (2) the frame `save_grefs` opens is counted (upstream's `LD->attvar.gc_attvars` is a term
 # reference that always exists); (3) a growth never moves anything, so the `rc == false` ("shifted") answer only tells the caller to build
 # the VM state again.
@@ -270,6 +567,9 @@ function gcEnsureSpace(ld::PL_local_data{T}, vm::vm_state)::boolex_t where {T}
     end
     if ld.frozen_bar != 0
         lneeded += 1
+    end
+    if ld.gc.young_base > 0                         # if ( LD->gc.young_base > gBase )
+        lneeded += SIZEOF_FLIFRAME + gen_scan_roots(ld, false)
     end
     if vm.save_argp
         lneeded += SIZEOF_FLIFRAME + ld.aTop + 1
@@ -344,21 +644,85 @@ function shiftTightStacks!(ld::PL_local_data{T})::boolex_t where {T}
     return BOOLEX_TRUE
 end
 
-# ORIGINAL: the second `if ( verbose )` statement of upstream's `garbageCollect` (pl-gc.c:4558-4564 at the pin); the first writes `% GC: ` before the
-# collection. The sizes are bytes; `roomStack` is what the modelled sizes leave free (`_globalMax`, `_trailMax`, src/pl-gc.jl).
-"Write what the collection `stats` gained, uses and leaves free to the error stream (the flag `trace_gc`)."
-function _trace_gc_line(ld::PL_local_data, stats::gc_stat)::Nothing
-    Sdprintf(
-        Serror(ld)::IOSTREAM,
-        "gained (g+t) %zd+%zd in %.3f sec; used %zd+%zd; free %zd+%zd\n",
-        stats.global_before - stats.global_after,
-        stats.trail_before - stats.trail_after,
-        stats.gc_time,
-        stats.global_after, stats.trail_after,
-        8 * (_globalMax(ld) - ld.gTop),             # roomStack(global)
-        8 * (_trailMax(ld) - length(ld.trail))      # roomStack(trail)
-    )
+# ── TRACE_GC FLAG (pl-gc.c:4091-4170 at V10.1.21) ──
+#
+# With the flag trace_gc, stack GC and stack shifts report what they did. They cannot do so immediately: printing a message calls Prolog, which is
+# not allowed while the stacks are being collected or shifted, and writing to user_error may call Prolog if this is a Prolog defined stream.
+# Therefore they queue an event and raise SIG_TRACE_GC, which calls `print_gc_trace` at a safe point.
+
+# PORT: pl-gc.c queue_gc_trace
+# SYNC: 10.1.21 ef5d47a01
+"Queue the `trace_gc` event `ev` and ask for the signal that prints it (pl-gc.c)."
+function queue_gc_trace(ld::PL_local_data, ev::gc_trace_event)::Nothing
+    q = ld.gc.trace
+
+    if length(q.events) < GC_TRACE_QUEUE_SIZE
+        push!(q.events, ev)
+    else
+        q.dropped += 1
+    end
+
+    raiseSignal(ld, SIG_TRACE_GC)                   # PL_raise(SIG_TRACE_GC)
     return nothing
+end
+
+# ORIGINAL: one `printMessage(ATOM_informational, PL_FUNCTOR_CHARS, outer, 1, PL_FUNCTOR_CHARS, inner, N, ...)` of `print_gc_trace`: the
+# first `n` integers of `v`, the time (when `at` is not 0) as argument `at` between them.
+"Print the informational message `outer(inner(...))` of the `trace_gc` flag; false when that raised."
+function _gc_trace_message(
+    ld::PL_local_data{T}, outer::Symbol, inner::Symbol, v::NTuple{6, Int}, n::Int, at::Int,
+    time::Float64
+)::Bool where {T}
+    msg = PL_new_term_ref(ld)
+    t = PL_new_term_ref(ld)
+    a = PL_new_term_ref(ld)
+    arity = at == 0 ? n : n + 1
+    PL_unify_functor(ld, msg, mk_sym(T, outer), 1) && _PL_get_arg(ld, 1, msg, t) &&
+    PL_unify_functor(ld, t, mk_sym(T, inner), arity) || return false
+    k = 0
+    for i in 1:arity
+        _PL_get_arg(ld, i, t, a) || return false
+        if i == at
+            PL_unify_float(ld, a, time) || return false
+        else
+            k += 1
+            PL_unify_int64(ld, a, v[k]) || return false
+        end
+    end
+    return printMessage(ld, :informational, msg)
+end
+
+# PORT: pl-gc.c print_gc_trace
+# SYNC: 10.1.21 ef5d47a01, 25ebf765d
+# DIVERGES: the queue is a vector (`popfirst!` is upstream's `memmove`).
+"Print the queued events of the flag `trace_gc`: `gc(done(...))`, `gc(minor(...))`, `shift(done(...))`; false with an exception (pl-gc.c)."
+function print_gc_trace(ld::PL_local_data{T})::Bool where {T}
+    q = ld.gc.trace
+    rc = true
+
+    while rc && !isempty(q.events)
+        ev = popfirst!(q.events)
+
+        rc = if ev.type == GC_TRACE_GC || ev.type == GC_TRACE_MINOR_GC
+            # global gained, trail gained, the time, global used, trail used, global free, trail free
+            inner = ev.type == GC_TRACE_GC ? :done : :minor
+            _gc_trace_message(ld, :gc, inner, ev.v, 6, 3, ev.time)
+        else                                        # GC_TRACE_SHIFT: local size, global size, trail size, the time
+            _gc_trace_message(ld, :shift, :done, ev.v, 3, 4, ev.time)
+        end
+    end
+
+    if !rc                                          # exception: discard the rest; the caller propagates it
+        empty!(q.events)
+        q.dropped = 0
+    elseif q.dropped != 0
+        dropped = Int(q.dropped)
+
+        q.dropped = 0
+        rc = _gc_trace_message(ld, :gc, :dropped, (dropped, 0, 0, 0, 0, 0), 1, 0, 0.0)
+    end
+
+    return rc
 end
 
 # PORT: pl-gc.c garbageCollect
@@ -367,15 +731,16 @@ end
 # (2) `LD->gc.saved_sigmask` is a `Ref` in `ld.gc` and the set to block is the engine's memo of `allSignalMask` (`blockSignals(ld, old)`);
 # (3) `setVar(*gTop)` ("always one space") is not needed: a position is a height, the cell above the top is not part of
 # the heap; (4) the kernel order of the trail half (`mark_phase` before `tag_trail`, `gc_trail_phase` for the
-# `compact_trail` call: see the header); (5) `assert(LD->mark_bar <= gTop)` (:4517, a debug assertion that would fail
-# for the `NO_MARK_BAR` case upstream restores right after) is a CLAMP: a bar above the new top is lowered to it (every
-# cell above a lowered bar is newer than the choicepoint, so only trailing becomes more eager, never less);
+# `compact_trail` call: see the header); (5) the bar that was `NO_MARK_BAR` is not lowered to the new top, since the
+# `finally` gives it that value back (upstream lowers it and restores it too);
 # (6) the flags (`blocked`, `active`, the bar) are restored by a `finally`: a collection that throws (a corrupted
 # heap, `error`) leaves the engine unblocked; (7) `trimStacks` takes `LD->trim_stack_requested` (G1-A; set by `outOfStack!`, cleared by `trimStacks!`;
-# the writers of pl-wam.c:1976 and :1995 are the resumeAfterException/exceptionUnwindGC edits of G1-C/D, thread_idle(long) is not a kernel predicate); (8) the `CHK_SECURE`
+# the writers of pl-wam.c:1976 and :1995 are the resumeAfterException/exceptionUnwindGC edits of G1-C/D, that of thread_idle/2 is in src/pl-alloc.jl); (8) the `CHK_SECURE`
 # checks are not kept; (9) `collect_phase`'s count of references to value-table boxes (ruling D1) is
 # non-negative by construction; the driver does not use it; (10) what the C does between `enterGC()` and `leaveGC()` is
 # `_garbageCollect_entered!`, so that `leaveGC` is a `finally` (a collection that throws gives the lock back).
+# SYNC: 10.1.21 ef5d47a01, 25ebf765d (the minor collection; the `trace_gc` messages; `profExit` after `gc_stat_end`)
+# DIVERGES: (11) a collection that throws leaves no old generation behind (`gen_bar` 0, `young_base` 0): the next one is a major one.
 """
     garbageCollect(ld, reason; vmi_state_of = nothing) -> boolex_t
 
@@ -400,30 +765,35 @@ function garbageCollect(
     @assert ld.fast_condition == 0
     save_backtrace("GC")
 
-    if verbose
-        Sdprintf(Serror(ld)::IOSTREAM, "%% GC: ")
-    end
-
     vm = gc_get_vmi_state(ld, ld.query, vmi_state_of)::vm_state
     safeLTop = ld.lTop                              # include ARGP in body mode
+    minor = gen_minor_gc(ld, reason)
+    gen_young_base!(ld, minor ? ld.gen_bar : 0)
     rc = gcEnsureSpace(ld, vm)
     if Int(rc) < 0
+        gen_young_base!(ld, 0)
         return rc
     elseif rc == BOOLEX_FALSE                       # grown; reload
         vm = gc_get_vmi_state(ld, ld.query, vmi_state_of)::vm_state
     end
+    gen_young_base!(ld, minor ? ld.gen_bar : 0)
+    old_size = ld.gc.young_base                     # LD->gc.young_base - gBase
+    minor || (ld.gen_bar = 0)                       # a major GC moves everything: gen_bar is invalid during GC
     prof_def = if ld.profile.active != PROF_INACTIVE        # GD->procedures.dgarbage_collect1->definition
         _query_gd(ld).procedures_dgarbage_collect1.definition
     else
         nothing
     end
 
+    prof_node = 0
     saved_sigmask = ld.gc.saved_sigmask
     enterGC(ld)
     try
         blockSignals(ld, saved_sigmask)             # blockSignals(&LD->gc.saved_sigmask)
         try
-            _garbageCollect_entered!(ld, vm, safeLTop, prof_def, vmi_state_of)
+            prof_node = _garbageCollect_entered!(
+                ld, vm, safeLTop, prof_def, minor, vmi_state_of
+            )
         finally
             unblockSignals(saved_sigmask)           # unblockSignals(&LD->gc.saved_sigmask)
         end
@@ -431,22 +801,46 @@ function garbageCollect(
         leaveGC(ld)
     end
 
-    stats = gc_stat_end!(ld, ld.gc.stats)
+    stats = gc_stat_end!(ld, ld.gc.stats, minor)
+
+    if prof_node != 0 && ld.profile.active != PROF_INACTIVE     # #ifdef O_PROFILE: after gc_stat_end(): the
+        profExit(ld, prof_node)                     # profiler adds the gained memory
+    end
 
     if verbose
-        _trace_gc_line(ld, stats)
+        queue_gc_trace(
+            ld,
+            gc_trace_event(
+                minor ? GC_TRACE_MINOR_GC : GC_TRACE_GC,
+                (
+                    stats.global_before - stats.global_after,
+                    stats.trail_before - stats.trail_after,
+                    stats.global_after, stats.trail_after,
+                    8 * (_globalMax(ld) - ld.gTop),             # roomStack(global)
+                    8 * (_trailMax(ld) - length(ld.trail))      # roomStack(trail)
+                ),
+                stats.gc_time
+            )
+        )
+    end
+
+    if minor &&                                     # minor GC did not free enough
+        old_size > ld.gc.major_live + ld.gc.major_live ÷ 4 &&
+        (tight(ld, :global) != 0 || tight(ld, :trail) != 0)
+        ld.gc.force_major = true                    # avoid growing the stacks
+        return garbageCollect(ld, reason; vmi_state_of=vmi_state_of)
     end
 
     return shiftTightStacks!(ld)
 end
 
 # ORIGINAL: the statements of upstream's `garbageCollect` between `enterGC()` and `leaveGC()` (pl-gc.c:4448-4554), see its DIVERGES (10).
-"The part of `garbageCollect` that runs with the engine's `scan_lock` held: mark, compact, collect, trim the stacks."
+"The part of `garbageCollect` that runs with the engine's `scan_lock` held: mark, compact, collect, trim the stacks. The profile node it entered, or 0."
 function _garbageCollect_entered!(
     ld::PL_local_data{T}, vm::vm_state, safeLTop::Int,
     prof_def::Union{Nothing, Definition{T}},
-    vmi_state_of::F
-)::Nothing where {T, F}
+    minor::Bool, vmi_state_of::F
+)::Int where {T, F}
     blockGC(ld, 0)                                  # avoid recursion due to
     clearGcSignal!(ld, SIG_GC)                      # PL_clearsig(SIG_GC)
     ld.gc.status.active = true
@@ -461,6 +855,7 @@ function _garbageCollect_entered!(
         prof_node = profCall(ld, prof_def)
     end
 
+    done = false
     try
         st = ld.gc.mark_counts                      # needs_relocation = 0, total_marked = 0, ... (LD->gc; ALLOC-FIX d)
         st.total_marked = 0
@@ -471,6 +866,7 @@ function _garbageCollect_entered!(
         attvars = link_attvars(ld)
         astack = argument_stack_to_term_refs(ld, vm)
         gvar_saves, saved_bar_at = gvars_to_term_refs(ld)
+        genroots = gen_roots_to_term_refs(ld)
         grefs = save_grefs(ld)
         mark_phase(ld, st, vm; vmi_state_of=vmi_state_of)
 
@@ -489,20 +885,44 @@ function _garbageCollect_entered!(
         clean_attvar_chain(ld)
         gc_trail_end!(ld, ts)
 
+        gen_term_refs_to_roots(ld, genroots, vm.global_argp)
+        if minor && vm.global_argp
+            gen_remember_trailed_assignments(ld)
+        end
+        if gen_verify_enabled(ld)
+            bad = gen_check_no_marks(ld)
+            bad == 0 || sysError(ld, "GEN: $bad cells with mark bits")
+        end
         term_refs_to_gvars(ld, gvar_saves, saved_bar_at)
         term_refs_to_argument_stack(ld, vm, astack)
         restore_attvars(ld, attvars)
 
-        if !no_mark_bar && ld.mark_bar > ld.gTop    # DIVERGES (5): assert(LD->mark_bar <= gTop)
+        if !no_mark_bar && ld.mark_bar > ld.gTop    # LD->mark_bar is not relocated: keep it safe
             ld.mark_bar = ld.gTop
         end
 
-        if prof_node != 0 && ld.profile.active != PROF_INACTIVE     # #ifdef O_PROFILE (pl-gc.c:4532-4535)
-            profExit(ld, prof_node)
+        if minor
+            ld.gc.minor_count += 1
+        else
+            ld.gc.minor_count = 0
+            ld.gc.major_live = ld.gTop              # gTop-gBase
+        end
+        if !truePrologFlag(ld, PLFLAG_GC_GENERATIONAL)
+            ld.gen_bar = 0                          # no old generation: no barrier
+            gen_forget(ld)
+        elseif !vm.global_argp                      # promote all survivors
+            ld.gen_bar = ld.gTop
+            gen_forget(ld)
+        elseif !minor
+            ld.gen_bar = 0
+            gen_forget(ld)
         end
 
         gc_restore_vmi_state(ld, vm)                # restore_vmi_state(&state)
+        done = true
     finally
+        gen_young_base!(ld, 0)                      # LD->gc.young_base = NULL
+        done || (ld.gen_bar = 0)                    # DIVERGES (11)
         if no_mark_bar
             ld.mark_bar = NO_MARK_BAR
         end
@@ -515,7 +935,7 @@ function _garbageCollect_entered!(
     ld.lTop = safeLTop
     trimStacks!(ld, ld.trim_stack_requested)        # trimStacks(LD->trim_stack_requested)
     ld.lTop = preShiftLTop
-    return nothing
+    return prof_node
 end
 
 # ── MARK1: the names of pl-gc.c that a release build or the vector stacks leave without work ──
@@ -770,8 +1190,11 @@ end
 # DIVERGES: the stack has no indirect header (a string, a float, a big integer is an entry of the value table `ld.vtable`, its word on the
 # stack is no atom), so there is no `isIndirectHdr` skip. The fence keeps the read of `gTop` behind the scan of the local stack (see above).
 # LEFT OUT: the O_DEBUG_ATOMGC log line.
-"Mark every atom on the global stack of `ld`, up to its top (pl-gc.c)."
-function markAtomsOnGlobalStack(ld::PL_local_data{T})::Nothing where {T}
+# SYNC: 10.1.21. `functors` is upstream's `mark == markAtom`: a global AGC also marks functors.
+"Mark every atom on the global stack of `ld`, up to its top, and with `functors` every functor (pl-gc.c)."
+function markAtomsOnGlobalStack(
+    ld::PL_local_data{T}, mark::F=a -> markAtom(ld.atoms, a), functors::Bool=false
+)::Nothing where {T, F}
     Threads.atomic_fence()
     gtop = ld.gTop
     gstack = ld.gstack
@@ -780,7 +1203,9 @@ function markAtomsOnGlobalStack(ld::PL_local_data{T})::Nothing where {T}
         w = _scan_word(gstack, current)
 
         if isAtomW(w)
-            markAtom(ld.atoms, w)                       # markAtom(word2atom(w))
+            mark(w)                                     # (*mark)(word2atom(w))
+        elseif functors && isFunctor(w)
+            markFunctor(ld.functors, w)
         end
     end
     return nothing
@@ -795,7 +1220,9 @@ const AGC_LOCAL_MARGIN = SIZEOF_LOCALFRAME + MAXARITY
 # `ld.frames` and its positions here hold what an earlier frame left (a mark too many, as upstream allows; `clear_header_cells!`) or 0, an
 # unbound variable, no atom. A cell that is `SLOT_VALUE` has a grounded value in `ld.slot_values`: no atom (see above).
 "Mark every atom on the local stack of `ld`, up to `AGC_LOCAL_MARGIN` words above its top (pl-gc.c)."
-function markAtomsOnLocalStack(ld::PL_local_data{T})::Nothing where {T}
+function markAtomsOnLocalStack(
+    ld::PL_local_data{T}, mark::F=a -> markAtom(ld.atoms, a), functors::Bool=false
+)::Nothing where {T, F}
     ltop = ld.lTop
     lmax = ld.lMax
     lend = (lmax - ltop) % UInt > AGC_LOCAL_MARGIN ? ltop + AGC_LOCAL_MARGIN : lmax     # (size_t)(lmax-ltop)
@@ -806,8 +1233,61 @@ function markAtomsOnLocalStack(ld::PL_local_data{T})::Nothing where {T}
         w = _scan_word(slots, current)
 
         if isAtomW(w)
-            markAtom(ld.atoms, w)                       # markAtom(word2atom(w))
+            mark(w)                                     # (*mark)(word2atom(w))
+        elseif functors && isFunctor(w)
+            markFunctor(ld.functors, w)                 # clauses compiled on the stack (SYNC: 10.1.21)
         end
+    end
+    return nothing
+end
+
+# ORIGINAL (S13UPROWS2): the words of the local stack that upstream has overwritten and the kernel has not. A frame, a choice point and a foreign
+# frame are records here (src/pl-incl.jl, ONE POSITION SPACE), so making one leaves in its header positions the words of an earlier, deeper call,
+# where upstream's struct writes pointers over them; `markAtomsOnLocalStack` would keep the atoms among them alive. Nobody reads a header position.
+# The words above `lTop` are cleared too, up to the margin the scan covers: the headers of the calls that ended are there, and which
+# positions they had is not known any more. For the calling thread, inside a foreign predicate, none of those words is in use: the margin is for a
+# thread that is stopped at any instruction (`AGC_LOCAL_MARGIN`). So an engine calls this for itself only, at a safe point: `garbage_collect_atoms/0`,
+# the sweep of its local atoms (`collectLocalAtoms`) and `agc_handler`. At the last two no word above `lTop` is in use either: the C opens a foreign
+# frame at `lTop` for the handler of the same signal check (pl-setup.c `dispatch_signal`, `PL_open_signal_foreign_frame(sync)`).
+# A query frame too (S13UPROWS12): its choice point and its two frames are records of their own, the other words are the query record's.
+"Clear the local stack's words no one can read: the header positions of the live records and the margin above `lTop`, for the engine `ld` of the caller."
+function _clear_unread_words!(ld::PL_local_data{T})::Nothing where {T}
+    clear_header_cells!(ld)
+    slots = ld.slots
+    ltop = ld.lTop
+    for i in (ltop + 1):min(ltop + AGC_LOCAL_MARGIN, ld.lMax, length(slots))
+        slots[i] = word(0)
+    end
+    return nothing
+end
+
+# ORIGINAL (S13UP7): the first half of `_clear_unread_words!`. An atom collection does it for the stack of its own engine (`_agc_run`); on the
+# stack of a running thread the words are read as before (a mark too many, which is allowed).
+"Clear the positions of the local stack of `ld` that the headers of its live records span; `ld` is the calling engine."
+function clear_header_cells!(ld::PL_local_data{T})::Nothing where {T}
+    slots = ld.slots
+    ltop = ld.lTop
+    for i in 1:(ld.nframes)
+        _clear_header!(slots, ld.frames[i].base, SIZEOF_LOCALFRAME, ltop)
+    end
+    for i in 1:(ld.nchoices)
+        _clear_header!(slots, ld.choices[i].base, SIZEOF_CHOICE, ltop)
+    end
+    for i in 1:(ld.nfliframes)
+        _clear_header!(slots, ld.fliframes[i].base, SIZEOF_FLIFRAME, ltop)
+    end
+    for i in 1:(ld.nqueries)
+        _clear_header!(slots, ld.queries[i].base, SIZEOF_QUERYFRAME, ltop)
+    end
+    return nothing
+end
+
+# ORIGINAL: one record of `clear_header_cells!`.
+"Clear the `size` positions from `base`, the header of a record that lies below `ltop`."
+function _clear_header!(slots::Vector{word}, base::Int, size::Int, ltop::Int)::Nothing
+    base + size <= ltop || return nothing
+    for i in (base + 1):(base + size)
+        slots[i] = word(0)
     end
     return nothing
 end
@@ -818,72 +1298,47 @@ end
 # length and leaves the memory, so a scan that has read the length goes on over the old words. The scan comes before the global stack's,
 # where the parser puts the term it built from them.
 "Mark every atom in the term stacks of the reads the engine `ld` runs (see `register_term_stack!`)."
-function markAtomsOnReadTerms(ld::PL_local_data)::Nothing
+function markAtomsOnReadTerms(
+    ld::PL_local_data, mark::F=a -> markAtom(ld.atoms, a)
+)::Nothing where {F}
     for (_, words) in ld.read_terms
         for i in 1:length(words)
             w = _scan_word(words, i)
-            isAtomW(w) && markAtom(ld.atoms, w)
+            isAtomW(w) && mark(w)
         end
     end
     return nothing
 end
 
-# ORIGINAL: upstream writes the header of a frame, a choice point, a foreign frame and a query over the words an earlier frame left at its
-# place; here the header is a record beside the stack (src/pl-incl.jl), so those words stay for as long as the record lives, and a scan of the
-# local stack marks their atoms. The engine that collects clears them on its own stack first; on the stack of a running thread they are read
-# as before (a mark too many, which is allowed).
-"Clear the positions of the local stack of `ld` that the headers of its live records span; `ld` is the calling engine."
-function clear_header_cells!(ld::PL_local_data)::Nothing
-    slots = ld.slots
-    for i in 1:ld.nframes
-        _clear_cells!(slots, ld.frames[i].base, SIZEOF_LOCALFRAME)
-    end
-    for i in 1:ld.nchoices
-        _clear_cells!(slots, ld.choices[i].base, SIZEOF_CHOICE)
-    end
-    for i in 1:ld.nfliframes
-        _clear_cells!(slots, ld.fliframes[i].base, SIZEOF_FLIFRAME)
-    end
-    for i in 1:ld.nqueries
-        _clear_cells!(slots, ld.queries[i].base, SIZEOF_QUERYFRAME)
-    end
-    return nothing
-end
-
-# ORIGINAL: see `clear_header_cells!`. Only for a foreign predicate the engine itself calls: its frame is complete and below `lTop`, so what lies
-# above is free for the next frame. NOT for a signal's handler (`agc_handler`): the call port may be filling a frame there.
-"Clear the part of the local stack above `lTop` that a scan for atoms reads (`AGC_LOCAL_MARGIN`)."
-function clear_free_cells!(ld::PL_local_data)::Nothing
-    _clear_cells!(ld.slots, ld.lTop, AGC_LOCAL_MARGIN)
-    return nothing
-end
-
-"Set `n` words of the local stack to 0, from position `base` on."
-@inline function _clear_cells!(slots::Vector{word}, base::Int, n::Int)::Nothing
-    for i in (base + 1):min(base + n, length(slots))
-        slots[i] = word(0)
-    end
-    return nothing
-end
-
 # PORT: pl-gc.c markAtomsOnStacks
-# DIVERGES: `ctx` (unused upstream) is left out. `markAtomsRecord` takes the marking function as an argument, so the queue gets one that marks in `ld.atoms`.
+# SYNC: 10.1.21
+# DIVERGES: `mark` is the function of upstream's `ctx` (`atom_mark_ctx`): `markAtom`, or `markLocalAtom` for the local sweep (`collectLocalAtoms`), which calls
+# this for its own engine at a safe point. The context's `safe` lets the scan trust the size of an indirect; the stack here has none.
 # Not in a release build, so not here: `save_backtrace("AGC")` (`DEBUG(MSG_AGC, ...)`, O_MAINTENANCE) and the O_DEBUG_ATOMGC log line.
 "Mark every atom the engine `ld` can reach: the one it is unregistering, its stacks, its findall bags and its message queue (pl-gc.c)."
-function markAtomsOnStacks(ld::PL_local_data{T})::Nothing where {T}
+# `functors` is upstream's `mark == markAtom`: without a marking function the functors are marked too.
+markAtomsOnStacks(ld::PL_local_data)::Nothing =
+    markAtomsOnStacks(ld, a -> markAtom(ld.atoms, a), true)
+function markAtomsOnStacks(
+    ld::PL_local_data{T}, mark::F, functors::Bool=false
+)::Nothing where {T, F}
     @assert !ld.gc.status.active                        # assert(!ld->gc.status.active)
 
     if (@atomic ld.magic) == 0                          # if ( !ld->magic )
         return nothing                                  # avoid AGC on finished threads
     end
 
-    markAtom(ld.atoms, @atomic ld.atoms_unregistering)  # see PL_unregister_atom()
-    markAtomsOnLocalStack(ld)
-    markAtomsOnReadTerms(ld)                            # the parser's term references: on the local stack upstream
-    markAtomsOnGlobalStack(ld)
-    markAtomsFindall(ld)
+    mark(@atomic ld.atoms_unregistering)                # see PL_unregister_atom()
+    if functors                                         # if ( mark == markAtom && ld->atoms.volatile_functor )
+        w = @atomic ld.volatile_functor
+        w == 0 || markFunctor(ld.functors, w)
+    end
+    markAtomsOnLocalStack(ld, mark, functors)
+    markAtomsOnReadTerms(ld, mark)                      # the parser's term references: on the local stack upstream
+    markAtomsOnGlobalStack(ld, mark, functors)
+    markAtomsFindall(ld, mark, functors)
     markAtomsThreadMessageQueue(
-        ld, r -> markAtomsRecord(ld, r::record{T}, a -> markAtom(ld.atoms, a))
+        ld, r -> markAtomsRecord(ld, r::record{T}, mark, functors)
     )
     return nothing
 end

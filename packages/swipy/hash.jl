@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/hash.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/hash.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023, SWI-Prolog Solutions b.v.
 #

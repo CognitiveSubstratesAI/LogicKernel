@@ -1,5 +1,5 @@
 # allow-new-artifact: the Windows-only part of the pin's src/pl-main.c (consoleHandlerRoutine, claim_control_c, wmain), read in full from the pin for this file
-# UPSTREAM: swipl-devel src/pl-main.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-main.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

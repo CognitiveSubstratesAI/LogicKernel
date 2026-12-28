@@ -16,12 +16,12 @@ h(2).
 go :- h(_), fail.
 go.
 sys :- atom_length(abc, _).
-ctx(PI, d(C, R, E, N)) :- '$prof_procedure_data'(PI, _, _, C, R, E, Callers, _), length(Callers, N).
+ctx(PI, d(C, R, E, N)) :- '$prof_procedure_data'(PI, _, _, C, R, E, Callers, _, _), length(Callers, N).
 :- '$set_source_module'(_, user).
 s13_run :- '$profile'(s13dm:go, exact_walltime, true, 200).
-s13_data(PI, d(C, R, E)) :- '$prof_procedure_data'(PI, _, _, C, R, E, _, _).
+s13_data(PI, d(C, R, E)) :- '$prof_procedure_data'(PI, _, _, C, R, E, _, _, _).
 s13_formal(G, F) :- catch((G, F = none), error(F, _), true).
-s13_period(P) :- '$prof_statistics'(_, _, _, _, _, P, _, _).
+s13_period(P) :- '$prof_statistics'(_, _, _, _, _, P, _, _, _).
 
 g_context_indicator :- s13_run, s13dm:ctx(h/1, D), D == d(1, 1, 2, 1).
 g_context_head :- s13_run, s13dm:ctx(h(_), D), D == d(1, 1, 2, 1).
@@ -78,7 +78,7 @@ end
 _dp_def(gd, name::Symbol) =
     LK.lookupProcedure(lk_sym(_DP, name), 1, LK.MODULE_user(gd)).definition
 
-@testset "sumProfile: a node of the procedure handles the pending signals, and an exception ends it (pl-prof.c:1218-1258)" begin
+@testset "get_prof_index: the signals are handled every 64K nodes, and an exception ends it (pl-prof.c:1431-1436 at af9e2e7e)" begin
     # get_def looks with GP_FIND: only a defined procedure has a handle (pl-proc.c:926)
     gd, ld = _dp_new("s13one(1).\ns13pf(1).\ns13pg(1).\n")
     LK._set_main_engine!(gd, ld)
@@ -94,25 +94,37 @@ _dp_def(gd, name::Symbol) =
     ctx = LK.foreign_context{_DP}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     signal() = LK.pl_thread_signal2_va(ld, t, 2, ctx)
     @test signal() == LK.FTRUE
-    @test LK.sumProfile(ld, root, _dp_def(gd, :s13other), LK.node_sum{_DP}(), 0) == 0
-    @test LK.is_signalled(ld)                                       # no node of it: nothing is handled
-    for def in (pf, pg)                                             # the root itself; a child, through the recursion
-        LK.is_signalled(ld) || signal()
-        sum = LK.node_sum{_DP}()
-        @test LK.sumProfile(ld, root, def, sum, 0) == -1
-        @test LK.PL_exception(ld, 0) != 0 && sum.calls == 0
-        LK.PL_clear_exception(ld)
-        @test LK.sumProfile(ld, root, def, sum, 0) == 1 && sum.calls == 1
+    data9(name) = begin
+        a = LK.PL_new_term_refs(ld, 9)
+        pi = _DP[lk_sym(_DP, :/), lk_sym(_DP, name), lk_gnd(_DP, 1)]
+        LK.putSlotValue!(ld, a + 1, mk_expr(_DP, pi), LK.PutVarMap())
+        LK.pl_prof_procedure_data9_va(ld, a, 9, ctx)
     end
-    # '$prof_procedure_data'/8 fails with the exception of the handler
-    a = LK.PL_new_term_refs(ld, 8)
-    pi = _DP[lk_sym(_DP, :/), lk_sym(_DP, :s13pg), lk_gnd(_DP, 1)]
-    LK.putSlotValue!(ld, a + 1, mk_expr(_DP, pi), LK.PutVarMap())
-    data() = LK.pl_prof_procedure_data8_va(ld, a, 8, ctx)
-    signal()
-    @test data() == LK.FFALSE && LK.PL_exception(ld, 0) != 0
+    @test data9(:s13pg) == LK.FTRUE && data9(:s13other) == LK.FFALSE
+    @test LK.is_signalled(ld)                                       # a small tree: nothing is handled
+    idx = LK.get_prof_index(ld)
+    @test idx === ld.profile.index && idx.nodes == 2
+    @test LK.get_prof_index(ld) === idx                             # the tree is as it was: the same index
+    # 65535 nodes: the visit of the last one handles the signals
+    for _ in 1:(LK.PROF_INDEX_SIGNAL_CHECK - 2)
+        ptr = LK.new_call_node!(ld, pg, LK.PROF_TYPE_DEFAULT)
+        n = LK.prof_node_at(ld, ptr)
+        n.parent = 1
+        n.next = root.siblings
+        root.siblings = ptr
+    end
+    @test LK.get_prof_index(ld) !== nothing && LK.is_signalled(ld)  # visited is 65535: 0x10000 is the first with no low bit
+    ptr = LK.new_call_node!(ld, pg, LK.PROF_TYPE_DEFAULT)
+    LK.prof_node_at(ld, ptr).parent = 1
+    LK.prof_node_at(ld, ptr).next = root.siblings
+    root.siblings = ptr
+    @test LK.get_prof_index(ld) === nothing
+    @test LK.PL_exception(ld, 0) != 0 && ld.profile.index === nothing
     LK.PL_clear_exception(ld)
-    @test data() == LK.FTRUE
+    signal()
+    @test data9(:s13pg) == LK.FFALSE && LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test data9(:s13pg) == LK.FTRUE
 end
 
 @testset "the clock differences are unsigned: a counter that went back closes the window (pl-prof.c:408-520)" begin
@@ -192,8 +204,9 @@ const _I = LK.PL_FA_ISO
 const _V = LK.PL_FA_VARARGS
 _dp_rows(table) = [(e.predicate_name, Int(e.arity), Int(e.flags)) for e in table]
 
-@testset "the registration tables, in upstream's order (pl-proc.c:4407-4429, pl-prof.c:1977-1989)" begin
+@testset "the registration tables, in upstream's order (pl-proc.c:6316-6339, pl-prof.c:2292-2305)" begin
     @test _dp_rows(LK.PL_predicates_from_proc) == [
+        ("\$local_clauses", 2, _V),                    # new in 10.1.21
         ("retractall", 1, _N | _I | _V),
         ("\$set_predicate_attribute", 3, _T | _V),
         ("\$get_predicate_attribute", 3, _T | _V),
@@ -217,8 +230,9 @@ _dp_rows(table) = [(e.predicate_name, Int(e.arity), Int(e.flags)) for e in table
         ("reset_profiler", 0, _V),
         ("\$prof_node", 8, _V),
         ("\$prof_sibling_of", 2, _N | _V),
-        ("\$prof_procedure_data", 8, _T | _V),
-        ("\$prof_statistics", 8, _V)
+        ("\$prof_procedure_data", 9, _T | _V),
+        ("\$prof_procedures", 1, _V),
+        ("\$prof_statistics", 9, _V)
     ]
 end
 

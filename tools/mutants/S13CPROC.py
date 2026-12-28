@@ -11,6 +11,8 @@ P = "packages/clib/process.jl"
 L = "src/pl-load.jl"
 
 MUTANTS = [
+    dict(id="PR-X1 a collected database's children stay in the list of the one with its address", file=P, targets=T,
+         old="    filter!(pp -> pp.gd != key, processes)          # the caller holds the lock\n", new=""),
     dict(id="PR-L1 library(process) is no static extension", file=L, targets=T,
          old='("process", install_process)', new='("no_process", install_process)'),
     dict(id="PR-O1 an unknown pipe option has another domain", file=P, targets=T,
@@ -23,7 +25,7 @@ MUTANTS = [
          old="status & 0x7f == 0 && (status >> 8) & 0xff == 0 && return true",
          new="status & 0x7f == 0 && return true"),
     dict(id="PR-W1 a negative pid is accepted", file=P, targets=T,
-         old="    if n < 0\n", new="    if n < -1\n"),
+         old="    if n <= 0  ", new="    if n < -1  "),
     dict(id="PR-W2 release(false) is accepted", file=P, targets=T,
          old='r || return PL_domain_error(ld, "true", release_t)', new='true || return PL_domain_error(ld, "true", release_t)'),
     dict(id="PR-K1 a missing process is a system error", file=P, targets=T,

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/form.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/form.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2026, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -81,9 +81,8 @@ function form_argument_decode(
 end
 
 # PORT: form.c break_form_argument
-# DIVERGES: (1), (2), (3); a value that does not decode raises `syntax_error(cgi_value)`, which upstream's text also
-# names but does not reach: its `(size_t)-1` passes the `>= SHORTVALUE` test first and the callback then reads an
-# unwritten buffer. The `resource_error(memory)` of its `malloc` is not reached.
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (1), (2), (3); the `resource_error(memory)` of its `malloc` is not reached.
 "Call `func(ld, name, value, closure)` for each `name=value` of `formdata`; false when an error is raised (form.c)."
 function break_form_argument(
     ld::PL_local_data{T}, formdata::Vector{UInt8}, func::F, closure::term_t
@@ -111,16 +110,17 @@ function break_form_argument(
 end
 
 # PORT: form.c find_boundary
-# DIVERGES: (1) 0 is `NULL`; the walk back over `-` stops at the start of the buffer (upstream reads before it).
-"The index of the boundary line that holds `boundary`, from `data` up to `last`, or 0 (form.c)."
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (1) 0 is `NULL`.
+"The index of the boundary line that holds `boundary`, from `data` up to `last`, or 0; not before `start` (form.c)."
 function find_boundary(
-    s::Vector{UInt8}, data::Int, last::Int, boundary::AbstractVector{UInt8}
+    s::Vector{UInt8}, start::Int, data::Int, last::Int, boundary::AbstractVector{UInt8}
 )::Int
     while data < last && !_form_starts(s, data, boundary)
         data += 1
     end
     if data < last
-        while data > 1 && s[data - 1] == UInt8('-')
+        while data > start && s[data - 1] == UInt8('-')
             data -= 1
         end
         return data
@@ -129,6 +129,7 @@ function find_boundary(
 end
 
 # PORT: form.c attribute_of_multipart_header
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (1) the answer is the range of the value, `nothing` is `NULL`; the byte that ends it is set to NUL, as
 # upstream.
 "Find the attribute `name` in the mime header `header:endheader-1` of a multipart field (form.c)."
@@ -136,8 +137,11 @@ function attribute_of_multipart_header(
     s::Vector{UInt8}, name::AbstractVector{UInt8}, header::Int, endheader::Int
 )::Union{Nothing, UnitRange{Int}}
     nlen = length(name)
-    while header < endheader &&
-          !(_form_at(s, header + nlen) == UInt8('=') && _form_starts(s, header, name))
+    start = header
+    while header < endheader && !(
+        _form_starts(s, header, name) && _form_at(s, header + nlen) == UInt8('=') &&
+        (header == start || !isalnum_c(s[header - 1]))
+    )
         header += 1
     end
     if header < endheader
@@ -194,8 +198,8 @@ function next_line(s::Vector{UInt8}, in::Int)::Int
 end
 
 # PORT: form.c break_multipart
-# DIVERGES: (1), (2); `formdata` is changed in place (the NULs), as upstream's; a field whose boundary follows its
-# header with no line end gets the empty value (upstream computes a negative length).
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (1), (2); `formdata` is changed in place (the NULs), as upstream's.
 "Call `func(ld, name, value, filename, closure)` for each field of the multipart body (form.c)."
 function break_multipart(
     ld::PL_local_data{T}, formdata::Vector{UInt8}, len::Int,
@@ -205,7 +209,7 @@ function break_multipart(
     enddata = 1 + len
     while p < enddata
         data = 0
-        p = find_boundary(formdata, p, enddata, boundary)
+        p = find_boundary(formdata, 1, p, enddata, boundary)
         p == 0 && break
         p = next_line(formdata, p)
         p == 0 && break
@@ -229,11 +233,13 @@ function break_multipart(
         filename = attribute_of_multipart_header(
             formdata, codeunits("filename"), header, data
         )
-        p = find_boundary(formdata, data, enddata, boundary)
+        p = find_boundary(formdata, data, data, enddata, boundary)
         p == 0 && break
-        e = p - 1
-        _form_at(formdata, e - 1) == UInt8('\r') && (e -= 1)
-        e = max(e, data)
+        e = p                                                   # remove line ending before boundary
+        if e > data && formdata[e - 1] == UInt8('\n')
+            e -= 1
+            e > data && formdata[e - 1] == UInt8('\r') && (e -= 1)
+        end
         e <= length(formdata) && (formdata[e] = 0x00)
         nlen = 0                                                # strlen(name)
         while _form_at(formdata, first(name) + nlen) != 0x00
@@ -259,11 +265,10 @@ end
 const EINTR = 4                                 # errno.h (Linux)
 
 # PORT: form.c get_raw_form_data
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (1), (2); the answer is the data and its length, `nothing` is upstream's `false`; `maxlen` 0 is its `NULL`
-# or 0 `*lenp`. Forced differences in the read loop: upstream's `done` is a `size_t`, so its `done < 0` is never true
-# and it loops for ever at end of file when `CONTENT_LENGTH` is larger than the input: a short input and a failed
-# `read` both raise here (end of file with `errno` 0, `system_error`). The descriptor may be non-blocking in a Julia
-# process (libuv): `EAGAIN` waits with `poll(2)`, `EINTR` reads again.
+# or 0 `*lenp`. A forced difference in the read loop: the descriptor may be non-blocking in a Julia process (libuv):
+# `EAGAIN` waits with `poll(2)`.
 "The CGI data: standard input for `REQUEST_METHOD=POST`, else `QUERY_STRING`; `nothing` when raised (form.c)."
 function get_raw_form_data(
     ld::PL_local_data{T}, maxlen::Int=0
@@ -298,15 +303,28 @@ function get_raw_form_data(
         end
         q = s
         while len > 0
-            S__poll(nothing, nothing, Cint(0), _POLLIN, -1)     # (the wait of the read: the other tasks run)
-            done = ccall((:read, LIBC), Cssize_t, (Cint, Ptr{UInt8}, Csize_t), 0, q, len)   # read(fileno(stdin), q, len)
+            @static if !Sys.iswindows()                         # the wait of the read: the other tasks run, a signal is seen
+                if S__poll(ld, nothing, Cint(0), _POLLIN, -1) == S_SIGNALLED
+                    PL_handle_signals(ld) >= 0 && continue
+                    Libc.free(s)
+                    return nothing
+                end
+            end
+            # read(fileno(stdin), q, RDLEN(len))
+            done = @crt_ccall read(
+                0::Cint, q::Ptr{UInt8}, (len % _crt_size_t)::_crt_size_t
+            )::_crt_ssize_t
             if done > 0
                 q += done
                 len -= Int(done)
                 continue
             end
-            e = done == 0 ? 0 : Int(Libc.errno())
-            e == Libc.EINTR && continue
+            e = done == 0 ? Int(Libc.EIO) : Int(Libc.errno())   # premature end of input
+            if done < 0 && e == Libc.EINTR
+                PL_handle_signals(ld) >= 0 && continue
+                Libc.free(s)
+                return nothing
+            end
             e == EAGAIN && continue                             # poll(&pfd, 1, -1): above
             Libc.free(s)
             return _form_no_data(ld, e)

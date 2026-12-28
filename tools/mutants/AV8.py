@@ -76,7 +76,7 @@ MUTANTS = [
          old="                TrailAssignment!(ld, ap)                    # TrailAssignment(ap): $suspend\n",
          new=""),
     dict(id="AV8-S7 `$suspend` on a nonvariable fails instead of raising the uninstantiation error (KILL su05)", file=A, targets=TA,
-         old="    return PL_error(ld, \"\\$suspend\", 3, \"\", ERR_UNINSTANTIATION, 1, A1) ? FTRUE : FFALSE\n",
+         old="    return PL_error(ld, \"\", 0, \"\", ERR_UNINSTANTIATION, 1, A1) ? FTRUE : FFALSE     # PL_error(NULL, 0, ...): the context is system:$suspend/3\n",
          new="    return FFALSE\n"),
     dict(id="AV8-S8 `$suspend` is not registered (KILL su01)", file=A, targets=TA,
          old="    PL_extension(\"\\$suspend\", 3, pl_dsuspend3_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),\n",

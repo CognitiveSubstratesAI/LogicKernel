@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -78,14 +78,13 @@ end
 end
 
 # PORT: pl-gc.c walk_and_mark as walk_and_mark_gc
+# SYNC: 11.1.0 dc03437b9 (`I_RATIONAL`, `A_ROUNDTOWARDS_V`)
 # DIVERGES: `pc` and the result are the INDEX of an opcode in `codes` (the operand `PC[k]` is
 # `codes[pc + 1 + k]`), as `walk_and_mark` of pl-gc.jl; the instructions are those the kernel declares
-# (`H_SMALLINTW` is not declared here; upstream's `case D_BREAK` is `fetchop`; `A_VAR`, `A_VAR0`-`A_VAR2`
+# (upstream's `case D_BREAK` is `fetchop`; `A_VAR`, `A_VAR0`-`A_VAR2`
 # and `A_FIRSTVAR_IS` are declared since AR1 and have their arms, shared with the `B_*` ones as in the C;
 # the pin's walk names no `A_MPZ`/`A_MPQ`), a literal operand is the table's `arguments`
-# (`code_get_indirect` is not needed), and the `assert`s on `adepth` at `B_UNIFY_EXIT`/`I_ENTER`/
-# `I_SSU_*` are not carried. `COUNT(...)` statistics are not kept. `I_RATIONAL` has no variable operand
-# to mark, as upstream's list of the type tests has no `I_RATIONAL`.
+# (`code_get_indirect` is not needed). `COUNT(...)` statistics are not kept.
 """
     walk_and_mark_gc(ld, st, ws, codes, pc, end_op) -> Int
 
@@ -164,6 +163,9 @@ function walk_and_mark_gc(
         elseif op == A_ADD_FC || op == B_UNIFY_FV || op == B_UNIFY_VF
             clear_frame_var_gc(ld, ws, codes[pc + 1])
             mark_frame_var_gc(ld, st, ws, codes[pc + 2])
+        elseif op == A_CMP_VV || op == A_CMP_VI
+            op == A_CMP_VV && mark_frame_var_gc(ld, st, ws, codes[pc + 3])  # <cmp> Var1 Var2
+            mark_frame_var_gc(ld, st, ws, codes[pc + 2])                    # <cmp> Var Int
         elseif op == B_UNIFY_VV || op == B_EQ_VV || op == B_NEQ_VV
             mark_frame_var_gc(ld, st, ws, codes[pc + 1])
             mark_frame_var_gc(ld, st, ws, codes[pc + 2])
@@ -171,10 +173,10 @@ function walk_and_mark_gc(
             op == B_ARG_VF && mark_frame_var_gc(ld, st, ws, codes[pc + 1])
             mark_frame_var_gc(ld, st, ws, codes[pc + 2])
             clear_frame_var_gc(ld, ws, codes[pc + 3])
-        elseif op == I_VAR || op == I_NONVAR || op == I_INTEGER || op == I_FLOAT ||
-            op == I_NUMBER || op == I_ATOMIC || op == I_ATOM || op == I_STRING ||
-            op == I_COMPOUND || op == I_CALLABLE || op == I_CALLCONT || op == I_SHIFT ||
-            op == I_SHIFTCP
+        elseif op == I_VAR || op == I_NONVAR || op == I_INTEGER || op == I_RATIONAL ||
+            op == I_FLOAT || op == I_NUMBER || op == I_ATOMIC || op == I_ATOM ||
+            op == I_STRING || op == I_COMPOUND || op == I_CALLABLE || op == I_CALLCONT ||
+            op == I_SHIFT || op == I_SHIFTCP || op == A_ROUNDTOWARDS_V
             mark_frame_var_gc(ld, st, ws, codes[pc + 1])
         elseif op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC || op == B_ARGVAR ||
             op == B_VAR || op == A_VAR
@@ -218,17 +220,28 @@ function walk_and_mark_gc(
         elseif op == H_VAR
             mark_frame_var_gc(ld, st, ws, codes[pc + 1])
             mark_argp_gc(ld, st, ws)
-        elseif op == H_ATOM || op == H_SMALLINT || op == H_NIL || op == H_FLOAT
+        elseif op == H_ATOM || op == H_SMALLINT || op == H_SMALLINTW || op == H_PTRINT ||
+            op == H_NIL || op == H_FLOAT
             mark_argp_gc(ld, st, ws)
         elseif op == H_FUNCTOR || op == H_LIST
             mark_argp_gc(ld, st, ws)
             ws.adepth += 1
         elseif op == B_FUNCTOR || op == B_LIST
             ws.adepth += 1
+        elseif op == H_RFUNCTOR || op == H_RLIST        # last head argument: no H_POP (10.1.21)
+            if ws.adepth == 0
+                mark_argp_gc(ld, st, ws)
+                ws.adepth = GC_NO_ADEPTH
+            end
         elseif op == H_VOID
             ws.adepth == 0 && (ws.ARGP += 1)
         elseif op == H_VOID_N
             ws.adepth == 0 && (ws.ARGP += Int(codes[pc + 1]))
+        elseif op == B_UNIFY_EXIT
+            @assert ws.adepth == 0 || ws.adepth == GC_NO_ADEPTH
+        elseif op == I_ENTER || op == I_SSU_COMMIT || op == I_SSU_CHOICE
+            @assert ws.adepth == 0 || ws.adepth == GC_NO_ADEPTH
+            ws.adepth = 0
         elseif op == H_POP || op == B_POP
             ws.adepth -= 1
         end
@@ -285,6 +298,7 @@ end
 const ATOM_garbage_collected = builtin_atom("garbage_collected")
 
 # PORT: pl-gc.c early_reset_vars
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: heights where upstream has addresses: `gKeep` is the first free cell, `max(frozen_bar,
 # globaltop) + 1`, so upstream's `tard >= gKeep` is `tard > gk` and `tard > gKeep` is `tard > gk + 1`
 # (`gk` = `max(frozen_bar, globaltop)`); a trailed address is a signed
@@ -292,7 +306,8 @@ const ATOM_garbage_collected = builtin_atom("garbage_collected")
 # `!_loc_before(tard, top)` and `tard > gk` is false for a slot, as upstream's `tard < gMax`;
 # the `gMax` bound is `gTop`. A cell that is reset gets word 0 (`setVar`). `te` is an index
 # into `ld.trail` and the result the index it stopped at (below the mark's `trailtop + 1`).
-# `needsRelocation` is G1-5's.
+# `needsRelocation` is G1-5's. V10.1.21: an old cell of a minor collection counts as marked (`isOldCell`), and the entry before a
+# plain one is read as a plain address only when it is not a value entry (`ttag(te[-1].as_word) != TAG_TRAILVAL`).
 """
     early_reset_vars(ld, st, m, top, te) -> Int
 
@@ -320,7 +335,7 @@ function early_reset_vars(
                 te -= 1
                 trail[te] = word(0)
                 st.trailcells_deleted += 2
-            elseif is_marked(_gc_get(ld, tard))
+            elseif is_marked(_gc_get(ld, tard)) || isOldCell(ld, tard)
                 keep = true
             else
                 if isAttVar(ld.gstack[gp]) && ld.attvar_call_residue_vars_count != 0 &&
@@ -339,7 +354,7 @@ function early_reset_vars(
             if keep                                     # keep:
                 is_first(ld.gstack[gp]) &&
                     error("early_reset_vars: first-marked assignment value")
-                if !is_marked(ld.gstack[gp])
+                if !is_marked(ld.gstack[gp]) && !isOldCell(ld, gp)
                     mark_variable(ld, st, gp)
                 end
                 assignments += 1
@@ -352,16 +367,18 @@ function early_reset_vars(
                 st.trailcells_deleted += 1
             elseif tard > gk + 1                            # tard > gKeep && tard < gMax
                 if ld.attvar_attvars != 0 &&            # see (**)
-                    is_marked(ld.gstack[tard]) && isRef(ld.gstack[tard]) && te - 1 >= tm
+                    (is_marked(ld.gstack[tard]) || isOldCell(ld, tard)) &&
+                    isRef(ld.gstack[tard]) && te - 1 >= tm && !isTrailVal(trail[te - 1])
                     tard2 = _trail_loc(trail[te - 1])
-                    if is_marked(_gc_get(ld, tard2)) && isAttVar(_gc_get(ld, tard2))
+                    if (is_marked(_gc_get(ld, tard2)) || isOldCell(ld, tard2)) &&
+                        isAttVar(_gc_get(ld, tard2))
                         te -= 2                         # te--; continue (the for's te--)
                         continue
                     end
                 end
                 trail[te] = word(0)
                 st.trailcells_deleted += 1
-            elseif !is_marked(_gc_get(ld, tard))
+            elseif !is_marked(_gc_get(ld, tard)) && !isOldCell(ld, tard)
                 _gc_set!(ld, tard, word(0))             # setVar(*tard)
                 trail[te] = word(0)
                 st.trailcells_deleted += 1

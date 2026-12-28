@@ -344,6 +344,7 @@ const _CB_UP = get(
     joinpath(homedir(), "dev-zone", "swipl-devel")
 )
 const _CB_CI = get(ENV, "CI", "") == "true"
+include(joinpath(@__DIR__, "..", "..", "tools", "sync_target.jl"))
 "The instruction names of `lines`, in order: the first word of each `VMI(NAME, ...` line (pl-vmi.c) or of each `code_info(:NAME, ...` row."
 function _cb_vmi_names(lines::Vector{String})::Vector{Symbol}
     out = Symbol[]
@@ -370,7 +371,18 @@ if _CB_CI || isdir(joinpath(_CB_UP, ".git"))
             )
             pin = String(strip(pinline[8:end]))
             @test occursin(r"^[0-9a-f]{40}$", pin)
+            # SYNC: during a sync the table is at the target (tools/SYNC_TARGET); CI's checkout has the pin alone, which lacks `new`
+            new = Symbol[]
+            target = sync_target(joinpath(@__DIR__, "..", ".."))
+            if target !== nothing
+                if success(`git -C $_CB_UP cat-file -e $target`)
+                    pin = target
+                else
+                    new = [:A_CMP_VV, :A_CMP_VI, :T_TRY_PTRINT, :T_PTRINT]
+                end
+            end
             up = _cb_vmi_names(readlines(`git -C $_CB_UP show $pin:src/pl-vmi.c`))
+            @test !any(n -> n in up, new)
             # the table's rows through the SAME extractor, read from src/pl-vmi.jl's text (`_CODE_TABLE` .. its closing paren)
             src = readlines(joinpath(@__DIR__, "..", "..", "src", "pl-vmi.jl"))
             r0 = findfirst(l -> startswith(l, "const _CODE_TABLE = ("), src)
@@ -383,12 +395,14 @@ if _CB_CI || isdir(joinpath(_CB_UP, ".git"))
             tail = kern[first_row:end]
             # B_ARG_CF .. I_SHIFTCP is 13 since TB6's S_INCR_DYNAMIC :3522, with AR1 (d)'s 25 A_* between S_TABLED and I_RESET, then TR4's S_TRIE_GEN .. T_CHECKWAKEUP (28): 13 + 25 + 28 = 66
             # (D-0083, internal identity: TR4 alone gave 12 + 28 = 40, TB6 alone 13, AR1 (d) alone 12 + 25 + 28 = 65; the merge of the three is 66; S13BRK2 adds S_THREAD_LOCAL :3499: 67)
-            @test length(tail) == 72
+            # 10.1.21 adds A_CMP_VV and A_CMP_VI after A_NE: 72 + 2
+            @test length(tail) == 76                  # +T_TRY_PTRINT, T_PTRINT (0bf03c7fb)
             @test first(tail) == :B_ARG_CF && last(tail) == :T_CHECKWAKEUP
             @test findfirst(==(:A_ENTER), tail) == findfirst(==(:S_TABLED), tail) + 1
             @test findfirst(==(:I_RESET), tail) == findfirst(==(:A_FIRSTVAR_IS), tail) + 2      # B_THROW between them
-            @test all(n -> n in up, tail)                 # every tail name is a VMI() entry of the pin
-            @test tail == filter(n -> n in Set(tail), up) # the same names, upstream's order
+            old = filter(n -> !(n in new), tail)
+            @test all(n -> n in up, old)                  # every tail name is a VMI() entry of upstream's
+            @test old == filter(n -> n in Set(old), up)   # the same names, upstream's order
             codes = [getfield(LK, n) for n in tail]
             @test all(i -> Int(codes[i]) == Int(codes[i - 1]) + 1, 2:length(codes))
             @test [LK._CODE_TABLE[Int(c) + 1].name for c in codes] == tail  # the consts and the rows agree

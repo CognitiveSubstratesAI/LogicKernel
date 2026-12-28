@@ -12,7 +12,6 @@
 # TARGETS (audit D-0238): the A18 test, plus every test that runs the code the mutants touch: alloc_thread, the PL_thread_info
 # constructor and `thread_state{T}()` (test_thr_t2, t3, t4, t7, a3, a7, a15, a17: they build the records and the thread table).
 # NOT LISTED (with its reason):
-#   * `PL_cleanup_fork` has one statement (`return nothing`): nothing to mutate.
 #   * `pl_gc_wait1_va`: a mutant of `if req == 0` (never wait, or wait when a request is there) makes the task spin or sleep forever:
 #     the battery would give a TIMEOUT, not a verdict (mutate_drive.py: TIMEOUT blocks a commit). The waiting itself is killed through
 #     the waiter task of r07 (`continue` -> `return FFALSE`) and through the loop's unlock (r07 `!islocked`).
@@ -30,12 +29,14 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"
 TS = "AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)"
 GCT = "        lock(ts.gc_mutex)\n        try\n            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT(&GC_starting, false, true)\n                ts.gc_starting = true\n                won = true\n            end\n        finally\n            unlock(ts.gc_mutex)\n        end\n"
 SYM = 'Symbol("abort")'   # the atom, spelled so that the D-0164 whole-token filter accepts it
 WAIT = "        if (req & GCREQUEST_ABORT) != 0\n            action = mk_sym(T, " + SYM + ")\n        elseif (req & GCREQUEST_AGC) != 0\n            action = mk_sym(T, :garbage_collect_atoms)\n        elseif (req & GCREQUEST_CGC) != 0\n            action = mk_sym(T, :garbage_collect_clauses)\n"
 MUTANTS = [
+    dict(id="A18-CF1 PL_cleanup_fork leaves the signal mask (KILL r11)", file=TH, targets=["test/core_lang/test_thr_a18_swipl.jl"],
+         old="    resetSignalMask()\n", new=""),
     # ---- constants (r01) ----
     dict(id="A18-M1 GCREQUEST_AGC is 8 (KILL r01)", file=TH, targets=TARGETS,
          old="const GCREQUEST_AGC = 1 ", new="const GCREQUEST_AGC = 8 "),
@@ -51,7 +52,7 @@ MUTANTS = [
          old="const C_STACK_MIN = 32 * 1024", new="const C_STACK_MIN = 16 * 1024"),
     # ---- the members and their defaults (r01) ----
     dict(id="A18-M8 a made record starts with the C stack low (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0,\n        nothing, 0.0, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"),
     dict(id="A18-M9 the database starts with a collector thread id 1 (KILL r01)", file=IN, targets=TARGETS,
          old=TS, new="AbstractLocalData[], 1, false, false, 0, gc_lock, Threads.Condition(gc_lock)"),
     dict(id="A18-M10 the database starts with a start under way (KILL r01)", file=IN, targets=TARGETS,
@@ -189,22 +190,20 @@ MUTANTS = [
          old="        ts.queue_table = nothing\n    end\n    mt = ts.mutex_table", new="        ts.queue_table = nothing\n        empty!(ts.queue_refs)\n    end\n    mt = ts.mutex_table"),
     # ---- stack_avail, require_c_stack, clear_low_c_stack (r12) ----
     dict(id="A18-M88 the C stack has no room (KILL r12)", file=TH, targets=TARGETS,
-         old="    return typemax(UInt)\nend", new="    return UInt(0)\nend"),
+         old="    avail == typemax(UInt) && return avail\n", new="    avail == typemax(UInt) || return UInt(0)\n"),
     dict(id="A18-M90 a request is met when it is smaller than the room (KILL r12: the mark goes up and the error is raised)", file=TH, targets=TARGETS,
          old="    if !info.c_stack_low && needed > stack_avail(ld)", new="    if !info.c_stack_low && needed < stack_avail(ld)"),
-    dict(id="A18-M91 a request of the whole room is not met (KILL r12)", file=TH, targets=TARGETS,
-         old="    if !info.c_stack_low && needed > stack_avail(ld)", new="    if !info.c_stack_low && needed >= stack_avail(ld)"),
+    dict(id="A18-M91 a request of the whole room is not met (not observable)", file=TH, targets=TARGETS,
+         old="    if !info.c_stack_low && needed > stack_avail(ld)", new="    if !info.c_stack_low && needed >= stack_avail(ld)",
+         equivalent="the two differ only for a request of exactly the bytes that are free, and no caller can name that number: the room depends on the frame that asks (require_c_stack, src/pl-thread.jl)"),
     dict(id="A18-M92 the check answers false (KILL r12)", file=TH, targets=TARGETS,
          old="    return true\nend\n\n# PORT: pl-thread.c clear_low_c_stack", new="    return false\nend\n\n# PORT: pl-thread.c clear_low_c_stack"),
-    dict(id="A18-M93 the mark is read on the main record (not observable: the error branch is never taken)", file=TH, targets=TARGETS,
-         old="    info = ld.thread_info\n    if !info.c_stack_low && needed > stack_avail(ld)", new="    info = ld.GD.thread.infos[1]\n    if !info.c_stack_low && needed > stack_avail(ld)",
-         equivalent="`stack_avail` answers `typemax(UInt)` (pl-thread.jl:3643), so `needed > stack_avail(ld)` is false for every `needed` and the record is read only for the `!info.c_stack_low &&` operand that is then not used (require_c_stack, pl-thread.jl:3652)"),
-    dict(id="A18-M94 the mark is not tested before the error (not observable: the error branch is never taken)", file=TH, targets=TARGETS,
-         old="    if !info.c_stack_low && needed > stack_avail(ld)", new="    if needed > stack_avail(ld)",
-         equivalent="`needed > stack_avail(ld)` is never true (`stack_avail` is `typemax(UInt)`, pl-thread.jl:3643), so the mark operand decides nothing (pl-thread.jl:3652)"),
-    dict(id="A18-M95 the mark is set without the error (not observable: the branch is never taken)", file=TH, targets=TARGETS,
-         old="        return PL_resource_error(ld, \"c_stack\")", new="        return true",
-         equivalent="the branch `needed > stack_avail(ld)` is never taken (`stack_avail` is `typemax(UInt)`, pl-thread.jl:3643): pl-thread.jl:3653-3654 is dead code until `stack_avail` can answer a real size"),
+    dict(id="A18-M93 the mark is read on the main record (KILL r12: ld2 asks while the main mark is up)", file=TH, targets=TARGETS,
+         old="    info = ld.thread_info\n    if !info.c_stack_low && needed > stack_avail(ld)", new="    info = ld.GD.thread.infos[1]\n    if !info.c_stack_low && needed > stack_avail(ld)"),
+    dict(id="A18-M94 the mark is not tested before the error (KILL r12)", file=TH, targets=TARGETS,
+         old="    if !info.c_stack_low && needed > stack_avail(ld)", new="    if needed > stack_avail(ld)"),
+    dict(id="A18-M95 the mark is set without the error (KILL r12)", file=TH, targets=TARGETS,
+         old="        return PL_resource_error(ld, \"c_stack\")", new="        return true"),
     dict(id="A18-M96 the C stack mark is not cleared (KILL r12)", file=TH, targets=TARGETS,
          old="        info.c_stack_low = false", new="        info.c_stack_low = true"),
     dict(id="A18-M97 the mark is cleared only when the room is below the largest (KILL r12)", file=TH, targets=TARGETS,

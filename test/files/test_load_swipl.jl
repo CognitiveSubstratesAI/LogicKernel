@@ -670,7 +670,7 @@ end
 
 @testset "load_file! reports a load whose load_files/2 fails as :failed (LB4B2-L2)" begin
     # src/pl-wam.jl load_file!: the status is `:failed` when load_files(user:Path, []) has no answer. The system's load_files/2 only
-    # succeeds or raises (boot/init.pl:2563, the catch-all last clause of '$load_file_e'), but load_files/2 is not ISO: a clause of it
+    # succeeds or raises (boot/init.pl:2581, the catch-all last clause of '$load_file_e'), but load_files/2 is not ISO: a clause of it
     # in `user` replaces it (swipl 10.1.19: after `load_files(_, _) :- fail.` is loaded, user:load_files(File, []) FAILS; measured
     # 2026-11-04). LK-ONLY row, the :failed status being the host API's. One database per half; a file is never loaded twice in one.
     function defined(gd, name)

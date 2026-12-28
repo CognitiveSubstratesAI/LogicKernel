@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-arith.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-arith.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gmp.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-inline.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-arith.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-arith.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gmp.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -34,12 +34,13 @@
 #     `evalExpression_cells` sets the mode `float_rounding` names, `roundtoward/2` sets another inside it,
 #     and a `finally` puts the mode found at the entry back (upstream leaves the mode it set after an
 #     error in `roundtoward/2`'s first argument and after `set_prolog_flag(float_rounding, M)`: swipl's
-#     hardware mode is the process's, here it would be the Julia runtime's). Float operations outside an
-#     evaluation (reading and printing floats, the VM's own arithmetic) run to nearest.
+#     hardware mode is the process's, here it would be the Julia runtime's). Outside an evaluation the mode
+#     is set around the three places a program sees it: the reader's `strtod` (`ascii_to_double`, src/pl-read.jl), its rationals that
+#     `max_rational_size_action` makes floats (`scan_number`'s caller there) and `~e ~f ~g ~h` of format/2 (src/os/pl-fmt.jl); every other float operation runs to nearest.
 #   * The flags: `LD->arith.f.flags` at upstream's default (`float_overflow`, `float_zero_div` and
 #     `float_undefined` = error, `float_underflow` = ignore); `prefer_rationals` and `iso` are bits of
-#     the mask (`truePrologFlag`), false, as their defaults. Nothing sets a flag yet (no
-#     `set_prolog_flag/2` until R2 F1b); since R2 F1a `current_prolog_flag/2` reads them (`is_arith_flag`,
+#     the mask (`truePrologFlag`), false, as their defaults. `set_prolog_flag/2` sets
+#     them (src/os/pl-prologflag.jl), `current_prolog_flag/2` reads them (`is_arith_flag`,
 #     `get_arith_flag` below).
 
 # ── the pooled numbers (the kernel's C stack) ────────────────────────────────────────────────────
@@ -435,6 +436,7 @@ function double_in_int64_range(x::Float64)::Bool
 end
 
 # PORT: pl-arith.c toIntegerNumber
+# SYNC: 10.1.21
 "Make `n` an integer in place where `flags` allow (pl-arith.c): a rational of denominator 1, a float."
 function toIntegerNumber(ld::PL_local_data, n::number, flags::Integer)::Bool
     t = n.type
@@ -448,7 +450,7 @@ function toIntegerNumber(ld::PL_local_data, n::number, flags::Integer)::Bool
         return false
     end
     check_float(ld, n) || return false                      # V_FLOAT
-    if (flags & TOINT_CONVERT_FLOAT) != 0
+    if (flags & TOINT_CONVERT_FLOAT) != 0 && isfinite(n.f)
         if double_in_int64_range(n.f)
             l = trunc(Int64, n.f)                           # (int64_t)n->value.f: in range
             if (flags & TOINT_TRUNCATE) != 0 || Float64(l) == n.f
@@ -482,10 +484,13 @@ function ar_sign_i(n1::number)::Int
 end
 
 # PORT: pl-arith.c shift_to_far
-"A shift by more than a `long` (pl-arith.c): a left one is too big, a right one gives 0."
-function shift_to_far(ld::PL_local_data, shift::number, r::number, dir::Int)::Bool
+# SYNC: 10.1.21
+"A shift of `n` by more than a `long` (pl-arith.c): a left one is too big, a right one gives 0, or -1 for a negative `n`."
+function shift_to_far(
+    ld::PL_local_data, n::number, shift::number, r::number, dir::Int
+)::Bool
     ar_sign_i(shift) * dir < 0 && return int_too_big(ld)    # <<
-    r.i = 0
+    r.i = ar_sign_i(n) < 0 ? -1 : 0                         # >>: rounds towards -inf
     r.type = V_INTEGER
     return true
 end
@@ -495,12 +500,10 @@ end
 MSB64(i::Int64)::Int = 63 - leading_zeros(i)
 
 # PORT: pl-arith.c ar_shift
+# SYNC: 10.1.21
 # DIVERGES: upstream's `V_INTEGER` branch checks the amount against `LONG_MIN`/`LONG_MAX`; the
-# kernel takes LP64's `long`, an `Int64`, where that check can never fire, and drops it. A negative
-# amount is negated as C does (`-LONG_MIN` stays `LONG_MIN`: two's complement wraps) and then READ AS
-# UNSIGNED where upstream's `size_t`/`uint64_t`/`mp_bitcnt_t` arithmetic does (`reinterpret`, not
-# `UInt64(shift)`, which throws an InexactError for a negative: `1 >> -9223372036854775808` — group F's
-# fuzzer, 2026-10-23; swipl answers resource_error(stack)). Otherwise as
+# kernel takes LP64's `long`, an `Int64`, where that check can never fire, and drops it. The amount
+# `LONG_MIN`, whose negation is undefined, goes to `shift_to_far` (10.1.21). Otherwise as
 # upstream, `O_BIGNUM_PRECHECK_ALLOCATIONS` on (pl-arith.c:84): a left shift's size is checked
 # before GMP is asked. Julia's `BigInt` needs no `mpz_init`/`mpz_clear`.
 "`n1 << n2` (`dir` -1) or `n1 >> n2` (`dir` 1) (pl-arith.c `ar_shift`)."
@@ -521,10 +524,13 @@ function ar_shift(
         shift = n2.i
     else
         (n2.mpz < typemin(Int64) || n2.mpz > typemax(Int64)) &&
-            return shift_to_far(ld, n2, r, dir)
+            return shift_to_far(ld, n1, n2, r, dir)
         shift = Int64(n2.mpz)
     end
     if shift < 0
+        if shift == typemin(Int64)                          # -shift is undefined
+            return shift_to_far(ld, n1, n2, r, dir)
+        end
         shift = -shift
         dir = -dir
     end
@@ -1098,6 +1104,7 @@ function ar_abs(n1::number, r::number)::Bool
 end
 
 # PORT: pl-arith.c ar_integer
+# SYNC: 10.1.21
 # DIVERGES: `lround` of the doubles up to and including 2^63 (the test is against `(float)PLMAXINT`,
 # which is 2^63): the double 2^63 is out of range, glibc on x86-64 answers `LONG_MIN`, which the
 # sign check below turns into `PLMAXINT` (probed: `integer(9223372036854775808.0)` is
@@ -1122,9 +1129,9 @@ function ar_integer(n1::number, r::number)::Bool
         cpNumber(r, n1)
         return true
     end
-    if f <= Float64(Float32(typemax(Int64))) && f >= Float64(Float32(typemin(Int64)))
-        rf = round(f, RoundNearestTiesAway)                 # lround
-        r.i = rf >= 9.223372036854775808e18 ? typemin(Int64) : trunc(Int64, rf)
+    # Float64(typemax(Int64)) rounds up to 2^63, which does not fit
+    if f < -Float64(typemin(Int64)) && f >= Float64(typemin(Int64))
+        r.i = trunc(Int64, round(f, RoundNearestTiesAway))  # lround
         if f > 0 && r.i < 0
             r.i = typemax(Int64)                            # PLMAXINT
         elseif f < 0 && r.i > 0
@@ -1265,8 +1272,8 @@ end
 # digit for about 1 argument in 100 (measured), and its `sqrt`, `asin`, ... throw where C returns a
 # NaN, so each is called through `ccall`.
 # DIVERGES: the library is named `libm.so.6`, glibc's soname: the kernel runs on Linux (CI: ubuntu).
-"The C math library the evaluable functions call (glibc's soname)."
-const LIBM = "libm.so.6"
+"The C math library the evaluable functions call: glibc's soname; on Windows, whose msvcrt lacks the C99 functions, Julia's own."
+const LIBM = Sys.iswindows() ? Base.Math.libm : os_library("libm.so.6", "m")
 
 # The raw libm calls the `cr_*` functions wrap (`sin(in)` inside upstream's macro, in FE_TONEAREST mode).
 _c_sin(x::Float64)::Float64 = ccall((:sin, LIBM), Float64, (Float64,), x)
@@ -1703,12 +1710,29 @@ function seed_from_dev(ld::PL_local_data, dev::String)::Bool
 end
 
 # PORT: pl-arith.c seed_from_crypt_context
-# DIVERGES: the `#ifdef __WINDOWS__` arm (`CryptAcquireContext`/`CryptGenRandom`) has no code here; the kernel
-# runs on POSIX, so this is upstream's `#else` arm: `return false`. Kept as a function so `seed_random` reads
-# as upstream's three-way `&&` chain.
-"Seed the generator from the Windows crypto context (pl-arith.c): always false here (the POSIX arm)."
+# (the numbers are those of <wincrypt.h> and <winerror.h>)
+"Seed the generator from the Windows crypto context (pl-arith.c): false where there is none, and on another system."
 function seed_from_crypt_context(ld::PL_local_data)::Bool
-    return false
+    @static if Sys.iswindows()
+        prov = Ref{UInt}(0)
+        acquire(flags) =
+            (@ccall "advapi32".CryptAcquireContextA(
+                prov::Ref{UInt}, "seed_random"::Cstring, C_NULL::Ptr{UInt8}, 1::UInt32,
+                flags::UInt32
+            )::Cint) != 0                                           # PROV_RSA_FULL
+        acquire(0) ||
+            Libc.GetLastError() == 0x80090016 && acquire(0x8) ||    # NTE_BAD_KEYSET, CRYPT_NEWKEYSET
+            return false
+        seedarray = zeros(UInt8, 128)                           # RAND_SEED_LEN
+        @ccall "advapi32".CryptGenRandom(
+            prov[]::UInt, 128::UInt32, seedarray::Ptr{UInt8}
+        )::Cint
+        seed = foldl((s, b) -> (s << 8) | b, seedarray; init=BigInt(0))
+        _mt_randseed!(ld.random_state, seed)
+        return true
+    else
+        return false
+    end
 end
 
 # PORT: pl-arith.c seed_random
@@ -1909,6 +1933,7 @@ function bn_pow_ui(ld::PL_local_data, base::BigInt, exp::UInt64)::Tuple{Int, Big
 end
 
 # PORT: pl-arith.c get_int_exponent
+# SYNC: 10.1.21
 # DIVERGES: returns `(true, |n|)`; `int_too_big` raises (the interim, see there), so `false` is never
 # returned.
 "The absolute value of the integer exponent `n` (pl-arith.c `get_int_exponent`): `int_too_big` if it is past an `int64_t`."
@@ -1922,8 +1947,8 @@ function get_int_exponent(ld::PL_local_data, n::number)::Tuple{Bool, UInt64}
         i = v
     end
     if i < 0
+        i == typemin(Int64) && return (int_too_big(ld), UInt64(0))   # -i is undefined
         i = -i
-        i < 0 && return (int_too_big(ld), UInt64(0))        # INT64_MIN
     end
     return (true, UInt64(i))                                # FITS_ULONG(i): always on LP64
 end
@@ -2084,6 +2109,7 @@ function _ar_pow_mpq_int(
 end
 
 # PORT: pl-arith.c ar_pow
+# SYNC: 10.1.21
 # DIVERGES: the `gotos` are the helpers `_ar_pow_*`; `n2` is not negated in place for a negative
 # rational exponent (the root searches use its absolute numerator, and `_ar_pow_doreal_mpq` the
 # exponent as given); the directed rounding modes are the arms of `_ar_pow_doreal_mpq` and the `cr_*` functions; `prefer_rationals` is the
@@ -2139,10 +2165,14 @@ function ar_pow(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
         op1_bits = 0
         if n1.type === V_INTEGER
             v = n1.i
-            if v < 0
-                v = -v
+            if v == typemin(Int64)                          # -v is undefined
+                op1_bits = sizeof(v) * 8
+            else
+                if v < 0
+                    v = -v
+                end
+                op1_bits = MSB64(v) + 1                     # # bits, as mpz_sizeinbase()
             end
-            op1_bits = MSB64(v) + 1                         # # bits, as mpz_sizeinbase()
         else
             op1_bits = ndigits(n1.mpz; base=2)              # V_MPZ
         end
@@ -3513,6 +3543,8 @@ function ar_compare(ld::PL_local_data, n1::number, n2::number, what::Int)::Bool
 end
 
 # PORT: pl-arith.c compareNumbers
+# SYNC: 10.1.21 156f1eb7b
+# (`own_number(&left)`, a copy of a big number that points into the global stack, has nothing to do: a `number` holds its value)
 "Evaluate `n1` and `n2` (left first) and compare them as `what` (pl-arith.c)."
 function compareNumbers(
     ld::PL_local_data{T}, n1::term_t, n2::term_t, what::Int
@@ -3609,6 +3641,7 @@ end
 clearInteger(n::number)::Nothing = nothing
 
 # PORT: pl-arith.c between as pl_between3_va
+# SYNC: 10.1.21 156f1eb7b
 # DIVERGES: the state is a record of the local data's pool (`ld.between_states`, design D3), its
 # index the `REDO_PTR` context (`PL_retry_address`); the first call's numbers are the local data's
 # pooled ones (`_number_alloc!`), where upstream's are C locals. `clearInteger` has nothing to free
@@ -3663,13 +3696,9 @@ function pl_between3_va(
             return FFALSE
         end
 
-        if !PL_unify(ld, n, low)
-            _number_free!(ld, 3)
-            return FFALSE
-        end
         if !hinf && cmpNumbers(ld, l, h) == 0
             _number_free!(ld, 3)
-            return FTRUE
+            return PL_unify(ld, n, low) ? FTRUE : FFALSE
         end
 
         k = alloc_foreign_state!(ld.between_states)    # allocForeignState(sizeof(*state))
@@ -3678,6 +3707,10 @@ function pl_between3_va(
         cpNumber(state.high, h)
         state.hinf = hinf
         _number_free!(ld, 3)
+        if !PL_unify(ld, n, low)
+            free_foreign_state!(ld.between_states, k)
+            return FFALSE
+        end
         return PL_retry_address(k)                      # ForeignRedoPtr(state)
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(PL__ctx)         # state = CTX_PTR
@@ -3822,6 +3855,9 @@ function pl_plus3_va(
 end
 
 # PORT: pl-arith.c bounded_number as pl_bounded_number3_va
+# SYNC: 10.1.21 156f1eb7b
+# (upstream's number `a`, the value of A1 or A2, is `lo` and then `hi` here: neither is read again once its argument is a number;
+# `n` does not point into the global stack, so it is not copied)
 # DIVERGES: the numbers are the local data's pooled ones; `nexttoward(x, ±INFINITY)` is
 # `nextfloat`/`prevfloat`. The type error names `A1`, as upstream's (not the number's argument `A3`).
 # (PRED_IMPL("bounded_number", 3, bounded_number, 0))
@@ -4101,7 +4137,7 @@ end
 # fail while `(size_t)-1` (unlimited), as upstream's do; `float_rounding` names the mode of `arith_f_flags`.
 "Unify `val` with the value of the arithmetic flag `k` (pl-arith.c); false if the flag has no value."
 function get_arith_flag(ld::PL_local_data{T}, val::term_t, k::T)::Bool where {T}
-    name = sym_text(k)
+    name = _atom_name(k)
     if name == "max_rational_size" && ld.arith_max_rational_size != typemax(UInt64)
         return PL_unify_uint64(ld, val, ld.arith_max_rational_size)
     end
@@ -4173,6 +4209,24 @@ function set_rounding(mode::Int)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13RULE1J): upstream's hardware mode stays what the flag `float_rounding` made it (`set_arith_flag`); here it is set around
+# one operation outside an evaluation: `entry = _float_rounding_begin(ld)`, the operation, `_float_rounding_end(entry)` in a `finally`.
+"Set the hardware rounding mode to the one the flag `float_rounding` of `ld` names; the mode to put back, -1 for to nearest (nothing was set)."
+function _float_rounding_begin(ld::PL_local_data)::Int
+    mode = Int(ld.arith_f_flags & FLT_ROUND_MASK)
+    mode == Int(FLT_ROUND_NEAREST) && return -1
+    entry = fegetround()
+    set_rounding(mode)
+    return entry
+end
+
+# ORIGINAL (S13RULE1J): see `_float_rounding_begin`.
+"Put the hardware rounding mode `entry` back (`_float_rounding_begin`'s answer)."
+function _float_rounding_end(entry::Int)::Nothing
+    entry < 0 || fesetround(entry)
+    return nothing
+end
+
 # PORT: pl-arith.c set_restraint as set_arith_restraint
 # DIVERGES: returns the value or `nothing` after raising (upstream: `size_t *valp` and an int); the
 # value is a `UInt64`, `typemax(UInt64)` for `infinite` (upstream's `(size_t)-1`).
@@ -4224,9 +4278,9 @@ end
 
 # PORT: pl-arith.c set_arith_flag
 # DIVERGES: (1) `float_rounding` sets the bits of `arith_f_flags` and NOT the hardware (upstream's
-# `set_rounding(i)`): `evalExpression_cells` applies the mode for one evaluation (see the file header).
-# So every float computation outside an arithmetic evaluation (`strtod` in `atom_number/2`, `read/1` of a float) runs in
-# `to_nearest` here and in the flag's mode in the pin (the pin's `set_arith_flag` calls `set_rounding`).
+# `set_rounding(i)`): `evalExpression_cells` applies the mode for one evaluation, the reader and format/2 for one number (see the
+# file header). A float computation elsewhere (the seconds of format_time/3) runs in `to_nearest` here and in the flag's mode in
+# the pin.
 # (2) `max_rational_size` and `max_rational_size_action` are real (AR1-D): stored in `LD->arith.rat` (`ld.arith_max_rational_size`,
 # `ld.arith_max_rational_size_action`) and enforced by `check_mpq`; `max_integer_size` is stored in `LD->gmp.max_integer_size`
 # (`ld.gmp_max_integer_size`), validated as upstream does. DIVERGES: upstream enforces it inside GMP's allocator
@@ -4240,7 +4294,7 @@ end
 # boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028).
 "Set the arithmetic flag `key` to the value of `val` (pl-arith.c); false after raising or for a key that is no arithmetic flag."
 function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {T}
-    name = sym_text(key)
+    name = _atom_name(key)
     if name == "max_rational_size"
         v = set_arith_restraint(ld, val, 0)                 # set_restraint(val, &LD->arith.rat.max_rational_size, 0)
         v === nothing && return false
@@ -4284,11 +4338,9 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
 end
 
 # PORT: pl-arith.c current_arithmetic_function as pl_current_arithmetic_function1_va
-# DIVERGES: the functor is `(name, arity)` and the table is `ar_funcdefs` (its entries are ported ones, in the
-# kernel's order, where upstream's `GD->arith.functions` is indexed by the functor's index: the ORDER of the
-# solutions differs, the SET is the same); `i` is the 0-based position in the table, `functorArithFunction(i)`
-# is the function of that name, and `GD->arith.functions[i]` being set is every position (no empty slot). The redo
-# context is `PL_retry` (`ForeignRedoInt`).
+# DIVERGES: `GD->arith.functions`, the array indexed by the functor's index, is not kept (file header): the scan goes over the built-in
+# functors by index, and the slot is set where `isCurrentArithFunction` knows the functor. Every arithmetic function is a built-in functor
+# (`ar_funcdefs` names `FUNCTOR_*` only), so the answers and their order are upstream's. The redo context is `PL_retry` (`ForeignRedoInt`).
 # (PRED_IMPL("current_arithmetic_function", 1, current_arithmetic_function, PL_FA_NONDETERMINISTIC))
 "`current_arithmetic_function/1` (pl-arith.c): true if `Term` is evaluable; enumerates the evaluable functors for a variable."
 function pl_current_arithmetic_function1_va(
@@ -4312,9 +4364,13 @@ function pl_current_arithmetic_function1_va(
         return FTRUE
     end
 
-    while i < length(ar_funcdefs)
-        f, a = functorArithFunction(i)
-        if PL_unify_functor(ld, head, mk_sym(T, f), a)
+    functors = ld.functors
+    i = max(i, 1)                                       # (index 0 is no functor)
+    while i < functors.builtin                          # i < GD->arith.functions_allocated
+        fd = fetchFunctorArray(functors, i)
+        f = _atom_value(ld, fd.name)
+        if isCurrentArithFunction(T, sym_key(f), fd.arity) != 0 &&   # GD->arith.functions[i]
+            PL_unify_functor(ld, head, f, fd.arity)
             return PL_retry(i + 1)                      # ForeignRedoInt(i+1)
         end
         i += 1

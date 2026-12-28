@@ -15,13 +15,11 @@ MUTANTS = [
          old='''        "retractall", 1, pl_retractall1_va,''',
          new='''        "retractall_unregistered", 1, pl_retractall1_va,'''),
     dict(id="RA2 a static predicate is made dynamic", file=P, targets=T,
-         old='''        if isDefinedProcedure(gd, proc)
-            PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)''',
-         new='''        if false
-            PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)'''),
+         old="        rc = implicitDynamicProcedure(gd, ld, proc)  ",
+         new="        rc = setDynamicDefinition!(gd, def, true)  "),
     dict(id="RA3 a new predicate is not made dynamic", file=P, targets=T,
-         old='''        return setDynamicDefinition!(gd, def, true) ? FTRUE : FFALSE  # nothing to retract''',
-         new='''        return FTRUE      # nothing to retract'''),
+         old="        rc = implicitDynamicProcedure(gd, ld, proc)  ",
+         new="        rc = !isDefinedProcedure(gd, proc) || implicitDynamicProcedure(gd, ld, proc)  "),
     dict(id="RA4 the plain head is not handed on", file=P, targets=T,
          old='''        h != 0 && PL_put_term(ld, h, head)                          # if ( h ) PL_put_term(h, head)''',
          new='''        nothing'''),

@@ -1,13 +1,14 @@
-# UPSTREAM: swipl-devel packages/clib/rlimit.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/rlimit.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2014, University of Amsterdam
 #
 # S13CRLIM (packages/clib/rlimit.c): the foreign half of library(rlimit), `rlimit/3`, registered by
-# `install_rlimit` when `use_foreign_library(foreign(rlimit))` runs through `'$activate_static_extension'/1`
+# `install_rlimit` when `use_foreign_library(foreign(rlimit))` runs through `call_shared_object_function/2`
 # (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
-#   (1) Linux only: the `RLIMIT_OFILE` spelling is not ported, and every `#ifdef RLIMIT_*` branch is taken;
+#   (1) every `#ifdef RLIMIT_*` branch is taken: Linux and macOS have them all, and the older spelling `RLIMIT_OFILE` is for a system
+#       without `RLIMIT_NOFILE`;
 #   (2) the predicate uses the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) the constants of <sys/resource.h> are glibc's values for Linux.
@@ -32,10 +33,10 @@ const _rlimit_resources = (
     ("stack", Cint(3)),
     ("core", Cint(4)),
     ("rss", Cint(5)),
-    ("as", Cint(9)),
-    ("memlock", Cint(8)),
-    ("nproc", Cint(6)),
-    ("nofile", Cint(7))
+    ("as", Cint(os_number_ex(:RLIMIT_AS))),
+    ("memlock", Cint(os_number_ex(:RLIMIT_MEMLOCK))),
+    ("nproc", Cint(os_number_ex(:RLIMIT_NPROC))),
+    ("nofile", Cint(os_number_ex(:RLIMIT_NOFILE)))
 )
 
 # ORIGINAL: the C string a byte vector holds, for `strcmp`: its bytes up to the first NUL.

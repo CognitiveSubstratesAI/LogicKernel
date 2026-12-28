@@ -45,7 +45,7 @@ MUTANTS = [
          old="        if (codeTable(dop).flags & VIF_BREAK) != 0 || second_bp\n",
          new="        if (codeTable(dop).flags & VIF_BREAK) != 0\n"),
     dict(id="COMP4-S3 setBreak does not set HAS_BREAKPOINTS (KILL break c02)", file=C,
-         old="            clause.flags |= HAS_BREAKPOINTS\n",
+         old="            ATOMIC_OR(clause, Val(:flags), HAS_BREAKPOINTS)\n",
          new="            nothing\n"),
     dict(id="COMP4-S4 setBreak finds no matching unify end (KILL break c03: two entries)", file=C,
          old="            next = matching_unify_break(gd, clause, offset, dop)\n",
@@ -117,7 +117,7 @@ MUTANTS = [
          new="true"),
     # ── clearBreakPointsClause ──
     dict(id="COMP4-P1 clearBreakPointsClause keeps HAS_BREAKPOINTS (KILL break c06)", file=C,
-         old="        clause.flags &= ~HAS_BREAKPOINTS\n",
+         old="        ATOMIC_AND(clause, Val(:flags), ~HAS_BREAKPOINTS)\n",
          new="        nothing\n"),
     dict(id="COMP4-P2 clearBreakPointsClause acts only on a clause WITHOUT the flag (KILL break c06)", file=C,
          old="(clause.flags & HAS_BREAKPOINTS) != 0\n        rc = true",

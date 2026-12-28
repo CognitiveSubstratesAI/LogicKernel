@@ -3,6 +3,7 @@
 :- use_module(library(sgml)).
 
 :- dynamic ev/1.
+:- discontiguous t/2.
 
 r(Goal, T, Line) :-
     catch(( call(Goal) -> R = yes(T) ; R = no ), error(F, C), ( ctx(C, X), R = ex(F, X) )),
@@ -137,8 +138,79 @@ t(t70, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ATTLIST a
 t(t71, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - (b|c)*><!ELEMENT b - O EMPTY><!ELEMENT c - - (#PCDATA)>]><a><b><c>x</c><b></a>", [], D), D, L).
 t(t72, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ATTLIST a k (x|y1) #IMPLIED>]><a k=' Y1 '><a y1></a></a>", [], D), D, L).
 t(t73, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - (b|c)*><!ELEMENT b - O EMPTY><!ELEMENT c - - (#PCDATA)>]><a><b><c>x</c><b></a>", Es), Es, L).
+
+% 10.1.21: the answers are those of its C (packages-sgml 13697a6fb), first asked with that C in swipl 10.1.20, now of 11.1.0
+on_entity(E, _) :- note(ent(E)).
+on_begin_free(_, _, P) :- catch(free_sgml_parser(P), error(E, _), true), ( E = permission_error(A, B, _) -> note(p(A, B)) ; note(E) ).
+on_end_sub(_, P) :- catch(sgml_parse(P, [document(_), parse(content)]), error(E, context(_, M)), true), note(E-M).
+on_begin_bad(T, _, P) :- catch(sgml_parse(P, [parse(nope)]), error(E, _), true), note(T-E).
+dtd_of(Text, D) :- new_dtd(a, D), open_dtd(D, [], S), write(S, Text), close(S).
+rep(0, _, "") :- !.
+rep(N, S, T) :- length(L, N), maplist(=(S), L), atomics_to_string(L, T).
+atomics_to_string(L, S) :- atomic_list_concat(L, A), atom_string(A, S).
+cat(L, S) :- atomics_to_string(L, S).
+t(t74, L) :- r(set(max_entity_expansion(x)), t, L).
+t(t75, L) :- r(set(max_entity_expansion(-1)), t, L).
+t(t76, L) :- r((set(max_entity_expansion(infinite)), set(max_entity_expansion(0)), set(max_entity_expansion(18446744073709551615))), t, L).
+t(t77, L) :- r(ms([dialect(sgml), max_entity_expansion(5)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ENTITY x 'abcd'><!ENTITY y '&x;&x;'>]><a>&y;</a>", Es), Es, L).
+t(t78, L) :- r(ms([dialect(sgml), max_entity_expansion(infinite)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ENTITY x 'abcd'><!ENTITY y '&x;&x;'>]><a>&y;</a>", Es), Es, L).
+t(t79, L) :- r(ms([dialect(xml)], "<!DOCTYPE a [<!ELEMENT a ANY><!ENTITY x '&y;'><!ENTITY y '&x;'>]><a>&y;</a>", Es), Es, L).
+t(t80, L) :- r(ms([dialect(xml)], "<!DOCTYPE a [<!ELEMENT a ANY><!ENTITY % x '%y;'><!ENTITY % y '%x;'>%y;]><a></a>", Es), Es, L).
+t(t81, L) :- r(ms([dialect(xml)], "<a>&#xD800;&#1114112;&#65;</a>", Es), Es, L).
+t(t82, L) :- r(doc([dialect(xml)], "<a k='x&#xD800;y'>&#1114112;&#65;</a>", [], D), D, L).
+t(t83, L) :- r(events(sp([dialect(xml)], "<a>x&foo;y</a>", [call(entity, on_entity), call(end, on_end)]), Es), Es, L).
+t(t84, L) :- r(doc([dialect(xml)], "<a>x&\u20AC\u4E2D;y</a>", [], D), D, L).
+t(t85, L) :- r(events(sp([dialect(xml)], "<a/>", [call(begin, on_begin_free)]), Es), Es, L).
+t(t86, L) :- r((new_sgml_parser(P, []), free_sgml_parser(P), catch(free_sgml_parser(P), error(existence_error(T, _), _), true)), T, L).
+t(t87, L) :- r(events(sp([dialect(xml)], "<a><b/></a>", [call(end, on_end_sub)]), Es), Es, L).
+t(t88, L) :- r(events(sp([dialect(xml)], "<a><b/></a>", [call(begin, on_begin_bad), call(end, on_end)]), Es), Es, L).
+% an option error leaves the parser usable
+t(t89, L) :- r((new_sgml_parser(P, []), set_sgml_parser(P, dialect(xml)), catch(sgml_parse(P, [parse(nope)]), _, true),
+    open_string("<a>x</a>", In), sgml_parse(P, [source(In), document(D)]), free_sgml_parser(P)), D, L).
+t(t90, L) :- r((dtd_of("<!ELEMENT a - - ANY>", D), dtd_property(D, internal_subset(I))), I, L).
+t(t91, L) :- r((new_sgml_parser(P, []), open_string("<!DOCTYPE a [<!ELEMENT a - - ANY>]><a>x</a>", In), sgml_parse(P, [source(In), document(_)]), get_sgml_parser(P, dtd(D)), sgml:'$dtd_property'(D, internal_subset(I))), I, L).
+t(t92, L) :- r((new_sgml_parser(P, []), open_string("<!DOCTYPE a [<!ELEMENT a - - ANY><!NOTATION n\u4E2D SYSTEM 'sy\u20AC'><!ENTITY n\u4E2D SYSTEM '\u20AC.txt'><!ENTITY p PUBLIC 'i\u20AC' 'u\u20AC'>]><a>x</a>", In), sgml_parse(P, [source(In), document(_)]), get_sgml_parser(P, dtd(D)),
+    findall(V, sgml:'$dtd_property'(D, notation('n\u4E2D', V)), Ns), findall(V, (member(E, ['n\u4E2D', p]), sgml:'$dtd_property'(D, entity(E, V))), Vs)), Ns-Vs, L).
+t(t93, L) :- r(prop(notation(gif, N)), N, L).
+t(t94, L) :- r((dtd_of("<!NOTATION gif SYSTEM \"x\">", D), sgml:'$dtd_property'(D, notation(png, _))), t, L).
+t(t95, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!SHORTREF m '' q>]><a></a>", Es), Es, L).
+t(t96, L) :- rep(31, 'x', X), cat(["<!DOCTYPE a [<!SHORTREF m '", X, "' q>]><a></a>"], T), r(ms([dialect(sgml)], T, Es), Es, L).
+t(t97, L) :- rep(32, 'x', X), cat(["<!DOCTYPE a [<!SHORTREF m '", X, "' q>]><a></a>"], T), r(ms([dialect(sgml)], T, Es), Es, L).
+names(N, S) :- findall(X, (between(1, N, I), atom_concat(n, I, X)), Xs), atomic_list_concat(Xs, '|', S).
+t(t98, L) :- names(256, X), cat(["<!DOCTYPE a [<!ELEMENT (", X, ") - - ANY>]><n1></n1>"], T), r(ms([dialect(sgml)], T, Es), Es, L).
+t(t99, L) :- names(257, X), cat(["<!DOCTYPE a [<!ATTLIST a k NOTATION (", X, ") #IMPLIED>]><a></a>"], T), r((ms([dialect(sgml)], T, Es), maplist([m(S, M), S-P]>>sub_atom(M, 0, 50, _, P), Es, Ps)), Ps, L).
+t(t100, L) :- names(257, X), cat(["<!DOCTYPE a [<!ATTLIST (", X, ") k CDATA #IMPLIED>]><a></a>"], T), r((ms([dialect(sgml)], T, Es), maplist([m(S, M), S-P]>>sub_atom(M, 0, 50, _, P), Es, Ps)), Ps, L).
+t(t101, L) :- rep(300, '7', X), cat(["<!DOCTYPE a [<!ELEMENT a - - ANY><!ATTLIST a n NUTOKEN ", X, ">]><a></a>"], T), r((ms([dialect(sgml)], T, Es), maplist([m(S, M), S-P]>>sub_atom(M, 0, 20, _, P), Es, Ps)), Ps, L).
+t(t102, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ATTLIST a n NAMES 'p q'><!ATTLIST a n NAMES 'r' o NAMES s>]><a></a>", [], D), D, L).
+t(t103, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ENTITY x SYSTEM 'no-such-file.txt'>]><a>&x;</a>", [], D), D, L).
+t(t104, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY><!ENTITY x CDATA SYSTEM 'no-such-file.txt'>]><a>&x;</a>", Es), Es, L).
+t(t105, L) :- r(ms([dialect(sgml)], "<!DOCTYPE a [<!ENTITY % x SYSTEM 'no-such-file.txt'>%x;<!ELEMENT a - - ANY>]><a></a>", Es), Es, L).
+t(t106, L) :- r(ms([dialect(xml)], "<!DOCTYPE a SYSTEM 'no-such-file.dtd'><a></a>", Es), Es, L).
+t(t107, L) :- r(ms([dialect(xml)], "<!DOCTYPE a SYSTEM 'no-such-file.dtd' [<!ELEMENT a ANY>]><a></a>", Es), Es, L).
+t(t108, L) :- r(doc([dialect(sgml)], "<!DOCTYPE a [<!ELEMENT a - - ANY>]><a><![IGNORE[x]]>y<![CDATA[z]]></a>", [], D), D, L).
+t(t109, L) :- r(doc([dialect(xmlns)], "<a xmlns:p='u:p'><b><c><p:d/></c></b></a>", [], D), D, L).
+t(t110, L) :- r(doc([dialect(xml), max_memory(4)], "<a>abcdefgh</a>", [max_errors(-1)], D), D, L).
+bytes(Bs, Props, Options) :-
+    setup_call_cleanup(
+        ( tmp_file(lk_s13divsgml, F), open(F, write, Out, [type(binary)]), maplist(put_byte(Out), Bs), close(Out),
+          new_sgml_parser(P, []), open(F, read, In, [type(binary)]) ),
+        ( set_all(Props, P), sgml_parse(P, [source(In)|Options]) ),
+        ( close(In), delete_file(F) )).
+doc8(Bs, D, Es) :- append([`<a>`, Bs, `</a>`], T), events(bytes(T, [dialect(xml), encoding('utf-8')], [document(D), call(error, on_error), max_errors(-1)]), Es).
+t(t111, L) :- r(doc8([0xe2, 0x82, 0xac], D, Es), D-Es, L).
+t(t112, L) :- r(doc8([0xc3, 0'x], D, Es), D-Es, L).
+t(t113, L) :- r(doc8([0xc0, 0x80], D, Es), D-Es, L).
+t(t114, L) :- r(doc8([0xed, 0xa0, 0x80], D, Es), D-Es, L).
+t(t115, L) :- r(doc8([0xe0, 0x80, 0xaf], D, Es), D-Es, L).
+t(t116, L) :- r(doc8([0xf4, 0x90, 0x80, 0x80], D, Es), D-Es, L).
+t(t117, L) :- r(doc8([0xf0, 0x9f, 0x98, 0x80], D, Es), D-Es, L).
+t(t118, L) :- r((new_dtd(a, D), open_dtd(D, [dialect(xml)], S), write(S, "<!ELEMENT A (#PCDATA)>"), close(S), dtd_property(D, elements(E))), E, L).
+t(t119, L) :- r((new_dtd(a, D), catch(open_dtd(D, [dialect(nope)], _), error(E, _), true), sgml:'$dtd_property'(D, elements(Es))), E-Es, L).
+t(t120, L) :- findall(X, (between(1, 70, I), J is I+1, format(atom(X), "<!ENTITY e~w '&e~w;'>", [I, J])), Xs), atomic_list_concat(Xs, X0),
+    cat(["<!DOCTYPE a [<!ELEMENT a ANY>", X0, "<!ENTITY e71 'x'>]><a>&e1;</a>"], T), r(ms([dialect(xml)], T, Es), Es, L).
+t(t121, L) :- r(doc([dialect(xml), max_memory(-1)], "<a>abcdefgh</a>", [max_errors(-1)], D), D, L).
 % the class of the events (classes/2)
-t(t74, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (b+)><!ELEMENT b O O (#PCDATA)>]>hello", Es), Es, L).
-t(t75, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (b+)><!ELEMENT b - O (#PCDATA)>]><a><b/xx/<b>y", Es), Es, L).
-t(t76, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (c)><!ELEMENT c O O (b+)><!ELEMENT b - O (#PCDATA)>]><b>y</b>", Es), Es, L).
-t(t77, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a - - (b+)><!ELEMENT b - - (#PCDATA)><!ENTITY nb \"</b><b>\"><!SHORTREF m \"&#RS;\" nb><!USEMAP m b>]><a><b>x\ny</b></a>", Es), Es, L).
+t(t122, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (b+)><!ELEMENT b O O (#PCDATA)>]>hello", Es), Es, L).
+t(t123, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (b+)><!ELEMENT b - O (#PCDATA)>]><a><b/xx/<b>y", Es), Es, L).
+t(t124, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a O O (c)><!ELEMENT c O O (b+)><!ELEMENT b - O (#PCDATA)>]><b>y</b>", Es), Es, L).
+t(t125, L) :- r(classes("<!DOCTYPE a [<!ELEMENT a - - (b+)><!ELEMENT b - - (#PCDATA)><!ENTITY nb \"</b><b>\"><!SHORTREF m \"&#RS;\" nb><!USEMAP m b>]><a><b>x\ny</b></a>", Es), Es, L).

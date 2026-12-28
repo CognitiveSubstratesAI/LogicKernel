@@ -209,7 +209,7 @@ end
     nrefs = _br_refs(ld, name)
     LK.freeSupervisor(gd, def, wrapper, true, ld)       # what unwrap_predicate/2 does with it
     cell = def.lingering
-    @test cell.object === wrapper
+    @test cell.object.codes === wrapper                 # the block lingers with the clause references it may use
     gen = LK.global_generation(gd)
     LK.free_lingering!(def, gen, gd, ld)                # a frame of this generation may still run it
     @test def.lingering === cell && _br_refs(ld, w) == 1 && _br_refs(ld, name) == nrefs
@@ -219,7 +219,7 @@ end
 
     LK.PL_register_atom(gd.atoms, w)
     LK.PL_register_atom(gd.atoms, name)
-    def.lingering = cell                                # a cell that comes back gives nothing back twice
+    @atomic def.lingering = cell                                # a cell that comes back gives nothing back twice
     LK.free_lingering!(def, gen + 1, gd, ld)
     @test def.lingering === nothing && _br_refs(ld, w) == 1 && _br_refs(ld, name) == nrefs
 
@@ -366,6 +366,31 @@ end
     @test isempty(m.queue) && _br_refs(ld, ws[2]) == 0 && _br_refs(ld, ws[3]) == 0
     _br_collect!(gd, ld)
     @test !any(w -> _br_alive(ld, w, LK.clause_blob), ws)
+end
+
+# swipl 11.1.0 prints [[1,2],[1,2],[1,2,3,4],[1,2,3,4],[1,3,4,5]]: an assert into a monotonic dynamic predicate queues its clause on the
+# lazy table; a clause that is not queued (get_mono_answer, pl-tabling.c:11305) is not in the table's next answers.
+@testset "clause: a lazy monotonic table gets the clauses asserted since (get_mono_answer)" begin
+    gd, ld = _br_new()
+    f = joinpath(mktempdir(), "s13tgthold_mono.pl")
+    write(
+        f,
+        """
+        :- dynamic((q/1) as monotonic).
+        :- table (p/1) as (monotonic,lazy).
+        :- table (r/1) as (monotonic).
+        q(1).
+        q(2).
+        p(X) :- q(X).
+        r(X) :- q(X).
+        all(G, X, S) :- findall(X, G, L), msort(L, S).
+        t :- all(p(X1), X1, S0), all(r(X2), X2, Q0), assertz(q(3)), assertz(q(4)),
+             all(p(X3), X3, S1), all(r(X4), X4, Q1), assertz(q(5)), retract(q(2)), all(p(X5), X5, S2),
+             [S0,Q0,S1,Q1,S2] == [[1,2],[1,2],[1,2,3,4],[1,2,3,4],[1,3,4,5]].
+        """
+    )
+    @test LK.load_file!(gd, ld, f)[1] === :ok
+    @test length(LK.query_answers(ld, lk_sym(_BRT, :t); limit=1)) == 1
 end
 
 "A key atom of a trie's node: the word of the new atom `name`, registered once."

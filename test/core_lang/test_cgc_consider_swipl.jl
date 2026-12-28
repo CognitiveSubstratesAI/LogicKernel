@@ -29,8 +29,8 @@ function _cg_db()
 end
 
 """
-Clause GC that leaves nothing erased: the generation is moved on first, because a clause erased in the current generation is
-not garbage (pl-proc.c ddi_is_garbage: `cl->generation.erased >= start`).
+Clause GC that leaves nothing erased. The generation is moved on first: 10.1.20 did not collect a clause erased in the current
+one, 10.1.21 does (pl-proc.c ddi_is_garbage).
 """
 function _cg_collect!(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}) where {T}
     @atomic gd._generation += 1
@@ -92,6 +92,43 @@ end
     gd.halt_cleaning = LK.CLN_DATA
     @test !LK.considerClauseGC!(gd, ld)
     gd.halt_cleaning = LK.CLN_NORMAL
+end
+
+@testset "a new database has nothing erased by the boot in a thread-local predicate" begin
+    # the engine that boots the template ends with its instances (free_prolog_thread): the next engine of thread 1 finds none of them
+    gd = LK.PL_global_data{_CG}()
+    left = 0
+    for m in gd.modules, (_, proc) in m.procedures
+        def = proc.definition
+        def.local_ === nothing && continue
+        for b in def.local_.blocks
+            block = @atomic :acquire b.v
+            block === nothing || (left += count(!isnothing, block))
+        end
+    end
+    @test left == 0
+end
+
+@testset "a clause erased in a thread-local predicate counts: GD->clauses.erased, erased_size" begin
+    f = joinpath(mktempdir(), "cgc2.pl")
+    write(f, ":- thread_local cg_t/1.\ncg_t(1).\ncg_t(2).\n")
+    gd = LK.PL_global_data{_CG}()
+    ld = LK.PL_local_data{_CG}(gd)
+    st, _ = LK.load_file!(gd, ld, f)
+    @test st === :ok
+    _cg_collect!(gd, ld)
+    n0, s0 = LK._statistics_erased(gd)
+    @test (n0, s0) == (0, 0)
+    proc = LK.isCurrentProcedure(sym_key(lk_sym(_CG, :cg_t)), 1, LK.MODULE_user(gd))
+    def = LK.getProcDefinition(gd, ld, proc)                 # this thread's instance
+    @test (def.flags & LK.P_LOCALISED) != 0
+    @test LK.retract_clause!(gd, ld, def.impl_clauses.first_clause.clause, LK.gen_t(0))
+    @test !haskey(gd.procedures_dirty, def)                  # its owner's local clause GC collects it
+    # swipl 11.1.0: erased_clauses goes up by 1 and erased_clause_space by 112, garbage_collect_clauses/0 takes both back
+    n1, s1 = LK._statistics_erased(gd)
+    @test n1 == 1 && s1 > 0
+    _cg_collect!(gd, ld)
+    @test LK._statistics_erased(gd) == (0, 0)
 end
 
 @testset "considerClauseGC!: arm 2 is not entered before the inferences pass the mark (pl-proc.c:2322)" begin
@@ -168,11 +205,15 @@ end
     gd.clauses_erased_size_last = 55                         # a stale value: the run replaces it
     erased = LK._statistics_erased(gd)[2]
     @test erased > 0
-    # erased in the current generation: the run keeps the clause (pl-proc.c ddi_is_garbage) and records its size
+    # an enumeration that sees the clause: the run keeps it (pl-proc.c ddi_is_garbage) and records its size
+    seen = LK.definition_ref{_CG}(def, LK.global_generation(gd) - 1)
+    LK.pushPredicateAccessObj!(ld, gd, def)
+    LK._set_def_ref!(ld.predicate_references, @atomic(ld.predicate_references.top), seen)
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test gd.clauses_erased_size_last == LK._statistics_erased(gd)[2] == erased
     gd.clauses_erased_size_last = 55
-    @atomic gd._generation += 1                                      # any later change of the database
+    LK.popPredicateAccess!(ld, def)
+    # SYNC: 10.1.21: erased in the current generation and seen by nobody: it is garbage
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test gd.clauses_erased_size_last == LK._statistics_erased(gd)[2] == 0   # everything was unlinked: nothing is pending
     # a collection that finds nothing dirty does not touch it

@@ -210,7 +210,7 @@ end
     a = tables[1]
     @test (a.flags & LK.TRIE_ISSHARED) != 0 && (a.flags & LK.TRIE_COMPLETE) != 0
     @test a.tid == 0                                # drop_trie: completion released the table
-    @test a.alloc_pool === gd.tabling_node_pool
+    @test a.alloc_pool === @atomic :acquire gd.tabling_node_pool
 
     clref = a.clause
     @test clref != 0                                # compiled by the second call (claim_answer_table)
@@ -253,7 +253,7 @@ end
     @test n !== nothing
     @test n.registry === gd.tabling_idg_registry
     @test LK.idg_registry_get(gd.tabling_idg_registry, n.registry_index) === n
-    @test LK.idg_pool(ld, n) === gd.tabling_node_pool
+    @test LK.idg_pool(ld, n) === @atomic :acquire gd.tabling_node_pool
     @test LK.idg_pool(ld, n) !== ld.tabling.node_pool
     @atomic n.falsecount = 2
     n.answer_count = 3

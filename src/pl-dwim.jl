@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-dwim.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-dwim.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2006, University of Amsterdam
 #
@@ -217,9 +217,9 @@ function dwimMatch(str1::Vector{UInt8}, str2::Vector{UInt8})::Union{Nothing, Sym
 end
 
 # ORIGINAL (DWIM1): `PL_get_chars(t, &s, CVT_ALL|BUF_STACK)` — the text of an atom, string, number or code list as
-# the bytes of a C string: ISO Latin-1 (no `REP_*` flag), the string ending at its first NUL. A term that is no
-# text answers `nothing`, and so does a character above 0xFF (`PL_demote_text`, os/pl-text.c): both silent, as
-# there is no `CVT_EXCEPTION` flag.
+# the bytes of a C string: ISO Latin-1 (no `REP_*` flag). A term that is no text answers `nothing`, and so do a
+# character above 0xFF (`PL_demote_text`, os/pl-text.c) and a 0 code (`nul_terminated_text`): all silent, as there
+# is no `CVT_EXCEPTION` flag.
 "The Latin-1 bytes of the text the term reference `t` holds (`CVT_ALL`), NUL-terminated, or `nothing`."
 function _dwim_chars(
     ld::PL_local_data{T}, t::term_t
@@ -231,8 +231,7 @@ function _dwim_chars(
         UInt32(c) > 0xff && return nothing
         push!(b, UInt8(c))
     end
-    i = findfirst(==(0x00), b)
-    i === nothing || resize!(b, i - 1)
+    nul_terminated_text(ld, t, txt, CVT_ALL) || return nothing
     push!(b, 0x00)
     return b
 end
@@ -243,6 +242,7 @@ end
 # (swipl's answers on rows t32 and t33 of test_dwim_swipl.pl agree with this reading.)
 "The name of the atom `a` as the bytes `stringAtom` gives a C reader, NUL-terminated."
 function _dwim_stringAtom(a::T)::Vector{UInt8} where {T}
+    is_blob(a) && return UInt8[0x00]                        # DIVERGES: upstream reads the bytes of the blob's data as characters
     s = sym_text(a)
     wide = false
     for c in s
@@ -295,6 +295,7 @@ function pl_dwim_match(
 end
 
 # PORT: pl-dwim.c pl_dwim_predicate
+# SYNC: 11.1.0 ff01f74d8
 # (swipl-devel cbf4e189, src/pl-dwim.c:199-244)
 # (FRG("\$dwim_predicate", 2, pl_dwim_predicate, NDET), pl-ext.c:156)
 # DIVERGES: as `pl_current_predicate` (src/pl-proc.jl): the state is a record of the local data's pool
@@ -332,23 +333,22 @@ function pl_dwim_predicate(
         e = pool.states[idx]
     end
 
-    while e.next <= length(e.keys)                          # advanceTableEnum(e, NULL, &val)
+    while e.next <= length(e.keys)                          # advanceTableEnum(e, &key, &val)
         key = e.keys[e.next]
         e.next += 1
         proc = get(m.procedures, key, nothing)
         proc === nothing && continue
+        (isVolatileProcedure(proc) || !acquireTableProcedure(m, key, proc)) && continue
         def = proc.definition
         name = _dwim_stringAtom(def.name)                   # name = stringAtom(def->functor->name)
 
-        if dwimMatch(_dwim_stringAtom(fdef[1]), name) !== nothing &&
+        found =
+            dwimMatch(_dwim_stringAtom(fdef[1]), name) !== nothing &&
             isDefinedProcedure(gd, proc) &&
-            (name[1] != UInt8('$') || SYSTEM_MODE(ld))
-            if !PL_unify_functor(ld, dwim, def.name, def.arity)
-                continue
-            end
-
-            return PL_retry_address(idx)                    # ForeignRedoPtr(e)
-        end
+            (name[1] != UInt8('$') || SYSTEM_MODE(ld)) &&
+            PL_unify_functor(ld, dwim, def.name, def.arity)
+        releaseProcedureRef(proc)
+        found && return PL_retry_address(idx)               # ForeignRedoPtr(e)
     end
 
     free_foreign_state!(pool, idx)                          # freeTableEnum(e)

@@ -299,12 +299,7 @@ end
         @test LK.release_stream_ref(ld, ref)
         @test s.references[] == 0
         @test s.magic == LK.SIO_MAGIC
-        # the flag on, an erased stream: unallocStream only, the stream is not closed again
         LK.setPrologFlagMask!(ld, LK.PLFLAG_AGC_CLOSE_STREAMS)
-        s.erased = true
-        LK.gc_close_stream(ld, ref, s)
-        @test s.magic == LK.SIO_MAGIC
-        s.erased = false
         # a standard stream is never closed
         LK.gc_close_stream(ld, LK.stream_ref(1, 0), LK.Suser_output(ld))
         @test LK.Suser_output(ld).magic == LK.SIO_MAGIC

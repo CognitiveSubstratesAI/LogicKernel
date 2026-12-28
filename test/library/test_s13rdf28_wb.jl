@@ -151,7 +151,32 @@ end
     @test s.encoding != LK.ENC_UTF8                  # the encoding is put back
     @test LK.load_atom(ld, s, ctx) == atom("abc")
     @test LK.load_atom(ld, s, ctx) == atom("€ω")
+    @test LK.Sferror(s) == 0
     @test LK.load_atom(ld, s, ctx) == LK.word(0)
+    @test LK.Sferror(s) == 1
+    @test s.message == "Illegal atom reference in RDF triple file"
+end
+
+@testset "s13rdf28: load_error, load_length and a length without memory" begin
+    s = _rdf28_reader(hex2bytes("053f"))
+    @test LK.load_length(s, 1) === Int64(5)
+    @test LK.Sferror(s) == 0
+    @test LK.load_length(s, 1) === Int64(-1)
+    @test s.message == "Illegal length in RDF triple file"
+    @test !LK.load_error(s, "another")               # the first message stays
+    @test s.message == "Illegal length in RDF triple file"
+    @test LK.load_malloc(UInt8, typemax(Int)) === nothing
+    @test length(LK.load_malloc(UInt32, 3)::Vector{UInt32}) == 3
+end
+
+@testset "s13rdf28: a triple that is cut short gives its literal back" begin
+    ld, db, atom = _rdf28_setup()
+    # version 3: "T" a, "P" b, "L" x, then no graph
+    head = "5244462d64756d700a03" * "54410161" * "50410162" * "4c410178"
+    rc, ctx = _rdf28_load(ld, db, hex2bytes(head * "51"))
+    @test !rc && isempty(ctx.triples.items)
+    lit = only(ctx.literals.loaded_objects)
+    @test lit.references == 0                        # the triple held the one reference
 end
 
 @testset "s13rdf28: the files of swipl" begin
@@ -232,6 +257,7 @@ end
     end
     rc, _ = _rdf28_load(ld, db, hex2bytes("5244462d64756d700a02"))   # no "E"
     @test !rc
+    @test LK.PL_exception(ld, 0) == 0                # PL_release_stream raises the error of the stream
 end
 
 # (text, times, MD5) from swipl 10.1.12 rdf_atom_md5/3

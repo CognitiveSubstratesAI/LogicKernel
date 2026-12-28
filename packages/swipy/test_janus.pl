@@ -164,7 +164,110 @@ test(set, Ordered == [1,2,3]) :-
     py_call(Obj, Set2),
     assertion(Set2 == py_set(Set)).
 
+% The conversion tests run in a thread with a bounded C stack: Python
+% 3.14 derives its recursion limit from the C stack, so under `ulimit -s
+% unlimited` it would never raise RecursionError.
+
+test(cyclic_py, [ condition(c_stack_bounded),
+                  error(python_error('RecursionError', _), _)
+                ]) :-
+    bounded_c_stack(py_eval("(lambda a: (a.append(a), a)[1])([])", _)).
+test(cyclic_dict, [ condition(c_stack_bounded),
+                    error(python_error('RecursionError', _), _)
+                  ]) :-
+    bounded_c_stack(py_eval("(lambda d: (d.update({'self': d}), d)[1])({})", _)).
+test(deep_py, [ condition(c_stack_bounded),
+                error(python_error('RecursionError', _), _)
+              ]) :-
+    bounded_c_stack(py_eval("__import__('functools').reduce(lambda x, _: [x], \c
+                             range(1000000), [])", _)).
+test(cyclic_pl, [ condition(c_stack_bounded),
+                  error(python_error('RecursionError', _), _)
+                ]) :-
+    X = [X],
+    bounded_c_stack(py_call(len(X), _)).
+test(deep_pl, [ condition(c_stack_bounded),
+                error(python_error('RecursionError', _), _)
+              ]) :-
+    numlist(1, 1000000, L),
+    foldl([_,A,[A]]>>true, L, [], Deep),
+    bounded_c_stack(py_call(len(Deep), _)).
+test(cyclic_pl_stack, [ condition(current_prolog_flag(threads, true)),
+                         true(conversion_stopped(E))
+                       ]) :-
+    catch(big_c_small_prolog_stack(cyclic_len), E, true).
+test(nested_ok, Len == 1) :-
+    numlist(1, 100, L),
+    foldl([_,A,[A]]>>true, L, [], Deep),
+    py_call(len(Deep), Len).
+test(big_int_key, Dict == {1180591620717411303424:a, b:1}) :-
+    py_eval("{2**70: 'a', 'b': 1}", Dict).
+
 :- end_tests(janus_data).
+
+py_eval(Expr, Value) :-
+    py_call(eval(Expr, py{}, py{}), Value).
+
+%!  c_stack_bounded
+%
+%   True if we can run with a bounded C stack: with threads, or if the
+%   process has a stack limit (not `ulimit -s unlimited`).
+
+c_stack_bounded :-
+    current_prolog_flag(threads, true),
+    !.
+c_stack_bounded :-
+    exists_source(library(rlimit)),
+    use_module(library(rlimit)),
+    rlimit(stack, Limit, Limit),
+    integer(Limit).
+
+%!  bounded_c_stack(:Goal)
+%
+%   Run Goal once in a thread with an 8Mb C stack.  Without threads,
+%   just call Goal.
+
+bounded_c_stack(Goal) :-
+    \+ current_prolog_flag(threads, true),
+    !,
+    once(Goal).
+bounded_c_stack(Goal) :-
+    run_in_thread(Goal, [c_stack(8_000_000)]).
+
+run_in_thread(Goal, Options) :-
+    thread_create(Goal, Id, Options),
+    thread_join(Id, Status),
+    (   Status == true
+    ->  true
+    ;   Status = exception(E)
+    ->  throw(E)
+    ;   fail
+    ).
+
+cyclic_len :-
+    X = [X],
+    py_call(len(X), _).
+
+%!  conversion_stopped(@Error)
+%
+%   True if Error stopped converting cyclic data.  Python 3.14 derives
+%   its recursion limit from the C stack, so the Prolog stack overflows
+%   first.  Older versions have a fixed limit that is reached first.
+
+conversion_stopped(E) :-
+    nonvar(E),
+    (   subsumes_term(error(resource_error(_), _), E)
+    ->  true
+    ;   subsumes_term(error(python_error('RecursionError', _), _), E)
+    ).
+
+%!  big_c_small_prolog_stack(:Goal)
+%
+%   Run Goal in a thread that runs out of Prolog stack before Python
+%   runs out of C stack.
+
+big_c_small_prolog_stack(Goal) :-
+    run_in_thread(Goal, [c_stack(512_000_000), stack_limit(1_000_000)]).
 
 py_same_dict({D1}, {D2}) :-
     comma_list(D1, KV1),
@@ -362,6 +465,31 @@ test(free, error(existence_error('py_object', Obj))) :-
     py_call(demo:'GCAble'(), Obj),
     py_free(Obj),
     py_setattr(Obj, test, 1).
+
+%  Object references are thread-local blobs (PL_BLOB_LOCAL): the thread
+%  reclaims them in its own sweep when it created enough of them,
+%  without global atom garbage collection.  We churn in a new thread,
+%  which does not call garbage_collect_atoms/0.  The Py_DECREF() calls
+%  are delayed until the thread next calls Python.
+
+test(local_reference, Local == true) :-
+    py_call(demo:'GCAble'(), Obj),
+    (   '$local_atom'(Obj)
+    ->  Local = true
+    ;   Local = false
+    ).
+test(local_sweep, [ condition(current_prolog_flag(threads, true)),
+                    true(GCed >= 4 000)
+                  ]) :-
+    py_setattr(demo, gced, 0),
+    thread_create(local_churn(5 000), Id),
+    thread_join(Id),
+    py_call(demo:gced, GCed).
+
+local_churn(N) :-
+    forall(between(1, N, _),
+           py_call(demo:'GCAble'(), _)),
+    py_call(demo:gced, _).              % runs the delayed decrefs
 
 :- end_tests(janus_gc).
 

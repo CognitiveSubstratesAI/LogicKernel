@@ -1,19 +1,17 @@
-# ORIGINAL: a LIVE differential of DICT-REC's predicates against swipl at the pin (pl-dict.c, pl-btree.c, pl-write.c) — rows
-# dr01-dr131: b_set_dict/3, nb_set_dict/3, nb_link_dict/3, $btree_find_node/5 and $needs_quotes/1:
+# ORIGINAL: a LIVE differential of DICT-REC's predicates against swipl at the pin (pl-dict.c, pl-write.c) — rows
+# dr01-dr131: b_set_dict/3, nb_set_dict/3, nb_link_dict/3 and $needs_quotes/1:
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver and the term encoder are test_dict_preds_swipl.jl's (one extractor, both sides).
 #   * Every answer line is swipl's, PINNED (swipl 10.1.20, the pin binary ~/.local/bin/swipl, evidence/DICT-REC/dictrec_rows.out, two
 #     byte-identical runs); with `swipl` on PATH the live answers are compared with the pins too.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 #   * Dicts are built by dict_create/3 only and never appear in an answer: a row observes one through `dpairs/2` (get_dict/3 findall, msort).
-#   * $btree_find_node/5 rows dr51-dr99 keep every position INSIDE the node (kp, lp, rp < arity): a position past the compound is a
-#     DIVERGES (src/pl-btree.jl: refused with a type error, bounds checking), so no swipl pin holds; the LK-ONLY rows lkb1-lkb3 name it.
 #   * LK-ONLY rows (not comparable with swipl): malloc_property/1 refused and
-#     wait_for_input/3 ported; the $btree_find_node/5 position rows lkb1-lkb3; see the last testsets.
+#     wait_for_input/3 ported; see the last testsets.
 # dr01-dr19: b_set_dict/3
 # dr20-dr36: nb_set_dict/3
 # dr37-dr50: nb_link_dict/3
-# dr51-dr99: $btree_find_node/5
+# dr51-dr99 asked for $btree_find_node/5, which upstream removed (af9e2e7ed, 11.1.0): test_sync1110_btree.jl has its successors
 # dr100-dr128: $needs_quotes/1
 # dr129-dr131: the dict is checked before the key
 using Test, LogicKernel
@@ -217,106 +215,6 @@ const _DR_CASES = [
         "dr50",
         raw"dict_create(D, t, [a-1]), nb_link_dict(a, D, 9), put_dict(a, D, 7, N), dpairs(N, P), dpairs(D, Q), R = P-Q"
     ),
-    (
-        "dr51",
-        raw"'$btree_find_node'(m, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    (
-        "dr52",
-        raw"'$btree_find_node'(f, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    (
-        "dr53",
-        raw"'$btree_find_node'(s, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    (
-        "dr54",
-        raw"'$btree_find_node'(a, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    (
-        "dr55",
-        raw"'$btree_find_node'(z, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    (
-        "dr56",
-        raw"'$btree_find_node'(g, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    (
-        "dr57",
-        raw"'$btree_find_node'(r, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0x010405, N, A), R = A-N"
-    ),
-    ("dr58", raw"'$btree_find_node'(k, t(k,v,<,t,t), 0x010405, N, A), R = A-N"),
-    ("dr59", raw"'$btree_find_node'(a, t(k,v,<,t,t), 0x010405, N, A), R = A-N"),
-    ("dr60", raw"'$btree_find_node'(z, t(k,v,<,t,t), 0x010405, N, A), R = A-N"),
-    ("dr61", raw"'$btree_find_node'(a, t(k,v,<,u(a),t), 0x010405, N, A), R = A-N"),
-    (
-        "dr62",
-        raw"'$btree_find_node'(a, t(k,v,<,t(a,b,c,d,e,f),t), 0x010405, N, A), R = A-N"
-    ),
-    ("dr63", raw"'$btree_find_node'(a, t(k,v,<,t(c,v,<,t,t),t), 0x010405, N, A), R = A-N"),
-    ("dr64", raw"'$btree_find_node'(5, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, A), R = A-N"),
-    ("dr65", raw"'$btree_find_node'(2, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, A), R = A-N"),
-    ("dr66", raw"'$btree_find_node'(8, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, A), R = A-N"),
-    ("dr67", raw"'$btree_find_node'(1, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, A), R = A-N"),
-    ("dr68", raw"'$btree_find_node'(9, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, A), R = A-N"),
-    ("dr69", raw"'$btree_find_node'(3, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, A), R = A-N"),
-    (
-        "dr70",
-        raw"'$btree_find_node'(5, n(5,n(2,e,e),n(8,e,e)), 0x010203, n(5,L,Rt), A), R = A-L-Rt"
-    ),
-    ("dr71", raw"'$btree_find_node'(2, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, '='), R = N"),
-    ("dr72", raw"'$btree_find_node'(2, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, '<'), R = N"),
-    ("dr73", raw"'$btree_find_node'(2, n(5,n(2,e,e),n(8,e,e)), 0x010203, foo, A), R = A"),
-    (
-        "dr74",
-        raw"'$btree_find_node'(1, n(5,n(2,e,e),n(8,e,e)), 0x010203, n(2,e,e), A), R = A"
-    ),
-    (
-        "dr75",
-        raw"'$btree_find_node'(1, n(5,n(2,e,e),n(8,e,e)), 0x010203, n(5,_,_), A), R = A"
-    ),
-    ("dr76", raw"'$btree_find_node'(1, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, '>'), R = N"),
-    ("dr77", raw"'$btree_find_node'(1, n(5,n(2,e,e),n(8,e,e)), 0x010203, N, '<'), R = N"),
-    ("dr78", raw"'$btree_find_node'(1, n(5,n(2,e,e),n(8,e,e)), 0x010302, N, A), R = A-N"),
-    ("dr79", raw"'$btree_find_node'(9, n(5,n(2,e,e),n(8,e,e)), 0x010302, N, A), R = A-N"),
-    ("dr80", raw"'$btree_find_node'(5, n(n(2,e,e),5,n(8,e,e)), 0x020103, N, A), R = A-N"),
-    ("dr81", raw"'$btree_find_node'(1, m(a,3,b), 0x020103, N, A), R = A-N"),
-    ("dr82", raw"'$btree_find_node'(_, n(5,e,e), 0x010203, N, A), R = A-N"),
-    ("dr83", raw"'$btree_find_node'(f(x), n(5,e,e), 0x010203, N, A), R = A-N"),
-    ("dr84", raw"'$btree_find_node'(a, n(5,e,e), 0x010203, N, A), R = A-N"),
-    ("dr85", raw"'$btree_find_node'(1.5, n(5,e,e), 0x010203, N, A), R = A-N"),
-    (
-        "dr86",
-        raw"'$btree_find_node'(m, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), foo, N, A), R = A-N"
-    ),
-    (
-        "dr87",
-        raw"'$btree_find_node'(m, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), -1, N, A), R = A-N"
-    ),
-    (
-        "dr88",
-        raw"'$btree_find_node'(m, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 0, N, A), R = A-N"
-    ),
-    (
-        "dr89",
-        raw"'$btree_find_node'(m, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), _, N, A), R = A-N"
-    ),
-    (
-        "dr90",
-        raw"'$btree_find_node'(m, t(m,mv,<,t(f,fv,<,t,t),t(s,sv,<,t,t)), 1.5, N, A), R = A-N"
-    ),
-    ("dr91", raw"'$btree_find_node'(m, foo, 0x010405, N, A), R = A-N"),
-    ("dr92", raw"'$btree_find_node'(m, _, 0x010405, N, A), R = A-N"),
-    ("dr93", raw"'$btree_find_node'(m, 42, 0x010405, N, A), R = A-N"),
-    ("dr94", raw"'$btree_find_node'(m, t(a,b), 0x010405, N, A), R = A-N"),
-    ("dr95", raw"'$btree_find_node'(m, n(1,e,e), 0x010206, N, A), R = A-N"),
-    ("dr96", raw"'$btree_find_node'(m, n(1,e,e), 0x060203, N, A), R = A-N"),
-    ("dr97", raw"'$btree_find_node'(m, n(1,e,e), 0x010602, N, A), R = A-N"),
-    ("dr98", raw"'$btree_find_node'(m, [a,b,c], 0x010102, N, A), R = A-N"),
-    (
-        "dr99",
-        raw"string_codes(S, [115]), '$btree_find_node'(m, S, 0x010203, N, A), R = A-N"
-    ),
     ("dr100", raw"'$needs_quotes'('hello world'), R = yes"),
     ("dr101", raw"'$needs_quotes'('A'), R = yes"),
     ("dr102", raw"'$needs_quotes'('_x'), R = yes"),
@@ -404,55 +302,6 @@ const _DR_PINNED = [
     "t_dr48 c[116,95,100,114,52,56]/1(a[115,97,109,101])",
     "t_dr49 c[116,95,100,114,52,57]/1(c[103]/1(c[104]/1(a[105])))",
     "t_dr50 c[116,95,100,114,53,48]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[97],i7),nil),c[91,124,93]/2(c[45]/2(a[97],i9),nil)))",
-    "t_dr51 c[116,95,100,114,53,49]/1(c[45]/2(a[61],c[116]/5(a[109],a[109,118],a[60],c[116]/5(a[102],a[102,118],a[60],a[116],a[116]),c[116]/5(a[115],a[115,118],a[60],a[116],a[116]))))",
-    "t_dr52 c[116,95,100,114,53,50]/1(c[45]/2(a[61],c[116]/5(a[102],a[102,118],a[60],a[116],a[116])))",
-    "t_dr53 c[116,95,100,114,53,51]/1(c[45]/2(a[61],c[116]/5(a[115],a[115,118],a[60],a[116],a[116])))",
-    "t_dr54 c[116,95,100,114,53,52]/1(c[45]/2(a[60],c[116]/5(a[102],a[102,118],a[60],a[116],a[116])))",
-    "t_dr55 c[116,95,100,114,53,53]/1(c[45]/2(a[62],c[116]/5(a[115],a[115,118],a[60],a[116],a[116])))",
-    "t_dr56 c[116,95,100,114,53,54]/1(c[45]/2(a[62],c[116]/5(a[102],a[102,118],a[60],a[116],a[116])))",
-    "t_dr57 c[116,95,100,114,53,55]/1(c[45]/2(a[60],c[116]/5(a[115],a[115,118],a[60],a[116],a[116])))",
-    "t_dr58 c[116,95,100,114,53,56]/1(c[45]/2(a[61],c[116]/5(a[107],a[118],a[60],a[116],a[116])))",
-    "t_dr59 c[116,95,100,114,53,57]/1(c[45]/2(a[60],c[116]/5(a[107],a[118],a[60],a[116],a[116])))",
-    "t_dr60 c[116,95,100,114,54,48]/1(c[45]/2(a[62],c[116]/5(a[107],a[118],a[60],a[116],a[116])))",
-    "t_dr61 c[116,95,100,114,54,49]/1(c[45]/2(a[60],c[116]/5(a[107],a[118],a[60],c[117]/1(a[97]),a[116])))",
-    "t_dr62 c[116,95,100,114,54,50]/1(c[45]/2(a[60],c[116]/5(a[107],a[118],a[60],c[116]/6(a[97],a[98],a[99],a[100],a[101],a[102]),a[116])))",
-    "t_dr63 c[116,95,100,114,54,51]/1(c[45]/2(a[60],c[116]/5(a[99],a[118],a[60],a[116],a[116])))",
-    "t_dr64 c[116,95,100,114,54,52]/1(c[45]/2(a[61],c[110]/3(i5,c[110]/3(i2,a[101],a[101]),c[110]/3(i8,a[101],a[101]))))",
-    "t_dr65 c[116,95,100,114,54,53]/1(c[45]/2(a[61],c[110]/3(i2,a[101],a[101])))",
-    "t_dr66 c[116,95,100,114,54,54]/1(c[45]/2(a[61],c[110]/3(i8,a[101],a[101])))",
-    "t_dr67 c[116,95,100,114,54,55]/1(c[45]/2(a[60],c[110]/3(i2,a[101],a[101])))",
-    "t_dr68 c[116,95,100,114,54,56]/1(c[45]/2(a[62],c[110]/3(i8,a[101],a[101])))",
-    "t_dr69 c[116,95,100,114,54,57]/1(c[45]/2(a[62],c[110]/3(i2,a[101],a[101])))",
-    "t_dr70 c[116,95,100,114,55,48]/1(c[45]/2(c[45]/2(a[61],c[110]/3(i2,a[101],a[101])),c[110]/3(i8,a[101],a[101])))",
-    "t_dr71 c[116,95,100,114,55,49]/1(c[110]/3(i2,a[101],a[101]))",
-    "t_dr72",
-    "t_dr73",
-    "t_dr74 c[116,95,100,114,55,52]/1(a[60])",
-    "t_dr75",
-    "t_dr76",
-    "t_dr77 c[116,95,100,114,55,55]/1(c[110]/3(i2,a[101],a[101]))",
-    "t_dr78 c[116,95,100,114,55,56]/1(c[45]/2(a[60],c[110]/3(i8,a[101],a[101])))",
-    "t_dr79 c[116,95,100,114,55,57]/1(c[45]/2(a[62],c[110]/3(i2,a[101],a[101])))",
-    "t_dr80 c[116,95,100,114,56,48]/1(c[45]/2(a[61],c[110]/3(c[110]/3(i2,a[101],a[101]),i5,c[110]/3(i8,a[101],a[101]))))",
-    "t_dr81 c[116,95,100,114,56,49]/1(c[45]/2(a[60],c[109]/3(a[97],i3,a[98])))",
-    "t_dr82 c[116,95,100,114,56,50]/1(c[45]/2(a[60],c[110]/3(i5,a[101],a[101])))",
-    "t_dr83 c[116,95,100,114,56,51]/1(c[45]/2(a[62],c[110]/3(i5,a[101],a[101])))",
-    "t_dr84 c[116,95,100,114,56,52]/1(c[45]/2(a[62],c[110]/3(i5,a[101],a[101])))",
-    "t_dr85 c[116,95,100,114,56,53]/1(c[45]/2(a[60],c[110]/3(i5,a[101],a[101])))",
-    "t_dr86 c[116,95,100,114,56,54]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],a[102,111,111])))",
-    "t_dr87 c[116,95,100,114,56,55]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[117,105,110,116])))",
-    "t_dr88 c[116,95,100,114,56,56]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],c[116]/5(a[109],a[109,118],a[60],c[116]/5(a[102],a[102,118],a[60],a[116],a[116]),c[116]/5(a[115],a[115,118],a[60],a[116],a[116])))))",
-    "t_dr89 c[116,95,100,114,56,57]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
-    "t_dr90 c[116,95,100,114,57,48]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],f1.5)))",
-    "t_dr91 c[116,95,100,114,57,49]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],a[102,111,111])))",
-    "t_dr92 c[116,95,100,114,57,50]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
-    "t_dr93 c[116,95,100,114,57,51]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],i42)))",
-    "t_dr94 c[116,95,100,114,57,52]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],c[116]/2(a[97],a[98]))))",
-    "t_dr95 c[116,95,100,114,57,53]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],c[110]/3(i1,a[101],a[101]))))",
-    "t_dr96 c[116,95,100,114,57,54]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],c[110]/3(i1,a[101],a[101]))))",
-    "t_dr97 c[116,95,100,114,57,55]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],c[110]/3(i1,a[101],a[101]))))",
-    "t_dr98 c[116,95,100,114,57,56]/1(c[45]/2(a[62],c[91,124,93]/2(a[99],nil)))",
-    "t_dr99 c[116,95,100,114,57,57]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,116,114,101,101],s[115])))",
     "t_dr100 c[116,95,100,114,49,48,48]/1(a[121,101,115])",
     "t_dr101 c[116,95,100,114,49,48,49]/1(a[121,101,115])",
     "t_dr102 c[116,95,100,114,49,48,50]/1(a[121,101,115])",
@@ -555,21 +404,19 @@ end
 @testset "the dict-record rows are not vacuous (dr01-dr131)" begin
     rows = _DR_PINNED[2:end]                                                       # the driver's first line is `ok`
     @test _DR_PINNED[1] == "ok"
-    @test length(rows) == length(_DR_CASES) == 131
+    @test length(rows) == length(_DR_CASES) == 82
     code(t) = "[" * join(Int.(collect(t)), ",") * "]"
-    @test count(l -> occursin(code("raised"), l), rows) == 37
-    @test count(l -> occursin(code("type_error") * "/2", l), rows) == 27
-    @test count(l -> occursin(code("instantiation_error"), l), rows) == 9
-    @test count(l -> occursin(code("representation_error") * "/1", l), rows) == 1
-    @test count(l -> occursin(code("btree"), l) && occursin(code("type_error"), l), rows) ==
-        8
+    @test count(l -> occursin(code("raised"), l), rows) == 24
+    @test count(l -> occursin(code("type_error") * "/2", l), rows) == 17
+    @test count(l -> occursin(code("instantiation_error"), l), rows) == 7
+    @test count(l -> occursin(code("representation_error") * "/1", l), rows) == 0
     # rows that fail have no answer after the name; rows that answer `yes`
-    @test count(l -> occursin(r"^t_dr\d+$", l), rows) == 15
+    @test count(l -> occursin(r"^t_dr\d+$", l), rows) == 11
     @test count(l -> endswith(l, "(a" * code("yes") * ")"), rows) == 12
     # no answer holds a dict (a dict is a compound named `dict`)
     @test !any(l -> occursin(code("dict") * "/", l), _DR_PINNED)
     # the dict is checked before the key (dr129-dr131: a bad key and a non-dict raise type_error(dict, foo))
-    @test all(l -> occursin(code("dict") * ",a" * code("foo"), l), rows[129:131])
+    @test all(l -> occursin(code("dict") * ",a" * code("foo"), l), rows[(end - 2):end])
     # the three setters differ in what they leave behind: b_set_dict undoes on backtracking (dr03), nb_set_dict keeps the new
     # value (dr22), and a compound value is DUPLICATED by nb_set_dict (dr31: X unbound) but LINKED by nb_link_dict (dr47: X = 1)
     @test endswith(
@@ -580,11 +427,6 @@ end
     )
     @test endswith(_DR_PINNED[1 + 31], "(V0)")
     @test endswith(_DR_PINNED[1 + 47], "(i1)")
-    # '$btree_find_node'/5: the node a search ends at and the `=`, `<`, `>` it reports (dr51 root, dr54 left of a miss, dr55 right of a miss)
-    @test startswith(_DR_PINNED[1 + 51], "t_dr51 ") &&
-        occursin("c[45]/2(a[61],", _DR_PINNED[1 + 51])
-    @test occursin("c[45]/2(a[60],", _DR_PINNED[1 + 54])
-    @test occursin("c[45]/2(a[62],", _DR_PINNED[1 + 55])
 end
 
 # LK-ONLY rows (nothing to compare with swipl): pl-alloc.c registers malloc_property/1 only on a tcmalloc process (`initTCMalloc`,
@@ -606,37 +448,6 @@ end
     end
     proc = LK.isCurrentProcedure(sym_key(_drs("wait_for_input")), 3, LK.MODULE_system(gd))
     @test proc !== nothing && LK.isDefinedProcedure(gd, proc)
-end
-
-# LK-ONLY rows lkb1-lkb3 (nothing to compare with swipl): a position PAST the compound. The tree n(1,e,e) has arity 3, so an argument
-# number of 4 is one past its last argument; swipl's answer is out of range there (no pin). The kernel refuses each of the three
-# positions (key, left, right) with type_error(btree, Tree) (bounds checking: the named DIVERGES in src/pl-btree.jl).
-const _DR_LKB = [
-    ("lkb1", raw"'$btree_find_node'(m, n(1,e,e), 0x010403, N, A), R = A-N"),   # left position 4 > arity 3
-    ("lkb2", raw"'$btree_find_node'(m, n(1,e,e), 0x010204, N, A), R = A-N"),   # right position 4 > arity 3
-    ("lkb3", raw"'$btree_find_node'(m, n(1,e,e), 0x040203, N, A), R = A-N")    # key position 4 > arity 3
-]
-
-@testset "LK-ONLY: a \$btree_find_node/5 position past the compound is a type error (lkb1-lkb3)" begin
-    code(t) = "[" * join(Int.(collect(t)), ",") * "]"
-    names = String[id for (id, _) in _DR_LKB]
-    text = join([
-        "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for
-        (id, g) in _DR_LKB
-    ])
-    f = joinpath(mktempdir(), "dictrec_lkb.pl")
-    write(f, text)
-    kl, _, _ = _dr_kernel(f, ["t_$(n)" for n in names])
-    @test kl[1] == "ok"
-    @test length(kl) == length(_DR_LKB) + 1
-    for (n, l) in zip(names, kl[2:end])
-        # the answer is `raised(type_error(btree, n(1,e,e)))`, the tree as the caller wrote it (as dr95-dr97)
-        @test l ==
-            "t_$(n) " * "c" * code("t_$(n)") * "/1(c" * code("raised") * "/1(c" *
-              code("type_error") *
-              "/2(a" * code("btree") * ",c" * code("n") * "/3(i1,a" * code("e") * ",a" *
-              code("e") * "))))"
-    end
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin

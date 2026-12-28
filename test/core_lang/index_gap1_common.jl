@@ -18,8 +18,8 @@ end
 function _ig_new(is_list::Bool; buckets::Int=2, realise::Bool=true)
     ci = LK.ClauseIndex{_R}(
         UInt32(buckets), UInt32(0), UInt32(0), UInt32(0), UInt32(0), is_list, false, false,
-        false,
-        _IG_ARGS, LK._TOP_POSITION, 2.0f0, nothing
+        false, false,
+        _IG_ARGS, LK._TOP_POSITION, 2.0f0, LK.gen_t(0), LK.GOOD_NEVER, nothing
     )
     realise && LK.realize_clause_index!(ci)
     return ci
@@ -95,7 +95,7 @@ end
 function _ig_decorate!(ci)
     for cell in _ig_cells(ci)
         cell.clauses.clause_indexes = Union{Nothing, LK.ClauseIndex{_R}}[_ig_new(false)]
-        cell.clauses.args = [LK.arg_info()]
+        @atomic cell.clauses.args = [LK.arg_info()]
     end
     return nothing
 end
