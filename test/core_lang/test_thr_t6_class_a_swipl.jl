@@ -139,7 +139,7 @@ end
     q = _ref_var(ld)
     ok, _ = _call(ld, _CREATE2, q, _l(_c(:max_size, _i(0))))
     @test ok && (ts.queue_refs[end]::LK.message_queue{_P}).max_size == 0 &&
-        (ts.queue_refs[end]::LK.message_queue{_P}).drain_var === nothing
+        (ts.queue_refs[end]::LK.message_queue{_P}).drain_var isa Threads.Condition
     # the option errors (swipl 10.1.20)
     n = length(ts.queue_refs)
     for (opts, want) in (
@@ -452,8 +452,8 @@ end
     @test vals !== nothing && vals[1] === 5 && vals[2] === nothing
     vals = scan(_l(_c(:(=), _a(:s), _i(0))))
     @test vals !== nothing && vals[1] === 0
-    vals = scan(_l(_c(:u, _a(:inf))))                                                # OPT_INF with inf: the largest size (upstream: (size_t)-1)
-    @test vals !== nothing && vals[2] === typemax(Int)
+    vals = scan(_l(_c(:u, _a(:inf))))                                                # OPT_INF with inf: (size_t)-1
+    @test vals !== nothing && vals[2] === -1
     vals = scan(_l(_c(:u, _i(7))))
     @test vals !== nothing && vals[2] === 7
     @test scan(_l(_c(:s, _a(:inf)))) === nothing                                     # no OPT_INF flag: inf is no integer

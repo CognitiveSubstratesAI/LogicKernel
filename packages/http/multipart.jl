@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/multipart.c @ 0070431d9b4c
+# UPSTREAM: swipl-devel packages/http/multipart.c @ 445e5152c5f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2014-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -130,7 +130,7 @@ function Sfilter_read(
                 Int64(processed), Int64(ctx.state), Int64(left)
             )
 
-            if processed == 0
+            if processed == 0 && ctx.unprocessed_len == 0
                 Sseterr(instream, SIO_FERR, "Invalid multipart/form-data")
                 return -1
             end
@@ -219,13 +219,19 @@ function pl_multipart_open3_va(
     values === nothing && return FFALSE
     bt = values[1]
     close_parent = values[2] === true
-    boundary = nothing
-    if bt !== nothing
-        r = PL_get_nchars(
-            ld, bt::Int, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION
-        )
-        r === nothing && return FFALSE
-        boundary = r[2][1:r[1]]
+    if bt === nothing
+        t = PL_new_term_ref(ld)
+        t != 0 && PL_put_atom(ld, t, mk_sym(T, :boundary)) &&
+            PL_existence_error(ld, "option", t)
+        return FFALSE
+    end
+    r = PL_get_nchars(ld, bt::Int, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
+    r === nothing && return FFALSE
+    boundary_len = r[1]
+    boundary = r[2][1:boundary_len]
+    if boundary_len == 0 || boundary_len > 200
+        PL_domain_error(ld, "multipart_boundary", bt::Int)
+        return FFALSE
     end
 
     s = PL_get_stream_handle(ld, org)
@@ -233,12 +239,10 @@ function pl_multipart_open3_va(
     ctx = alloc_multipart_context(ld, s)
     ctx.close_parent = close_parent
 
-    if boundary !== nothing
-        b = vcat(UInt8['-', '-'], boundary)
-        ctx.boundary = b
-        ctx.boundary_length = length(b)
-        ctx.lookbehind = zeros(UInt8, length(b) + 4)    # what upstream's block has left
-    end
+    b = vcat(UInt8['-', '-'], boundary)
+    ctx.boundary = b
+    ctx.boundary_length = length(b)
+    ctx.lookbehind = zeros(UInt8, length(b) + 4)        # what upstream's block has left
 
     s2 = Snew(ctx, (s.flags & MULTIPART_COPY_FLAGS) | SIO_FBUF, Sfilterfunctions)
 
@@ -251,9 +255,11 @@ function pl_multipart_open3_va(
         Sset_filter(s, s2)
         PL_release_stream(ld, s)
         return FTRUE
-    elseif PL_exception(ld, 0) != 0
-        return FFALSE
     end
+
+    ctx.close_parent = false                    # restores and releases s
+    Sclose(s2, ld)
+    PL_exception(ld, 0) != 0 && return FFALSE
     PL_uninstantiation_error(ld, new)
     return FFALSE
 end
@@ -314,7 +320,7 @@ end
 
 # PORT: multipart.c multipart_parser_execute
 # DIVERGES: (3), (4); returns (bytes processed, next output index, room left). `case` falls through by rewriting the local
-# `state`. A stream opened without `boundary/1` has no lookbehind buffer: the parser answers 0 at a CR in the part data.
+# `state`.
 "Run the state machine over `len` bytes of `buf` from `from`, copying part data to `out` (multipart.c)."
 function multipart_parser_execute(
     p::multipart_context, buf::Vector{UInt8}, from::Int, len::Int, out::Vector{UInt8},
@@ -368,7 +374,6 @@ function multipart_parser_execute(
             end
         elseif state == s_part_data
             if c == MULTIPART_CR
-                p.boundary === nothing && return (0, outp, out_len)
                 outp, out_len = emit(buf, from + mark, i - mark, outp, out_len)
                 mark = i
                 p.state = s_part_data_almost_boundary

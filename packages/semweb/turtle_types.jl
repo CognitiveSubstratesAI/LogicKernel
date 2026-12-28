@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/turtle.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/turtle.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2024, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog solutions b.v.

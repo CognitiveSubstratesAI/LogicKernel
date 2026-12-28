@@ -114,10 +114,7 @@ const _CASES = [
         "v11",
         raw"'$vm_assert'(pa11/0, [i_exitfact], Ref), clause(pa11, B, Ref2), ( Ref == Ref2 -> S = same ; S = diff ), R = B-S"
     ),
-    (
-        "v12",
-        raw"assertz(d(a), Ref), '$vm_assert'(Ref, [h_mpz(1r3), i_exitfact], _), R = ok"
-    ),
+    # v12 was h_mpz(1r3), accepted by 10.1.20; refused since 10.1.21 (45a758817): test_synchk_fixes.jl, sk1
     ("v13", raw"assertz(d(a), Ref), '$vm_assert'(Ref, [i_exitfact(a)], _), R = ok"),
     (
         "v14",
@@ -272,37 +269,44 @@ function kernel_lines(
             push!(out, "$name undefined")
             continue
         end
-        sols = String[]
-        fid = LK.PL_open_foreign_frame(ld)
-        a = LK.PL_new_term_refs(ld, 1)
-        pvm = LK.PutVarMap()
-        LK.putSlotValue!(ld, a + 1, mk_var(_TL, LK.fresh_var_keys!(1)), pvm)
-        qid = LK.PL_open_query(
-            gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
-        )
-        n = 0
-        while (n += 1) <= 50
-            rc = LK.PL_next_solution(gd, ld, qid)
-            if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
-                push!(
-                    sols,
-                    try
-                        enc(mk_expr(_TL, _TL[_tls(name), lk_answers(ld, (a:a)...)...]))
-                    catch e
-                        "export-error " * first(sprint(showerror, e), 80)
-                    end
-                )
-                rc == LK.PL_S_LAST && break
-            elseif rc == LK.PL_S_EXCEPTION
-                push!(sols, "exception")
-                break
-            else
-                break
+        # a Julia error that leaves a query is a line of its own: it fails the testsets below, the file still loads. The engine
+        # is not in a state for a further query then
+        try
+            sols = String[]
+            fid = LK.PL_open_foreign_frame(ld)
+            a = LK.PL_new_term_refs(ld, 1)
+            pvm = LK.PutVarMap()
+            LK.putSlotValue!(ld, a + 1, mk_var(_TL, LK.fresh_var_keys!(1)), pvm)
+            qid = LK.PL_open_query(
+                gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+            )
+            n = 0
+            while (n += 1) <= 50
+                rc = LK.PL_next_solution(gd, ld, qid)
+                if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
+                    push!(
+                        sols,
+                        try
+                            enc(mk_expr(_TL, _TL[_tls(name), lk_answers(ld, (a:a)...)...]))
+                        catch e
+                            "export-error " * first(sprint(showerror, e), 80)
+                        end
+                    )
+                    rc == LK.PL_S_LAST && break
+                elseif rc == LK.PL_S_EXCEPTION
+                    push!(sols, "exception")
+                    break
+                else
+                    break
+                end
             end
+            LK.PL_close_query(ld, qid)
+            LK.PL_close_foreign_frame(ld, fid)
+            push!(out, "$name" * join(" " .* sols))
+        catch e
+            push!(out, "julia-error $name: " * first(sprint(showerror, e), 80))
+            break
         end
-        LK.PL_close_query(ld, qid)
-        LK.PL_close_foreign_frame(ld, fid)
-        push!(out, "$name" * join(" " .* sols))
     end
     return out
 end
@@ -393,6 +397,10 @@ const _GD = LK.PL_global_data{_TL}()
 const _LD = LK.PL_local_data{_TL}(_GD)
 const _KL = kernel_lines(_PATH, _NAMES; gd=_GD, ld=_LD)
 
+@testset "the kernel runs the program without a Julia error" begin
+    @test filter(startswith("julia-error"), _KL) == String[]
+end
+
 "The clauses of the predicate `name/arity` of module user, in chain order."
 function _chain(gd, name::String, arity::Int=1)
     proc = LK.isCurrentProcedure(sym_key(_tls(name)), arity, LK.MODULE_user(gd))
@@ -433,7 +441,7 @@ end
         te(f) = "c$(_codes("type_error"))/2(a$(_codes(f))"
         @test count(l -> occursin(te("vmi"), l), sw) == 2                      # x03, x16
         @test count(l -> occursin(te("atomic"), l), sw) == 7                   # x04-x06, x19, x31, x43, x46
-        @test count(l -> occursin(te("integer"), l), sw) == 8                  # x09, x10, x13, x17, x25, x34, x39, x44
+        @test count(l -> occursin(te("integer"), l), sw) == 7                  # x10, x13, x17, x25, x34, x39, x44
         @test count(l -> occursin(te("string"), l), sw) == 2                   # x07, x30
         @test count(l -> occursin(te("list"), l), sw) == 2                     # x02, x08
         @test count(l -> occursin(te("float"), l), sw) == 2                    # x11, x33
@@ -449,12 +457,9 @@ end
         ) == 6                                                                 # x23, x26-x28, x37, x38
         @test count(l -> occursin(_codes("not_less_than_zero"), l), sw) == 1   # x12
         @test count(l -> occursin(_codes("representation_error"), l), sw) == 1 # x18
-        @test count(l -> occursin(_codes("must be an mpz"), l), sw) == 2       # x09 (the bignum) and x10 carry the same message
-        # the context message of the mpz error is in swipl's own line of x09 and x10
-        @test all(
-            l -> occursin(_codes("must be an mpz"), l),
-            filter(l -> startswith(l, "t_x09 ") || startswith(l, "t_x10 "), sw)
-        )
+        # the context message of the mpz error is in swipl's own line of x10
+        mpz = filter(l -> occursin(_codes("must be an mpz"), l), sw)
+        @test first.(split.(mpz, ' ')) == ["t_x10"]
         @test any(l -> l == "t_x40", sw)                                       # a bound Ref: the unification fails, no answer
         @test any(l -> startswith(l, "t_x35 ") && occursin(_codes("true"), l), sw) # a plain atom is a predicate indicator foo/0
         # the instructions read back: the clause as clause/3 gives it, the call as it answers

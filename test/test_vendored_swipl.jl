@@ -78,7 +78,8 @@ end
         haskey(upstream, "library/lists.pl")
     @test haskey(upstream, "LICENSE")
     # tests/ is a choice of upstream's test files (tools/vendor_swipl.sh tests), not the whole tree
-    @test count(startswith("tests/"), keys(upstream)) == 24
+    @test count(startswith("tests/"), keys(upstream)) == 130
+    @test haskey(upstream, "tests/GC/test_gc_generational.pl")
     @test haskey(upstream, "tests/thread/test_shared_dynamic.pl")
     @test sort!(collect(keys(generated))) == sort!([d * "/INDEX.pl" for d in _VS_INDEXED])
     @test isempty(intersect(keys(upstream), keys(generated)))

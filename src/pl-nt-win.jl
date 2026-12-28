@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-nt.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-ext.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-nt.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-ext.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1995-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -199,10 +199,11 @@ if Sys.iswindows()
 
     # ── the entry points other files of a Windows build call ───────────────────
 
-    # ORIGINAL (S13WIN1): `GD->os.gui_app` is 0 until an embedding sets it through `PL_action(PL_ACTION_GUIAPP, ...)` (pl-fli.c:5988).
+    # ORIGINAL (S13WIN1): `GD->os.gui_app`, 0 until an embedding sets it through `PL_action(PL_ACTION_GUIAPP, ...)` (pl-fli.c:5988).
     "Whether the process has a console (pl-nt.c)."
     hasConsole(ld::PL_local_data)::Bool = hasConsole(
-        false, nt_win32(ld).get_std_handle, h -> win32_get_console_mode(h) !== nothing
+        _query_gd(ld).os_gui_app != 0, nt_win32(ld).get_std_handle,
+        h -> win32_get_console_mode(h) !== nothing
     )
 
     "Whether the console behind the stream `input` has input events pending (pl-nt.c)."
@@ -216,7 +217,8 @@ if Sys.iswindows()
     )
 
     "Show `msg` on standard error or, for a gui application, in a message box (pl-nt.c)."
-    PlMessage(ld::PL_local_data, msg::String)::Nothing = PlMessage(false, nt_win32(ld), msg)
+    PlMessage(ld::PL_local_data, msg::String)::Nothing =
+        PlMessage(_query_gd(ld).os_gui_app != 0, nt_win32(ld), msg)
 
     "Sleep `t` seconds, the messages of the thread served (pl-nt.c)."
     Pause_nt(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool =
@@ -269,14 +271,15 @@ if Sys.iswindows()
         win_error=WinError
     )
 
-    "Load the library `file` (pl-nt.c)."
-    PL_dlopen(file::String, flags::Int)::Union{Nothing, Ptr{Cvoid}} =
-        PL_dlopen(NT_DL, NT_DLOPEN, file, flags)
+    # these four take the place of pl-load.jl's (upstream's EMULATE_DLOPEN); a NULL answer is `C_NULL`, as there
+    "Load the library `file`; `C_NULL` when it cannot be (pl-nt.c)."
+    PL_dlopen(file::String, flags::Int)::Ptr{Cvoid} =
+        something(PL_dlopen(NT_DL, NT_DLOPEN, file, flags), C_NULL)
     "The message of the last `PL_dlopen` or `PL_dlsym` (pl-nt.c)."
     PL_dlerror()::String = PL_dlerror(NT_DL)
-    "The address of `symbol` in the library `handle` (pl-nt.c)."
-    PL_dlsym(handle::Ptr{Cvoid}, symbol::String)::Union{Nothing, Ptr{Cvoid}} =
-        PL_dlsym(NT_DL, nt_proc_address, WinError, handle, symbol)
+    "The address of `symbol` in the library `handle`; `C_NULL` when there is none (pl-nt.c)."
+    PL_dlsym(handle::Ptr{Cvoid}, symbol::String)::Ptr{Cvoid} =
+        something(PL_dlsym(NT_DL, nt_proc_address, WinError, handle, symbol), C_NULL)
     "Free the library `handle` (pl-nt.c)."
     PL_dlclose(handle::Ptr{Cvoid})::Int = PL_dlclose(win32_free_library, handle)
 

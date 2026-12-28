@@ -80,13 +80,8 @@ if _PSWIPL !== nothing
             String
         )
         lo, hi, pv = split(strip(out))
-        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): the branch expects swipl's af9e2e7e range, min -2^55 =
-        # -36028797018963968 and max 2^55-1 = 36028797018963967; swipl 10.1.20 (the pin 18168e629eab) answers min -72057594037927936 and
-        # max 72057594037927935 (+-2^56). Skipped, with the reason logged, while the live range is not the branch's.
-        if !lk_range_edge_skip(@__FILE__, "min_tagged_integer, max_tagged_integer")
-            @test parse(Int64, lo) == PLMINTAGGEDINT
-            @test parse(Int64, hi) == PLMAXTAGGEDINT
-        end
+        @test parse(Int64, lo) == PLMINTAGGEDINT
+        @test parse(Int64, hi) == PLMAXTAGGEDINT
         @test pv == "true" &&
             truePrologFlag(
             PL_local_data{_PCB}(PL_global_data{_PCB}()), PLFLAG_PORTABLE_VMI

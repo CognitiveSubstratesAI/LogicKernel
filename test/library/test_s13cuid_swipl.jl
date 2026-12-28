@@ -93,3 +93,21 @@ end
         _ud_same(live, readlines(_UD_OUT))
     end
 end
+
+# uid.c `retry_info`: no row can show it (a record that does not fit in 1024 bytes)
+@testset "SYNCV: a get*_r() call is made again with a larger buffer" begin
+    gd = LK.PL_global_data{_UD}()
+    ld = LK.PL_local_data{_UD}(gd)
+    obj = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_integer(ld, obj, 12)
+    buf = zeros(UInt8, 1024)
+    @test LK.retry_info(ld, 0, buf, "user", obj) == -1 && length(buf) == 1024
+    @test LK.retry_info(ld, 4, buf, "user", obj) == 1 && length(buf) == 1024     # EINTR, no signal
+    @test LK.retry_info(ld, 34, buf, "user", obj) == 1 && length(buf) == 2048    # ERANGE
+    while length(buf) < 1024 * 1024
+        LK.retry_info(ld, 34, buf, "user", obj) == 1 || break
+    end
+    @test length(buf) == 1024 * 1024 && ld.exception_term == 0
+    @test LK.retry_info(ld, 34, buf, "user", obj) == 0 && length(buf) == 1024 * 1024
+    @test ld.exception_term != 0
+end

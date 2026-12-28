@@ -10,7 +10,7 @@
 #   * b43-b45: the size error rows of size_abstract_term/3 (its size argument is checked first, as upstream: pl-copyterm.c
 #     PRED_IMPL size_abstract_term). The term_hash/2 and variant_hash/2 rows of the chain's file (b01-b29) are not in this file.
 #   * c44-c47: the size is a `size_t` upstream (PL_get_size_ex): 2^63 and 2^64-1 are accepted (no term has that many compounds), 2^64 is
-#     `representation_error(size_t)`; typemax(Int) is the kernel's "no limit". Before the DIVERGES clamp of `pl_size_abstract_term3_va`
+#     `representation_error(size_t(2^64))` (10.1.21; 10.1.20 names no integer); typemax(Int) is the kernel's "no limit". Before the DIVERGES clamp of `pl_size_abstract_term3_va`
 #     the kernel raised the error from 2^63 up (the Int method of PL_get_size_ex).
 #   * NOT HERE (owed, no swipl answer is portable): copy_term/4 on a term near the global limit (a GC or a shift while the variables of
 #     the first argument are marked).
@@ -233,7 +233,7 @@ const _C4_PINNED = [
     "t_b45 c[116,95,98,52,53]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
     "t_c44 c[116,95,99,52,52]/1(c[102]/1(c[103]/1(a[97])))",
     "t_c45 c[116,95,99,52,53]/1(c[102]/1(c[103]/1(c[104]/1(a[97]))))",
-    "t_c46 c[116,95,99,52,54]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[115,105,122,101,95,116])))",
+    "t_c46 c[116,95,99,52,54]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[115,105,122,101,95,116]/1(i18446744073709551616))))",
     "t_c47 c[116,95,99,52,55]/1(c[102]/1(c[103]/1(c[104]/1(a[97]))))"
 ]
 
@@ -336,7 +336,7 @@ end
         @test rp(id) != ""
         @test occursin("[114,97,105,115,101,100]", rp(id)) == (id in raising)
     end
-    # the size error rows: type_error(integer, foo), domain_error(not_less_than_zero, -1), instantiation_error, representation_error(size_t)
+    # the size error rows: type_error(integer, foo), domain_error(not_less_than_zero, -1), instantiation_error, representation_error(size_t(2^64))
     @test occursin("[116,121,112,101,95,101,114,114,111,114]", rp("b43"))
     @test occursin("[100,111,109,97,105,110,95,101,114,114,111,114]", rp("b44"))
     @test occursin(

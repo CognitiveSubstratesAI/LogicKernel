@@ -5,8 +5,7 @@
 # The `old` strings are in the repo's formatted style BEFORE `tools/warm.sh fmt`: RE-FIT any that fmt rewraps.
 # TARGETS (audit D-0238): grep of src/, test/, tools/ for the function names of the step: only test/core_lang/test_init18_swipl.jl calls them
 # (src/pl-gcdriver.jl and src/pl-init.jl name blockSignals/unblockSignals in comments only; test/static_analysis_manifest.jl lists them for JET, it asserts no value).
-# A mutant that makes SIG_IGN a non-handler would kill the test process by a signal (a failed run: killed all the same); K5, S1 and S6 end the test
-# process by SIGUSR1 this way (K5: value 0 makes `raise` fatal at the first delivery row); they count as killed only if the driver treats a non-zero exit as a kill.
+# The test raises its signal only after `_i18_need_ignored`, so K5, S1 and S6 end in a failing test (2026-12-28; before: exit -16).
 # EQUIVALENT / UNOBSERVABLE (not listed, with the code reason):
 #   * `_c_sigemptyset(set)` removed in blockSignal, unblockSignal and resetSignalMask: `Ref(SigSet())` is all-zero already (the C needs it: its `sigset_t` is uninitialised).
 #   * listBlocked's `SIG_BLOCK` as another `how`: the new set is NULL, `how` is ignored by sigprocmask.
@@ -26,23 +25,23 @@ def m(id, old, new, targets=T, file=SET):
 MUTANTS = [
     # ---- constants and records ----
     m("INIT18-K1 SIG_UNBLOCK is 0 (KILL 'SigSet, SigAction, constants'; 'blockSignal, unblockSignal')",
-      "const SIG_UNBLOCK = Cint(1)", "const SIG_UNBLOCK = Cint(0)"),
+      "const SIG_UNBLOCK = Cint(os_number_ex(:SIG_UNBLOCK))", "const SIG_UNBLOCK = Cint(os_number_ex(:SIG_UNBLOCK) - 1)"),
     m("INIT18-K2 SIG_SETMASK is 1 (KILL 'SigSet, SigAction, constants'; 'resetSignalMask')",
-      "const SIG_SETMASK = Cint(2)", "const SIG_SETMASK = Cint(1)"),
+      "const SIG_SETMASK = Cint(os_number_ex(:SIG_SETMASK))", "const SIG_SETMASK = Cint(os_number_ex(:SIG_SETMASK) - 1)"),
     m("INIT18-K3 SIG_BLOCK is 1 (KILL 'SigSet, SigAction, constants'; 'blockSignal, unblockSignal')",
-      "const SIG_BLOCK = Cint(0)", "const SIG_BLOCK = Cint(1)"),
+      "const SIG_BLOCK = Cint(os_number_ex(:SIG_BLOCK))", "const SIG_BLOCK = Cint(os_number_ex(:SIG_BLOCK) + 1)"),
     m("INIT18-K4 SIGSTOP is 20 (KILL 'SigSet, SigAction, constants'; 'allSignalMask')",
-      "const SIGSTOP = 19", "const SIGSTOP = 20"),
+      "const SIGSTOP = os_number_ex(:SIGSTOP)", "const SIGSTOP = os_number_ex(:SIGSTOP) + 1"),
     m("INIT18-K5 SIG_IGN is 0 (KILL 'SigSet, SigAction, constants'; 'set_sighandler': the first raise kills the process)",
       "const SIG_IGN = Ptr{Cvoid}(1)", "const SIG_IGN = Ptr{Cvoid}(0)"),
     m("INIT18-K6 SIGQUIT is 4 (KILL 'SigSet, SigAction, constants'; 'allSignalMask')",
       "const SIGQUIT = 3", "const SIGQUIT = 4"),
     m("INIT18-K7 SIGBUS is 8 (KILL 'SigSet, SigAction, constants'; 'allSignalMask')",
-      "const SIGBUS = 7", "const SIGBUS = 8"),
+      "const SIGBUS = os_number_ex(:SIGBUS)", "const SIGBUS = os_number_ex(:SIGBUS) + 1"),
     m("INIT18-K8 the memory-fault signal is 12 (KILL 'SigSet, SigAction, constants'; 'allSignalMask')",
       "const SIG_MEMFAULT = 11", "const SIG_MEMFAULT = 12"),
     m("INIT18-K9 SIGCONT is 17 (KILL 'SigSet, SigAction, constants'; 'allSignalMask')",
-      "const SIGCONT = 18", "const SIGCONT = 17"),
+      "const SIGCONT = os_number_ex(:SIGCONT)", "const SIGCONT = os_number_ex(:SIGCONT) - 1"),
     m("INIT18-K10 SIGPROF is 28 (KILL 'SigSet, SigAction, constants'; 'allSignalMask', 'blockSignals, unblockSignals')",
       "const SIGPROF = 27", "const SIGPROF = 28"),
     m("INIT18-R1 SigSet has 15 words (KILL 'SigSet, SigAction, constants': sizeof)",

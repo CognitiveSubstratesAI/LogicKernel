@@ -64,6 +64,32 @@ end
     @test !haskey(LK.NBIO_SOCKETS, s.id)
 end
 
+@testset "socket: an accepted socket is nonblocking as its master is [$(nameof(_SG))]" begin
+    gd = LK.PL_global_data{_SG}()
+    ld = LK.PL_local_data{_SG}(gd)
+    getfl(s) = @ccall fcntl(s.socket::Cint, 3::Cint; 0::Cint)::Cint     # F_GETFL
+    for nonblock in (false, true)
+        master = LK.allocSocket(@ccall(socket(2::Cint, 1::Cint, 0::Cint)::Cint), Cint(2))
+        addr = zeros(UInt8, 16)                                 # sockaddr_in of 127.0.0.1, any port
+        addr[1:2] = reinterpret(UInt8, [UInt16(2)])
+        addr[5:8] = [127, 0, 0, 1]
+        @test LK.nbio_bind(ld, master, addr) == 0
+        @test LK.nbio_listen(ld, master, 5) == 0
+        len = Ref{Cuint}(16)
+        @ccall getsockname(master.socket::Cint, addr::Ptr{UInt8}, len::Ref{Cuint})::Cint
+        client = LK.allocSocket(@ccall(socket(2::Cint, 1::Cint, 0::Cint)::Cint), Cint(2))
+        @test LK.nbio_connect(ld, client, addr) == 0
+        nonblock && @test LK.nbio_setopt_nonblock(ld, master) == 0
+        slave = LK.nbio_accept(ld, master, zeros(UInt8, 128))
+        @test slave isa LK.plsocket
+        flags = LK.nbio_get_flags(slave)
+        @test (flags & LK.PLSOCK_ACCEPT) != 0
+        @test ((flags & LK.PLSOCK_NONBLOCK) != 0) == nonblock
+        @test ((getfl(slave) & 0o4000) != 0) == nonblock        # O_NONBLOCK
+        foreach(LK.closeSocket, (slave, client, master))
+    end
+end
+
 const _SG_PROGRAM = """
 :- use_module(library(memfile)).
 sg_open(S) :- new_memory_file(H), open_memory_file(H, write, S).

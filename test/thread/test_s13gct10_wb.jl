@@ -218,7 +218,7 @@ function _g10_mentions!(out::Vector{Symbol}, ex, target::Symbol, around::Symbol)
 end
 
 # w02 and w04 read the lock order of a caller each; a new caller of `signalGCThread` joins this list and gets such a row.
-@testset "S13GCT11 w03: the callers of signalGCThread in src: the two atom GC budgets and registerDirtyDefinition!" begin
+@testset "S13GCT11 w03: the callers of signalGCThread in src are those of the C" begin
     probe = Meta.parseall(
         """
         "signalGCThread(a)"
@@ -241,7 +241,12 @@ end
         _g10_mentions!(found, code, :signalGCThread, :toplevel)
     end
     @test defined == 1
-    @test unique(found) == [:considerAGCType, :considerAGC, :registerDirtyDefinition!]
+    # the C's callers at af9e2e7e: pl-atom.c, pl-funct.c:366, pl-modul.c:213 and :232, pl-proc.c:334, :3051 and :3719
+    @test unique(found) == [
+        :considerAGCType, :considerAGC, :considerFunctorGC, :considerModuleGC,
+        :destroyedTemporaryModule, :considerProcedureGC, :registerDirtyDefinition!,
+        :reconsultFinalizePredicate
+    ]
 end
 
 @testset "S13GCT11 w04: a dropped atom that spends the margin asks the collector without L_THREAD" begin
@@ -339,13 +344,14 @@ end
     @test !haskey(y.thread_table, _g10_key(:gc))
     gch = findfirst(h -> h !== nothing && h.info === gc, ts.handles)
     wh = findfirst(h -> h !== nothing && h.info === worker, ts.handles)
-    @test y.handles[gch] !== nothing && y.handles[gch].info === nothing
+    @test y.handles[gch] !== nothing && y.handles[gch].info === nothing &&
+        y.handles[gch].alias === nothing
     @test y.handles[gch].engine_id == gc.pl_tid
 
     # the worker is copied whole
     w = y.infos[worker.pl_tid]
     @test w !== worker && w.pl_tid == worker.pl_tid && w.status == LK.PL_THREAD_SUCCEEDED
-    @test y.thread_table[_g10_key(:worker)] == worker.pl_tid
+    @test y.thread_table[_g10_key(:worker)] == worker.symbol == w.symbol != 0
     @test y.handles[wh].info === w
 
     # statistics(threads): a collector that still has its local data counts as ended in the copy
@@ -360,7 +366,7 @@ end
 
     # the source is as it was
     @test ts.infos[gc.pl_tid] === gc && ts.infos[worker.pl_tid] === worker
-    @test ts.highest_id == 3 && ts.thread_table[_g10_key(:gc)] == gc.pl_tid
+    @test ts.highest_id == 3 && ts.thread_table[_g10_key(:gc)] == gc.symbol != 0
     @test ts.handles[gch].info === gc && length(ts.ld_free_list) == 1
     @test ts.gc_requests == LK.GCREQUEST_CGC && ts.gc_initialized
     @test (@atomic gd.clauses_cgc_active)
@@ -371,7 +377,7 @@ end
     gc.thread_data = nothing                                # no engine to copy
     y = LK.copy_global_data(gd).thread
     @test y.infos[gc.pl_tid] !== nothing && y.highest_id == 3
-    @test y.thread_table[_g10_key(:gc)] == gc.pl_tid
+    @test y.thread_table[_g10_key(:gc)] == gc.symbol != 0
 end
 
 # signal a clause collection, wait until the collector runs and has nothing left to do; its thread id
@@ -410,7 +416,8 @@ if Threads.nthreads() > 1
             @test !any(k -> k isa LK.PL_local_data || k isa Task, keys(stay))
             # the collector never noticed
             @test LK.gc_running(gd) == tid && ts.infos[tid] === info
-            @test ts.thread_table[_g10_key(:gc)] == tid
+            @test LK.symbol_thread_handle(gd, ts.thread_table[_g10_key(:gc)]).engine_id ==
+                tid
             @test LK.signalGCThread(ld, LK.SIG_CLAUSE_GC)
             @test _g10_until(() -> ts.gc_requests == 0)
             @test LK.gc_running(gd) == tid
@@ -453,7 +460,7 @@ if Threads.nthreads() > 1
             tid = _g10_start(gd, ld)
             f = _g10_def(gd, :f)
             @test LK.removeClausesPredicate!(gd, f, 0, false) == 3      # registered without an engine: no signal
-            # a clause erased in the current generation is not collected yet (`ddi_is_garbage`): this erasure makes a newer one
+            # 10.1.20 did not collect a clause erased in the current generation; 10.1.21 does, so this erasure is no longer needed for f's
             @test LK.removeClausesPredicate!(gd, _g10_def(gd, :g), 0, false) == 3
             runs = gd.clauses_cgc_count
             stop = LK.gc_sig_request(LK.SIG_PLABORT)

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gvar.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gvar.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -12,9 +12,7 @@
 # its own and trails the assignment to it. A name nobody set calls `user:exception/3`
 # (`auto_define_gvar`, design D8).
 #
-# NOT PORTED: the table's `free_symbol` hook (the table is a `Dict`: `free_nb_linkval_symbol!` is
-# there, `destroyGlobalVars!` calls it),
-# and `duplicate_term`'s `nshare`/`share` arguments (src/pl-copyterm.jl).
+# Different from upstream: the table is a `Dict` without a `free_symbol` hook: `destroyGlobalVars!` calls `free_nb_linkval_symbol!` itself.
 
 # PORT: pl-gvar.c SETVAL_BACKTRACKABLE
 "`setval`'s flag: the assignment is undone on backtracking (`b_setval/2`)."
@@ -47,7 +45,7 @@ _gvar_on_global(w::word)::Bool = storage(w) == STG_GLOBAL || _is_vword(w)
 
 # PORT: pl-gvar.c destroyGlobalVars as destroyGlobalVars!
 # DIVERGES: the table is a `Dict` made with the local data and is emptied, not set to NULL (being empty stands for NULL, as in
-# `pl_nb_delete1_va`). Its caller is `freePrologLocalData!` (src/pl-setup.jl). THREAD: a second
+# `pl_nb_delete1_va`). Its callers are `emptyStacks!` and `freePrologLocalData!` (src/pl-setup.jl). THREAD: a second
 # thread has its own `ld`, so its table is its own, as upstream's `LD->gvar.nb_vars`. GC: the frozen bar is dropped; nothing
 # else keeps a root to the emptied values (`gvars_to_term_refs` reads this table).
 "Destroy the global variables of this thread: the table empty, no value on the global stack counted, the frozen bar 0 (pl-gvar.c)."
@@ -95,7 +93,7 @@ end
 "Add global variable `name` with `value` (pl-gvar.c `new_gvar`); `value`."
 function new_gvar!(ld::PL_local_data, name::word, value::word)::word
     ld.gvar_nb_vars[name] = value                   # addNewHTable(LD->gvar.nb_vars, name, old)
-    PL_register_atom(ld.atoms, name)
+    registerAtomLocally(ld.atoms, name)             # SYNC: 10.1.21. global variables are thread-local
     return value
 end
 
@@ -128,15 +126,24 @@ function word_is_attvar(ld::PL_local_data, w::word)::Bool
 end
 
 # PORT: pl-gvar.c setval_duplicate
-# DIVERGES: `old` is not shared with the copy (`duplicate_term`'s `nshare`/`share` are not ported: the
-# copy is a whole one). The word 0 is upstream's NULL.
-"The word of a copy of `new` when it is a compound or an attributed variable, else `new`; 0 when the copy fails (pl-gvar.c)."
+# DIVERGES: the word 0 is upstream's NULL.
+# As upstream, the copy of a former `nb_setval/2` is a reference word (`*valTermRef(copy)`), which is no `isTerm`: what stays shared is a compound
+# that `nb_linkval/2` left in the table itself.
+"The word of a copy of `new` when it is a compound or an attributed variable, else `new`; the compound `old` in it stays shared; 0 when the copy fails (pl-gvar.c)."
 function setval_duplicate(ld::PL_local_data, new::word, old::word)::word
     if _is_gcompound(new) || word_is_attvar(ld, new)    # isTerm(new) || word_is_attvar(new)
         from = PL_new_term_ref(ld)
         copy = PL_new_term_ref(ld)
+        shared = term_t(0)
+        nshared = 0
         ld.slots[from + 1] = new                    # *valTermRef(from) = new
-        if duplicate_term(ld, from, copy)
+
+        if _is_gcompound(old) || word_is_attvar(ld, old)    # isTerm(old) || word_is_attvar(old)
+            shared = PL_new_term_ref(ld)
+            ld.slots[shared + 1] = old              # *valTermRef(shared) = old
+            nshared = 1
+        end
+        if duplicate_term(ld, from, copy, nshared, shared)
             return ld.slots[copy + 1]               # *valTermRef(copy)
         else
             return word(0)
@@ -207,7 +214,7 @@ function gvar_setval(
             freezeGlobal!(ld)
             ld.gvar_grefs += 1
         elseif isAtomW(w)
-            PL_register_atom(ld.atoms, w)
+            registerAtomLocally(ld.atoms, w)        # SYNC: 10.1.21
         end
     end
 

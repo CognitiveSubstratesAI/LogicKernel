@@ -54,7 +54,7 @@ MUTANTS = [
     # G1GC6-ROWS-1 (D-0995 (4)): no longer declared equivalent. The two checks (:259 and the up phase's :285-286) count the same marked cells, but the MESSAGE of
     # the throw differs ("down phase: dest = 1" vs "up phase"), and the row "G1GC6A-D2: a wrong total_marked is caught by the DOWN phase check" (UNRUN) reads it.
     m("G1GC6A-D2 compact_global: the down phase does not check dest == 0 (KILL D2 row: the message names the down phase; WB `total = 7` only reads the type)",
-      "    if dest != 0\n        sysError_noreturn(ld, \"Mismatch in down phase",
+      "    if dest != base\n        sysError_noreturn(ld, \"Mismatch in down phase",
       "    if false\n        sysError_noreturn(ld, \"Mismatch in down phase"),
     m("G1GC6A-D3 compact_global: a downward reference is not chained (KILL MODEL: the cells and `relocated_cells == needs_relocation - nvword`; WB: want[5])",
       "            if is_downward_ref(ld, current)\n",
@@ -93,7 +93,7 @@ MUTANTS = [
     # it first (cells 1 and 2 are garbage), so no row of the file can fail first: the DS row `== 1` is after it. Declared `expect="hang"`, `site="compact_global"`; if the SIGQUIT tail
     # of the cut does not show compact_global the verdict stays the blocking TIMEOUT and the audit decides.
     m("G1GC6A-S2 downskip_combine_garbage: a run down to the bottom of the stack starts its hole at 2 (KILL DS: the last row, `== 1` and the zeroed cell 1)",
-      "    return make_gc_hole(ld, 1, top_gc)\n",
+      "    return make_gc_hole(ld, yb + 1, top_gc)\n",
       "    return make_gc_hole(ld, 2, top_gc)\n",
       expect="hang", site="compact_global"),
     m("G1GC6A-S3 downskip_combine_garbage: the top of the hole is one below the first garbage cell (KILL DS: the top cell of the 12-cell run stays non-zero)",
@@ -119,10 +119,10 @@ MUTANTS = [
       "        empty!(index)\n",
       "        nothing\n"),
     m("G1GC6A-V5 compact_global: a global cell keeps the old number of its entry (KILL MODEL: the cells; GD: the views; GB thold)",
-      "            w = gc_renumbered(sw, w)\n",
+      "            w = gc_renumbered(ld, sw, w)\n",
       "            nothing\n", targets=TT + [GD, GB]),
     m("G1GC6A-V6 sweep: a slot keeps the old number of its entry (KILL MODEL: the slot of the live float 8.5 above a dead box)",
-      "        _is_vword(v) && (ld.slots[idx] = gc_renumbered(sw, v))\n",
+      "        _is_vword(v) && (ld.slots[idx] = gc_renumbered(ld, sw, v))\n",
       "", file="src/pl-gcsweep.jl", targets=TT + [GD, GB]),
     # ---- the unsweep family
     m("G1GC6A-U1 unsweep_mark: the trail count keeps the +1 of the chain head (KILL UM: `mark == LK.mark(j, ...)`; TP; MODEL: the marks)",

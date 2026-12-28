@@ -193,26 +193,26 @@ end
     @test ok && ld.thread_sig_head === nothing && LK.pendingSignal(ld, 10) == 1
     LK.resetSignals!(ld)
     LK.updateAlerted(ld)
-    # a signal number for a name that is no thread: true with the error raised, as swipl 10.1.20 (its caller drops the error)
+    # a signal number for a name that is no thread: false with the error raised (the C of 10.1.21)
     ok, _ = _call(ld, _SIGNAL, _rs("nosuch"), _rg(10))
-    @test ok && _formal(ld) == ["existence_error", "thread", "nosuch"] &&
+    @test !ok && _formal(ld) == ["existence_error", "thread", "nosuch"] &&
         !LK.is_signalled(ld)
     # a thread that has ended is not alive: existence_error, nothing queued
     ok, _ = _call(ld, _CREATE3, _rs("true"), _ref_var(ld), _opts(_rf("alias", _rs("e1"))))
     @test ok
-    info = gd.thread.infos[gd.thread.thread_table[LK.sym_key(_rs("e1"))]]
+    info = LK.symbol_thread_handle(gd, gd.thread.thread_table[LK.sym_key(_rs("e1"))]).info
     @test _ended(info) && !LK.is_alive(info.status)
     ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rs("true"))
     @test !ok && _formal(ld) == ["existence_error", "thread", "e1"]
-    ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rg(10))               # a signal number: true, the error raised (swipl 10.1.20)
-    @test ok && _formal(ld) == ["existence_error", "thread", "e1"] &&
+    ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rg(10))               # a signal number: false (the C of 10.1.21)
+    @test !ok && _formal(ld) == ["existence_error", "thread", "e1"] &&
         lk_lock_free(gd, LK.L_THREAD)
     @test info.thread_data === nothing                           # free_prolog_thread: an ended thread has no local data, so nothing is queued
     ok, _ = _call(ld, _JOIN, _rs("e1"), _ref_var(ld))
     @test ok && lk_lock_free(gd, LK.L_THREAD)
 end
 
-@testset "THR-T10 r04: blocked signals, `\$sig_unblock` and updatePendingThreadSignals (pl-thread.c:3708, 3855-3903; boot/syspred.pl:1600)" begin
+@testset "THR-T10 r04: blocked signals, `\$sig_unblock` and updatePendingThreadSignals (pl-thread.c:3708, 3855-3903; boot/syspred.pl:1604)" begin
     gd, ld = _gd_ld()
     blocked = _rlist(_rf(":", _rs("user"), _sendgoal("b1")))
     @test _run(gd, ld, _rf("nb_setval", _rs("\$sig_blocked"), blocked))
@@ -291,7 +291,7 @@ end
         _opts(_rf("alias", _rs("s1")))
     )
     @test ok
-    info = gd.thread.infos[gd.thread.thread_table[LK.sym_key(_rs("s1"))]]
+    info = LK.symbol_thread_handle(gd, gd.thread.thread_table[LK.sym_key(_rs("s1"))]).info
     ok, _ = _call(ld, _SIGNAL, _rs("s1"), _sendgoal("from_s1"))
     @test ok && lk_lock_free(gd, LK.L_THREAD)
     @test _got(ld, "from_s1")                                   # the waiter woke, ran the goal in its own engine

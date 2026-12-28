@@ -8,6 +8,7 @@
 # all. Answers whose order the C does not fix are sorted in the program. Row t65 pins only that the estimate is an
 # integer. The rows write database files in a temporary working directory.
 # NOT RUN on the kernel when written (edit-only, S13RDF32): every expectation on the kernel is UNVERIFIED.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -18,7 +19,7 @@ const _RDF32 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _RDF32_PL = joinpath(@__DIR__, "test_s13rdf32_swipl.pl")
 const _RDF32_OUT = joinpath(@__DIR__, "test_s13rdf32_swipl.out")
-const _RDF32_NROWS = 74
+const _RDF32_NROWS = 112
 
 "Load the program into a fresh database: its engine."
 function _rdf32_load(::Type{T}) where {T}

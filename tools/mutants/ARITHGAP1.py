@@ -85,8 +85,8 @@ MUTANTS = [
     # -- seed_from_crypt_context, seed_random, init_random --
     dict(id="ARITHGAP1-SC1 seed_from_crypt_context answers true (KILL AG: seed_from_crypt_context === false)",
          file=A, targets=TS,
-         old="    return false\nend\n\n# PORT: pl-arith.c seed_random",
-         new="    return true\nend\n\n# PORT: pl-arith.c seed_random"),
+         old="        return false\n    end\nend\n\n# PORT: pl-arith.c seed_random",
+         new="        return true\n    end\nend\n\n# PORT: pl-arith.c seed_random"),
     dict(id="ARITHGAP1-SC2 seed_random never seeds from a device (KILL AG: seed_random leaves the default state)",
          file=A, targets=TS,
          old='if !seed_from_dev(ld, "/dev/urandom") &&',

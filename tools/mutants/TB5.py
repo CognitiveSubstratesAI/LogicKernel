@@ -204,11 +204,11 @@ MUTANTS = [
     # ── delayed_destroy_table (pl-tabling.c delayed_destroy_table) ──
     dict(id="TB5-L1 delayed_destroy_table schedules a COMPLETE table, `!table_is_incomplete` (KILL AB:462 `delayed_destroy_table(a) == false` and :463, the flag stays 0)",
          file=TAB, targets=[AB],
-         old="    if table_is_incomplete(atrie)\n        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE\n",
-         new="    if !table_is_incomplete(atrie)\n        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE\n"),
+         old="    if table_is_incomplete(atrie)\n        set(atrie, TRIE_ABOLISH_ON_COMPLETE)\n",
+         new="    if !table_is_incomplete(atrie)\n        set(atrie, TRIE_ABOLISH_ON_COMPLETE)\n"),
     dict(id="TB5-L2 delayed_destroy_table does not set the flag (KILL group L2 of test_tabling_tb5rows_swipl.jl: a tabled goal calls abolish_all_tables inside its own evaluation, swipl deletes the flagged table when the evaluation completes: l202 `absent` (the mutant keeps the table) and l203 evaluated twice, counter 2 (the mutant 1); l204/l205 the control without the abolish)",
          file=TAB, targets=[AB, T5R],
-         old="    if table_is_incomplete(atrie)\n        atrie.flags |= TRIE_ABOLISH_ON_COMPLETE\n",
+         old="    if table_is_incomplete(atrie)\n        set(atrie, TRIE_ABOLISH_ON_COMPLETE)\n",
          new="    if table_is_incomplete(atrie)\n        atrie.flags |= 0\n"),
     # ── destroy_answer_trie (pl-tabling.c destroy_answer_trie) ──
     dict(id="TB5-Y1 destroy_answer_trie ignores a table with a node, `atrie.variant == 0` (KILL AB:473 `@test LK.destroy_answer_trie(ld, atries[1])` and :474 value_count 2)",

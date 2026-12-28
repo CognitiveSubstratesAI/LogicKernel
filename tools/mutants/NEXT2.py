@@ -5,7 +5,7 @@
 # this file was written, no Julia run. TARGETS (audit D-0238): a git grep over test and tools for LK.expand, expand_file_name,
 # wildcard and directory_files finds two test files that reach `expand`: the new test/files/test_next2.jl and the program
 # differential test/files/test_lb2b_swipl.jl (its expand_file_name rows); the other hits are comments, manifest rows and the
-# mutant lists. Equivalents: in a UTF-8 locale the two conversions give back a valid name's bytes, and `expand` skips a name that is not valid UTF-8 before it calls `mb_add_path`.
+# mutant lists. Equivalents: in a UTF-8 locale the two conversions give back a valid name's bytes.
 TARGETS = ["test/files/test_next2.jl", "test/files/test_lb2b_swipl.jl"]
 G = "src/os/pl-glob.jl"
 MUTANTS = [
@@ -55,11 +55,10 @@ MUTANTS = [
          equivalent="src/os/pl-text.jl:560 PL_mb_text returns true on every path that does not throw (REP_UTF8; the encodings it meets here are ISO Latin-1, wide and UTF-8)",
          old="    PL_mb_text(txt, REP_UTF8) || return nothing\n",
          new="    PL_mb_text(txt, REP_UTF8)\n"),
-    dict(id="NEXT2-13 expand calls utf8_add_path for the readdir names (EQUIVALENT: a name that is not valid UTF-8 is skipped before)",
+    dict(id="NEXT2-13 expand calls utf8_add_path for the readdir names (KILL the ISO 8859-1 expand row: the name is not recoded and is lost)",
          file=G, targets=TARGETS,
-         equivalent="src/os/pl-glob.jl `isvalid(name) || continue` skips every name mbrtowc would refuse in a UTF-8 locale; for a valid name mb_add_path adds the same bytes as utf8_add_path (NEXT2-10)",
-         old="mb_add_path(path * name, info)                  # #ifdef __WINDOWS__: utf8_add_path",
-         new="utf8_add_path(path * name, info)                  # #ifdef __WINDOWS__: utf8_add_path"),
+         old="                            mb_add_path(path * name, info)\n",
+         new="                            utf8_add_path(path * name, info)\n"),
     dict(id="NEXT2-14 the length of the ANSI text is its characters (KILL the non-ASCII rows: mbrtowc stops short)",
          file=G, targets=TARGETS,
          old="PL_chars_t(Vector{UInt8}(codeunits(path)), ncodeunits(path), ENC_ANSI, false)",

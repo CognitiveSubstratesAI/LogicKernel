@@ -148,7 +148,11 @@ function _spawn(gd, ld, goal::_R, alias::String)
 end
 
 # the record of the mutex a term reference names (`nothing` after an error, which stays pending)
-_rec(ld, ref::Int) = LK.get_mutex(ld, ref, false)
+function _rec(ld, ref::Int)
+    m = LK.get_mutex(ld, ref, false)
+    m === nothing || LK.put_mutex(ld, m)                # get_mutex claims the mutex (10.1.21)
+    return m
+end
 # the record of the named mutex `name`
 function _named(ld, name::String)
     r = _ref_var(ld)
@@ -417,7 +421,7 @@ end
     @test ok && _ended(info)
 end
 
-@testset "THR-T12 r07: a thread that ends holding a mutex leaves it locked (the pin; pl-thread.c freePrologThread calls no unlock); mutex_unlock_all releases the calling thread's mutexes (pl-mutex.c mutex_unlock_all)" begin
+@testset "THR-T12 r07: a thread that ends holding a mutex releases it (SYNC: 10.1.21; pl-thread.c freePrologThread); mutex_unlock_all releases the calling thread's mutexes (pl-mutex.c mutex_unlock_all)" begin
     gd, ld = _gd_ld()
     me = ld.thread_info.pl_tid
     for n in ("t12u1", "t12u2")
@@ -427,7 +431,7 @@ end
     m1 = _named(ld, "t12u1")
     m2 = _named(ld, "t12u2")
     @test m1 !== nothing && m2 !== nothing
-    # a thread ends while it holds m1 (count 2): the mutex stays locked by it, main's trylock fails, an unlock by main is "not owner"
+    # a thread ends while it holds m1 (count 2): its exit releases it whatever the count (the C of 10.1.21; 10.1.20 left it locked)
     info = _spawn(gd, ld, _rs("t12_wait"), "t12w6")
     tld = LK._thread_ld(ld, info)
     @test tld !== nothing
@@ -436,7 +440,12 @@ end
     @test m1.owner == tid && m1.count == 2
     ok, _ = _call(ld, _SEND2, _rs("t12w6"), _rs("t12_go"))
     @test ok && _ended(info)
-    @test m1.owner == tid && m1.count == 2 && m1.mutex.locked        # a dead thread's mutex stays locked at the pin
+    @test m1.owner == 0 && m1.count == 0 && !m1.mutex.locked
+    # a mutex another live thread holds
+    info1 = _spawn(gd, ld, _rs("t12_wait"), "t12w8")
+    tld1 = LK._thread_ld(ld, info1)
+    tid = info1.pl_tid
+    @test LK.PL_mutex_lock(tld1, m1) && LK.PL_mutex_lock(tld1, m1)
     @test !LK.PL_mutex_trylock(ld, m1) && m1.owner == tid
     ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12u1"))
     @test !ok && _exc(ld)[2] == "not owner"
@@ -462,4 +471,6 @@ end
     @test m1.owner == tid                                            # another thread's unlock_all leaves it alone
     ok, _ = _call(ld, _SEND2, _rs("t12w7"), _rs("t12_go"))
     @test ok && _ended(info2)
+    ok, _ = _call(ld, _SEND2, _rs("t12w8"), _rs("t12_go"))
+    @test ok && _ended(info1)
 end

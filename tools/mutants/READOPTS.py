@@ -73,7 +73,7 @@ MUTANTS = [
       "        if c >= 0x300 && PL_wcwidth(c) < 1\n            any_combining = true\n",
       "        if c >= 0x300 && PL_wcwidth(c) < 0\n            any_combining = true\n"),
     m("RDOPT-N4 atom_text_not_in_nfc answers true for every text (KILL rt324, rt328, rt338: error reads f(X) and a precomposed atom)",
-      "    any_combining || return false\n\n    hook = gd.atoms.normalize_hook\n",
+      "    atom_text_has_non_ascii(b, s, len) || return false\n\n    hook = gd.atoms.normalize_hook\n",
       "    return true\n\n    hook = gd.atoms.normalize_hook\n",
       targets=NARROW, expect="hang", site="read_clause"),
     # ── pl-read.c get_token, the policy at `functor:` ──
@@ -139,7 +139,7 @@ MUTANTS = [
       "    hook = gd.atoms.normalize_hook\n    if hook !== nothing                             # if",
       "    hook = nothing\n    if hook !== nothing                             # if"),
     m("RDOPT-H8 atom_text_not_in_nfc: without a hook a combining mark is NFC (KILL d385, d387 of test_lane_d_swipl.jl: the pin raises non_nfc_atom)",
-      "    # No precise hook available; treat the combining-mark presence as \"not in NFC\" (pl-read.c:964-968)\n    return true\n",
+      "    # No precise hook available; treat the combining-mark presence as \"not in NFC\" (pl-read.c:964-968)\n    return any_combining\n",
       "    # No precise hook available; treat the combining-mark presence as \"not in NFC\" (pl-read.c:964-968)\n    return false\n"),
     m("RDOPT-H9 get_token: the nfc policy ignores the hook field and always normalises (EQUIVALENT: an nfc read is reached only after ensure_unicode_normalize_hook installed the hook)",
       "rd.unicode_atoms == S_UATOMS_NFC ? rd.gd.atoms.normalize_hook : nothing",

@@ -10,18 +10,18 @@ TARGETS = ['test/core_lang/test_s13agc1_swipl.jl', 'test/core_lang/test_atom_tab
            'test/db/test_rec_helpers.jl']
 REG = '''        p = fetchAtomArray(ld.atoms, index)
 
-        register_atom(ld.atoms, p)
+        register_atom(ld.atoms, p, true, ld)
 '''
 MUTANTS = [
     dict(id='S13AGC1-L1 lookupBlob: a found atom takes no reference', file=AT,
-         old='if indexAtom(a.atom) >= atoms.builtin &&\n                    !bump_atom_references(atoms, a, ref)',
+         old='if indexAtom(a.atom) >= atoms.builtin && !(',
          new='if false'),
     dict(id='S13AGC1-L2 lookupBlob: the first atom after the built-in ones is not counted', file=AT,
-         old='if indexAtom(a.atom) >= atoms.builtin &&\n                    !bump_atom_references(atoms, a, ref)',
-         new='if indexAtom(a.atom) > atoms.builtin && !bump_atom_references(atoms, a, ref)'),
+         old='if indexAtom(a.atom) >= atoms.builtin && !(',
+         new='if indexAtom(a.atom) > atoms.builtin && !('),
     dict(id='S13AGC1-L3 lookupBlob: built-in atoms are counted', file=AT,
-         old='if indexAtom(a.atom) >= atoms.builtin &&\n                    !bump_atom_references(atoms, a, ref)',
-         new='if !bump_atom_references(atoms, a, ref)'),
+         old='if indexAtom(a.atom) >= atoms.builtin && !(',
+         new='if !('),
     dict(id='S13AGC1-U1 unregister_atom: LD->atoms.unregistering not set', file=AT,
          old='                    @atomic ld.atoms_unregistering = p.atom     #',
          new='                    nothing                             #'),
@@ -45,7 +45,7 @@ MUTANTS = [
     dict(id='S13AGC1-P3 PL_unregister_atom: without the local data', file=FL,
          old='        unregister_atom(ld.atoms, p, ld)\n', new='        unregister_atom(ld.atoms, p)\n'),
     dict(id='S13AGC1-D1 _PL_debug_register_atom: nothing counted', file=FL,
-         old='        register_atom(ld.atoms, fetchAtomArray(ld.atoms, i))\n', new='        nothing\n'),
+         old='        register_atom(ld.atoms, fetchAtomArray(ld.atoms, i), true, ld)\n', new='        nothing\n'),
     dict(id='S13AGC1-D2 _PL_debug_unregister_atom: nothing dropped', file=FL,
          old='        unregister_atom(ld.atoms, fetchAtomArray(ld.atoms, i), ld)\n', new='        nothing\n'),
     dict(id='S13AGC1-A1 $atom_references/2: a lookup by text, which counts itself', file=FL,

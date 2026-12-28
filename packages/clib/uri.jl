@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/uri.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/uri.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2025, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -6,7 +6,7 @@
 # S13CURI (packages/clib/uri.c): the foreign half of library(uri): uri_components/2, uri_is_global/1,
 # uri_normalized/2,3, iri_normalized/2,3, uri_normalized_iri/2,3, uri_resolve/3, uri_query_components/2,
 # uri_authority_components/2, uri_encoded/3 and uri_iri/2, registered by `install_uri` when
-# `use_foreign_library(foreign(uri))` runs through `'$activate_static_extension'/1` (src/pl-load.jl).
+# `use_foreign_library(foreign(uri))` runs through `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) a `pl_wchar_t *` is a position (0-based) in a `Vector{UInt32}`; a NULL pointer is -1; a read at the end of
@@ -186,7 +186,24 @@ function get_encoded_utf8_cont(
     return (in, val)
 end
 
+# PORT: uri.c get_encoded_utf8_min
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: takes and returns `(end, chr)`; NULL is `(-1, 0)`.
+"The character `dec` where it is the shortest encoding of a Unicode code point; a sequence that is not decodes as its bytes (uri.c)."
+function get_encoded_utf8_min(dec::Tuple{Int, Int}, min::Int)::Tuple{Int, Int}
+    in, chr = dec
+    if in >= 0 && (
+        chr < min ||                                        # overlong encoding
+        chr > 0x10ffff ||                                   # not Unicode
+        (chr >= 0xd800 && chr <= 0xdfff)                    # surrogate
+    )
+        return (-1, 0)
+    end
+    return dec
+end
+
 # PORT: uri.c get_encoded_utf8
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: returns `(end, chr)`; NULL is `(-1, 0)`.
 "The `%`-encoded UTF-8 character at `in` (uri.c)."
 function get_encoded_utf8(s::Vector{UInt32}, in::Int)::Tuple{Int, Int}
@@ -196,15 +213,25 @@ function get_encoded_utf8(s::Vector{UInt32}, in::Int)::Tuple{Int, Int}
             in += 3
             (c1 & 0xc0) == 0xc0 || return (in, c1)          # ISUTF8_MB(c1); encoded ASCII
             if (c1 & 0xe0) == 0xc0                          # 2-byte
-                return get_encoded_utf8_cont(s, in, 1, c1 & 0x1f)
+                return get_encoded_utf8_min(
+                    get_encoded_utf8_cont(s, in, 1, c1 & 0x1f), Int(0x80)
+                )
             elseif (c1 & 0xf0) == 0xe0                      # 3-byte
-                return get_encoded_utf8_cont(s, in, 2, c1 & 0xf)
+                return get_encoded_utf8_min(
+                    get_encoded_utf8_cont(s, in, 2, c1 & 0xf), Int(0x800)
+                )
             elseif (c1 & 0xf8) == 0xf0                      # 4-byte
-                return get_encoded_utf8_cont(s, in, 3, c1 & 0x7)
+                return get_encoded_utf8_min(
+                    get_encoded_utf8_cont(s, in, 3, c1 & 0x7), Int(0x10000)
+                )
             elseif (c1 & 0xfc) == 0xf8                      # 5-byte
-                return get_encoded_utf8_cont(s, in, 4, c1 & 0x3)
+                return get_encoded_utf8_min(
+                    get_encoded_utf8_cont(s, in, 4, c1 & 0x3), Int(0x200000)
+                )
             elseif (c1 & 0xfe) == 0xfc                      # 6-byte
-                return get_encoded_utf8_cont(s, in, 5, c1 & 0x1)
+                return get_encoded_utf8_min(
+                    get_encoded_utf8_cont(s, in, 5, c1 & 0x1), Int(0x4000000)
+                )
             end
             return (-1, 0)
         end
@@ -362,7 +389,25 @@ function add_decoded_range_charbuf(cb::charbuf, r::uri_range, flags::UInt16)::No
     return nothing
 end
 
+# PORT: uri.c keep_encoded
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# (decoding a %-encoded reserved (gen-delim) character or % changes the meaning of the URI: RFC 3986, 6.2.2.2)
+"Must the encoded character `c` stay encoded (uri.c)?"
+keep_encoded(c::Int)::Bool =
+    0 <= c < 128 && ((charflags[c + 1] & CH_GENDELIM) != 0 || c == Int('%'))
+
+# PORT: uri.c add_pct_charbuf
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+"Append `c` as `%XX` (uri.c)."
+function add_pct_charbuf(cb::charbuf, c::Int)::Nothing
+    add_charbuf(cb, Int('%'))
+    add_charbuf(cb, hexdigit(c >> 4))
+    add_charbuf(cb, hexdigit(c & 0xf))
+    return nothing
+end
+
 # PORT: uri.c add_normalized_range_charbuf
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "Append the range decoded and encoded again (uri.c)."
 function add_normalized_range_charbuf(
     cb::charbuf, r::uri_range, iri::Bool, flags::UInt16
@@ -371,6 +416,7 @@ function add_normalized_range_charbuf(
     while s < r.stop
         c = _uri_at(r.text, s)
         if c == Int('%')
+            encoded = true
             e, chr = get_encoded_utf8(r.text, s)
             if e >= 0
                 if flags == ESC_QUERY &&
@@ -388,7 +434,12 @@ function add_normalized_range_charbuf(
                     s, c = s + 3, chr
                 else
                     s += 1
+                    encoded = false
                 end
+            end
+            if encoded && keep_encoded(c)
+                add_pct_charbuf(cb, c)
+                continue
             end
         elseif c == Int('+') && flags == ESC_QVALUE
             s += 1
@@ -427,6 +478,7 @@ function add_range_charbuf(
 end
 
 # PORT: uri.c add_lwr_range_charbuf
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "As `add_range_charbuf`, mapping the characters to lower case (uri.c)."
 function add_lwr_range_charbuf(
     cb::charbuf, r::uri_range, unesc::Bool, iri::Bool, flags::UInt16
@@ -435,6 +487,7 @@ function add_lwr_range_charbuf(
     while s < r.stop
         c = _uri_at(r.text, s)
         if unesc && c == Int('%')
+            encoded = true
             e, chr = get_encoded_utf8(r.text, s)
             if e >= 0
                 s, c = e, chr
@@ -444,7 +497,12 @@ function add_lwr_range_charbuf(
                     s, c = s + 3, chr
                 else
                     s += 1
+                    encoded = false
                 end
+            end
+            if encoded && keep_encoded(c)
+                add_pct_charbuf(cb, Int(ccall(:towlower, Cuint, (Cuint,), c % Cuint)))
+                continue
             end
         else
             s += 1
@@ -1010,7 +1068,24 @@ function normalize_query_and_fragment(
     return nothing
 end
 
+# PORT: uri.c add_path_charbuf
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (1).
+"Append the path of `len` characters of `s` from `start`; without an authority it may not start with `//` (uri.c)."
+function add_path_charbuf(
+    cb::charbuf, len::Int, s::Vector{UInt32}, start::Int, has_authority::Bool
+)::Nothing
+    if !has_authority && len >= 2 && _uri_at(s, start) == Int('/') &&
+        _uri_at(s, start + 1) == Int('/')
+        add_charbuf(cb, Int('/'))
+        add_charbuf(cb, Int('.'))
+    end
+    add_nchars_charbuf(cb, len, s, start)
+    return nothing
+end
+
 # PORT: uri.c normalize_in_charbuf
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "Append the normalised form of the parts (uri.c)."
 function normalize_in_charbuf(
     cb::charbuf, ranges::uri_component_ranges, unesc::Bool, iri::Bool
@@ -1040,7 +1115,7 @@ function normalize_in_charbuf(
             path = removed_dot_segments(length(pb.data), pb.data, 0)
             out = init_charbuf_at_size(length(pb.data))
             append!(out.data, path)
-            add_nchars_charbuf(cb, length(out.data), out.data, 0)
+            add_path_charbuf(cb, length(out.data), out.data, 0, ranges.authority.start >= 0)
         end
         normalize_query_and_fragment(cb, ranges, unesc, iri)
     end
@@ -1085,6 +1160,7 @@ uri_normalized_iri2_va(
 ) where {T} = foreign_t(normalized(ld, PL__t0, PL__t0 + 1, true, true))
 
 # PORT: uri.c ranges_in_charbuf
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "Append the parts as they are (uri.c)."
 function ranges_in_charbuf(cb::charbuf, ranges::uri_component_ranges)::Nothing
     if ranges.scheme.start >= 0
@@ -1096,7 +1172,10 @@ function ranges_in_charbuf(cb::charbuf, ranges::uri_component_ranges)::Nothing
         add_charbuf(cb, Int('/'))
         add_verb_range_charbuf(cb, ranges.authority)
     end
-    add_verb_range_charbuf(cb, ranges.path)
+    path = ranges.path
+    add_path_charbuf(
+        cb, path.stop - path.start, path.text, path.start, ranges.authority.start >= 0
+    )
     if ranges.query.start >= 0
         add_charbuf(cb, Int('?'))
         add_verb_range_charbuf(cb, ranges.query)
@@ -1120,6 +1199,8 @@ function base_ranges(
 end
 
 # PORT: uri.c resolve_guarded
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# (no `terminate_charbuf`: a read at the end of `pb` is a NUL, (1))
 "Unify `URI` with `Rel` resolved against `Base` (RFC-3986) (uri.c)."
 function resolve_guarded(
     ld::PL_local_data{T},
@@ -1167,8 +1248,8 @@ function resolve_guarded(
                         )
                         add_verb_range_charbuf(pb, path)
                         add_verb_range_charbuf(pb, s_ranges.path)
-                        t_ranges.path = uri_range(pb.data, 0, length(pb.data))
                     end
+                    t_ranges.path = uri_range(pb.data, 0, length(pb.data))
                 end
                 t_ranges.query = s_ranges.query
             end

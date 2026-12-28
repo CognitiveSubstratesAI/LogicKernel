@@ -30,9 +30,9 @@ MUTANTS = [
       '    if atoms.margin != 0 &&\n        (@atomic atoms.unregistered) % UInt >= (atoms.non_garbage + atoms.margin) % UInt\n'
       '        ld === nothing || signalGCThread(ld, SIG_ATOM_GC)\n'),
     m('G1B-M5 a type budget signals nobody (KILL a type with its own gc_margin)', A,
-      '        (@atomic reg.unregistered) >= reg.non_garbage + reg.gc_margin\n'
+      '        (@atomic reg.unregistered) % UInt >= (reg.non_garbage + reg.gc_margin) % UInt   # size_t\n'
       '        ld === nothing || ld.GD === nothing || signalGCThread(ld, SIG_ATOM_GC)\n',
-      '        (@atomic reg.unregistered) >= reg.non_garbage + reg.gc_margin\n'),
+      '        (@atomic reg.unregistered) % UInt >= (reg.non_garbage + reg.gc_margin) % UInt   # size_t\n'),
     m('G1B-M6 agc_margin 0 leaves the type budgets on (KILL a type with its own gc_margin: margin 0)', A,
       '    if atoms.margin != 0 &&                             # agc_margin 0 disables all AGC\n',
       '    if true &&\n'),

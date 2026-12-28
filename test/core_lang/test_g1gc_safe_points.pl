@@ -112,3 +112,11 @@ g51(R) :- X = f(_), forall(t51(f(a), _), true), findall(Y, t51(f(a), Y), L0), so
 % S13READ4: the reader's position terms
 g52(R) :- read_term_from_atom('a+f(-b)', T, [subterm_positions(P)]), R = T-P.
 g53(R) :- read_term_from_atom('t{a:1}', _, [subterm_positions(R)]).
+% S13TGTA: '$btree_avl_put'/4 (11.1.0); a swipl without it answers through the Prolog definition
+g54(R) :- a54(c, t(a,1,>,t,t(b,2,-,t,t)), 3, R).
+a54(K, T0, V, T) :- catch('$btree_avl_put'(K, T0, V, T), error(existence_error(procedure, _), _), put_assoc(K, T0, V, T)).
+% S13UPROWS2: '$undo'/1; the goal runs at the next call after the failure
+g55(R) :- nb_setval(u55, none), ( undo(nb_setval(u55, ran(f(_)))), fail ; true ), nb_getval(u55, R).
+% S13RULE1R: argument(N) of prolog_frame_attribute/3; the frame's argument is used after the call, so a collection keeps it
+g56(R) :- a56(f(_), R).
+a56(A, R) :- prolog_current_frame(F), prolog_frame_attribute(F, argument(1), R), A = f(_).

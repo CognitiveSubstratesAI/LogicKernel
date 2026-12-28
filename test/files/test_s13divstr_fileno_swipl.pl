@@ -1,7 +1,7 @@
 % ORIGINAL: the rows of test/files/test_s13divstr_fileno_swipl.jl — no swipl-devel counterpart.
 % The file number of a stream and what hangs on it (pl-file.c stream_file_no_prop, stream_nlink_prop,
 % stream_close_on_exec_prop, setCloseOnExec, stream_reposition_prop, wait_for_input/3; pl-stream.c Scontrol_file,
-% Scontrol_memfile, Ssetenc). all(A): one line a row; the .out holds swipl 10.1.20's (18168e62).
+% Scontrol_memfile, Ssetenc). all(A): one line a row; the .out holds swipl 11.1.0's (af9e2e7e).
 t(L, G, A) :-
     (   catch(G, E, true)
     ->  (   var(E) -> R = A ; E = error(F, _), F =.. [N|As], arg1(As, A1), R = raised(N, A1) )

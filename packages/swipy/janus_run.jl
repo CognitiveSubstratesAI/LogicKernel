@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
@@ -127,6 +127,22 @@ function py_iter3(
     ld::PL_local_data{T}, Iterator::term_t, Result::term_t, options::term_t,
     handle::control_t{T}
 )::foreign_t where {T}
+    held = Ref{Union{Nothing, py_gil_state}}(nothing)
+    try
+        return _py_iter3_held(held, ld, Iterator, Result, options, handle)
+    catch e                                         # as `_py_holding_gil`
+        gil_state = held[]
+        gil_state === nothing || e isa ProcessEnded || py_gil_release(gil_state)
+        rethrow()
+    end
+end
+
+# ORIGINAL (S13JANREC): the body of `py_iter3`, which notes in `held` that it has taken the GIL.
+"The body of `py_iter3`; `held` is set when the GIL is taken, which every way out gives back."
+function _py_iter3_held(
+    held::Ref{Union{Nothing, py_gil_state}}, ld::PL_local_data{T}, Iterator::term_t,
+    Result::term_t, options::term_t, handle::control_t{T}
+)::foreign_t where {T}
     rc = false
     api = janus_run_api()
     local state::iter_state
@@ -145,6 +161,7 @@ function py_iter3(
         ensured = py_gil_ensure(ld)
         ensured === nothing && return FFALSE
         gil_state = ensured
+        held[] = ensured
         if api === nothing
             py_gil_release(gil_state)
             return FFALSE
@@ -164,6 +181,7 @@ function py_iter3(
         ensured = py_gil_ensure(ld)
         ensured === nothing && return FFALSE
         gil_state = ensured
+        held[] = ensured
         api === nothing && return FFALSE
         if ctl == FRG_CUTTED
             rc = true
@@ -225,6 +243,14 @@ end
 function py_with_gil(ld::PL_local_data{T}, goal::term_t)::Bool where {T}
     state = py_gil_ensure(ld)
     state === nothing && return false
+    return _py_holding_gil(_py_with_gil_held, state, ld, goal)
+end
+
+# ORIGINAL (S13JANREC): the part of `py_with_gil` between `py_gil_ensure` and `py_gil_release`.
+"The part of `py_with_gil` that holds the GIL: `state` is given back at the end."
+function _py_with_gil_held(
+    state::py_gil_state, ld::PL_local_data{T}, goal::term_t
+)::Bool where {T}
     rc = PL_call(_query_gd(ld), ld, goal, 0)
     py_gil_release(state)
     return rc
@@ -264,9 +290,6 @@ function py_run(
     )
     cmd === nothing && return false
 
-    locals = Ref{PyObjectPtr}(C_NULL)
-    globals = Ref{PyObjectPtr}(C_NULL)
-    result = PyObjectPtr(C_NULL)
     file_name = "string"
     start = mk_sym(T, :file)
 
@@ -289,6 +312,20 @@ function py_run(
 
     state = py_gil_ensure(ld)
     state === nothing && return false
+    return _py_holding_gil(
+        _py_run_held, state, ld, cmd, Globals, Locals, Result, file_name, start_token
+    )
+end
+
+# ORIGINAL (S13JANREC): the part of `py_run` between `py_gil_ensure` and `py_gil_release`.
+"The part of `py_run` that holds the GIL: `state` is given back at the end."
+function _py_run_held(
+    state::py_gil_state, ld::PL_local_data{T}, cmd::Vector{UInt8}, Globals::term_t,
+    Locals::term_t, Result::term_t, file_name::String, start_token::Cint
+)::Bool where {T}
+    locals = Ref{PyObjectPtr}(C_NULL)
+    globals = Ref{PyObjectPtr}(C_NULL)
+    result = PyObjectPtr(C_NULL)
     api = janus_run_api()
     if api === nothing
         py_gil_release(state)
@@ -336,10 +373,17 @@ end
 # PORT: janus.c py_str
 "`py_str(+Object, -String)`: Python's `str()` of an object."
 function py_str(ld::PL_local_data{T}, t::term_t, str::term_t)::Bool where {T}
-    obj = Ref{PyObjectPtr}(C_NULL)
-
     state = py_gil_ensure(ld)
     state === nothing && return false
+    return _py_holding_gil(_py_str_held, state, ld, t, str)
+end
+
+# ORIGINAL (S13JANREC): the part of `py_str` between `py_gil_ensure` and `py_gil_release`.
+"The part of `py_str` that holds the GIL: `state` is given back at the end."
+function _py_str_held(
+    state::py_gil_state, ld::PL_local_data{T}, t::term_t, str::term_t
+)::Bool where {T}
+    obj = Ref{PyObjectPtr}(C_NULL)
     api = janus_run_api()
     if api === nothing
         py_gil_release(state)

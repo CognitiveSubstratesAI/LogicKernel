@@ -100,11 +100,10 @@ _yp_val(value; kw...) = (r=_yp_scalar(value; kw...); r[1] ? r[2] : :failed)
     @test _yp_val("1 2") == ("s", "1 2")
 end
 
-@testset "yaml_put_scalar: float overflow fails, as PL_chars_to_term (yaml4pl.c put_scalar)" begin
-    # swipl with this C answers false for `1.0e400`: the reader's syntax error goes into the term, nothing is raised
-    for text in ("1e400", "-1e400", "2.5e999")
-        r = _yp_scalar(text)
-        @test (r[1], r[3]) == (false, false)
+@testset "yaml_put_scalar: a float overflow is an infinity (yaml4pl.c put_scalar, 10.1.21)" begin
+    # the rows t03 and t83 of test_s13yaml_swipl.pl; the exception of the reader is cleared
+    for (text, v) in (("1e400", Inf), ("-1e400", -Inf), ("2.5e999", Inf))
+        @test _yp_scalar(text) == (true, v, false)
     end
 end
 

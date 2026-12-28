@@ -249,7 +249,6 @@ function _tw_compare(
     for k in 1:min(length(ours), length(theirs)), m in 1:length(modes)
         o, s = _tw_norm(ours[k][m]), _tw_norm(theirs[k][m])
         o == s && continue
-        lk_range_edge_skip(@__FILE__, labels[k]; edge=_tc_edge_var(labels[k])) && continue
         push!(bad, (labels[k], modes[m], o, s))
     end
     for (l, m, o, s) in bad[1:min(end, 12)]
@@ -475,19 +474,19 @@ end
     @test _tw_write(_tws("×÷"), _TW_WRITEQ) == "'×÷'"
 end
 
-@testset "once refused: a float, and an atom holding the character 0" begin
+@testset "once refused: a float, and a string holding the character 0" begin
     # a float, written since R1e's floats (format_float; its gate: test_float_write_swipl.jl)
     rc, ans = _tw_call("term_to_atom", _TW[_twf("f", lk_gnd(_TW, 1.5)), _tw_var()])
     @test rc === :true && sym_text(ans[2]) == "f(1.5)"
     @test _tw_write(lk_gnd(_TW, -0.0), _TW_WRITE) == "-0.0"
     @test _tw_write(_twf("-", lk_gnd(_TW, 1.0)), _TW_WRITEQ) == "- 1.0"
-    # the character 0 (a string written quoted keeps it raw, as upstream): term_to_atom/2 makes
-    # an atom that holds it (NUL-ATOM-1); swipl's codes for both texts are [34,97,0,98,34]
+    # the character 0: a string written quoted has it as the escape `\0\` (pl-write.c `putQuoted`), so the text itself holds none;
+    # swipl 11.1.0's codes for both texts are [34,97,92,48,92,98,34] (10.1.20 wrote the character raw)
     s0 = lk_gnd(_TW, "a\0b")
     rc, ans = _tw_call("term_to_atom", _TW[s0, _tw_var()])
-    @test rc === :true && sym_text(ans[2]) == "\"a\0b\""
+    @test rc === :true && sym_text(ans[2]) == "\"a\\0\\b\""
     rc, ans = _tw_call("term_string", _TW[s0, _tw_var()])
-    @test rc === :true && lk_value(ans[2]) == "\"a\0b\""
+    @test rc === :true && lk_value(ans[2]) == "\"a\\0\\b\""
 end
 
 "Run `name` (term_to_atom/2, term_string/2) on the two term references from `a` as laid on the cells: the text it gives, or `fails`."

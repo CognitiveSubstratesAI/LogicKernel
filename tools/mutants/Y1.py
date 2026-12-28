@@ -36,9 +36,14 @@ MUTANTS = [
     dict(id="Y1-4 unsetenv/1 deletes nothing", file=S, targets=T,
          old='''    return Unsetenv(ld, n) ? FTRUE : FFALSE''',
          new='''    return FTRUE'''),
-    dict(id="Y1-5 a C string is not cut at its NUL", file=S, targets=T,
-         old='''    return i === nothing ? s : s[1:prevind(s, i)]''',
-         new='''    return s'''),
+    dict(id="Y1-5 a text with a 0 code is taken", file=S, targets=T,
+         old='''    bytes = PL_get_chars(ld, t, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    bytes === nothing && return nothing
+''',
+         new='''    nchars = PL_get_nchars(ld, t, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
+    nchars === nothing && return nothing
+    bytes = nchars[2]
+'''),
     dict(id="Y1-6 get_time/1 unifies a constant", file=S, targets=T,
          old='''    return PL_unify_float(ld, A1, WallTime(ld)) ? FTRUE : FFALSE''',
          new='''    return PL_unify_float(ld, A1, 1.0) ? FTRUE : FFALSE'''),
@@ -84,8 +89,10 @@ MUTANTS = [
          old='''t = _clock_gettime(CLOCK_THREAD_CPUTIME_ID)''',
          new='''t = _clock_gettime(CLOCK_REALTIME)'''),
     dict(id="Y1-19 the system time of a thread is its user time", file=H, targets=T,
-         old='''    which == CPU_SYSTEM && return 0.0''',
-         new='''    nothing'''),
+         old='''    which == CPU_SYSTEM && return 0.0
+''',
+         new='''    nothing
+'''),
     # ---- statistics/2 (src/pl-prims.jl)
     dict(id="Y1-20 statistics(cputime) is not refreshed", file=P, targets=T,
          old='''            st.user_cputime = ThreadCPUTime(CPU_USER)''',

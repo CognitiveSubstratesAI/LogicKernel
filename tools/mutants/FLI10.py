@@ -124,7 +124,7 @@ MUTANTS = [
     dict(id='FLI10-FN2 PL_new_functor_sz: the arity is one more (KILL the functor rows)', file=F, targets=T,
          old='return lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)    # lookupFunctorDef(f, arity)', new='return lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity + 1)    # lookupFunctorDef(f, arity)'),
     dict(id='FLI10-FN3 PL_new_functor: arity 0 is a fatal error (KILL the f10z0 row)', file=F, targets=T,
-         old='arity >= 0 && return PL_new_functor_sz', new='arity > 0 && return PL_new_functor_sz'),
+         old='arity >= 0 && return lookupFunctorRef', new='arity > 0 && return lookupFunctorRef'),
     dict(id='FLI10-FN4 PL_new_functor: a negative arity is no fatal error (KILL the -1 row)', file=F, targets=T,
          old='    fatalError_noreturn(ld, "Arity out of range: $arity")                # fatalError("Arity out of range: %d", arity)\n', new=''),
     dict(id='FLI10-FN5 PL_functor_name: the arity is the name (KILL the name rows)', file=F, targets=T,

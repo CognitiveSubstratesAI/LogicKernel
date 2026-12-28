@@ -25,14 +25,11 @@ MUTANTS = [
     dict(id="DIVSTR2-E4 UV_EOF is taken for an errno (KILL S__io_errno)", file=S, targets=TARGETS,
          old="        0 < code < 4000 && return code\n", new="        0 < code && return code\n"),
     dict(id="DIVSTR2-E5 what Julia wrote comes after the bytes (KILL 'by its descriptor')", file=S, targets=TARGETS,
-         old="            flush(io)\n            bytes = GC.@preserve", new="            bytes = GC.@preserve"),
+         old="            flush(io)\n            step = ", new="            step = "),
     dict(id="DIVSTR2-E6 Julia's read-ahead is passed by (KILL 'by its descriptor')", file=S, targets=TARGETS,
          old="        if held > 0\n            for i in", new="        if false\n            for i in"),
     dict(id="DIVSTR2-F1 a new descriptor is inherited by a child (KILL out/close_on_exec)", file=S, targets=TARGETS,
-         old=("    if s.fileno >= 0 && (flags & SIO_STATIC) == 0\n"
-              "        _c_isatty(s.fileno) && (s.flags |= SIO_ISATTY)\n"
-              "        _c_fcntl(s.fileno, F_SETFD, FD_CLOEXEC)\n"), new=("    if s.fileno >= 0 && (flags & SIO_STATIC) == 0\n"
-                                                                       "        _c_isatty(s.fileno) && (s.flags |= SIO_ISATTY)\n")),
+         old="        _c_fcntl(s.fileno, F_SETFD, FD_CLOEXEC)\n", new=""),
     dict(id="DIVSTR2-F2 a memory stream takes another encoding (KILL set_encoding: string, output)", file=S, targets=TARGETS,
          old="    elseif s.functions == Smemfunctions && h isa memfile\n        rc, errnum",
          new="    elseif false && h isa memfile\n        rc, errnum"),

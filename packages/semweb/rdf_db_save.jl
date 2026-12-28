@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -434,6 +434,8 @@ end
 # md5_type is used to keep the MD5 independent from the internal numbers; indexed by OBJ_* + 1.
 const md5_type = (0x00, 0x03, 0x04, 0x02, 0x05)
 
+# semweb's md5.c is clib's with `int` lengths where clib's has `size_t`: its `md5_init`, `md5_append`, `md5_finish` and `md5_process` are
+# those of packages/clib/md5.jl.
 # ORIGINAL: C passes a pointer and a length to md5_append; the port of md5_append takes the bytes as a vector.
 "Append the bytes `s` to the message of `state`."
 _md5_add(state::md5_state_t, s::Vector{UInt8})::Nothing = md5_append(state, s, length(s))

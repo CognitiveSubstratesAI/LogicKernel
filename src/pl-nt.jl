@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-nt.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/windows/uxnt.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-nt.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/windows/uxnt.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1995-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -243,7 +243,7 @@ end
 
 # PORT: pl-nt.c ftruncate as ftruncate_nt
 # DIVERGES: `_chsize_s` is `chsize_s(fileno, length)`, answering its error number; the C sets the global `errno`, here it is the
-# second member of the answer `(return, errno)`. (The branch is `#ifndef HAVE_FTRUNCATE`; the kernel truncates with libc's.)
+# second member of the answer `(return, errno)`. (The branch is `#ifndef HAVE_FTRUNCATE`: `set_end_of_stream/1` of a Windows build.)
 "The `ftruncate` of the C runtime without one: `(0, 0)` on success, else `(-1, e)` for the error number `e` (pl-nt.c)."
 function ftruncate_nt(chsize_s::Function, fileno::Int, length::Int)::Tuple{Int, Int}
     e = chsize_s(fileno, length)
@@ -376,9 +376,9 @@ The `SW_*` command the atom `show` names (`SW_SHOWNORMAL` for the absent argumen
 function get_showCmd(ld::PL_local_data{T}, show::term_t)::Union{Nothing, Int} where {T}
     show == 0 && return SW_SHOWNORMAL
 
-    txt = PL_get_text(ld, show, CVT_ATOM | CVT_EXCEPTION)
-    txt === nothing && return nothing
-    s = text_string(txt)
+    bytes = PL_get_chars(ld, show, CVT_ATOM | CVT_EXCEPTION)
+    bytes === nothing && return nothing
+    s = String(map(Char, bytes))
     for (name, id) in SHOW_TYPES
         name == s && return id
     end
@@ -738,9 +738,9 @@ end
 function pl_win_module_file(
     ld::PL_local_data{T}, w::NamedTuple, module_::term_t, file::term_t
 )::Bool where {T}
-    txt = PL_get_text(ld, module_, CVT_ALL | CVT_EXCEPTION)
-    txt === nothing && return false
-    f = findExecutable(w, text_string(txt))
+    bytes = PL_get_chars(ld, module_, CVT_ALL | CVT_EXCEPTION)
+    bytes === nothing && return false
+    f = findExecutable(w, String(map(Char, bytes)))
     if f !== nothing
         return PL_unify_chars(ld, file, PL_ATOM | Int(REP_UTF8), -1, codeunits(f))
     end
@@ -749,7 +749,7 @@ function pl_win_module_file(
 end
 
 # PORT: pl-nt.c PL_win_message_proc
-# DIVERGES: `WM_SIGNALLED` is defined outside the sources of the pin (it is not in pl-nt.c or pl-thread.c), so it is the argument
+# DIVERGES: `WM_SIGNALLED` (src/os/windows/pl-thread-win.jl) is the argument
 # `wm_signalled`; `PL_handle_signals()` is `handle_signals()`; `O_PLMT` is on (the kernel has threads); `hwnd == NULL` is
 # `hwnd === nothing`.
 """
@@ -860,7 +860,7 @@ function win_add_dll_directory(
             start = strip_win_prefix(dirw)
             cookie = w.add_dll_directory(st.f_AddDllDirectoryW, dirw[start:end])
             if cookie !== nothing
-                return PL_unify_int64(ld, A2, Int(cookie))
+                return PL_unify_pointer(ld, A2, Int(cookie))
             end
 
             eno = w.get_last_error()
@@ -887,7 +887,7 @@ end
 function win_remove_dll_directory(
     ld::PL_local_data{T}, st::DlState, w::NamedTuple, A1::term_t
 )::Bool where {T}
-    icookie = PL_get_int64_ex(ld, A1)
+    icookie = PL_get_pointer_ex(ld, A1)
     if icookie !== nothing
         if st.f_RemoveDllDirectory != C_NULL
             w.remove_dll_directory(st.f_RemoveDllDirectory, icookie) && return true
@@ -1079,8 +1079,8 @@ function c99_snprintf(
 end
 
 # ORIGINAL (PLAT4): upstream's `folderid folderids[]` (pl-nt.c:1157-1192): the CSIDL number and the name of each special folder, in
-# the C order, the `personal` row twice as upstream, without the `{0, NULL}` terminator. UNVERIFIED: the numbers are those of
-# <shlobj.h>, which is not in the pin.
+# the C order, the `personal` row twice as upstream, without the `{0, NULL}` terminator. The numbers are those of
+# <shlobj.h> (S13PLAT read them in the mingw-w64 headers).
 "The `(csidl, name)` rows `win_folder` enumerates and searches (pl-nt.c)."
 const FOLDER_IDS = (
     (0x1e, "common_altstartup"),
@@ -1160,9 +1160,9 @@ function win_folder(
         if PL_is_variable(ld, A1)
             n = 0
         else
-            txt = PL_get_text(ld, A1, CVT_ATOM | CVT_EXCEPTION)
-            txt === nothing && return FFALSE
-            s = text_string(txt)
+            bytes = PL_get_chars(ld, A1, CVT_ATOM | CVT_EXCEPTION)
+            bytes === nothing && return FFALSE
+            s = String(map(Char, bytes))
 
             for (csidl, name) in FOLDER_IDS
                 if s == name

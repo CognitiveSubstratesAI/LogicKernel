@@ -49,7 +49,7 @@ MUTANTS = [
          old='d.magic == SGML_DTD_MAGIC && return nothing',
          new='return nothing'),
     dict(id='SGML-S5 dtd_property notations answers as a notation', file=S, targets=T,
-         old='i == 8 && return dtd_prop_notations',
+         old='i == 9 && return dtd_prop_notations',
          new='i == 0 && return dtd_prop_notations'),
     dict(id='SGML-S6 content_length is not an integer', file=S, targets=T,
          old='_PL_get_arg(ld, 1, head, a)\n            len = PL_get_int64(ld, a)\n',

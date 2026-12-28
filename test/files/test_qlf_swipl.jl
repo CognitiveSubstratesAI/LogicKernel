@@ -355,7 +355,7 @@ end
         @test LK.isCurrentProcedure(key, arity, user) === nothing
         p = LK.isCurrentProcedure(key, arity, system)
         @test p !== nothing && p.definition.module_ == from.index
-        @test (p.flags & LK.PROC_WEAK) != 0
+        @test ((@atomic p.flags) & LK.PROC_WEAK) != 0
         @test p.definition.shared == 2                                      # its own module's procedure and system's
         v = LK.visibleProcedure(tm, p.definition.name, arity, toplevel)
         @test v !== nothing && v.definition === p.definition
@@ -403,7 +403,9 @@ end
     for m in tm.modules
         m === nothing && continue
         for (_, p) in m.procedures
-            linked += p.definition.module_ != m.index && p.flags == 0
+            linked +=
+                p.definition.module_ != m.index &&
+                (@atomic p.flags) & ~LK.PROC_PINNED == 0
         end
     end
     @test linked == 0                                                        # every remaining link is an import
@@ -856,11 +858,12 @@ end
         ) === :exception   # File unbound: instantiation_error
     end
     # QLF1B: '$qlf_versions'/6 and '$qlf_is_compatible'/1 on header bytes (pl-qlf.c:3498-3680, 3802-3932). `real.qlf` is the first 29
-    # bytes of a file swipl 10.1.20 18168e62's qcompile/1 wrote (magic, NUL, version 72, signature 0xe5ee110c: a header is all the
-    # predicates read); the others are hand-made variants. Expected values are the pinned swipl's own on the same bytes (2026-11-13).
+    # bytes of a file 10.1.21's qcompile/1 writes (magic, NUL, version 72, signature 0x8f19cc89: a header is all the
+    # predicates read); the others are hand-made variants. Expected values are swipl 10.1.20's own on the
+    # same bytes with its signature 0xe5ee110c in the place of 10.1.21's (2026-11-13); the current version is 11.1.0's 73, a file of 72 still loads.
     mktempdir() do d
         magic = "SWI-Prolog .qlf file\n\0"
-        sig = UInt8[0x18, 0x44, 0x70, 0x5e, 0x9c]
+        sig = UInt8[0x12, 0x32, 0x4e, 0x71, 0x91]
         mk(name, bytes) = (f=joinpath(d, name); write(f, bytes); f)
         realq = mk("real.qlf", vcat(codeunits(magic), UInt8[0x10, 0x81], sig))
         old = mk("old.qlf", vcat(codeunits(magic), UInt8[0x08, 0x81], sig))      # file version 68: the oldest loaded
@@ -876,7 +879,7 @@ end
         empty = mk("empty.qlf", UInt8[])
         nonul = mk("nonul.qlf", codeunits("SWI-Prolog .qlf file\n"))
         missing = joinpath(d, "missing.qlf")
-        csig = "3857584396"
+        csig = "2400832649"
         qfe(f, m) = _ql_enc(mk_expr(_QL, _QL[_qls("qlf_format_error"), _qls(f), _qls(m)]))
         function versions(f)
             st, ans = _ql_goal(
@@ -891,22 +894,22 @@ end
         v1() = _QL[mk_var(_QL, LK.fresh_var_keys!(1))]
         # (file, '$qlf_versions' answers or nothing, '$qlf_is_compatible' formal message or nothing = true)
         for (f, vs, cm) in (
-            (realq, (72, 68, 72, 3857584396, 3857584396), nothing),
-            (old, (72, 68, 68, 3857584396, 3857584396), nothing),
+            (realq, (73, 68, 72, 2400832649, 2400832649), nothing),
+            (old, (73, 68, 68, 2400832649, 2400832649), nothing),
             (
                 tooold,
-                (72, 68, 67, 3857584396, 3857584396),
-                "incompatible version (file: 67, Prolog: 72)"
+                (73, 68, 67, 2400832649, 2400832649),
+                "incompatible version (file: 67, Prolog: 73)"
             ),
             (
                 badsig,
-                (72, 68, 72, 3857584396, 1),
-                "incompatible VM-signature (file: 0x1; Prolog: 0xe5ee110c)"
+                (73, 68, 72, 2400832649, 1),
+                "incompatible VM-signature (file: 0x1; Prolog: 0x8f19cc89)"
             ),
             (
                 trunc,
-                (72, 68, 8136, 3857584396, 4294967232),
-                "incompatible VM-signature (file: 0xffffffc0; Prolog: 0xe5ee110c)"
+                (73, 68, 8136, 2400832649, 4294967232),
+                "incompatible VM-signature (file: 0xffffffc0; Prolog: 0x8f19cc89)"
             )
         )
             st, ans = versions(f)
@@ -948,11 +951,11 @@ end
         # a bound answer position is unified, not overwritten: the right values succeed, a wrong one fails
         right = _QL[
             _qls(realq),
-            lk_gnd(_QL, 72),
+            lk_gnd(_QL, 73),
             lk_gnd(_QL, 68),
             lk_gnd(_QL, 72),
-            lk_gnd(_QL, 3857584396),
-            lk_gnd(_QL, 3857584396)
+            lk_gnd(_QL, 2400832649),
+            lk_gnd(_QL, 2400832649)
         ]
         @test _ql_call(gd, ld, "\$qlf_versions", right) === :ok
         for k in 2:6
@@ -969,7 +972,7 @@ end
         file = joinpath(d, "src.qlf")
         header = vcat(
             codeunits("SWI-Prolog .qlf file\n\0"),
-            UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+            UInt8[0x10, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91]
         )
         ents = [
             ('F', "/s/a.pl", Int64(0x1234)),
@@ -1031,7 +1034,7 @@ end
         d = realpath(d0)
         header = vcat(
             codeunits("SWI-Prolog .qlf file\n\0"),
-            UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+            UInt8[0x10, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91]
         )
         function qm_file(name::String, body::Function)
             f = joinpath(d, name)

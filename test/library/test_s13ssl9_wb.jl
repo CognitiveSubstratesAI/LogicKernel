@@ -56,6 +56,38 @@ end
         )
         @test LK.get_crls(ld, t) === nothing
         @test _ssl9_formal(ld) == "existence_error(file,'/nonexistent/s13ssl9.crl')"
+
+        # get_crls gives fopen() the atom's text: it ends at the first NUL, and the error holds the whole atom
+        @test LK.PL_put_term_from_chars(
+            ld, t, UInt32(LK.REP_UTF8), -1, codeunits("['/nonexistent/s13\\000\\x.crl']")
+        )
+        @test LK.get_crls(ld, t) === nothing
+        ex = LK.PL_exception(ld, 0)
+        @test ex != 0
+        formal, wanted = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
+        LK.PL_get_arg(ld, 1, ex, formal)
+        @test LK.PL_put_term_from_chars(
+            ld, wanted, UInt32(LK.REP_UTF8), -1,
+            codeunits("existence_error(file,'/nonexistent/s13\\000\\x.crl')")
+        )
+        @test LK.PL_compare(ld, formal, wanted) == 0
+        LK.PL_clear_exception(ld)
+    end
+
+    # fopen() is given the whole name: a file that is there opens, and what is no list in it is a syntax error (ssl4pl.c get_crls).
+    # The name is a built-in atom, whose record holds no NUL after its text.
+    @testset "a revocation list file that opens and holds no list" begin
+        mktempdir() do dir
+            cd(dir) do
+                write("user", "no revocation list\n")
+                t = LK.PL_new_term_ref(ld)
+                @test LK.PL_put_term_from_chars(
+                    ld, t, UInt32(LK.REP_UTF8), -1, codeunits("[user]")
+                )
+                @test LK.get_crls(ld, t) === nothing
+                @test _ssl9_formal(ld) == "syntax_error(crl)"
+            end
+        end
     end
 
     @testset "the level of the debug messages" begin

@@ -100,22 +100,30 @@ end
 # `Goal@Module` has a module operand (I_DEPARTATM user, user:context_module/1). Row t44 of test_copy_predicate_clauses_swipl.jl has none: the
 # compiler drops `user:` in a clause of user, so its copy differs by the procedure alone.
 @testset "copy_predicate_clauses/2: the module operand, the erased clause (S13BI-6, -12, -15)" begin
-    _, ld = _m14_new("""
-    :- dynamic m14_e/1.
-    m14_at(M) :- @(context_module(M), user).
-    m14_copy :- copy_predicate_clauses(m14_at/1, m14_m:m14_at/1).
-    m14_new :- findall(X, m14_m:m14_at(X), L), L == [m14_m].
-    m14_old :- findall(X, m14_at(X), L), L == [user].
-    m14_erased :-
-        assertz(m14_e(1)), assertz(m14_e(2)),
-        ( m14_e(_), retract(m14_e(1)), copy_predicate_clauses(m14_e/1, m14_e2/1) -> true ),
-        findall(X, m14_e2(X), L), L == [2].
-    """)
+    gd, ld = _m14_new(
+        """
+:- dynamic m14_e/1.
+m14_at(M) :- @(context_module(M), user).
+m14_copy :- copy_predicate_clauses(m14_at/1, m14_m:m14_at/1).
+m14_new :- findall(X, m14_m:m14_at(X), L), L == [m14_m].
+m14_old :- findall(X, m14_at(X), L), L == [user].
+m14_erased :-
+    assertz(m14_e(1)), assertz(m14_e(2)),
+    ( m14_e(_), retract(m14_e(1)), copy_predicate_clauses(m14_e/1, m14_e2/1) -> true ),
+    findall(X, m14_e2(X), L), L == [2],
+    predicate_property(m14_e2(_), number_of_clauses(1)).       % the erased clause was not copied (S13BI-6)
+"""
+    )
     @test _m14_true(ld, :m14_old)
     @test _m14_true(ld, :m14_copy)
     @test _m14_true(ld, :m14_new)                           # -15: the copy still names user
     @test _m14_true(ld, :m14_old)                           # -12: the original names m14_m too
     @test _m14_true(ld, :m14_erased)                        # -6: the copy is another predicate, so the walk ends
+    # A copy of the erased clause keeps CL_ERASED, so assertDefinition leaves its erased generation at 1 (pl-proc.c:2447) and no goal sees it:
+    # the count of the definition does, visible or not
+    to = LK.isCurrentProcedure(LK.sym_key(lk_sym(_M14, :m14_e2)), 1, LK.MODULE_user(gd))
+    @test to.definition.impl_clauses.number_of_clauses == 1
+    @test to.definition.impl_clauses.first_clause === to.definition.impl_clauses.last_clause
 end
 
 # pl-vmi.c D_BREAK: `case I_ENTER: ARGP = argFrameP(lTop, 0)` before SAVE_REGISTERS. I_ENTER sets ARGP again after the hook, so no answer of the

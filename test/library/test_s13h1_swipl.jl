@@ -1,9 +1,10 @@
 # ORIGINAL: a differential of the foreign library http_stream (packages/http/http_stream.c, http_chunked.c,
-# stream_range.c) against swipl 10.1.20 built with these C files.
+# stream_range.c) against swipl 11.1.0 built with these C files.
 # test/library/test_s13h1_swipl.jl — one program (test_s13h1_swipl.pl: rows t(Name, Line)), the kernel's lines compared
 # with test_s13h1_swipl.out. The .out is written by that swipl; the swipl on PATH has no http package, so no live run.
 # The rows write their files in the working directory: a temporary one.
 # NOT RUN when written (edit-only, S13H1): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

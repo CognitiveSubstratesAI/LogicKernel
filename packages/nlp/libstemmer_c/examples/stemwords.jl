@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/examples/stemwords.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/examples/stemwords.c @ b8570e776407
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/nlp/libstemmer_c/examples/stemwords.c (licence: the package's)
 #
@@ -136,12 +136,21 @@ function stemwords_main(argv::Vector{String}, stdin_::IO, stdout_::IO, stderr_::
     end
 
     # prepare the files
-    if in_ !== nothing && !isfile(in_)
-        write(stderr_, "file ", in_, " not found\n")
+    local f_in::IO
+    local f_out::IO
+    try
+        f_in = if in_ === nothing
+            stdin_
+        elseif isdir(in_)                       # fopen(3) opens it, and the first getc(3) answers EOF
+            IOBuffer()
+        else
+            open(in_, "r")
+        end
+    catch e
+        e isa SystemError || rethrow()
+        write(stderr_, "file ", in_::String, " not found\n")
         return 1
     end
-    f_in = in_ === nothing ? stdin_ : open(in_, "r")
-    local f_out::IO
     try
         f_out = out === nothing ? stdout_ : open(out, "w")
     catch e

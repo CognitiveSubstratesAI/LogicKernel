@@ -316,7 +316,7 @@ end
 # ── programs: each goal collects and then uses what it holds ────────────────────────────────────────────────────────────────────────
 
 const _G1_PROGRAM = raw"""
-:- dynamic s13g1a_fact/1, s13g1a_message/1.
+:- dynamic s13g1a_fact/1, s13g1a_message/1, s13g1a_shared/1.
 :- multifile user:message_hook/3.
 :- dynamic user:message_hook/3.
 user:message_hook(agc(M), informational, _) :- assertz(s13g1a_message(M)).
@@ -326,9 +326,11 @@ mem(X, [_|T]) :- mem(X, T).
 
 mk(N, A) :- atom_concat(s13g1a_tmp_, N, A).
 same(N, A) :- atom_concat(s13g1a_tmp_, N, B), A == B.
+% since 11.1.0 (67b81104a) an atom that only its thread knows is not the collector's: a clause makes it shared, clause GC lets it go
+mk_shared(N) :- mk(N, A), assertz(s13g1a_shared(A)), retract(s13g1a_shared(A)).
 
 g_dropped :-
-    forall(between(1, 500, N), mk(N, _)),
+    forall(between(1, 500, N), mk_shared(N)), garbage_collect_clauses,
     statistics(agc_gained, G0), statistics(agc, C0),
     garbage_collect_atoms,
     statistics(agc_gained, G1), statistics(agc, C1),
@@ -373,7 +375,8 @@ g_new_after :-
     mk(l1, A), garbage_collect_atoms, forall(between(1000, 1500, N), mk(N, _)), same(l1, A).
 g_messages :-
     retractall(s13g1a_message(_)),
-    set_prolog_flag(trace_gc, true), mk(m1, _), garbage_collect_atoms,
+    forall(between(2001, 2500, N), mk_shared(N)), garbage_collect_clauses,
+    set_prolog_flag(trace_gc, true), garbage_collect_atoms,
     set_prolog_flag(trace_gc, false), garbage_collect_atoms,
     findall(M, s13g1a_message(M), [start, done(C, R, T)]),
     integer(C), C > 0, integer(R), R > 0, float(T).

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-hash.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-hash.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-hash.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-hash.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Author:	Austin Appleby
 # COPYRIGHT: License:	Public domain
@@ -115,3 +115,10 @@ function MurmurHashWord(v::UInt64, seed::UInt32)::UInt32          # `word v`: `w
     h ⊻= h >> 15
     return h
 end
+
+# PORT: pl-hash.c MurmurHashWide
+# SYNC: 10.1.21
+# DIVERGES: `s` is the byte form of the text, 4 bytes a code point, least significant first, so it is `MurmurHashAligned2` on every host
+# (upstream: with a 4-byte `wchar_t` on a little-endian machine; it converts elsewhere). `len` is in bytes.
+"Hash wide text of `len` bytes as little-endian 32-bit code points (pl-hash.c)."
+MurmurHashWide(s, len::Int, seed::UInt32)::UInt32 = MurmurHashAligned2(s, len, seed)

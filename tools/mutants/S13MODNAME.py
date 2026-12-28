@@ -10,15 +10,14 @@ TARGETS = [
 ]
 M = "src/pl-modul.jl"
 MUTANTS = [
-    dict(id="S13MODNAME-1 destroyModule takes the name out whichever module the table holds", file=M, targets=TARGETS,
-         old="get(gd.modules.names, m.name, nothing) === m     # deleteHTableWP",
-         new="get(gd.modules.names, m.name, nothing) !== nothing     # deleteHTableWP"),
+    # S13MODNAME-1 removed: destroyModule is gone (upstream 77c3148da); destroyVolatileModule deletes the name under an assertion that the table
+    # maps it to the module.
     dict(id="S13MODNAME-2 the walk lists an old record whose name was made again", file=M, targets=TARGETS,
          old="get(table.names, c.name, nothing) === c && (i = c.index)",
          new="get(table.names, c.name, nothing) !== nothing && (i = c.index)"),
     dict(id="S13MODNAME-3 a read by name takes the writers' lock", file=M, targets=TARGETS,
-         old="    return get(modules.names, sym_key(name), nothing)\n",
-         new="    return lock(() -> get(modules.names, sym_key(name), nothing), modules.names.lock)\n"),
+         old="    get(modules.names, sym_key(name), nothing)::Union{Nothing, module_t{T}}\n",
+         new="    lock(() -> get(modules.names, sym_key(name), nothing), modules.names.lock)::Union{Nothing, module_t{T}}\n"),
     dict(id="S13MODNAME-4 lookupModule waits for L_MODULE before its first search", file=M, targets=TARGETS,
          old="    m = isCurrentModule(gd.modules, name)\n    m === nothing || return m\n",
          new="    PL_LOCK(gd, L_MODULE); PL_UNLOCK(gd, L_MODULE)\n    m = isCurrentModule(gd.modules, name)\n    m === nothing || return m\n"),

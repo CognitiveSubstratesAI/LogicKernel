@@ -52,12 +52,13 @@ end
     @test setdiff(Set(keys(user.procedures)), boot) == Set([(p, 1), (p, 2)])
     d = p2.definition                                           # a new predicate
     # a fresh user predicate's DEFINITION starts with TRACE_ME: resetProcedure (pl-proc.c:399-406) sets it for every
-    # name not starting with '$' (the pin recorded the old default, 0); the Procedure's own flags stay 0
-    @test d.functor_name == p && d.arity == 2 && d.flags == LK.TRACE_ME && p2.flags == 0
+    # name not starting with '$' (the pin recorded the old default, 0); the Procedure's own flags are PROC_PINNED
+    @test d.functor_name == p && d.arity == 2 && d.flags == LK.TRACE_ME &&
+        (@atomic p2.flags) == LK.PROC_PINNED
     @test lk_eq(d.name, _ps(:p))                                # the name itself, for error terms
     @test d.impl_clauses.first_clause === nothing && d.impl_clauses.number_of_clauses == 0
-    @test length(d.impl_clauses.args::Vector{LK.arg_info}) == 2
-    @test LK.lookupProcedure(_ps(:q), 0, user).definition.impl_clauses.args ===
+    @test length((@atomic :acquire d.impl_clauses.args)::Vector{LK.arg_info}) == 2
+    @test (@atomic :acquire LK.lookupProcedure(_ps(:q), 0, user).definition.impl_clauses.args) ===
         nothing
     other = LK.MODULE_user(LK.PL_global_data{_P}())             # another database, another table
     @test LK.lookupProcedure(_ps(:p), 1, other) !== p1

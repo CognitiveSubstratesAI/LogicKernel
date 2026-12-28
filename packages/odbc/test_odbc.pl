@@ -161,6 +161,111 @@ test(cursor,
      ]) :-
     call_cleanup(same_mark(Name1, Name2),
                  delete_statements).
+test(long_text, Len-Last == 100000-0'\u00e9) :-
+    long_data_table(text),
+    length(Codes, 100000), maplist(=(0'\u00e9), Codes),
+    atom_codes(Text, Codes),
+    long_data_insert(Text),
+    odbc_query(test, 'SELECT d FROM long_data', row(Read)),
+    atom_length(Read, Len),
+    sub_atom(Read, _, 1, 0, LastA),
+    char_code(LastA, Last).
+test(long_blob, Read == Data) :-
+    long_data_table(blob),
+    length(Codes, 300000),
+    numlist_mod(Codes, 0),
+    atom_codes(Data, Codes),
+    hex_bytes(Hex, Codes),
+    odbc_query(test, 'INSERT INTO long_data(d) VALUES (X\'~w\')'-[Hex]),
+    odbc_query(test, 'SELECT d FROM long_data', row(Read)).
+test(varchar_overflow, Read == Text) :-  % SQLite does not enforce the width
+    long_data_table('varchar(10)'),
+    length(Codes, 1000), maplist(=(0'x), Codes),
+    atom_codes(Text, Codes),
+    odbc_query(test, 'INSERT INTO long_data(d) VALUES (\'~w\')'-[Text]),
+    odbc_query(test, 'SELECT d FROM long_data', row(Read)).
+test(long_null, Read == '$null$') :-
+    long_data_table(text),
+    long_data_insert('$null$'),
+    odbc_query(test, 'SELECT d FROM long_data', row(Read)).
+test(param_count, error(domain_error(odbc_parameter_count, 2), _)) :-
+    long_data_table(text),
+    setup_call_cleanup(
+        odbc_prepare(test, 'INSERT INTO long_data(d) VALUES (?)',
+                     [default], Stmt),
+        odbc_execute(Stmt, [a,b]),
+        odbc_free_statement(Stmt)).
+test(param_count, error(domain_error(odbc_parameter_count, 0), _)) :-
+    long_data_table(text),
+    setup_call_cleanup(
+        odbc_prepare(test, 'INSERT INTO long_data(d) VALUES (?)',
+                     [default], Stmt),
+        odbc_execute(Stmt, []),
+        odbc_free_statement(Stmt)).
+
+test(unicode_param, Read == Text) :-
+    Text = 'a\U0001F600b\u00e9c',
+    with_unicode_connection(C, unicode_roundtrip(C, Text, Read)).
+test(unicode_long, Read == Text) :-        % long values use SQLGetData()
+    length(L, 300), maplist(=(0x1F600), L),
+    atom_codes(Text, L),
+    with_unicode_connection(C, unicode_roundtrip(C, Text, Read)).
+test(unicode_query, Read == 'x\u00e9\u4e2dy') :-
+    % Note that unixODBC may not convert non-BMP characters in the SQL
+    % text correctly if the driver does not provide the *W() functions
+    with_unicode_connection(
+        C,
+        ( odbc_query(C, 'CREATE TABLE uni (d text)'),
+          odbc_query(C, 'INSERT INTO uni(d) VALUES (\'x\u00e9\u4e2dy\')'),
+          odbc_query(C, 'SELECT d FROM uni WHERE d = \'x\u00e9\u4e2dy\'',
+                     row(Read))
+        )).
+
+%!  with_unicode_connection(-Connection, :Goal)
+%
+%   Run Goal using a  connection  that   uses  the  wide character ODBC
+%   functions.  Only applicable if the tests use a connect string.
+
+with_unicode_connection(C, Goal) :-
+    params(ConnectString),
+    atomic(ConnectString),
+    !,
+    setup_call_cleanup(
+        odbc_driver_connect(ConnectString, C, [encoding(unicode)]),
+        ( catch(odbc_query(C, 'DROP TABLE uni'), _, true),
+          Goal
+        ),
+        odbc_disconnect(C)).
+with_unicode_connection(_, Goal) :-
+    Goal = unicode_roundtrip(_, Text, Text),
+    !.
+with_unicode_connection(_, _).
+
+unicode_roundtrip(C, Text, Read) :-
+    odbc_query(C, 'CREATE TABLE uni (d text)'),
+    setup_call_cleanup(
+        odbc_prepare(C, 'INSERT INTO uni(d) VALUES (?)', [default], Stmt),
+        odbc_execute(Stmt, [Text]),
+        odbc_free_statement(Stmt)),
+    odbc_query(C, 'SELECT d FROM uni', row(Read)).
+
+long_data_table(Type) :-
+    open_db,
+    catch(odbc_query(test, 'DROP TABLE long_data'), _, true),
+    odbc_query(test, 'CREATE TABLE long_data (d ~w)'-[Type]).
+
+long_data_insert(Value) :-
+    setup_call_cleanup(
+        odbc_prepare(test, 'INSERT INTO long_data(d) VALUES (?)',
+                     [default], Stmt),
+        odbc_execute(Stmt, [Value]),
+        odbc_free_statement(Stmt)).
+
+numlist_mod([], _).
+numlist_mod([H|T], I) :-
+    H is I mod 256,
+    I2 is I+1,
+    numlist_mod(T, I2).
 
 :- end_tests(odbc).
 

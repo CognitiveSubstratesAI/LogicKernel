@@ -70,9 +70,10 @@ const _TTY_ROWS = [
     ("xterm", "tty_get_capability(\"co\",number,V)", "ex(type_error(atom,\"co\"))", ""),
     ("xterm", "tty_goto(X,1)", "ex(instantiation_error)", ""),
     ("xterm", "tty_goto(1.5,2)", "ex(type_error(integer,1.5))", ""),
-    ("xterm", "tty_goto(100000000000000000000,1)", "ex(representation_error(int))", ""),
-    ("xterm", "tty_goto(1,2147483648)", "ex(representation_error(int))", ""),
-    ("xterm", "tty_put(abc,2147483648)", "ex(representation_error(int))", ""),
+    ("xterm", "tty_goto(100000000000000000000,1)",
+        "ex(representation_error(int(100000000000000000000)))", ""),
+    ("xterm", "tty_goto(1,2147483648)", "ex(representation_error(int(2147483648)))", ""),
+    ("xterm", "tty_put(abc,2147483648)", "ex(representation_error(int(2147483648)))", ""),
     ("xterm", "tty_put([a|_],0)", "ex(instantiation_error)", ""),
     ("xterm", "tty_put([a,b|c],0)", "ex(type_error(string,[a,b|c]))", ""),
     ("xterm", "tty_put([f(x)],0)", "ex(type_error(character_code,f(x)))", ""),
@@ -162,7 +163,8 @@ _tty_kernel(term, program) = withenv(
         got = _tty_kernel(term, program)
         @test (term, goal, got...) == (term, goal, answer, bytes)
         if swipl !== nothing
-            @test (term, goal, swipl_row(term, program)...) == (term, goal, answer, bytes)
+            @test (term, goal, swipl_row(term, program)...) ==
+                (term, goal, answer, bytes)
         end
     end
     term, _, answer, bytes = _TTY_SIZE_ROW

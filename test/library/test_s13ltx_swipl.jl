@@ -44,6 +44,7 @@ const _LTX_ROWS = (
 @testset "S13LTX: get_ps_parameters/3 reads an EPS file's type and bounding box" begin
     gd = LK.PL_global_data{_LTX}()
     ld = LK.PL_local_data{_LTX}(gd)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)        # else a warning switches the tracer on, which reads the process's stdin
     LK.install_ps(gd, ld, LK.MODULE_user(gd))
     st, ball = LK.load_file!(gd, ld, _LTX_PL)
     @test st === :ok && ball === nothing

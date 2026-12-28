@@ -33,7 +33,7 @@ MUTANTS = [
       '            (@atomicreplace t.table[v] head => a).success &&    # COMPARE_AND_SWAP_PTR(&table[v], head, a)\n',
       '            (@atomic t.table[v] = a) === a &&\n'),
     m('S13T3A-M2 invalidateAtom stores the head without comparing (KILL the head another task unlinks)',
-      '            (@atomicreplace table.table[v] a => (@atomic a.next)).success || @goto redo\n',
+      '        (@atomicreplace table.table[v] a => (@atomic a.next)).success || @goto redo\n',
       '            @atomic table.table[v] = @atomic a.next\n'),
     m('S13T3A-M3 invalidateAtom does not search again when an insert came first (KILL the head another task unlinks)',
       '(@atomic a.next)).success || @goto redo\n',
@@ -60,7 +60,7 @@ MUTANTS = [
       '        finally\n            countingMutexUnlock(atoms.rehash_lock)\n        end\n',
       '        return rehashAtoms(atoms, ld)\n', expect="hang", site="rehashAtoms"),
     m('S13T3A-M11 a rehash another thread has made is made again (KILL rehashAtoms passes over: the second call)',
-      '    buckets * 2 >= (@atomic atoms.statistics_atoms) && return true\n', ''),
+      '    atomTableNeedsRehash(atoms) || return true\n', ''),
     # S13T3A-M12 (a hook that raises): its code is gone; S13GCRAISE's list mutates `_ask_agc_hook`.
     m('S13T3A-M13 the lock table keeps a mutex of its own for L_REHASH_ATOMS (KILL one object)',
       '    mutexes[L_REHASH_ATOMS + 1] = atoms.rehash_lock\n', '', 'src/pl-thread.jl'),

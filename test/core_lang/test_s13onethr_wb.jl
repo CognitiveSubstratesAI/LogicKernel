@@ -60,6 +60,8 @@ include(joinpath(@__DIR__, "rules_common.jl"))
     @test LK.transaction(gd, ld, goal, constraint, mine, LK.TR_TRANSACTION)
     m = LK.get_mutex(ld, mine, false)
     @test m !== nothing && m.count == 0
+    LK.put_mutex(ld, m)
+    @test m.users == 0                                  # the transaction gave its claim back (10.1.21)
     # and the transaction gives the mutex back
     @test LK.transaction(gd, ld, goal, text("true"), mine, LK.TR_TRANSACTION)
     @test m.count == 0
@@ -118,10 +120,10 @@ end
         () -> LK.TemporaryFile(ld, "s13onethr", "", false), gd, LK.L_OS
     )
     name = made[1]
-    @test waited && name in gd.os_tmp_files && (@atomic gd.os_temp_counter) == n + 1
+    @test waited && haskey(gd.os_tmp_files, name) && (@atomic gd.os_temp_counter) == n + 1
     write(name, "x")
     @test _ot_waits(() -> LK.DeleteTemporaryFile(gd, name), gd, LK.L_OS) == (true, true)
-    @test !ispath(name) && !(name in gd.os_tmp_files)
+    @test !ispath(name) && !haskey(gd.os_tmp_files, name)
     @test !LK.DeleteTemporaryFile(gd, name)
     name2 = LK.TemporaryFile(ld, "s13onethr", "", true)[1]
     waited, _ = _ot_waits(() -> LK.RemoveTemporaryFiles(gd), gd, LK.L_OS)

@@ -11,7 +11,7 @@ def m(i, old, new, file=R, targets=TARGETS):
 
 DICT = "            func(ATOM_dict)                                     # (*func)(ATOM_dict)\n"
 EXT = "        elseif tag == PL_TYPE_EXT_ATOM || tag == PL_TYPE_EXT_WATOM\n"
-INT = "        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_INTEGER\n"
+INT = '        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_PTRINT ||\n            tag == PL_TYPE_INTEGER\n'
 MPZ = "            b.data = skipMPZOnCharp(code, b.data)\n"
 MPQ = "            b.data = skipMPQOnCharp(code, b.data)\n"
 FLT = ("        elseif tag == PL_TYPE_FLOAT || tag == PL_TYPE_EXT_FLOAT\n"

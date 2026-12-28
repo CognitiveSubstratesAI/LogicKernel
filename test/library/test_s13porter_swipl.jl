@@ -1,9 +1,10 @@
-# ORIGINAL: a differential of the foreign library porter_stem (packages/nlp/porter_stem.c) against swipl 10.1.20 with
+# ORIGINAL: a differential of the foreign library porter_stem (packages/nlp/porter_stem.c) against swipl 11.1.0 with
 # that C file built by swipl-ld.
 # test/library/test_s13porter_swipl.jl — one program (test_s13porter_swipl.pl: rows t(Name, Line)), the kernel's lines
 # compared with test_s13porter_swipl.out. The .out is written by that swipl; the swipl on PATH has no nlp package, so no
 # live run.
 # NOT RUN when written (edit-only, S13NLP2): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -14,7 +15,7 @@ const _PORTER = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigI
 
 const _PORTER_PL = joinpath(@__DIR__, "test_s13porter_swipl.pl")
 const _PORTER_OUT = joinpath(@__DIR__, "test_s13porter_swipl.out")
-const _PORTER_NROWS = 40
+const _PORTER_NROWS = 49
 
 "Load the program into a fresh database: its engine."
 function _porter_load(::Type{T}) where {T}

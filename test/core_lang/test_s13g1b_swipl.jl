@@ -1,5 +1,5 @@
 # ORIGINAL: S13G1B — the automatic start of the atom GC on every term type: `considerAGC`, `considerAGCType` and `lookupBlob`'s call
-# (pl-atom.c, src/pl-atom.jl) and `set_prolog_flag(agc_margin, N)`. The goals of `_G1B_PROGRAM` are true in swipl (10.1.20,
+# (pl-atom.c, src/pl-atom.jl) and `set_prolog_flag(agc_margin, N)`. The goals of `_G1B_PROGRAM` are true in swipl (11.1.0,
 # `swipl -q -f none -F none`, `set_prolog_flag(gc_thread, false)`); the counters and the request are not visible from Prolog, so those rows
 # are read off the C. NOT RUN when written (edit-only lane).
 using Test
@@ -9,9 +9,12 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _G1BT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-# `ran(M, P, K, Grew)`: with the margin `M` and no dropped atom left over, whether making the `K` atoms `P1`..`PK` collected
+# `ran(M, P, K, Grew)`: with the margin `M` and no dropped atom left over, whether making the `K` atoms `P1`..`PK` collected.
+# An atom that atom_concat/3 makes is thread-local since 11.1.0 (67b81104a) and does not count towards the margin: a clause makes it shared,
+# and an erased clause keeps it until clause GC (400 atoms do not spend a margin of 100, 1000 do).
 const _G1B_PROGRAM = raw"""
-mk(P, K) :- forall(between(1, K, N), atom_concat(P, N, _)).
+:- dynamic s13g1b_t/1.
+mk(P, K) :- forall(between(1, K, N), ( atom_concat(P, N, A), assertz(s13g1b_t(A)), retract(s13g1b_t(A)) )).
 ran(M, P, K, Grew) :-
     set_prolog_flag(agc_margin, M), garbage_collect_atoms, statistics(agc, C0), mk(P, K), statistics(agc, C1),
     ( C1 > C0 -> Grew = yes ; Grew = no ).
@@ -20,10 +23,10 @@ r_spent :- ran(500, s13g1b_b_, 5000, G), G == yes.
 r_within :- ran(5000, s13g1b_c_, 300, G), G == no.
 r_negative :-
     set_prolog_flag(agc_margin, 5000),
-    catch(set_prolog_flag(agc_margin, -1), error(representation_error(R), _), true), R == size_t,
+    catch(set_prolog_flag(agc_margin, -1), error(domain_error(D, -1), _), true), D == not_less_than_zero,
     current_prolog_flag(agc_margin, Q), Q == 5000.
 r_small_within :- ran(100, s13g1b_d_, 50, G), G == no.
-r_small_spent :- ran(100, s13g1b_e_, 400, G), G == yes.
+r_small_spent :- ran(100, s13g1b_e_, 3000, G), G == yes.
 r_off_again :- ran(0, s13g1b_f_, 30000, G), G == no.
 """
 

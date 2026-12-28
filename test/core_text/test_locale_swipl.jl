@@ -108,7 +108,7 @@ function kernel_lines(
     return out
 end
 
-# t12: a decimal_point holding the character 0 (atom_codes/2 makes it at run time); swipl stores the text before the 0.
+# t12: a decimal_point holding the character 0 (atom_codes/2 makes it at run time); 10.1.21 refuses it (`nul_terminated_text`).
 
 # `kernel_lines`, continued after every refused row on a fresh engine (the lines of the rows that follow)
 function kernel_lines_all(
@@ -204,7 +204,9 @@ end
         "t15 c[116,49,53]/1(c[91,124,93]/2(a[100,101,102,97,117,108,116],c[91,124,93]/2(a[116,114,117,101],c[91,124,93]/2(a[116,114,117,101]," *
           "c[91,124,93]/2(a[102,97,108,115,101],c[91,124,93]/2(a[102,97,108,115,101],c[91,124,93]/2(a[59],nil)))))))"
 
-    @test occursin(_codes("true"), expected[findfirst(startswith("t12 "), expected)])  # swipl answers: the decimal point was made
+    @test occursin(
+        _codes("nul_terminated_string"), expected[findfirst(startswith("t12 "), expected)]
+    )  # swipl refuses the text
 
     kl = kernel_lines_all(_TL, _LCS_PL, names)
     @test length(kl) == length(expected)
@@ -216,7 +218,7 @@ end
     if swipl === nothing
         @info "LOCALE DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
-        @test swipl_lines(_LCS_PL, names) == expected                         # the .out is swipl's, still
+        @test swipl_lines(_LCS_PL, names) == expected    # the .out is swipl's, still
     end
 end
 

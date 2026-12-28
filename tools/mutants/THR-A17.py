@@ -27,17 +27,17 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"
 MUTANTS = [
     # ---- the access block and the free list start empty (r01) ----
     dict(id="A17-M1 the constructor starts with a KVS in access_kvs (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, KVS(0, false, 0, nothing, nothing, symbol[]), UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
+         old=CT, new="nothing, KVS(0, false, false, 0, nothing, nothing, AtomicMemory{UInt64}(undef, 0)), UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"),
     dict(id="A17-M2 the constructor starts with access_atom_table 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(1), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(1), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"),
     dict(id="A17-M3 the constructor starts with access_atom_bucket 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(1), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(1), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"),
     dict(id="A17-M4 the constructor starts with access_functor_table 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(1), false, nothing, 0,\n        nothing, 0.0, 0\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(1), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"),
     dict(id="A17-M5 every object has the identity word 0 (KILL r01)", file=TH, targets=TARGETS,
          old="_access_word(x)::UInt64 = UInt64(objectid(x))", new="_access_word(x)::UInt64 = UInt64(0)"),
     dict(id="A17-M6 every object has the identity word 1 (KILL r01: two tables differ)", file=TH, targets=TARGETS,
@@ -58,14 +58,14 @@ MUTANTS = [
          old="    if !ldata_in_use(gd, ld)\n        free_local_data(ld)\n    else\n        PL_LOCK(gd, L_THREAD)",
          new="    if ldata_in_use(gd, ld)\n        free_local_data(ld)\n    else\n        PL_LOCK(gd, L_THREAD)"),
     dict(id="A17-M13 the list is not taken under L_THREAD (KILL r03)", file=TH, targets=TARGETS,
-         old="        PL_LOCK(gd, L_THREAD)\n        clean_ld_free_list!(gd)", new="        clean_ld_free_list!(gd)"),
+         old="        PL_LOCK(gd, L_THREAD)\n        try\n            clean_ld_free_list!(gd)", new="        try\n            clean_ld_free_list!(gd)"),
     dict(id="A17-M14 the list is not cleaned before the push (KILL r03)", file=TH, targets=TARGETS,
-         old="        clean_ld_free_list!(gd)\n        pushfirst!(gd.thread.ld_free_list, ld)", new="        pushfirst!(gd.thread.ld_free_list, ld)"),
+         old="            clean_ld_free_list!(gd)\n            pushfirst!(gd.thread.ld_free_list, ld)", new="            pushfirst!(gd.thread.ld_free_list, ld)"),
     dict(id="A17-M15 the data goes to the end of the list (KILL r03)", file=TH, targets=TARGETS,
          old="pushfirst!(gd.thread.ld_free_list, ld)", new="push!(gd.thread.ld_free_list, ld)"),
     dict(id="A17-M16 L_THREAD stays held (KILL r03)", file=TH, targets=TARGETS,
-         old="        PL_UNLOCK(gd, L_THREAD)\n    end\n    return nothing\nend\n\n# PORT: pl-thread.c pl_kvs_in_use",
-         new="    end\n    return nothing\nend\n\n# PORT: pl-thread.c pl_kvs_in_use"),
+         old="        finally\n            PL_UNLOCK(gd, L_THREAD)\n        end\n    end\n    return nothing\nend\n\n# PORT: pl-thread.c pl_kvs_in_use",
+         new="        finally\n        end\n    end\n    return nothing\nend\n\n# PORT: pl-thread.c pl_kvs_in_use"),
     dict(id="A17-M17 data in use is not put on the list (KILL r03)", file=TH, targets=TARGETS,
          old="        pushfirst!(gd.thread.ld_free_list, ld)  # ld->next_free = ld_free_list", new="        nothing"),
     # ---- pl_kvs_in_use (r04) ----

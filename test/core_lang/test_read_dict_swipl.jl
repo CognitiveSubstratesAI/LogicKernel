@@ -764,17 +764,7 @@ end
     else
         f, names = _rdd_file(_RDD_CASES, true)
         live = _rdd_swipl_lines(f, names)
-        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): rd135 reads the key 2^55 (36028797018963968) and rd138 the key
-        # -2^55-1 (-36028797018963969). The branch expects af9e2e7e's tagged range (+-2^55), so the pins are
-        # `syn(key_domain, 1)` for both; swipl 10.1.20 (+-2^56) takes both as tagged keys and answers `read`, as rd136/rd137 do
-        # (derived from those rows, the failing line is elided in the TAG1-GATE log: confirm at the gate). The two rows are left out
-        # of both sides while the live range is not the branch's; every other row is compared.
-        if lk_range_edge_skip(@__FILE__, "rd135 and rd138: dict keys 2^55 and -2^55-1")
-            @test lk_range_edge_drop_rows(live, ("t_rd135", "t_rd138")) ==
-                lk_range_edge_drop_rows(_RDD_PINNED, ("t_rd135", "t_rd138"))
-        else
-            @test live == _RDD_PINNED
-        end
+        @test live == _RDD_PINNED
         for (m, pins) in Dict(
             "dict" => _RDD_MODE_DICT,
             "error" => _RDD_MODE_ERROR,

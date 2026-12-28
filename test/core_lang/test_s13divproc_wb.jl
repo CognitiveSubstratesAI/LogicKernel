@@ -48,6 +48,7 @@ g_messages :-
     integer(N), N >= 2, integer(Bytes), Bytes > 0, integer(Pending), Pending >= 0,
     float(Time), Time >= 0.0.
 g_no_messages :- retractall(s13dp_msg(_)), garbage_collect_clauses, \+ s13dp_msg(_).
+s13dp_dirty :- assertz(s13dp_c(9)), retract(s13dp_c(9)).
 """
 
 function _dp_new()
@@ -104,11 +105,14 @@ end
     gd, ld = _dp_new()
     messages() = _dp_proc(gd, :s13dp_msg, 1).definition.impl_clauses.number_of_clauses
     LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC)
+    # each collection needs an erased clause: the one before leaves no dirty predicate since 10.1.21 (161f7223c), and then nothing runs
+    @test _dp_true(gd, ld, :s13dp_dirty)
     n = gd.clauses_cgc_count
     ld.in_print_message = 1
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test (gd.clauses_cgc_count, messages()) == (n + 1, 0)
     ld.in_print_message = 0
+    @test _dp_true(gd, ld, :s13dp_dirty)
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test (gd.clauses_cgc_count, messages()) == (n + 2, 2)      # cgc(start) and cgc(done(...))
     @test !(@atomic gd.clauses_cgc_active)
@@ -133,11 +137,13 @@ end
     garbage(tr) = LK.ddi_is_garbage(ddi, start, tr, cl)
     none = LK.gen_t[]
 
-    # erased globally: before `start` only, whatever runs
+    # erased globally: at `start` or before it, whatever runs (pl-proc.c:3570, 161f7223c; 10.1.20 kept one erased at `start`)
     cl.generation_created = 5
-    cl.generation_erased = 99
-    @test garbage(nothing) && garbage(none) && garbage([base + 1])
-    cl.generation_erased = 100
+    for erased in (99, 100)
+        cl.generation_erased = erased
+        @test garbage(nothing) && garbage(none) && garbage([base + 1])
+    end
+    cl.generation_erased = 101
     @test !garbage(nothing) && !garbage(none) && !garbage([base + 1])
 
     # erased by a transaction: not while no transaction is named; not when a running one is at or before it in its own space
@@ -211,51 +217,71 @@ end
     @test LK.removeClausesPredicate!(gd, ld, def2, 0, false) == 0
 end
 
-@testset "a destroyed temporary module gives its procedures back (pl-modul.c:349-377)" begin
+@testset "a destroyed temporary module gives its procedures back (pl-modul.c destroyTemporaryModule, 11.1.0 77c3148da)" begin
     gd, ld = _dp_new()
-    temporary = lk_sym(_DP, :temporary)
+    @atomic gd.modules.gc_sync.gc_level = LK.GC_CODE_MODULE
+    user = LK.MODULE_user(gd)
+    # a new temporary module, as set_module/1 makes it
+    function temporary(name)
+        LK.PL_LOCK(gd, LK.L_MODULE)
+        m = try
+            LK._lookupTemporaryModule!(
+                gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms,
+                gd.atom_symbols
+            )
+        finally
+            LK.PL_UNLOCK(gd, LK.L_MODULE)
+        end
+        m.class = lk_sym(_DP, :temporary)
+        return m
+    end
     n = LK._statistics_modules(gd)
-    m = LK.lookupModule(gd, lk_sym(_DP, :s13dp_tmp))
-    m.class = temporary
+    name = lk_sym(_DP, :s13dp_tmp)
+    m = temporary(name)
     @test LK._statistics_modules(gd) == n + 1
     own = LK.lookupProcedure(lk_sym(_DP, :own), 1, m)
-    shared = LK.lookupProcedure(lk_sym(_DP, :shared), 1, m).definition
-    user = LK.MODULE_user(gd)
-    @test LK.importDefinitionModule(gd, ld, user, shared, 0)
-    @test shared.shared == 2
-    ld.modules_source = m.index
+    @test (@atomic m.definitions) == 1
 
     # a second reference keeps the module until it goes
-    @test LK.acquireModule(gd, lk_sym(_DP, :s13dp_tmp)) === m && m.references == 1
+    @test LK.acquireModule(gd, name) === m && (@atomic m.gc_references) == 1
     LK.acquireModulePtr(gd, m)
-    @test m.references == 2
-    @test LK.destroyModule(gd, ld, m)
-    @test m.references == 1 && !isempty(m.procedures)
-    @test LK.isCurrentModule(gd.modules, lk_sym(_DP, :s13dp_tmp)) === nothing
-    @test LK._statistics_modules(gd) == n + 1
-    @test LK.acquireModule(gd, lk_sym(_DP, :s13dp_tmp)) === nothing
-    LK.releaseModule(gd, ld, m)
-    @test m.references == 0 && LK._statistics_modules(gd) == n
-    @test isempty(m.procedures) && isempty(m.public_) && isempty(m.operators)
-    @test isempty(@atomic m.supers) && ld.modules_source == user.index
-
-    # nothing shares the first definition: it is erased; the imported one lives on, with the index of the module it came from
-    @test own.definition.module_ == 0 && (own.definition.flags & LK.P_ERASED) != 0
-    @test shared.shared == 1 && shared.module_ == m.index &&
-        (shared.flags & LK.P_ERASED) == 0
-    @test _dp_proc(gd, :shared, 1).definition === shared
-    # clause GC finishes it
-    @atomic gd._generation += 1
+    @test (@atomic m.gc_references) == 2
+    @test LK.destroyTemporaryModule(gd, ld, m)
+    @test (@atomic m.gc_references) == 2 && !isempty(m.procedures)     # abolished; procedure GC takes the procedure
+    @test (@atomic own.flags) & (LK.PROC_PINNED | LK.PROC_VOLATILE) == LK.PROC_VOLATILE
     @test LK.pl_garbage_collect_clauses!(gd, ld)
-    @test !haskey(gd.procedures_dirty, own.definition)
+    @test isempty(m.procedures) && (@atomic m.definitions) == 0
+    @test LK.findModule(gd.modules, name) === m && LK._statistics_modules(gd) == n + 1
+    LK.releaseModule(gd, ld, m)
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test LK.findModule(gd.modules, name) === m && (@atomic m.gc_references) == 1
+    LK.releaseModule(gd, ld, m)
+    @test (@atomic m.gc_references) == 0 && LK._statistics_modules(gd) == n + 1
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test LK.findModule(gd.modules, name) === nothing && LK._statistics_modules(gd) == n
+    @test LK.acquireModule(gd, name) === nothing
+    @test isempty(m.public_) && isempty(m.operators) && isempty(@atomic m.supers)
+
+    # a definition another module imported stays, and with it its procedure and its module
+    name2 = lk_sym(_DP, :s13dp_tmp2)
+    m2 = temporary(name2)
+    shared = LK.lookupProcedure(lk_sym(_DP, :shared), 1, m2).definition
+    @test LK.importDefinitionModule(gd, ld, user, shared, 0)
+    @test shared.shared == 2
+    @test LK.destroyTemporaryModule(gd, ld, m2)
+    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    @test LK.findModule(gd.modules, name2) === m2 && (@atomic m2.definitions) == 1
+    @test shared.shared == 2 && shared.module_ == m2.index
+    @test _dp_proc(gd, :shared, 1).definition === shared
     @test gd.mutexes[LK.L_MODULE + 1].lock_count == 0
 end
 
-@testset "a module other than a temporary one is not counted or released" begin
+@testset "a permanent module is not counted or released (pl-modul.c isPermanentModule)" begin
     gd, ld = _dp_new()
     m = LK.lookupModule(gd, lk_sym(_DP, :s13dp_user_class))
-    @test LK.acquireModule(gd, lk_sym(_DP, :s13dp_user_class)) === m && m.references == 0
+    @test LK.acquireModule(gd, lk_sym(_DP, :s13dp_user_class)) === m &&
+        (@atomic m.gc_references) == 0
     LK.acquireModulePtr(gd, m)
     LK.releaseModule(gd, ld, m)
-    @test m.references == 0 && (m.flags & LK.M_DESTROYED) == 0
+    @test (@atomic m.gc_references) == 0 && (@atomic m.gc_flags) & LK.MG_DESTROY == 0
 end

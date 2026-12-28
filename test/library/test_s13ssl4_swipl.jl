@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of bcrypt, Ed25519, X25519, RSA and the ciphers of crypto4pl (packages/ssl/crypto4pl.c)
-# against swipl 10.1.20. One program (test_s13ssl4_swipl.pl), the kernel's lines compared with
+# against swipl 11.1.0. One program (test_s13ssl4_swipl.pl), the kernel's lines compared with
 # test_s13ssl4_swipl.out, written by that swipl with its crypto4pl.so. NOT RUN when written (edit-only, S13SSL4).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -11,7 +12,7 @@ const _SSL4 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
 
 const _SSL4_PL = joinpath(@__DIR__, "test_s13ssl4_swipl.pl")
 const _SSL4_OUT = joinpath(@__DIR__, "test_s13ssl4_swipl.out")
-const _SSL4_NROWS = 27
+const _SSL4_NROWS = 54
 
 "Load the program into a fresh database: its engine."
 function _ssl4_load(::Type{T}) where {T}
@@ -70,6 +71,10 @@ end
     got = _ssl4_kernel(_SSL4)
     if minor >= 5 || (minor > 0 && got[i] == newer)              # between the two versions asked: either
         want[i] = newer
+        # 3.5.10 queues two errors for that tag, 3.0.13 one (both asked): crypto4pl.c takes the first and leaves the second, which
+        # t35, the next row that reads the queue, answers in place of its own `invalid tag`
+        j = findfirst(startswith("t35 "), want)
+        want[j] = "t35 ex(ssl_error('1C800067','Provider routines','','failed to get parameter'))"
     end
     _ssl4_same(got, want)
 end

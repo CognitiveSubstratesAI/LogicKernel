@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-copyterm.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-copyterm.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -180,8 +180,8 @@ function update_ground_cells(ld::PL_local_data, l::Int, flags::Int)::Nothing
 end
 
 # PORT: pl-copyterm.c unshare_attvar as unshare_attvar_cells
-# DIVERGES: positions. Written for an attribute list made of `att/3` cells (put_attr/3 builds such a list; put_attrs/2's is the
-# caller's); the kernel supports no other compound in such a list.
+# SYNC: 10.1.21 (another compound ends the list too; before, the walk did not end)
+# DIVERGES: positions.
 "Mark the `att/3` cells of the attribute list at global position `p` visited once, so none is shared as ground (pl-copyterm.c)."
 function unshare_attvar_cells(ld::PL_local_data{T}, p::Int)::Nothing where {T}
     fatt3 = _functor_att3(ld)
@@ -196,6 +196,8 @@ function unshare_attvar_cells(ld::PL_local_data{T}, p::Int)::Nothing where {T}
         if fd == fatt3
             ld.gstack[q] = fd | MARK_MASK                   # t->definition = fd | MARK_MASK
             p = q + 3                                       # p = &t->arguments[2]
+        else
+            return nothing                                  # end or invalid attribute list
         end
     end
 end
@@ -485,7 +487,7 @@ function exitCyclicCopy_cells(ld::PL_local_data, flags::Int)::Nothing
             _cp_vm!(ld, p2, m & ~_CPV_VARMARK)              # setVar(*p2)
             ld.gstack[p] = word(0)                          # setVar(*p)
         else
-            ld.gstack[p] = ld.gstack[p2] | MARK_MASK        # cyclic terms
+            restoreHiddenFunctor(ld, p, ld.gstack[p2] | MARK_MASK)  # cyclic terms (SYNC: 10.1.21)
         end
     end
     return nothing
@@ -592,6 +594,7 @@ function copy_term_cells(
                         return GLOBAL_OVERFLOW
                     end
                     ld.gstack[ft] = fd & ~BOTH_MASK
+                    pushVolatileFunctor(ld, fd & ~BOTH_MASK)    # SYNC: 10.1.21
                     if (fd & BOTH_MASK) == BOTH_MASK        # shared: forward the original
                         ld.gstack[ff] = makeRefG(ft)
                         TrailCyclic(ld, ff)             # TrailCyclic(&ff->definition)
@@ -641,9 +644,11 @@ function do_copy_term_cells(
             return rc
         end
     end
+    startHideFunctors(ld)                                   # see exitCyclicCopy() (SYNC: 10.1.21)
     initCyclicCopy(ld)
     rc2 = copy_term_cells(ld, src, to, fl, options.abstract)
     exitCyclicCopy_cells(ld, fl)
+    endHideFunctors(ld)
     cp_unmark_cells(ld, src, fl)
     return Int(rc2)
 end
@@ -726,8 +731,8 @@ end
 
 # PORT: pl-copyterm.c duplicate_term
 # (the C function pl-gvar.c's setval_duplicate and the predicate both call)
-# The 3-argument form is `duplicate_term/2`'s and `setval_duplicate`'s (`nshare` 0: the whole term is copied); the
-# 5-argument form with `nshare`/`share` follows (SETARG, `nb_setarg/3`).
+# The 3-argument form is `duplicate_term/2`'s (`nshare` 0: the whole term is copied); the 5-argument form with `nshare`/`share` follows
+# (SETARG, `nb_setarg/3`; `setval_duplicate`, S13THIN17).
 "`duplicate_term(ld, in, copy)`: `copy` becomes a copy of `in` that shares no compound with it, attributes copied (pl-copyterm.c)."
 function duplicate_term(ld::PL_local_data{T}, in::term_t, copy::term_t)::Bool where {T}
     return copy_term_refs(ld, in, copy, cp_options(COPY_ATTRS))
@@ -786,8 +791,14 @@ const RELOC_BM =
 # among the cells (the entry of an atomic term's side value) is kept as an unbound cell: upstream has no such cell, and dropping it
 # would move the ones behind it. An allocation cannot fail, so there is no `PL_resource_error("memory")`.
 "Copy the term `t` off the stacks (pl-copyterm.c): a `fastheap_term` that `put_fastheap` copies back, or `nothing` with the error raised."
-function term_to_fastheap(
-    ld::PL_local_data{T}, t::term_t
+term_to_fastheap(ld::PL_local_data, t::term_t) = term_to_fastheap_ex(ld, t, false)
+
+# PORT: pl-copyterm.c term_to_fastheap_ex
+# SYNC: 10.1.21
+# DIVERGES: as `term_to_fastheap`. Its caller is `new_suspension` (upstream: the `PL_record` of pl-tabling.c).
+"As `term_to_fastheap`; with `local_` the result is only used by this thread and local atoms stay local (pl-copyterm.c)."
+function term_to_fastheap_ex(
+    ld::PL_local_data{T}, t::term_t, local_::Bool
 )::Union{Nothing, fastheap_term{T}} where {T}
     copy = PL_new_term_ref(ld)
     duplicate_term(ld, t, copy) || return nothing
@@ -819,7 +830,11 @@ function term_to_fastheap(
             data[o] = w - offset                            # consAddr(valAddr(w)-offset, tagex(w))
         else
             if isAtomW(w)
-                PL_register_atom(ld.atoms, w)
+                if local_
+                    registerAtomLocally(ld.atoms, w)
+                else
+                    PL_register_atom(ld.atoms, w, ld)
+                end
                 flags |= FH_ATOMS
             end
             data[o] = w
@@ -984,7 +999,7 @@ function pl_fast_record2_va(
     t === nothing && return FFALSE
     gd = _query_gd(ld)
     n = registry_add!(gd.fastheap_refs, t)                  # its own number: other threads add too
-    return PL_unify_int64(ld, A2, n) ? FTRUE : FFALSE       # PL_unify_pointer(A2, t)
+    return PL_unify_pointer(ld, A2, n) ? FTRUE : FFALSE     # PL_unify_pointer(A2, t)
 end
 
 # PORT: pl-copyterm.c fast_recorded as pl_fast_recorded2_va

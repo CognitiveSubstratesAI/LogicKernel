@@ -1,0 +1,8 @@
+quasi [ptr,plain,plain]-type_error
+trie_node ptr-type_error
+trie_node_read f(a)
+fast_record ptr-f(x)-type_error
+component plain
+profile_node ptr-type_error
+sgml_parser ptr-type_error
+dtd ptr-type_error

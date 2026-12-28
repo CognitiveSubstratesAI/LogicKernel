@@ -74,14 +74,14 @@ MUTANTS = [
       "    i >= (@atomic atoms.highest) && return nothing                # not an atom\n",
       ""),
     M(6, "markAtom: an atom that is not valid is marked too",
-      "    if ATOM_IS_VALID(@atomic ap.references) && !ATOM_IS_MARKED(@atomic ap.references)",
-      "    if !ATOM_IS_MARKED(@atomic ap.references)"),
+      "    if ATOM_IS_VALID(ref) && !ATOM_IS_MARKED(ref)",
+      "    if !ATOM_IS_MARKED(ref)"),
     M(7, "markAtom: the mark is not set",
       '        @atomic ap.references |= ATOM_MARKED_REFERENCE  # ATOMIC_OR\n    end\n    return nothing',
       '        @atomic ap.references |= UInt32(0)\n    end\n    return nothing'),
     M(8, "markAtom: marked already is not asked (|= is idempotent)",
-      "    if ATOM_IS_VALID(@atomic ap.references) && !ATOM_IS_MARKED(@atomic ap.references)",
-      "    if ATOM_IS_VALID(@atomic ap.references)",
+      "    if ATOM_IS_VALID(ref) && !ATOM_IS_MARKED(ref)",
+      "    if ATOM_IS_VALID(ref)",
       equivalent="`ap.references |= ATOM_MARKED_REFERENCE` on a marked atom changes nothing (the `ATOMIC_OR` is idempotent; the test exists upstream only to skip the debug log line)"),
     # ---- unmarkAtoms
     M(9, "unmarkAtoms: starts at index 1, clearing the built-ins' marks",
@@ -110,7 +110,7 @@ MUTANTS = [
       "            @atomicreplace a.references ATOM_PRE_DESTROY_REFERENCE => ref\n            return false                                # foreign hooks says `no'",
       "            @atomicreplace a.references ATOM_PRE_DESTROY_REFERENCE => ATOM_PRE_DESTROY_REFERENCE\n            return false                                # foreign hooks says `no'"),
     M(17, "invalidateAtom: the invalidated atom keeps the pre-destroy word",
-      '    @atomic :release a.references = ATOM_DESTROY_REFERENCE\n\n    if a.type.flags & PL_BLOB_UNIQUE != 0',
+      '    @atomic :release a.references = ATOM_DESTROY_REFERENCE\n\n    a.type.flags & PL_BLOB_UNIQUE != 0',
       '    @atomic :release a.references = ATOM_PRE_DESTROY_REFERENCE\n\n    if a.type.flags & PL_BLOB_UNIQUE != 0'),
     M(18, "invalidateAtom: every atom is unlinked, not only the unique ones",
       INV_HEAD.split("\n", 1)[0] + "\n        @label redo\n        table = @atomic atoms.table",
@@ -123,10 +123,10 @@ MUTANTS = [
       "    reg === nothing || del_type_live(reg, a)\n",
       "    reg === nothing || nothing\n"),
     M(22, "invalidateAtom: the atom is not put on the list",
-      "    push!(invalid, a)\n    atoms.check_freed || (a.length = 0)",
+      "    push!(chain, a)\n    atoms.check_freed || (a.length = 0)",
       "    atoms.check_freed || (a.length = 0)"),
     M(23, "invalidateAtom: the length stays",
-      "    push!(invalid, a)\n    atoms.check_freed || (a.length = 0)",
+      "    push!(chain, a)\n    atoms.check_freed || (a.length = 0)",
       "    push!(invalid, a)\n    a.length = a.length"),
     # ---- helpers
     M(24, "sub_size: wraps",
@@ -172,7 +172,7 @@ MUTANTS = [
       "        @atomic r.unregistered = 0                              # recomputed by the scan below\n",
       "        @atomic r.unregistered += 0                             # recomputed by the scan below\n"),
     M(37, "collectAtoms: invalid slots are swept too",
-      "            if ATOM_IS_VALID(ref)\n                if !ATOM_IS_MARKED(ref) && ATOM_REF_COUNT(ref) == 0",
+      "            if ATOM_IS_VALID(ref) && !ATOM_IS_LOCAL(ref)        # SYNC: 10.1.21. a local atom is owned by a thread\n                if !ATOM_IS_MARKED(ref) && ATOM_REF_COUNT(ref) == 0",
       "            if true\n                if !ATOM_IS_MARKED(ref) && ATOM_REF_COUNT(ref) == 0"),
     M(38, "collectAtoms: a marked atom is collected",
       "                if !ATOM_IS_MARKED(ref) && ATOM_REF_COUNT(ref) == 0",
@@ -276,3 +276,6 @@ MUTANTS = [
       "    atoms.non_garbage = unregistered\n    @atomic atoms.unregistered = unregistered",
       "    @atomic atoms.unregistered = unregistered\n    atoms.non_garbage = reclaimed"),
 ]
+
+# SYNC 10.1.21: the unlinking is a function of its own (`unlinkAtom`); rows 18 to 20 are SYF-U1 to SYF-U3 of SYNC10121F.py.
+MUTANTS = [x for x in MUTANTS if x["id"].split(" ")[0] not in ("ATOM2-18", "ATOM2-19", "ATOM2-20")]

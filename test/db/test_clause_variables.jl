@@ -158,8 +158,13 @@ end
     LK.pl_retract!(db.gd, ld, p.def, goal, cl -> (answers += 1; true))
     @test answers == 0 && pending() === :occurs_check                  # stopped at the first
     PL_clear_exception(ld)
+    # on the error the C leaves its loop with the head's bindings in place (pl-proc.c:5161-5172, swipl-devel af9e2e7e: `break`
+    # before `PL_rewind_foreign_frame`); its caller, the call port, undoes them. This call has no such caller: the mark is ours.
+    # swipl 11.1.0: `catch(retractall(q(A, f(A))), E, true)` gives the error and leaves A unbound.
+    m = Mark(ld)
     @test !LK.pl_retractall!(db.gd, ld, p.def, goal)
     @test pending() === :occurs_check
+    Undo!(ld, m)
     PL_clear_exception(ld)
     seen = Int[]
     LK.pl_clause!(db.gd, ld, p.def, goal, cl -> (push!(seen, 1); true))

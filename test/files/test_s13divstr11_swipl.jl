@@ -1,7 +1,8 @@
 # ORIGINAL: a differential — test/files/test_s13divstr11_swipl.jl — of wait_for_input/3 whose ready list does not unify, of prompt/2, prompt1/1,
 # protocol/1 and of see/1, tell/1 and their kin (os/pl-file.c) with swipl. The rows are test_s13divstr11_swipl.pl, run by its all/1 in a
-# fresh directory; the .out holds swipl 10.1.20's lines (18168e62). The white-box sets below it name the C they are read off.
+# fresh directory; the .out holds swipl 11.1.0's lines (af9e2e7e). The white-box sets below it name the C they are read off.
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

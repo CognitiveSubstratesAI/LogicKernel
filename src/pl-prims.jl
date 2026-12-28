@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-prims.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-prims.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-termwalk.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-prims.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-prims.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-termwalk.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -245,10 +245,6 @@ _tag_rank(k::Kind)::Int =
         1
     end
 
-# NOT AT THE PIN (TAG1, Q1(a)): 18168e62 has neither `is_address/1` nor a pointer integer. `is_address/1` (pl-prims.c af9e2e7e:944-953, `PL_get_pointer(A1, &ptr)`: true of a pointer integer, and with
-# O_BIG_ADDRESS of an indirect int64) is not defined here: the kernel has no pointer-integer term and `PL_get_pointer_ex` takes any int64
-# (src/pl-error.jl), so a predicate that answered by it would say true of every integer. The compare order of a pointer integer is at
-# `compare_primitives_cells`.
 # PORT: pl-prims.c compare_primitives
 # DIVERGES: upstream orders atomic cells by their tags itself; the interface hides payloads, so two
 # atomic terms are ordered by the implementation's `atomic_compare`, which must follow the same
@@ -878,6 +874,28 @@ function nextCellAgenda!(
     return _deref_loc(ld, p)                                # deRef(p)
 end
 
+# PORT: pl-termwalk.c nextTermAgendaLRS as nextCellAgendaLRS!
+# DIVERGES: as `nextCellAgenda!`: the local data is the argument, the answer is the pair of `_deref_loc`'s `(kind, word, position)`, or
+# `nothing` where upstream returns false (then `arg` is -1: the walk is over and must not be asked again, as upstream's). Lives here for the
+# same reason. The compounds are positions of functor cells, so argument `arg` (0-based) is at `left + 1 + arg`.
+"The next pair of arguments of agenda `a`, dereferenced; calls `pop` for each pair of compounds that ended; `nothing` when done (pl-termwalk.c)."
+function nextCellAgendaLRS!(
+    ld::PL_local_data{T}, a::cell_agendaLRS{D, P}
+)::Union{Nothing, NTuple{2, Tuple{UInt8, word, Int}}} where {T, D, P}
+    while a.work.arg == a.work.arity
+        w = a.work
+        a.pop(w.left, w.right, w.data)
+        a.work = aNodeLRS{D}(w.left, w.right, -1, w.arity, w.data)      # a->work.arg = -1
+        isempty(a.stack) && return nothing                              # !popSegStack: return false
+        a.work = pop!(a.stack)
+    end
+    w = a.work
+    lp = _deref_loc(ld, w.left + 1 + w.arg)                 # deRef2(&a->work.left->arguments[a->work.arg], p)
+    rp = _deref_loc(ld, w.right + 1 + w.arg)
+    a.work = aNodeLRS{D}(w.left, w.right, w.arg + 1, w.arity, w.data)   # a->work.arg++
+    return (lp, rp)
+end
+
 # ORIGINAL (L1c-6; SPLIT in AV1b, as upstream's two tests): `deRef(p); canBind(*p)` for slot `i` on the
 # WORDS — I_VAR's and I_NONVAR's test (pl-vmi.c): an unbound cell or an attributed variable is a variable.
 "Whether slot `i`, dereferenced, is unbound or attributed (pl-vmi.c I_VAR's `canBind`, on the words)."
@@ -1058,6 +1076,9 @@ end
 # cycle link overwrites the compound's functor cell with a reference to the other's, as upstream's,
 # the word saved beside it (`_link_cells!`, Q2). Both compounds are linked on EVERY pair, as
 # upstream links every pair (a link is one word write).
+# SYNC: 11.1.0. Upstream split it to keep the agenda out of the C stack frame of a simple unification: `do_unify_compound` is the part after
+# `DO_COMPOUND` here (the agenda is `ld.ucell_agenda`, no part of a frame), and `unify_simple`, the inlined copy of `unify_simple_ptrs`, is
+# `unify_simple_cells`.
 """
     do_unify_cells(ld, l1, l2) -> boolex_t
 
@@ -1429,7 +1450,7 @@ function restore_shared_functors(ld::PL_local_data{T}, vars::Int)::Nothing where
         t = valPtr(ld.gstack[v + 5])
         p = _fz_deref(ld, v + 4)                            # Word p = &v[4]; deRef(p)
 
-        ld.gstack[t] = ld.gstack[p]                         # t->definition = *p
+        restoreHiddenFunctor(ld, t, ld.gstack[p])           # t->definition = *p (SYNC: 10.1.21)
         ld.gstack[p] = word(0)                              # setVar(*p)
 
         vars = v + 2
@@ -1529,9 +1550,11 @@ function PL_factorize_term(
         makeMoreStackSpace(ld, rc, ALLOW_GC | ALLOW_SHIFT) || return false
     end                                                         #   continue;
 
+    startHideFunctors(ld)                                       # see restoreHiddenFunctor() (SYNC: 10.1.21)
     reverse_factor_pointers(ld, -(vars + 1))
     link_shared(ld, t)
     restore_shared_functors(ld, -(vars + 1))
+    endHideFunctors(ld)
     PL_close_foreign_frame(ld, fid)
 
     _PL_get_arg(ld, 1, wrapped, wrapped)
@@ -1612,7 +1635,7 @@ end
 "The number of 64-bit limbs of the integer `n` (GMP's `mpz_size`)."
 _limbs64(n::Integer)::Int = (ndigits(abs(n); base=2) + 63) ÷ 64
 
-# PORT: pl-prims.c term_size as pl_term_size3_va
+# PORT: pl-prims.c $term_size as pl_term_size3_va
 # (PRED_IMPL("$term_size", 3, term_size, 0))
 "`'\$term_size'(+Term, +Max, -Size)`: `Size` is the size of `Term` on the stacks in cells; fails when it is above `Max` (pl-prims.c)."
 function pl_term_size3_va(
@@ -1689,14 +1712,11 @@ function compare_primitives_cells(
         return r1 < r2 ? CMP_LESS : CMP_GREATER
     end
     r1 == 2 && return CMP_COMPOUND
-    # NOT AT THE PIN (TAG1, docs/tag1_design.md Q1(a)): the two-integer branch of a later upstream (pl-prims.c af9e2e7e:1962-1970) lets two words of
-    # one value differ when one is a pointer integer: `CMP_NOTEQ` in `CMP_MODE_EQUAL`, else `SCALAR_TO_CMP(isPtrInt(w1), isPtrInt(w2))`, so a
-    # pointer integer sorts after the plain integer of its value. No kernel word is a pointer integer, so two words of one value are one word
-    # (`w1 == w2` returned above), this branch sees two different values only, and the tie arm is not written. It reads two words the caller
-    # has dereferenced: a second thread and GC are not involved.
     if isTaggedIntW(w1) && isTaggedIntW(w2)          # two small integers (L1d step 4): by value, as
-        mode == CMP_MODE_EQUAL && return CMP_NOTEQ   # compare_primitives' TAG_INTEGER/STG_INLINE
-        return valInt(w1) < valInt(w2) ? CMP_LESS : CMP_GREATER     # branch (w1 != w2 here)
+        v1, v2 = valInt(w1), valInt(w2)              # compare_primitives' TAG_INTEGER/STG_INLINE
+        v1 != v2 && mode != CMP_MODE_EQUAL && return v1 < v2 ? CMP_LESS : CMP_GREATER
+        mode == CMP_MODE_EQUAL && return CMP_NOTEQ   # w1 != w2: one is a pointer when v1 == v2
+        return isPtrInt(w1) ? CMP_GREATER : CMP_LESS # SCALAR_TO_CMP(isPtrInt(w1), isPtrInt(w2))
     end
     if k1 == DU_VALUE && k2 == DU_VALUE && mode != CMP_MODE_EQUAL &&
         truePrologFlag(ld, PLFLAG_ISO)                   # no compare_mixed_float_rational: by the tags,
@@ -3637,6 +3657,17 @@ function pl_nonground2_va(
     return FFALSE
 end
 
+# PORT: pl-prims.c is_address as pl_is_address1_va
+# (PRED_IMPL("is_address", 1, is_address, 0), pl-prims.c af9e2e7e:944-955)
+"`is_address(@Term)`: `Term` is a pointer integer, that is `PL_get_pointer` accepts it (pl-prims.c)."
+function pl_is_address1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+
+    return PL_get_pointer(ld, A1) === nothing ? FFALSE : FTRUE
+end
+
 # PORT: pl-prims.c acyclic_term as pl_acyclic_term1_va
 # (PRED_IMPL("acyclic_term", 1, acyclic_term, PL_FA_ISO))
 # DIVERGES: `PL_is_acyclic` on the cells (`is_acyclic_cells`); no MEMORY_OVERFLOW.
@@ -3805,14 +3836,14 @@ function pl_functor4_va(
         end
         arity = Int(sarity)
         ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :functor4) || return FFALSE   # G1-GC safe point: functor4
-        f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)
+        f = lookupVolatileFunctor(ld, _atom_word!(ld, name), arity)   # lookupVolatileFunctor(name, arity)
         return PL_unify_compound(ld, A1, f, ALLOW_GC) ? FTRUE : FFALSE   # bind_attvar_const may collect (G1-B)
     end
 
     name = PL_get_atom(ld, A2)
     if name !== nothing
         if atype == _atom_word!(ld, mk_sym(T, :compound))
-            f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), 0)
+            f = lookupVolatileFunctor(ld, _atom_word!(ld, name), 0)
             return PL_unify_compound(ld, A1, f) ? FTRUE : FFALSE
         elseif atype == _atom_word!(ld, mk_sym(T, :callable)) ||
             atype == _atom_word!(ld, mk_sym(T, :atom))
@@ -3871,7 +3902,7 @@ function pl_compound_name_arity3_va(
     arity = Int(sarity)
 
     ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :compound_name_arity3) || return FFALSE   # G1-GC safe point: compound_name_arity3
-    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)
+    f = lookupVolatileFunctor(ld, _atom_word!(ld, name), arity)   # lookupVolatileFunctor(name, arity)
     return PL_unify_compound(ld, A1, f, ALLOW_GC) ? FTRUE : FFALSE   # bind_attvar_const may collect (G1-B)
 end
 
@@ -4009,7 +4040,7 @@ function pl_univ2_va(
         end
         ensureGlobalSpace(ld, arity + 1, ALLOW_GC, :univ2) || return FFALSE  # allocGlobal(arity+1) (L1f f2)   # G1-GC safe point: univ2
         p = _alloc_compound!(
-            ld, lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity), arity
+            ld, lookupVolatileFunctor(ld, _atom_word!(ld, name), arity), arity
         )
         ld.slots[head + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)   # *valTermRef(head) = consPtr(p, …)
         k, w, _ = _deref_loc(ld, -(tail + 1))               # Word l = valTermRef(tail); deRef(l)
@@ -4083,7 +4114,7 @@ function pl_compound_name_arguments3_va(
         end
 
         ensureGlobalSpace(ld, 1 + len, ALLOW_GC, :compound_name_arguments3) || return FFALSE   # G1-GC safe point: compound_name_arguments3
-        f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), len)   # PL_new_functor(name, len)
+        f = lookupVolatileFunctor(ld, _atom_word!(ld, name), len)   # lookupVolatileFunctor(name, len)
         PL_unify_compound(ld, t, f, ALLOW_GC) || return FFALSE   # bind_attvar_const may collect (G1-B)
 
         n = 1
@@ -4136,7 +4167,7 @@ function pl_filled_array4_va(
 
     # !(p = allocGlobal(arity+1))
     ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :filled_array4) || return FFALSE   # G1-GC safe point: filled_array4
-    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # f = PL_new_functor(name, arity)
+    f = lookupVolatileFunctor(ld, _atom_word!(ld, name), arity)   # f = lookupVolatileFunctor(name, arity)
     p = _alloc_compound!(ld, f, arity)                  # p[0] = f
     if arity > 0
         bArgVar(ld, p + 1, A4 + 1)                      # v = valTermRef(A4); deRef(v); bArgVar(&p[1], v)
@@ -4923,7 +4954,7 @@ function pl_free_variable_set3_va(
 end
 
 
-# PORT: pl-prims.c skip_list as pl_skip_list3_va
+# PORT: pl-prims.c $skip_list as pl_skip_list3_va
 # (PRED_IMPL("$skip_list", 3, skip_list, 0))
 "`'\$skip_list'(-Length, +List, -Tail)`: the cells of `List` before its `Tail` — `[]`, a variable, or what else ends it (pl-prims.c)."
 function pl_skip_list3_va(
@@ -5086,8 +5117,8 @@ end
 # `statistics(+Key, -Value)`: the keys of C-Prolog and SWI-Prolog (`swi_statistics`, one number), then
 # the Quintus/SICStus ones (`qp_statistics`, a list). The counters are `LD->statistics` (the local
 # data's `statistics`, src/pl-global.jl `ld_statistics`); a counter the kernel has no source for answers
-# what a run with nothing to count answers — 0, as swipl's own at startup: the garbage collectors, the
-# stack shifts, the hash-table statistics, the `threads` family of a process with its one thread. The message
+# what a run with nothing to count answers: 0, as swipl's own at startup. The collectors, the stack shifts and the
+# threads have their counters (`swi_statistics` names them). The message
 # counts `errors` and `warnings` are counted (`$inc_message_count/1`, src/pl-error.jl).
 
 # ORIGINAL (Y1): `usedStack(s)` of pl-incl.h for the kernel's three stacks, in bytes (a position is a word).
@@ -5161,44 +5192,11 @@ end
 "The bytes of the C heap that are not stacks: 0 (pl-prims.c)."
 programSpace(ld::PL_local_data{T}) where {T} = 0
 
-# ORIGINAL (Y1): `GD->statistics.clauses`, `.predicates`, `.modules`: upstream increments a counter where it creates one; the kernel
-# counts from the tables when asked (`GD->statistics.codes` is the counter `gd.statistics_codes`).
-"The `(predicates, clauses)` the database `gd` holds: the procedures of every module and their clauses."
-function _statistics_database(gd::PL_global_data{T})::NTuple{2, Int} where {T}
-    predicates = 0
-    clauses = 0
-    for m in gd.modules, (_, proc) in m.procedures
-        predicates += 1
-        def = proc.definition
-        clauses += Int(def.impl_clauses.number_of_clauses)
-    end
-    return (predicates, clauses)
-end
-
-# ORIGINAL (PIN1, D-0447 item 4): `GD->clauses.erased` and `GD->clauses.erased_size`, the erased clauses not yet freed and
-# their bytes. The kernel keeps no global counter: every definition counts its own erased clauses
-# (`impl_clauses.erased_clauses`, raised by `retract_clause!` and `removeClausesPredicate!`, lowered by `cleanDefinition!`),
-# and a definition with any is in `gd.procedures_dirty` (`registerDirtyDefinition!`, left only by
-# `maybeUnregisterDirtyDefinition!` once the count is 0), so the sum over the dirty definitions is the global number.
-# Upstream lowers the global count when the last reference to an unlinked clause goes (`release_clause`), the kernel's
-# per-definition count when clause GC unlinks it: the two meet whenever no unlinked clause is still referenced, which the
-# kernel (no lingering references) never has.
-"The `(erased clauses, their bytes)` of the database `gd`: the sum over its dirty definitions (see above)."
-function _statistics_erased(gd::PL_global_data{T})::NTuple{2, Int} where {T}
-    count = 0
-    space = 0
-    PL_LOCK(gd, L_TABLE)
-    try
-        for def in keys(gd.procedures_dirty)
-            (def.flags & P_FOREIGN) == 0 || continue
-            count += Int(def.impl_clauses.erased_clauses)
-            space += sizeof_erased_clauses(def)
-        end
-    finally
-        PL_UNLOCK(gd, L_TABLE)
-    end
-    return (count, space)
-end
+# ORIGINAL (PIN1, D-0447 item 4): `GD->clauses.erased` and `GD->clauses.erased_size`, the erased clauses not yet freed and their bytes, moved
+# where the C moves them. A clause leaves both when its last reference goes (`release_clause!`). The erased clauses of a thread-local predicate count, though no such definition is in `gd.procedures_dirty`.
+"The `(erased clauses, their bytes)` of the database `gd` (pl-global.h)."
+_statistics_erased(gd::PL_global_data{T}) where {T} =
+    (gd.clauses_erased, gd.clauses_erased_size)::NTuple{2, Int}
 
 # PORT: pl-prims.c qp_statistics
 # DIVERGES: the key is its Symbol; the values are written to `v` (four at most) and their number is
@@ -5305,10 +5303,9 @@ end
 # `indexes_destroyed` counts a replaced index when it stops lingering, as upstream; `warnings` and
 # `errors` are upstream's, the database's `statistics_warnings` and `statistics_errors`; `table_space_used` is the size of `ld.tabling.node_pool` (0 without one, since TAB1 TB0: the pool is charged by
 # the trie nodes, TR1), `shared_table_space_used` that of `gd.tabling_node_pool`; `erased_clauses` and `erased_clause_space`
-# are the sums over the dirty definitions (`_statistics_erased`: upstream's `GD->clauses.erased` and `erased_size`, the
-# space counted as `sizeof_predicate` counts a clause, not upstream's bytes); the garbage collector, atom and clause collector and stack shift
-# counters 0. `predicates`, `clauses` and `modules` are counted from the tables
-# (`_statistics_database`), `codes` is the counter, `stack` is `_stack_space`, `cputime` and `self_cputime` are
+# are `_statistics_erased` (upstream's `GD->clauses.erased` and `erased_size`, the
+# space counted as `sizeof_predicate` counts a clause, not upstream's bytes); the garbage collector and stack shift counters are the
+# local data's, those of the atom and clause collectors the database's. `stack` is `_stack_space`, `cputime` and `self_cputime` are
 # `LD->statistics.user_cputime` as `statistics/2` last set it, `cputime` with the joined children's (`child_cputime`).
 """
     swi_statistics(ld, key, v) -> Int
@@ -5357,13 +5354,14 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = ld.functors.statistics_functors
     elseif key === :functor_space
         v.i = functor_space(ld.functors)
-    elseif key === :predicates || key === :clauses
-        preds, clauses = _statistics_database(_query_gd(ld))
-        v.i = key === :predicates ? preds : clauses
+    elseif key === :predicates                  # GD->statistics.predicates
+        v.i = @atomic _query_gd(ld).modules.gc_sync.statistics_predicates
+    elseif key === :clauses                     # GD->statistics.clauses
+        v.i = _query_gd(ld).statistics_clauses
     elseif key === :codes                       # GD->statistics.codes
         v.i = _query_gd(ld).statistics_codes
     elseif key === :modules
-        v.i = length(_query_gd(ld).modules)
+        v.i = _statistics_modules(_query_gd(ld))    # GD->statistics.modules (the table keeps the places of collected modules)
     elseif key === :epoch
         v.type = V_FLOAT
         v.f = st.start_time
@@ -5401,6 +5399,8 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
         v.i = _query_gd(ld).clauses_cgc_reclaimed
     elseif key === :collections                 # LD->gc.stats.totals.collections
         v.i = ld.gc.stats.totals.collections
+    elseif key === :minor_collections           # LD->gc.stats.totals.minor_collections (V10.1.21)
+        v.i = ld.gc.stats.totals.minor_collections
     elseif key === :collected                   # trail_gained + global_gained
         v.i = ld.gc.stats.totals.trail_gained + ld.gc.stats.totals.global_gained
     elseif key === :global_shifts               # LD->shift_status.*
@@ -5410,7 +5410,7 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :trail_shifts
         v.i = ld.shift_status.trail_shifts
     elseif key === :shared_table_space_used     # GD->tabling.node_pool->size, 0 without a pool
-        pool = _query_gd(ld).tabling_node_pool
+        pool = @atomic :acquire _query_gd(ld).tabling_node_pool
         v.i = pool === nothing ? 0 : pool.size
     elseif key === :indexes_created             # GD->statistics.indexes.created
         v.i = @atomic _query_gd(ld).statistics_indexes_created
@@ -5424,7 +5424,7 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :table_space_used            # LD->tabling.node_pool->size, 0 without a pool (pl-prims.c:6260; TAB1 TB0)
         pool = ld.tabling.node_pool
         v.i = pool === nothing ? 0 : pool.size
-    elseif key === :erased_clauses              # GD->clauses.erased (a sum, `_statistics_erased`)
+    elseif key === :erased_clauses              # GD->clauses.erased
         v.i = _statistics_erased(_query_gd(ld))[1]
     elseif key === :erased_clause_space         # GD->clauses.erased_size
         v.i = _statistics_erased(_query_gd(ld))[2]
@@ -5572,6 +5572,7 @@ function may_share_in_duplicate(ld::PL_local_data{T}, p::Int)::term_t where {T}
 end
 
 # PORT: pl-prims.c setarg
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: after the collection `ensureGlobalSpace(.., ALLOW_GC)` may run (G1-B) `apos` is re-derived from `term`, as upstream's (pl-prims.c:2859-2861); `TrailAssignment!` saves the old value in one global cell (`ensureGlobalSpace(1)`).
 # The global stack is frozen AFTER the value is assigned, not before: assigning a side value allocates its
 # entry, which the frozen region must hold too. `storage(*v) == STG_GLOBAL` is: a compound, an attributed
@@ -5616,6 +5617,9 @@ function setarg(
         apos = valPtr(w) + argn                             # a = argTermP(*a, argn-1)
     end
     # this is unify(), but the assignment must *not* be trailed
+    if (flags & SETARG_BACKTRACKABLE) == 0 && apos <= ld.gen_bar    # a < LD->gen_bar (V10.1.21)
+        gen_remember(ld, apos)
+    end
     unify_vp(ld, apos, -(value + 1))
     freeze && freezeGlobal!(ld)
     return true
@@ -5671,7 +5675,7 @@ const CMDOPT_LIST = 3
 # PORT: pl-prims.c optdefs as OPTDEFS
 # (swipl-devel cbf4e189, src/pl-prims.c:6358-6377; CMDOPT_* :6350-6353)
 # DIVERGES: an entry is `(name, type, field)`, `field` the symbol of the `pl_options_t` member (`:home` is `gd.defaults_home`,
-# `GD->defaults.home`), where upstream's is the member's address. `win_app` (Windows) is left out.
+# `GD->defaults.home`), where upstream's is the member's address.
 const OPTDEFS = (
     ("stack_limit", CMDOPT_SIZE_T, :stackLimit),
     ("goals", CMDOPT_LIST, :goals),
@@ -5686,6 +5690,7 @@ const OPTDEFS = (
     ("defines", CMDOPT_LIST, :defines),
     ("pldoc_server", CMDOPT_STRING, :pldoc_server),
     ("nosignals", CMDOPT_BOOL, :nosignals),
+    (Sys.iswindows() ? (("win_app", CMDOPT_BOOL, :win_app),) : ())...,     # #ifdef __WINDOWS__
     ("home", CMDOPT_STRING, :home)
 )
 
@@ -5790,7 +5795,6 @@ end
 
 # PORT: pl-prims.c $cmd_option_set as pl_cmd_option_set2_va
 # (PRED_IMPL("$cmd_option_set", 2, cmd_option_set, 0), pl-prims.c:6448-6460 at the pin)
-# DIVERGES: the two `char *` are the bytes up to the first NUL, as `set_pl_option` reads them.
 """
     '\$cmd_option_set'(+Key, +Value)
 
@@ -5803,15 +5807,15 @@ function pl_cmd_option_set2_va(
     key === nothing && return FFALSE
     val = PL_get_chars(ld, PL__t0 + 1, CVT_ALL | CVT_EXCEPTION | REP_FN)
     val === nothing && return FFALSE
-    k = _cstr(String(copy(key)))
-    v = _cstr(String(copy(val)))
+    k = String(copy(key))
+    v = String(copy(val))
     return set_pl_option(_query_gd(ld), ld, k, v) ? FTRUE : FFALSE
 end
 
 # ── '$style_check'/2 (pl-prims.c "STYLE CHECK"): what boot/syspred.pl's style_check/1 reads and writes ───
 # PORT: pl-prims.c style_check as pl_style_check2_va
 # (PRED_IMPL("$style_check", 2, style_check, 0), pl-prims.c:6523-6537 at the pin)
-# DIVERGES: `debugstatus.styleCheck` is the local data's `debugstatus_styleCheck` (src/pl-global.jl: one thread,
+# DIVERGES: `debugstatus.styleCheck` is the local data's `debugstatus_styleCheck` (src/pl-global.jl:
 # the field the reader, the compiler and the clause-adding code read). `PL_get_integer` is the C `int` of
 # pl-fli.c (a value out of `int`'s range, or no integer, fails; no error is raised).
 """
@@ -6240,17 +6244,46 @@ function pl_halt1_va(
 end
 
 # ── term_hash/4 ─────────────────────────────────────────────────────────────────────────────────
+# ORIGINAL: the atomic cases of upstream's `termHashValue` (pl-prims.c): `TAG_INTEGER` hashes an inline integer by its value and any
+# other number as the words of its indirect (`addressIndirect(term)+1`, `wsizeofInd` words). term_hash/2 hashes numbers by value since
+# 7ee122f5f, term_hash/4 does not. A float's one word is its double; a term's number has no cells here, so they are made.
+"Fold the atomic term `term` into the hash of term_hash/4; `nothing` for a variable (pl-prims.c `termHashValue`)."
+function _term_hash4_atomic(term, hval::UInt32)::Union{Nothing, UInt32}
+    kind(term) === GND || return primitiveHashValue(term, hval)
+    nk = number_kind(term)
+    cells = if nk === NUM_RATIONAL
+        globalMPQ(rational_value(term))
+    elseif nk === NUM_INTEGER
+        if integer_is_int64(term)
+            v = int64_value(term)
+            PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT &&
+                return primitiveHashValue(term, hval)  # isInlineInt(term)
+            globalMPZ(BigInt(v))
+        else
+            globalMPZ(bigint_value(term))
+        end
+    else
+        return primitiveHashValue(term, hval)
+    end
+    n = length(cells) - 2                                   # wsizeofInd(*p)
+    b = UInt8[]
+    for i in 1:n
+        _push_le!(b, cells[i + 1], 8)
+    end
+    return MurmurHashAligned2(b, n * 8, hval)
+end
+
 # PORT: pl-prims.c termHashValue as termHashValue4
 # DIVERGES: an explicit walk (five parallel stacks: the compound, the child index of its argument 0, its arity, its next
 # argument, the depth its arguments are hashed at) instead of C recursion; a CYCLIC term never reaches it
 # (`termHashValue4_cells` walks it); atomic data are those of
-# term_hash/2 (`primitiveHashValue`), so a string with a code above 0xff hashes as UTF-8 where swipl's `getCharsString`
+# `_term_hash4_atomic`, so a string with a code above 0xff hashes as UTF-8 where swipl's `getCharsString`
 # reads a wide string as bytes (no value to pin).
 """
     termHashValue4(t, depth) -> Union{UInt32, Nothing}
 
 The hash of `t` down to `depth` levels (`-1`: all of them) from `MURMUR_SEED` (pl-prims.c `termHashValue`): an atom or
-a number adds what term_hash/2 does, a compound its functor name's hash plus its arity as 8 bytes and then, while
+a tagged integer adds what term_hash/2 does, a larger number the words of its indirect, a compound its functor name's hash plus its arity as 8 bytes and then, while
 `--depth != 0`, its arguments. `nothing` when a variable is reached.
 """
 function termHashValue4(t, depth::Int)::Union{Nothing, UInt32}
@@ -6277,7 +6310,7 @@ function termHashValue4(t, depth::Int)::Union{Nothing, UInt32}
                 push!(depths, d)
             end
         else
-            h = primitiveHashValue(cur, hval)
+            h = _term_hash4_atomic(cur, hval)
             h === nothing && return nothing                 # a variable: no hash
             hval = h
         end
@@ -6350,7 +6383,7 @@ function termHashValue4_cells(
                 end
             end
         else
-            h = primitiveHashValue(a, hval)
+            h = _term_hash4_atomic(a, hval)
             h === nothing && return nothing                 # a variable: no hash
             hval = h
         end
@@ -6377,7 +6410,7 @@ end
 # (PRED_IMPL("term_hash", 4, term_hash4, 0), pl-prims.c:1616-1647 at the pin)
 # DIVERGES: an acyclic argument is exported from its cells and takes the value path (`termHashValue4`), a cyclic one the
 # walk on the cells (`termHashValue4_cells`), and only when the depth is not 0 (upstream reads the term only then);
-# `range` is a C int, so a range above 2^31-1 is `representation_error(int)`.
+# `range` is a C int, so a range above 2^31-1 is `representation_error(int(Range))`.
 """
 `term_hash(+Term, +Depth, +Range, -HashKey)`: a hash of `Term` down to `Depth` levels (`-1`: all), modulo `Range`;
 `HashKey` stays unbound when a variable is reached within the depth (pl-prims.c).
@@ -6441,6 +6474,7 @@ const PL_predicates_from_prims = (
     PL_extension("string", 1, pl_string1_va, PL_FA_VARARGS),
     PL_extension("ground", 1, pl_ground1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("nonground", 2, pl_nonground2_va, PL_FA_VARARGS),
+    PL_extension("is_address", 1, pl_is_address1_va, PL_FA_VARARGS),
     PL_extension("\$term_size", 3, pl_term_size3_va, PL_FA_VARARGS),
     PL_extension("acyclic_term", 1, pl_acyclic_term1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("cyclic_term", 1, pl_cyclic_term1_va, PL_FA_VARARGS),

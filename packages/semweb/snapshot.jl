@@ -1,12 +1,11 @@
-# UPSTREAM: swipl-devel packages/semweb/snapshot.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/snapshot.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 #
 # S13RDF13: the snapshots of a database. The records are in rdf_db_types.jl. The blob of a snapshot holds its
 # number (`ss.id`), so its hooks find the record through the current database.
-# NOT PORTED: the debug print of the new keep generation.
 
 # PORT: snapshot.c new_snapshot
 # DIVERGES: takes the engine, for open_query; the allocation does not answer NULL.
@@ -14,11 +13,13 @@
 function new_snapshot(ld::PL_local_data, db::rdf_db)::Union{Nothing, snapshot}
     q = open_query(ld, db)
     q === nothing && return nothing
-    id = length(db.snapshots.table) + 1
-    ss = snapshot(nothing, nothing, q.rd_gen, q.tr_gen, word(0), id)
 
+    local ss::snapshot
     lock(db.lock_misc)
     try
+        # the number is taken under the lock: two threads must not get one number
+        id = length(db.snapshots.table) + 1
+        ss = snapshot(nothing, nothing, q.rd_gen, q.tr_gen, word(0), id)
         push!(db.snapshots.table, ss)
         head = db.snapshots.head
         if head !== nothing
@@ -123,7 +124,18 @@ end
 # ORIGINAL: the record of the snapshot blob `symbol` of the current database; it is there until the release.
 "The record of the snapshot blob `symbol`."
 _snapshot_of(ld::PL_local_data, symbol::word)::snapshot =
-    rdf_current_db(ld).snapshots.table[_snapshot_id(ld, symbol)]::snapshot
+    _snapshot_at(rdf_current_db(ld), _snapshot_id(ld, symbol))::snapshot
+
+# ORIGINAL (S13THIN9): the lookup under the lock, as another thread's new snapshot may move the Vector.
+"The record of the snapshot number `n` of `db`; `nothing` once released."
+function _snapshot_at(db::rdf_db, n::Int)::Union{Nothing, snapshot}
+    lock(db.lock_misc)
+    try
+        return db.snapshots.table[n]
+    finally
+        unlock(db.lock_misc)
+    end
+end
 
 # PORT: snapshot.c acquire_snapshot
 # DIVERGES: no blob hook (it gets no engine): unify_snapshot calls it with the record and
@@ -141,7 +153,12 @@ function release_snapshot(ld::PL_local_data, symbol::word)::Bool
     ss = _snapshot_of(ld, symbol)
 
     free_snapshot(db, ss)
-    db.snapshots.table[ss.id] = nothing
+    lock(db.lock_misc)
+    try
+        db.snapshots.table[ss.id] = nothing
+    finally
+        unlock(db.lock_misc)
+    end
 
     return true
 end
@@ -220,7 +237,7 @@ function get_snapshot(
         for i in 1:8
             n = (n << 8) | Int(r[1][i])
         end
-        ss = db.snapshots.table[n]
+        ss = _snapshot_at(db, n)
 
         if ss !== nothing && ss.symbol != 0
             return (1, ss)

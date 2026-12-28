@@ -57,6 +57,14 @@ end
     @test LK.nbio_init("socket") && LK.nbio_cleanup() == 0 &&
         LK.uninstall_socket() === nothing
     @test LK.uninstall_bdb4pl(gd, ld) === nothing                   # no default environment was opened
+    # bdb4pl.c:848-870 (S13LAST): one transaction stack for a thread, dropped when the thread ends
+    ld.GD = gd
+    st = LK.my_tr_stack(ld)
+    @test isempty(st) && LK.my_tr_stack(ld) === st && LK.current_transaction(ld) == C_NULL
+    push!(st, LK.bdb_transaction_rec(Ptr{Cvoid}(8), gd.bdb.default_env))
+    @test LK.current_transaction(ld) == Ptr{Cvoid}(8)
+    @test LK.free_transaction_stack(gd, ld, nothing) === nothing
+    @test LK.current_transaction(ld) == C_NULL && isempty(gd.bdb.transactions)
 end
 
 # nonblockio.c's `DEBUG` lines. swipl writes them to the standard error of the process; the texts are those of the C, with the

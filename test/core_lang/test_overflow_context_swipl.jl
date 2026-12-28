@@ -243,6 +243,7 @@ end
     for i in 0:299
         @assert LK.PL_unify_atom(ld, refs + i, a)
     end
+    ld.global_size += 2000                        # the modelled size, which push_overflow_context tests
     LK.allocGlobalCells!(ld, 2000)
     @test length(ld.trail) >= 300
     t = LK.PL_new_term_ref(ld)

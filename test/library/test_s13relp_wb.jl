@@ -75,19 +75,30 @@ end
     emitter = zeros(UInt8, LK.YAML_EMITTER_SIZE)
     @test LK.yaml_emitter_initialize(Ptr{Cvoid}(pointer(emitter))) != 0
     @test any(!iszero, emitter)
+    ref = LK.emitter_ref(emitter, LK.word(0), nothing, Exception[])
+    LK.yaml_emitter_add!(gd, ref)                 # as `yaml_emitter_create`: the release looks it up
     w = first(LK.lookupBlob(gd.atoms, emitter, length(emitter), LK.emitter_blob))
     @test LK.emitter_blob.acquire(emitter, w) === nothing
     @test LK.emitter_blob.release(ld, w)
     @test all(iszero, emitter)                                  # `yaml_emitter_delete` clears the struct
+    @test isempty(gd.yaml_emitters)                             # and the record goes with it
+end
+
+@testset "bdb: the acquire slots note the atom in the record ($(_S13RP))" begin
+    # bdb4pl.c `acquire_dbenv`, `acquire_db`
+    dbenv = LK.dbenvh(C_NULL, LK.word(0), 0, UInt32(0), 0, nothing)
+    @test LK.dbenv_blob.acquire(dbenv, LK.word(0x1205)) === nothing
+    @test dbenv.symbol == LK.word(0x1205)
+    db = LK.dbh(C_NULL, LK.word(0), 0, UInt32(0), LK.D_TERM, LK.D_TERM, dbenv, C_NULL)
+    @test LK.db_blob.acquire(db, LK.word(0x1285)) === nothing
+    @test db.symbol == LK.word(0x1285)
 end
 
 @testset "the acquire slots left empty ($(_S13RP))" begin
     # upstream's hooks record the atom in the struct; ours is found by number, which a hook with no local data cannot
-    # do (bdb, snapshot: recorded where the blob is made), or the record holds no atom (pcre, crypto)
-    for type in (
-        LK.dbenv_blob, LK.db_blob, LK.pcre2_blob, LK.snap_blob, LK.crypto_hash_context_type,
-        LK.crypto_curve_type
-    )
+    # do (snapshot: recorded where the blob is made), or the record holds no atom (pcre, crypto)
+    for type in
+        (LK.pcre2_blob, LK.snap_blob, LK.crypto_hash_context_type, LK.crypto_curve_type)
         @test type.acquire === nothing
     end
 end

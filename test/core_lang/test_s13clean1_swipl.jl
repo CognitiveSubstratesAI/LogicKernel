@@ -91,13 +91,14 @@ end
         # registered here as pl-tabling.c `register_waiting` leaves it: a slot per thread
         push!(gd.tabling_waiting, nothing)
         vt = gd.tries[gd.tabling_variant_table]
-        @test gd.tabling_variant_table != 0 && gd.tabling_node_pool !== nothing
+        @test gd.tabling_variant_table != 0 &&
+            (@atomic :acquire gd.tabling_node_pool) !== nothing
         @test vt.magic == LK.TRIE_MAGIC
 
         @test LK.PL_cleanup(gd, ld, status) == LK.PL_CLEANUP_SUCCESS
 
         @test (gd.tabling_variant_table != 0) == left
-        @test (gd.tabling_node_pool !== nothing) == left
+        @test ((@atomic :acquire gd.tabling_node_pool) !== nothing) == left
         @test !isempty(gd.tabling_waiting) == left
         @test (vt.magic == LK.TRIE_MAGIC) == left
         left || @test gd.tabling_start_nodes === nothing

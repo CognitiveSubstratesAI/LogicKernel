@@ -52,8 +52,8 @@ MUTANTS = [
          new='''        index = 2
 '''),
     dict(id="LB2-6 $time_source_file lists a file nothing has started", file=SF, targets=S,
-         old='''if f !== nothing && f.count != 0''',
-         new='''if f !== nothing'''),
+         old="            rc =\n                f.count > 0 &&\n",
+         new="            rc =\n                true &&\n"),
     dict(id="LB2-7 the time of a real file is 0", file=SF, targets=S,
          old='''    f.isfile && return PL_unify_float(ld, t, f.mtime)''',
          new='''    !f.isfile && return PL_unify_float(ld, t, f.mtime)'''),
@@ -110,11 +110,15 @@ MUTANTS = [
          new='''            sf.current_procedure = nothing'''),
     # ---- the source-file table
     dict(id="LB2-20 addModuleSourceFile does not look for the module first", file=SF, targets=S,
-         old='''        any(x -> x === m, sf.modules) || push!(sf.modules, m)''',
-         new='''        push!(sf.modules, m)'''),
+         old='''        if !any(x -> x === m, sf.modules)
+            push!(sf.modules, m)''',
+         new='''        if true
+            push!(sf.modules, m)'''),
     dict(id="LB2-21 addModuleSourceFile adds at the front", file=SF, targets=S,
-         old='''        any(x -> x === m, sf.modules) || push!(sf.modules, m)''',
-         new='''        any(x -> x === m, sf.modules) || pushfirst!(sf.modules, m)'''),
+         old='''        if !any(x -> x === m, sf.modules)
+            push!(sf.modules, m)''',
+         new='''        if !any(x -> x === m, sf.modules)
+            pushfirst!(sf.modules, m)'''),
     dict(id="LB2-22 highSourceFileIndex is off by one", file=SF, targets=S,
          old='''Int = length(gd.files_array) + 1''',
          new='''Int = length(gd.files_array)'''),
@@ -307,11 +311,11 @@ MUTANTS = [
          old='''8 * sizeofClause(length(clause.codes))''',
          new='''sizeofClause(length(clause.codes))'''),
     dict(id="LB2-70 get_clause_attribute fact is inverted", file=PR, targets=N + T,
-         old='''PL_unify_bool(ld, value, (clause.flags & UNIT_CLAUSE) != 0)''',
-         new='''PL_unify_bool(ld, value, (clause.flags & UNIT_CLAUSE) == 0)'''),
+         old='''fact = (clause.flags & UNIT_CLAUSE) != 0  ''',
+         new='''fact = (clause.flags & UNIT_CLAUSE) == 0  '''),
     dict(id="LB2-71 get_clause_attribute erased is inverted", file=PR, targets=N + T,
-         old='''PL_unify_bool(ld, value, !visibleClause(ld, clause, gen))''',
-         new='''PL_unify_bool(ld, value, visibleClause(ld, clause, gen))'''),
+         old='''erased = !visibleClause(ld, clause, gen)''',
+         new='''erased = visibleClause(ld, clause, gen)'''),
     dict(id="LB2-72 get_clause_attribute predicate_indicator is not qualified", file=PR, targets=N + T,
          old='''GP_QUALIFY | GP_NAMEARITY
         ) && return FTRUE''',

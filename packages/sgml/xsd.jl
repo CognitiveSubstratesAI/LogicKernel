@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/xsd.c @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/xsd.c @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2016, VU University Amsterdam
 #
@@ -137,6 +137,7 @@ function xsd_number_string(
             return PL_unify_float(ld, number, f) ? FTRUE : FFALSE
         end
         n = PL_new_term_ref(ld)
+        _xsd_at(in, 1) == UInt8('+') && (in = in[2:end])
         return (PL_chars_to_term(ld, in, n) && PL_unify(ld, number, n)) ? FTRUE : FFALSE
     end
     r = PL_get_nchars(ld, number, UInt32(CVT_NUMBER))
@@ -155,7 +156,7 @@ function xsd_number_string(
 end
 
 # ORIGINAL (S13SG3): the float branch of `xsd_number_string`'s Number-to-String half (xsd.c), as a function of the
-# float's text. `snprintf(e, e-buf, …)` leaves at most `e-buf-1` bytes: kept as upstream has it.
+# float's text.
 "The XSD canonical form that xsd.c makes of the float text `in`."
 function xsd_float_chars(in::Vector{UInt8})::Vector{UInt8}
     len = length(in)
@@ -194,9 +195,8 @@ function xsd_float_chars(in::Vector{UInt8})::Vector{UInt8}
         _xsd_at(buf, e) == UInt8('+') && deleteat!(buf, e)
         if exp_shift != 0
             v = parse(Int, String(buf[e:end])) + exp_shift  # atoi(e)+exp_shift
-            digits = codeunits(string(v))
             resize!(buf, e - 1)
-            append!(buf, view(digits, 1:min(length(digits), e - 2)))
+            append!(buf, codeunits(string(v)))
         end
     else
         e = length(buf) + 1
@@ -205,10 +205,8 @@ function xsd_float_chars(in::Vector{UInt8})::Vector{UInt8}
                 e -= 1
             end
         end
-        tail = codeunits("E" * string(exp_shift))
-        room = e - 2
         resize!(buf, e - 1)
-        append!(buf, view(tail, 1:min(length(tail), room)))
+        append!(buf, codeunits("E" * string(exp_shift)))
     end
     return buf
 end
@@ -316,6 +314,7 @@ function parse_date_parts(in::Vector{UInt8}, av::Vector{Cint})::Int
                     _xsd_dv(in, p + 2) * Cint(10) + _xsd_dv(in, p + 3)
                 n = 4
                 while xsd_isdigit(_xsd_at(in, p + n))
+                    n >= 9 && return 2                      # year too large
                     v = v * Cint(10) + _xsd_dv(in, p + n)
                     n += 1
                 end
@@ -353,9 +352,11 @@ function parse_date_parts(in::Vector{UInt8}, av::Vector{Cint})::Int
                     dl += Cint(1)
                     p += 1
                 end
-                while xsd_isdigit(_xsd_at(in, p))
-                    v = v * Cint(10) + _xsd_dv(in, p)
-                    dl += Cint(1)
+                while xsd_isdigit(_xsd_at(in, p))           # keep 9 significant digits
+                    if v < Cint(100000000)
+                        v = v * Cint(10) + _xsd_dv(in, p)
+                        dl += Cint(1)
+                    end
                     p += 1
                 end
                 ca = _xsd_addint(av, _xsd_addint(av, ca, dl), v)
@@ -462,12 +463,9 @@ function is_time_seq(av::Vector{Cint}, o::Int, t::xsd_time_t)::Int
         t.hour = av[o + 2]
         t.minute = av[o + 5]
         if av[o + 9] == DECIMAL
-            div = Cint(1)
-            for _ in 1:av[o + 10]
-                div *= Cint(10)
-            end
             t.sec_is_float = true
-            t.second_f = Float64(av[o + 8]) + Float64(av[o + 11]) / Float64(div)
+            t.second_f =
+                Float64(av[o + 8]) + Float64(av[o + 11]) / 10.0^Float64(av[o + 10])
             return 11
         end
         t.sec_is_float = false
@@ -484,17 +482,28 @@ function _xsd_0d(v::Cint, width::Int)::String
     return lpad(string(v), width, '0')
 end
 
+# ORIGINAL (S13SYNCR): the two `snprintf(&buf[1], sz-1, "%.9f", f)` of `time_sec_chars`, `sz` being 20.
+"The bytes of C's `%.9f` of `f`, at most 18."
+function _xsd_sec_digits(f::Float64)::Vector{UInt8}
+    raw = zeros(UInt8, 19)
+    n = GC.@preserve raw @ccall snprintf(
+        pointer(raw)::Ptr{UInt8}, 19::Csize_t, "%.9f"::Cstring; f::Cdouble
+    )::Cint
+    return raw[1:min(Int(n), 18)]
+end
+
 # PORT: xsd.c time_sec_chars
 # DIVERGES: returns a `String`; no buffer is passed.
 "The seconds of `t` as XSD writes them (xsd.c)."
 function time_sec_chars(t::xsd_time_t)::String
     t.sec_is_float || return _xsd_0d(t.second_i, 2)
-    raw = zeros(UInt8, 19)
-    # snprintf(&buf[1], sz-1, "%f", t->second.f);
-    n = GC.@preserve raw @ccall snprintf(
-        pointer(raw)::Ptr{UInt8}, 19::Csize_t, "%f"::Cstring; t.second_f::Cdouble
-    )::Cint
-    buf = vcat(UInt8('0'), raw[1:min(Int(n), 18)])
+    f = t.second_f
+    f == 0.0 && (f = 0.0)                                   # avoid -0.0
+    raw = _xsd_sec_digits(f)
+    # rounded up to 60
+    raw[1] == UInt8('6') && raw[2] == UInt8('0') &&
+        (raw = _xsd_sec_digits(floor(f * 1e9) / 1e9))
+    buf = vcat(UInt8('0'), raw)
     s = 1
     if !xsd_isdigit(buf[3])
         buf[3] = UInt8('.')

@@ -69,7 +69,7 @@ import LogicKernel:
     is_text_blob,
     text_blob_handle,
     is_nil, is_pair, sym_text, sym_first_byte, number_kind, integer_is_int64, int64_value,
-    bigint_value, rational_value,
+    bigint_value, rational_value, is_pointer_integer, mk_pointer,
     float_value, string_value
 
 export AltTerm, alt_sym, alt_gnd, alt_var, alt_name, alt_value, alt_stats
@@ -113,7 +113,9 @@ alt_name(t::AltTextBlob)::Symbol = t.name
 
 struct AltGnd{H} <: AltTerm{H}
     val::Any                         # boxed, on purpose
+    ptr::Bool                        # a pointer integer (`is_pointer_integer`)
 end
+AltGnd{H}(val) where {H} = AltGnd{H}(val, false)
 
 # ONE LEAF TYPE PER ARITY: with a single compound leaf, a kernel container that holds only
 # compounds still worked when built from `typeof(t)` — a mutation reverting `do_compare` to
@@ -151,6 +153,9 @@ alt_rsym(::Type{AltTerm{H}}, name::Symbol) where {H} =
 
 "The grounded value `v`, boxed."
 alt_gnd(::Type{AltTerm{H}}, v) where {H} = AltGnd{H}(_alt_canonical(v))
+
+is_pointer_integer(t::AltTerm) = t isa AltGnd && t.ptr
+mk_pointer(::Type{AltTerm{H}}, address::Int64) where {H} = AltGnd{H}(address, true)
 
 "SWI's canonical rationals (src/term_interface.jl `mk_gnd`): a denominator of 1 is the integer."
 _alt_canonical(v) = v
@@ -398,7 +403,11 @@ function atomic_compare(a::AltTerm, b::AltTerm)::Int
         return compareAtoms(alt_name(a), a isa AltRSym, alt_name(b), b isa AltRSym)
     end
     x, y = (a::AltGnd).val, (b::AltGnd).val
-    ra == _NUMBER && return _compare_numbers(x, y)
+    if ra == _NUMBER
+        c = _compare_numbers(x, y)
+        # a pointer integer comes directly after the plain integer of its value
+        return c != 0 ? c : _sgn(cmp((a::AltGnd).ptr, (b::AltGnd).ptr))
+    end
     if ra == _STRING
         c = compareStrings(x, y)
         return c != 0 ? c : (typeof(x) === typeof(y) ? 0 : _by_type(x, y))

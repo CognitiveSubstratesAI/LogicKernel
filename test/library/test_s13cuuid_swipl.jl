@@ -132,7 +132,9 @@ end
         live = String.(
             split(chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n')
         )
-        _uu_same(live, readlines(_UU_OUT))
+        want = readlines(_UU_OUT)
+        @test want[4] == "t04 yes(4)"
+        _uu_same(live, want)
     end
 end
 

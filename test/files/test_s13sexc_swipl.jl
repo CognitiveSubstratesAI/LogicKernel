@@ -107,15 +107,17 @@ end
     end
 end
 
-@testset "x06 unallocStream and the collector's erased arm erase the record" begin
+@testset "x06 unallocStream and release_stream of a closed stream erase the record" begin
     _sxc_with() do ld, s, a, b, n
         @test LK.Sset_exception(ld, s, a) == 0
         @test LK.unallocStream(s, IOBuffer(), ld)
         @test n() == (0, 0)
         s2 = _sxc_mem()
         @test LK.Sset_exception(ld, s2, b) == 0
-        s2.erased = true
-        LK.gc_close_stream(ld, LK.stream_ref(0, 0), s2)
+        s2.magic, s2.erased = LK.SIO_CMAGIC, true
+        LK.Sacquire(s2)
+        LK.S__mark_closed(s2)
+        LK.release_stream(ld, LK.stream_ref(0, 0), 0, s2)
         @test n() == (0, 0)
         @test s2.exception === nothing
     end

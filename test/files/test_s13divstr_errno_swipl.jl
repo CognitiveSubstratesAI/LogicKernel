@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of the errno of failed stream calls (os/pl-stream.c S__seterror, os/pl-file.c reportStreamError) with swipl
 # test/files/test_s13divstr_errno_swipl.jl — the rows are test_s13divstr_errno_swipl.pl, run by its all/1 in a fresh directory; the
-# .out holds swipl 10.1.20's lines (18168e62). Below them: the errno the Julia IO functions leave (pl-stream.c Sread_file,
+# .out holds swipl 11.1.0's lines (af9e2e7e). Below them: the errno the Julia IO functions leave (pl-stream.c Sread_file,
 # Swrite_file, Sclose_file, Sopen_file at 18168e629eab), expected values read off the C and errno(3).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

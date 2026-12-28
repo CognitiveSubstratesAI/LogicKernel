@@ -150,8 +150,7 @@ const _F3_ONE = (
         ("false", h_false, (false, false, n, n, n, n, n, n)),
         ("off", h_off, (false, false, n, n, n, n, n, n)),
         ("1", _f3_int(ld, 1), (true, true, 1, 1, 1, U(1), 1, 1)),
-        # swipl 10.1.20: PL_get_pointer(0) is FALSE; the kernel's PL_get_pointer is PL_get_int64 and answers 0 (a known difference,
-        # pinned below, the cell is left out here)
+        # the last column is swipl 10.1.20's PL_get_pointer, which took a plain integer; 11.1.0's (0bf03c7fb) refuses every row here
         ("0", _f3_int(ld, 0), (false, false, 0, 0, 0, U(0), 0, S)),
         ("2", _f3_int(ld, 2), (n, n, 2, 2, 2, U(2), 2, 2)),
         ("5", _f3_int(ld, 5), (n, n, 5, 5, 5, U(5), 5, 5)),
@@ -214,7 +213,8 @@ const _F3_ONE = (
             ref = _F3_LD[i](ld, h)
             LK.PL_clear_exception(ld)
             @test _f3_eq(got, ref)                                  # the stub is its LD form
-            want[i] === S || @test got === want[i]                  # and swipl's value
+            w = i == 8 ? nothing : want[i]                          # PL_get_pointer: no row is a pointer integer
+            w === S || @test got === w                              # and swipl's value
             if i == 6                                               # PL_get_uint64_ex raises exactly when it fails
                 @test raised == (want[6] === nothing)
             else
@@ -222,11 +222,12 @@ const _F3_ONE = (
             end
         end
     end
-    # PL_get_pointer(0): the kernel answers 0 (an address of 0 is a valid int64 to PL_get_int64); swipl 10.1.20 answers false
-    @test LK.PL_get_pointer_api(ld, rows[6][2]) === 0
-    # the signed rows' pointer cells: the kernel reads the int64, swipl the two's complement of the address; stub == LD form
-    for k in (9, 12, 14)
-        @test LK.PL_get_pointer_api(ld, rows[k][2]) === LK.PL_get_pointer(ld, rows[k][2])
+    # a pointer integer: PL_get_pointer reads it back, and every integer getter reads its value
+    h_ptr = LK.PL_new_term_refs(ld, 1)
+    for i in (0, 5, -5)
+        @test LK.PL_put_pointer(ld, h_ptr, i)
+        @test LK.PL_get_pointer_api(ld, h_ptr) === i && LK.PL_get_pointer(ld, h_ptr) === i
+        @test LK.PL_get_int64(ld, h_ptr) === i
     end
     # PL_get_atom: foo and [] are atoms; a number, a variable, a compound, a list cell are not
     for (h, isatom) in

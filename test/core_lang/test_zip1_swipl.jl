@@ -57,6 +57,7 @@ function kernel_run(
 )::Tuple{Vector{String}, LK.PL_local_data{T}} where {T}
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)        # else a warning switches the tracer on, which reads the process's stdin
     st, ball = LK.load_file!(gd, ld, path)
     setup(gd, ld)
     out = [st === :ok ? "ok" : "exc " * enc(ball::T)]

@@ -152,6 +152,31 @@ t(t30, L) :-
         ( archive_open('t30.zip', read, A, []),
           format(atom(X0), "~w", [A]), archive_close(A), format(atom(X1), "~w", [A]),
           ( X0 == X1 -> Same = same ; Same = different ) )), Same, L).
+% t31 to t34: 10.1.21 (packages-archive eb12b2e); the installed swipl is older and does not give these answers. The values
+% are from archive4pl.c and upstream's test_archive.pl (open_entry_no_header).
+t(t31, L) :-
+    r(zip('t31.zip', reading('t31.zip', [], A, archive_open_entry(A, _))), ok, L).
+t(t32, L) :-
+    r(with_file('t32.tar',
+        ( setup_call_cleanup(
+              archive_open('t32.tar', write, W, [format(gnutar)]),
+              ( archive_next_header(W, 'a\xE9\'),
+                archive_set_header_property(W, size(0)),
+                archive_open_entry(W, S), close(S) ),
+              archive_close(W)),
+          reading('t32.tar', [], A, ( archive_next_header(A, N), atom_codes(N, Cs) )) )), Cs, L).
+t(t33, L) :- r(close_fails(gnutar, M), M, L).
+t(t34, L) :- r(close_fails(zip, M), M, L).
+
+% an archive on a full device: the message of archive_close/1's error. The error of the zip archive's few bytes comes when the stream is
+% released, which archive_close/1 does not report (t34). Closed in both cases.
+close_fails(Format, M) :-
+    open('/dev/full', write, S, [type(binary), buffer(false)]),
+    archive_open(stream(S), write, A, [format(Format)]),
+    catch(add(A, x, hello), error(io_error(write, _), _), true),
+    catch(( archive_close(A), M = none ), error(archive_error(Code, M), _), ( integer(Code), Code =\= 0 )),
+    catch(( archive_next_header(A, _), fail ), error(permission_error(access, closed_archive, _), _), true),
+    catch(close(S, [force(true)]), _, true).
 
 % open the file's stream as an archive, close the archive: is the stream still there?
 parent(File, Close, St) :-
@@ -182,13 +207,13 @@ read_kinds(A, L) :-
 
 % an entry much larger than the stream's buffer is skipped by libarchive_skip_cb, and the third header read behind it
 big(Text) :- numlist(1, 20000, Ns), atomic_list_concat(Ns, ' ', Text).
-t(t31, L) :-
-    r(with_file('t31.zip',
+t(t35, L) :-
+    r(with_file('t35.zip',
         ( big(B),
-          write_arch('t31.zip', [format(zip)], [a-hello, big-B, c-world, big2-B, e-end]),
-          reading('t31.zip', [], A, names(A, Ns)),
-          reading('t31.zip', [], A2, ( archive_next_header(A2, c), entry_text(A2, X) )),
-          reading('t31.zip', [], A3, ( archive_next_header(A3, big2), entry_text(A3, Y) )),
+          write_arch('t35.zip', [format(zip)], [a-hello, big-B, c-world, big2-B, e-end]),
+          reading('t35.zip', [], A, names(A, Ns)),
+          reading('t35.zip', [], A2, ( archive_next_header(A2, c), entry_text(A2, X) )),
+          reading('t35.zip', [], A3, ( archive_next_header(A3, big2), entry_text(A3, Y) )),
           ( atom_string(B, Y) -> Same = same ; Same = other ) )), Ns-X-Same, L).
 
 % the message of an archive error and the culprit of an existence error are left out
@@ -196,3 +221,19 @@ strip(L0, L) :-
     ( sub_atom(L0, 0, _, _, 'ex(archive_error') -> L = 'ex(archive_error)'
     ; sub_atom(L0, 0, _, _, 'ex(existence_error(option,format') -> L = 'ex(existence_error(option,format))'
     ; L = L0 ).
+
+% libarchive skips from the byte position of the stream: an iso9660 file, and entries longer than its buffer
+t(t36, L) :- r(with_file('s13ar.iso',
+        ( setup_call_cleanup(archive_open('s13ar.iso', write, W, [format(iso9660)]), true, archive_close(W)),
+          archive_entries('s13ar.iso', Es) )), Es, L).
+t(t37, L) :- r(with_file('s13ar_long.tar',
+        ( length(Cs, 100000), maplist(=(0'x), Cs), atom_codes(Long, Cs),
+          setup_call_cleanup(archive_open('s13ar_long.tar', write, W, [format(gnutar)]),
+              ( long(W, a, Long), long(W, b, Long), long(W, c, end) ), archive_close(W)),
+          archive_entries('s13ar_long.tar', Es) )), Es, L).
+
+long(A, Name, Text) :-
+    atom_length(Text, Size),
+    archive_next_header(A, Name),
+    archive_set_header_property(A, size(Size)),
+    setup_call_cleanup(archive_open_entry(A, S), format(S, "~w", [Text]), close(S)).

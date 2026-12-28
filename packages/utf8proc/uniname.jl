@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/utf8proc/uniname.c @ 670634305216
-# UPSTREAM: swipl-devel packages/utf8proc/uniname_data.h @ 670634305216
+# UPSTREAM: swipl-devel packages/utf8proc/uniname.c @ a110320c7181
+# UPSTREAM: swipl-devel packages/utf8proc/uniname_data.h @ a110320c7181
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/utf8proc/uniname.c (licence: the package's)
 # UPSTREAM NOTICE: none in packages/utf8proc/uniname_data.h (licence: the package's)
@@ -7,7 +7,8 @@
 # carries that line in this form).
 #
 # S13UNI: the decoder of uniname.c, in its order (`uniname_iter`: uniname_types.jl). The tables of uniname_data.c are
-# read from `uniname_data.bin`, written by tools/gen_uniname_data.py. The test harness under `UNINAME_TEST` is not ported.
+# read from `uniname_data.bin`, written by tools/gen_uniname_data.py. The test harness under
+# `UNINAME_TEST` (`verify_ucd`, `main`) is not ported: the package's build does not define it.
 # DIVERGES (named once here): (1) a C string is a byte vector; (2) `str_at` and `build_word_index` count from the start of
 # the loaded table, and the word index is built at load, not on first use (no lazy global state shared by threads).
 # The tables are upstream's `static const`: the byte tables and the word index are the bytes of a String and the ranges a

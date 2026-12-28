@@ -31,7 +31,7 @@ MUTANTS = [
          old="    push_input_context(ld, mk_sym(T, :see))         # push_input_context(ATOM_see)\n",
          new="    nothing\n"),
     dict(id="LD2-6 see(user) selects nothing (KILL: test_s13mut12.jl; d074 has the user input before it too)", file=F, targets=[M12],
-         old="        ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)   # Scurin = Suser_input\n",
+         old="            setStandardStream(ld, SNO_CURRENT_INPUT, Suser_input(ld))\n",
          new="        nothing\n"),
     dict(id="LD2-7 seeing/1 answers the stream even for user (KILL: d073, d074)", file=F, targets=TL,
          old="    if cur === Suser_input(ld)                      # Scurin == Suser_input\n",

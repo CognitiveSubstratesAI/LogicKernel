@@ -297,12 +297,12 @@ end
     @test (@atomic ld.gc.sig_pending) == 0 && (@atomic :monotonic ld.alerted) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2                 # blocked: the handler ran, nothing was collected
     ld.gc.status.blocked -= 1
-    # an exception pending: -1, the signal kept
+    # an exception pending: no signal is handled, 0, the signal kept (SYNC: 10.1.21 f135e5790; -1 before it)
     @test LK.raiseSignal(ld, LK.SIG_GC)
     ld.exception_term = ld.exception_bin
-    @test LK.handleSignals(ld) == -1
+    @test LK.handleSignals(ld) == 0
     @test LK.pendingGcSignal(ld, LK.SIG_GC)
-    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)   # (b) a signal still pending: ALERT_SIGNAL stays set (no recompute on -1 either)
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)   # (b) a signal still pending: ALERT_SIGNAL stays set (no recompute on this 0 either)
     @test Int(ld.gc.stats.totals.collections) == c0 + 2
     ld.exception_term = 0
     @test LK.clearGcSignal!(ld, LK.SIG_GC) && !LK.is_signalled(ld)

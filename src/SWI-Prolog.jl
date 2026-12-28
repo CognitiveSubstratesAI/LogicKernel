@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — SWI-Prolog.h: PLVERSION ported; PL_get_arg_values, PL_get_list_slice are owner FLI1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — SWI-Prolog.h: PLVERSION ported; PL_get_arg_values, PL_get_list_slice are in src/pl-fli.jl.
 # What the kernel takes from SWI-Prolog's public C interface header (SWI-Prolog.h): the flags a
 # query is opened with and the codes `PL_next_solution` returns (decision 1); since V5a2 the types
 # and the registration record of the foreign interface (decision 5). Not ported: the flags
@@ -12,8 +12,7 @@
 # `start_thread` opens its goal with it (src/pl-thread.jl). Since HALT1: `PL_Q_EXCEPT_HALT` and the halt flags
 # `PL_CLEANUP_*`, `PL_HALT_WITH_EXCEPTION`. `PL_Q_ALLOW_YIELD` is declared since CONT1; `\$engine_create/3` opens
 # the engine's query with it (`I_YIELD`, src/pl-wam.jl).
-# Since PIN1 (V10.1.20) the header also declares `PL_get_arg_values()` and `PL_get_list_slice()`: refused by name,
-# neither is registered; the deferred step FLI1 owns them (docs/architecture.md, PIN1 step C).
+# `PL_get_arg_values()` and `PL_get_list_slice()`, declared since V10.1.20, are in src/pl-fli.jl.
 
 # PORT: SWI-Prolog.h PL_Q_DEBUG
 "Query flag: `true`, for backward compatibility; opened as `PL_Q_NORMAL` (SWI-Prolog.h)."
@@ -553,6 +552,11 @@ const PL_BLOB_NOCOPY = UInt32(0x04)
 "Wide character string (SWI-Prolog.h)."
 const PL_BLOB_WCHAR = UInt32(0x08)
 
+# PORT: SWI-Prolog.h PL_BLOB_LOCAL
+# SYNC: 10.1.21
+"The blob starts owned by the creating thread (SWI-Prolog.h)."
+const PL_BLOB_LOCAL = UInt32(0x100)
+
 # PORT: SWI-Prolog.h PL_blob_t
 # DIVERGES: the type's identity (its flags and its name) and six of its hooks, an immutable value: what
 # `PL_register_blob_type` writes into upstream's struct (`registered`, `rank`, `padding`,
@@ -591,8 +595,9 @@ const PL_FLI_VERSION = 2
 "The oldest QLF format version that loads (SWI-Prolog.h)."
 const PL_QLF_LOADVERSION = 68
 # PORT: SWI-Prolog.h PL_QLF_VERSION
+# SYNC: 11.1.0 b9caf216b (a clause with shared slots has its `shared_base` after the flags; the files of 72 still load)
 "The QLF format version that is saved (SWI-Prolog.h)."
-const PL_QLF_VERSION = 72
+const PL_QLF_VERSION = 73
 
 # PORT: SWI-Prolog.h PL_VERSION_SYSTEM
 "`PL_version_info` selector: the Prolog version (SWI-Prolog.h)."

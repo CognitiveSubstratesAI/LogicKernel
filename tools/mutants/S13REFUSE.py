@@ -10,6 +10,6 @@ MUTANTS = [
          new="        PL_version_info(PL_VERSION_VM), PL_version_info(PL_VERSION_BUILT_IN)\n"),
     dict(id="S13REFUSE-2 the L_SMALLINT operand is the bare number, not its tagged word (KILL: both L_SMALLINT rows)",
          file="src/pl-qlf.jl", targets=[QB],
-         old="            push!(b.codes, consInt(v))\n",
+         old='            push!(b.codes, endswith(String(name), "PTRINT") ? consPtrInt(v) : consInt(v))\n',
          new="            push!(b.codes, reinterpret(code, v))\n"),
 ]

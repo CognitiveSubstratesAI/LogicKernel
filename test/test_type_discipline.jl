@@ -5,6 +5,7 @@
 using Test, LogicKernel
 
 include(joinpath(@__DIR__, "static_analysis_gates.jl"))
+include(joinpath(@__DIR__, "thread_reasons.jl"))
 
 # Fixtures are built from STRINGS: the defects they plant must not be code in this file.
 const _TD_ANY_FIXTURE = """
@@ -69,6 +70,34 @@ end
 good4(v::Vector{T}, a::T)::T where {T} = mk_expr(T, T[a])
 """
 
+# The one-thread rule's fixture (S13RULE1E): a phrase in a comment line, one that two lines share, one in a docstring, one behind
+# code; two lines that hold no phrase of the rule.
+const _TD_THREAD_FIXTURE = """
+# no lock is taken: the kernel has one engine
+f(x) = x
+# the list is read without a barrier, as there is no
+#   other thread that could write it
+g(x) = x
+"The table of a build without threads."
+h(x) = x                      # nothing to lock
+k(x) = x                      # another thread waits here
+m(x) = x                      # there is no engine in hand
+"""
+
+# The later-step rule's fixture (S13RULE1F): each phrase once, the last one shared by two lines; line 7 and the lines after 9 hold none.
+const _TD_WAITING_FIXTURE = """
+# the test is a later step
+# its callers wait for AV2
+"The collector comes with G1."
+# the walk is not ported yet
+f(x) = x                      # refused until TB6
+# NOT STARTED: the hook
+# the caller waits for the lock, until the owner gives it back
+# the flag is left for
+#   F8 to set
+g(x) = x                      # a clause that is not there yet; one more step
+"""
+
 # The ALLOWLIST of unchecked constructs in src/ (user, 2026-10-04): `"file construct" => (count,
 # reason)`. A new one fails the rule until it is listed here with a measured reason; a listed one
 # that is gone fails it too — so the list cannot go stale.
@@ -79,8 +108,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "not an integer stored in a mutable object; the object is kept alive by `GC.@preserve`"
     ),
     "pl-inline.jl unsafe_replace!" => (
-        1,
-        "COMPARE_AND_SWAP_UINT64 (pl-inline.h): the same pointer under the same `GC.@preserve`"
+        2,
+        "COMPARE_AND_SWAP_UINT and COMPARE_AND_SWAP_UINT64 (pl-inline.h): the same pointer under the same `GC.@preserve`"
     ),
     "pl-termhash.jl @inbounds" => (
         1,
@@ -138,8 +167,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "and the read never passes the name's end" *
         ". sym_first_byte also reads byte 2, only after byte 1 was C0 (the character 0 is stored C0 80), so inside the name"
     ),
+    "os/pl-os.jl @ccall" => (
+        1,
+        "setRandom: GetTickCount, no argument, a number back; behind `Sys.iswindows()`"
+    ),
     "os/pl-os.jl ccall" => (
-        20,
+        23,
+        "CpuCount: sysconf(_SC_NPROCESSORS_ONLN), an integer in, an integer out. " *
+        "(On Windows srand and rand, integers only.) " *
         "S13DIVFLAG3: getrlimit (FreeMemory: RLIMIT_DATA in, a Ref of the two UInt64s of `struct rlimit` the call fills, an Int32 out). " *
         "Y1: pl-os.c's three C-library calls, as upstream makes them: clock_gettime (CpuTime, WallTime, " *
         "ThreadCPUTime: the nanosecond clocks Julia does not give), setenv and unsetenv (the errno " *
@@ -187,8 +222,16 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "set_sighandler (ORIGINAL): `handle->data` = NULL at offset 0 and the `os_signals_t` pointer at offset " *
         "`uv_handle_size`, both inside the malloc'ed block, which is tested for NULL"
     ),
+    "pl-setup.jl unsafe_convert" => (
+        1,
+        "_set_sighandler_nt (ORIGINAL): the C pointer of the closure `@cfunction` that `os.callbacks` holds as long as the record lives; " *
+        "behind `Sys.iswindows()`"
+    ),
     "pl-setup.jl ccall" => (
-        25,
+        29,
+        "_os_kill_default (the end of sigCrashHandler, os/pl-cstack.c): signal(sig, SIG_DFL) and kill(pid, sig), integers and a NULL. " *
+        "_set_sighandler_nt: signal of the C runtime (Windows), a number and a function pointer. The number of signal(2) in set_sighandler " *
+        "is counted with sigaction's. " *
         "INIT18: the libc calls of pl-setup.c's signal-mask group, as upstream makes them: sigfillset, sigemptyset, sigaddset, sigdelset, " *
         "sigismember (a `Ref{SigSet}` of the 128-byte glibc sigset_t and a signal number; Int32 out), pthread_sigmask (upstream's " *
         "`sigprocmask` under O_PLMT: four sites, one for each of the set/old arguments being NULL or a `Ref{SigSet}`; the NULL is a literal " *
@@ -238,13 +281,19 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "or an integer mode, and returns an Int32, an Int or an unsigned; write is handed the " *
         "message String with its byte length"
     ),
+    "os/pl-cstack.jl @ccall" => (
+        2,
+        "the macOS arm of a2l_socketpair (pl-cstack.c:1339-1348): fcntl (F_SETFD, FD_CLOEXEC) and setsockopt (SO_NOSIGPIPE, an int in a Ref) on " *
+        "the two descriptors this file made itself; behind `Sys.isapple()`"
+    ),
     "os/pl-cstack.jl ccall" => (
-        9,
+        10,
         "CSTACK1b: socketpair(2) (a2l_socketpair, the pair upstream's a2l_start talks to its addr2line server over; two fixed ints and a " *
         "2-element Cint vector it fills) and close(2) (_cstack_close_fd, the child's end of that pair after the spawn; a descriptor this " *
         "file made itself, closed once), as pl-cstack.c calls them; alarm(2) in sigCrashHandler; CStackSize's getrlimit(2) (a 2-element " *
         "UInt64 vector it fills), pthread_self, pthread_getattr_np, pthread_attr_getstack and pthread_attr_destroy (a 128 byte " *
-        "pthread_attr_t buffer, two Refs), destroyed only after a successful get; llvm.frameaddress, which reads no memory"
+        "pthread_attr_t buffer, two Refs), destroyed only after a successful get; llvm.frameaddress, which reads no memory; " *
+        "jl_active_task_stack (_task_stack_room): the running task in, four pointers out into four Refs, none of them followed"
     ),
     "pl-fli.jl ccall" => (
         4,
@@ -265,13 +314,15 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "opaque `void *` the registrant gave, and returns a Cint; the pointer is only ever the one `register_halt` stored"
     ),
     "pl-prof.jl ccall" => (
-        12,
+        31,
         "S13PROF1 (pl-prof.c). The functions of a foreign profile type (SWI-Prolog.h PL_prof_type_t), C function pointers a host or a C " *
         "extension registered, called as upstream calls them: `unify`, `get`, `release` (only when not NULL) and `activate`. " *
         "The clocks: clock_gettime(2) into a `Ref` of two Int64, LLVM's readcyclecounter (__rdtsc) and libjulia's jl_cpuid into a " *
         "`Ref` of four Int32. The sampling timer: sem_init on the engine's `Libc.malloc`ed sem_t, timer_create with a `Ref` " *
         "sigevent whose function is libc's sem_post, timer_settime with a `Ref` itimerspec, timer_delete and sem_trywait; the " *
-        "return codes of timer_create and timer_settime are checked"
+        "return codes of timer_create and timer_settime are checked. Behind `Sys.iswindows()` the nine calls of upstream's arm (the " *
+        "performance counter and QueryThreadCycleTime into Refs, timeSetEvent and timeKillEvent, an event of this file's own and its " *
+        "wait); behind `Sys.isapple()` the ten of a libdispatch timer whose handler is libdispatch's own dispatch_semaphore_signal"
     ),
     "pl-sys.jl ccall" => (
         2,
@@ -284,71 +335,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_libc_setlocale (CT1a): copies the NUL-terminated name setlocale(3) answers, at once and only " *
         "when the answer is not NULL; libc's static buffer is read before any other call can overwrite it"
     ),
-    "os/pl-stream.jl unsafe_store!" => (
-        2,
-        "_set_errno (ORIGINAL): C's `errno = e`, one Cint at the address the C library has just given for the calling thread's own " *
-        "errno; two sites, Linux and macOS, of which one is compiled"
-    ),
-    "os/windows/pl-os-win.jl ccall" => (
-        2,
-        "xos_wtempnam (pl-os.c TemporaryFile under O_XOS; Windows only): `_wtempnam` of two NUL-terminated wide vectors (`_win32_z`) and " *
-        "wcslen(3) of its answer, after the test against NULL"
-    ),
-    "os/windows/pl-os-win.jl unsafe_wrap" => (
-        1,
-        "xos_wtempnam: the wide string `_wtempnam` allocated, over exactly the length wcslen gave, copied before the string is freed"
-    ),
-    "os/windows/pl-stream-win.jl @ccall" => (
-        1,
-        "win_poll (pl-stream.c `poll`, Windows only): `WSAPoll` on one WSAPOLLFD in the caller's `Ref`, the count 1 and an integer " *
-        "timeout; `gc_safe`, because it waits"
-    ),
-    "os/windows/uxnt-win.jl @ccall" => (
-        2,
-        "_xos_read, _xos_write (uxnt.c, Windows only): the CRT's `_read` and `_write` on a descriptor, the caller's buffer and its size, " *
-        "as upstream; `gc_safe`, because they may wait"
-    ),
-    "os/windows/uxnt-win.jl ccall" => (
-        37,
-        "uxnt.c's calls of the Windows API and the CRT (Windows only): file attributes, times, searches, security, directories, the " *
-        "environment, `_wopen`, `_lseek` and their like. A name goes in as a NUL-terminated wide vector (`_win32_z`), an answer comes back " *
-        "in a `Ref` or a Julia vector the caller owns; a handle is what an earlier call answered"
-    ),
-    "os/windows/win32_nt.jl @ccall" => (
-        4,
-        "WaitForSingleObject, MsgWaitForMultipleObjects (one handle, in a `Ref`), Sleep and MessageBoxA (two Cstrings), as pl-nt.c " *
-        "makes them (Windows only); `gc_safe`, because each waits"
-    ),
-    "os/windows/win32_nt.jl ccall" => (
-        40,
-        "the Windows API of pl-nt.c, pl-load.c and pl-fli.c's Windows branches (Windows only): handles, the console, processes, messages, " *
-        "timers, modules, the shell, the languages, the registry, and the function `f` GetProcAddress answered. Strings go in " *
-        "NUL-terminated, answers come back in a `Ref` or a Julia vector whose size is handed over with it"
-    ),
-    "pl-dde-win.jl ccall" => (
-        15,
-        "the fifteen functions of the DDE management library pl-dde.c calls (Windows only): integers and handles, wide strings " *
-        "NUL-terminated, a data block with its own length, results in a `Ref`"
-    ),
-    "pl-dde-win.jl unsafe_wrap" => (
-        1,
-        "DdeAccessData: the block the library answers, over exactly the length it stored in `len`, tested against NULL and copied " *
-        "at once, before the caller's DdeUnaccessData"
-    ),
-    "pl-nt-win.jl ccall" => (
-        1,
-        "PL_w32_running_under_wine (pl-nt.c, Windows only): `wine_get_version()`, the address GetProcAddress answered (never NULL here); " *
-        "takes nothing, returns a C string"
-    ),
-    "pl-nt-win.jl unsafe_string" => (
-        1,
-        "PL_w32_running_under_wine: copies the NUL-terminated static string `wine_get_version()` returns"
-    ),
     "os/pl-stream.jl ccall" => (
         4,
-        "_set_errno (ORIGINAL): `__errno_location()` on Linux, `__error()` on macOS, the address of the calling thread's errno; take " *
-        "nothing, never NULL. " *
-        "ansi_wcrtomb and ansi_mbrtowc (ENC_ANSI): wcrtomb(3) into the caller's buffer `b` and mbrtowc(3) of one byte in a `Ref`, each with the caller's state vector; the (size_t)-1 answer is read as an error"
+        "ansi_wcrtomb and ansi_mbrtowc (ENC_ANSI): wcrtomb(3) into the caller's buffer `b` and mbrtowc(3) of one byte in a `Ref`, each with the caller's state vector; the (size_t)-1 answer is read as an error. " *
+        "_set_errno: `__errno_location` (Linux) and `__error` (macOS), no argument, the address of the calling thread's errno"
+    ),
+    "os/pl-stream.jl unsafe_store!" => (
+        2,
+        "_set_errno: C's `errno = e`, one Cint at the address the C library gives for the calling thread (one arm per system)"
     ),
     "os/pl-ctype-pred.jl ccall" => (
         2,
@@ -370,13 +364,15 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "integers and no pointer; an answer other than 0 raises the error of errno"
     ),
     "os/pl-stream.jl @ccall" => (
-        6,
+        9,
         "S__poll (the waits of pl-stream.c and wait_for_input/3 of pl-file.c): poll(2) on the `_PollFd` vector `fds` " *
         "(GC.@preserve) with its length as the count and a slice of the timeout in milliseconds; `@ccall gc_safe = true` so " *
         "that a collection is not held up while it waits; the answer is an Int32, EINTR retried" *
-        ". Files by descriptor: read(2) and write(2) on the preserved `buf` with a size inside it, both gc_safe, -1 read with " *
-        "errno; jl_lseek of integers only; open(2) of the Cstring `path` (Julia's conversion refuses a NUL)" *
-        ". The file lock of open/4 (pl-file.c): fcntl(2) F_SETLK or F_SETLKW with the preserved `buf` (the struct flock), gc_safe while it waits, EINTR retried"
+        ". Files by descriptor: read(2) and write(2), through `@crt_ccall` and so not in the count, on the preserved `buf` with a " *
+        "size inside it, both gc_safe, -1 read with errno; jl_lseek of integers only; open(2) of the Cstring `path` (Julia's conversion refuses a NUL)" *
+        ". The file lock of open/4 (pl-file.c): fcntl(2) F_SETLK or F_SETLKW with the preserved `buf` (the struct flock), gc_safe while it waits, EINTR retried" *
+        ". The open of a FIFO (S__open_fifo, S__fifo_has_writer): open(2) of the Cstring `path` without waiting, pipe2(2) into a " *
+        "`Vector{Cint}` of two, tee(2) of two descriptors, one byte and a flag, close(2) of the pipe's ends and, after an error, of the file"
     ),
     "pl-term.jl ccall" => (
         6,
@@ -412,7 +408,9 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "takes a child `Process` only, with no method that signals the process itself; two ints, no pointer"
     ),
     "pl-alloc.jl ccall" => (
-        5,
+        7,
+        "_malloc_numeric_property and set_malloc: tcmalloc's reader and writer of a numeric property, found with dlsym as " *
+        "upstream's weak imports, called only when found (a NUL-terminated name; a size_t to fill, or a size_t); " *
         "initPTMalloc: glibc's mallinfo2(3), no argument, a struct of ten sizes, found with dlsym as upstream's " *
         "weak import; the rest is pl-alloc.c's temporary memory: the page size (sysconf(_SC_PAGESIZE), as upstream), mmap in " *
         "tmp_malloc (NULL address, a size rounded to pages; MAP_FAILED tested before any write) and munmap in " *
@@ -461,8 +459,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "convert without a check; `t` is above 0 there; no memory access"
     ),
     "os/pl-tai.jl ccall" => (
-        6,
-        "TAI1: the six libc calls of pl-tai.c and pl-os.c, as upstream makes them, for the host's local time " *
+        7,
+        "(Windows: _tzset without arguments) TAI1: the six libc calls of pl-tai.c and pl-os.c, as upstream makes them, for the host's local time " *
         "and zone (Julia has no wrapper for them): localtime_r (PL_localtime_r), mktime (_c_mktime), strftime " *
         "(_c_strftime, a 256 byte buffer the call fills, read up to its NUL), asctime_r (_c_asctime_r, a 64 byte " *
         "buffer, 26 are written), mbstowcs (_c_mbstowcs, an `Int32` buffer of max + 1 and a NUL-terminated copy " *
@@ -481,14 +479,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "only when the pointer is not NULL; libc's static string is read before any other call can change it"
     ),
     "os/pl-glob.jl ccall" => (
-        3,
-        "S13DIVFLAG3 _readdir_names: opendir(3), readdir(3) and closedir(3), as pl-glob.c calls them (Julia's readdir sorts and leaves " *
+        5,
+        "S13DIVFLAG3 _readdir_names: opendir(3), readdir(3) (each also by its name for a 64-bit inode on macOS) and closedir(3), as pl-glob.c calls them (Julia's readdir sorts and leaves " *
         "`.` and `..` out); a Cstring in (a NUL is refused), the DIR handle compared with C_NULL, handed to readdir until it answers " *
         "NULL, then closed once; nothing between the calls yields to another task"
     ),
     "os/pl-glob.jl unsafe_string" => (
         1,
-        "_readdir_names: copies `d_name`, the NUL-terminated string at byte 19 of the 64-bit Linux `struct dirent` readdir(3) " *
+        "_readdir_names: copies `d_name`, the NUL-terminated string at byte 19 of the 64-bit Linux `struct dirent` (21 on macOS) readdir(3) " *
         "answered, at once and only when that pointer is not NULL, before the next readdir can reuse the record"
     ),
     "os/pl-locale.jl ccall" => (
@@ -501,6 +499,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
     ),
     "pl-thread.jl ccall" => (
         12,
+        "set_os_thread_name_from_charp on macOS: pthread_setname_np with the name alone, NUL-ended. " *
         "_timer_stop (ORIGINAL): `jl_close_uv`, the call of Base's own `close(::Timer)`, on a timer whose handle is not NULL and that is " *
         "still open, both tested under the iolock; Julia frees the handle. " *
         "ThreadCPUTime: lseek(2) (pl-thread.c:7699) on the descriptor the /proc entry keeps open, integers only, the result not " *
@@ -513,8 +512,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "thread handle) and pthread_setname_np(handle, name), the two calls upstream makes, the name a NUL-terminated byte vector " *
         "of at most 15 bytes. " *
         "pl_thread_affinity3_va (pl-thread.c thread_affinity/3): sched_getaffinity(tid, 128, buf) and sched_setaffinity(tid, 128, buf), the two calls " *
-        "upstream makes, each handed an integer thread id, the size 128 and a 128-byte Julia vector (cpu_set_t) that outlives the call. " *
-        "round_pages (pl-thread.c round_pages): the C library's sysconf(_SC_PAGESIZE), as upstream calls it, handed the integer 30 and returning an integer" *
+        "upstream makes, each handed an integer thread id, the size 128 and a 128-byte Julia vector (cpu_set_t) that outlives the call" *
         ". The /proc CPU-time cache: read(2) of at most `length(buffer) - 1` bytes into the caller's vector (_procps_read); SyncUserCPU: perror(3) of a literal when clock_gettime fails. thread_affinity/3 counts two calls (get and set)"
     ),
     "os/pl-locale.jl unsafe_load" => (
@@ -603,6 +601,117 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         2,
         "compareAtoms (NUL-ATOM-1): the two NUL-terminated names read byte by byte up to the first difference; the loop " *
         "ends at the terminating 0, so no read passes a name's end"
+    ),
+    "os/windows/pl-os-win.jl ccall" => (
+        2,
+        "xos_wtempnam: `_wtempnam` of two NUL-ended vectors, and `wcslen` of the string it allocated, which is freed " *
+        "after the copy"
+    ),
+    "os/windows/pl-os-win.jl unsafe_wrap" => (
+        1,
+        "xos_wtempnam: that string as a vector of the length `wcslen` gave, copied before `free`"
+    ),
+    "os/windows/pl-stream-win.jl @ccall" => (
+        1,
+        "WSAPoll of a `Vector` of poll records with its own length as the count, the thread marked as waiting; behind " *
+        "`Sys.iswindows()`"
+    ),
+    "os/windows/pl-thread-win.jl @ccall" => (
+        5,
+        "SetThreadDescription with GetCurrentThread, a NUL-ended text; PostThreadMessageW and OpenThread, numbers only; GetThreadTimes into four `FILETIME`s of a preserved vector; " *
+        "behind `Sys.iswindows()`"
+    ),
+    "os/windows/uxnt-win.jl @ccall" => (
+        2,
+        "`_read` and `_write` of the C runtime: the caller's buffer and its length as the count, the thread marked as " *
+        "waiting"
+    ),
+    "os/windows/uxnt-win.jl ccall" => (
+        37,
+        "the Win32 and C runtime calls of pl-nt's uxnt.c, one per function: a name goes in as a NUL-ended vector, a " *
+        "result comes back in a vector of the size the call is told or in a Ref; behind `Sys.iswindows()`"
+    ),
+    "os/windows/win32_nt.jl @ccall" => (
+        7,
+        "GetTimeZoneInformation into a vector of the struct's 172 bytes; the four calls that wait, with the thread marked as waiting: WaitForSingleObject, MsgWaitForMultipleObjects (a vector " *
+        "of handles with its length), Sleep and MessageBoxA (NUL-ended texts); LockFileEx (it waits too) and UnlockFileEx with a zeroed " *
+        "vector of an OVERLAPPED's bytes; behind `Sys.iswindows()`"
+    ),
+    "os/windows/win32_nt.jl unsafe_load" => (
+        1,
+        "win32_timezone_seconds: the C runtime's `_timezone`, a 32-bit `long`, read once through the address dlsym gave and " *
+        "only when it gave one; behind `Sys.iswindows()`"
+    ),
+    "pl-inline.jl unsafe_load" => (
+        1,
+        "LOAD_SEQ_CST (pl-inline.h): one sequentially consistent load of an integer field of a mutable object under GC.@preserve; " *
+        "_field_ptr refuses a field that is not stored inline as an integer"
+    ),
+    "os/pl-prologflag.jl ccall" => (
+        1,
+        "_running_program (ORIGINAL): libuv's uv_exepath with a buffer of PATH_MAX bytes and its size in a Ref; the text is read up " *
+        "to its 0 byte, only after a 0 result"
+    ),
+    "os/windows/win32_nt.jl ccall" => (
+        43,
+        "the Win32 API as the Windows headers declare it, one call per function: a text goes in as a NUL-ended vector, a " *
+        "result comes back in a vector of the size the call is told or in a Ref; behind `Sys.iswindows()`"
+    ),
+    "pl-arith.jl @ccall" => (
+        2,
+        "seed_from_crypt_context: CryptAcquireContextA with a Ref for the provider, CryptGenRandom into a vector of 128 " *
+        "bytes with 128 as the count; behind `Sys.iswindows()`"
+    ),
+    "pl-dde-win.jl ccall" => (
+        15,
+        "the DDE functions of user32 pl-dde.c calls, one per method of `dde_win32_api`: strings as NUL-ended vectors, " *
+        "results as numbers or in a Ref; behind `Sys.iswindows()`"
+    ),
+    "pl-dde-win.jl unsafe_wrap" => (
+        1,
+        "DdeAccessData: the data block as a vector of the length the call wrote, copied before DdeUnaccessData ends the " *
+        "access"
+    ),
+    "os/windows/pl-ntconsole-win.jl ccall" => (
+        5,
+        "the console functions of kernel32 pl-ntconsole.c calls, one per method of `win32_console_api`: preserved vectors " *
+        "with their length, counts in a Ref; behind `Sys.iswindows()`"
+    ),
+    "os/windows/pl-ntconsole-win.jl @ccall" => (
+        1,
+        "ReadConsoleW, GC-safe because it waits for the user: a vector with its length, the count in a Ref; behind " *
+        "`Sys.iswindows()`"
+    ),
+    "os/pl-fmt.jl @ccall" => (
+        7,
+        "~Ng of a big integer or a rational (pl-fmt.c formatFloat): libgmp's mpf_init2 (twice), mpf_set_z, mpf_set_q, gmp_snprintf and " *
+        "mpf_clear, as upstream calls them. The mpf is a Julia object passed by Ref, initialised before and cleared after its one use; " *
+        "gmp_snprintf gets the buffer with its length and one NUL-ended format, and its count is read before the buffer is used. " *
+        "_fmt_c_snprintf_float: snprintf of one double with the buffer, its length and a NUL-ended format, tried again with the length it answers"
+    ),
+    "os/pl-apple.jl @ccall" => (
+        6,
+        "the CoreFoundation calls of pl-apple.c: objects CFLocaleCopyCurrent made and CFRelease gives back once, and a preserved vector with " *
+        "its length; behind `Sys.isapple()`"
+    ),
+    "pl-nt-win.jl ccall" => (
+        1,
+        "PL_w32_running_under_wine: wine_get_version at the address GetProcAddress gave: no argument, a C string back"
+    ),
+    "pl-nt-win.jl unsafe_string" => (
+        1,
+        "that C string, static text of the DLL, copied; behind `Sys.iswindows()`"
+    ),
+    "pl-thread.jl @ccall" => (
+        5,
+        "ThreadCPUTime on macOS: pthread_self with pthread_mach_thread_np, numbers, and thread_info into a vector of the size the call is " *
+        "told. gettid of the other systems: GetCurrentThreadId (Windows), pthread_threadid_np into a Ref (macOS), the calling " *
+        "thread's own number"
+    ),
+    "pl-zip.jl @ccall" => (
+        5,
+        "map_file and unmap_file on Windows: CreateFileW of a NUL-ended vector, GetFileSize, CreateFileMappingW, " *
+        "MapViewOfFile of the whole file, UnmapViewOfFile of that same address"
     )
 )
 
@@ -638,6 +747,92 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         @test fx[2] == ["fixture.jl:$n" for n in (1, 4, 5, 6, 7, 9, 11)]
     end
 
+    @testset "a comment that gives one thread as its reason is listed with its verdict (S13RULE1E)" begin
+        root = pkgdir(LogicKernel)
+        beyond = thread_reasons_beyond(root, THREAD_REASONS)
+        isempty(beyond) || foreach(h -> println(stderr, "  one-thread reason: ", h), beyond)
+        @test isempty(beyond)
+        @test length(thread_reasons(root)) >= length(THREAD_REASONS) > 0            # both sides are there
+        @test all(r -> haskey(THREAD_REASON_VERDICTS, r[3]), THREAD_REASONS)
+        @test all(r -> length(r[4]) > 15, THREAD_REASONS)                           # every row says why
+    end
+
+    @testset "fixture: the one-thread rule fails a new comment, a removed one and a doubled one" begin
+        mktempdir() do d
+            mkpath(joinpath(d, "src", "os"))
+            write(joinpath(d, "src", "os", "fx.jl"), _TD_THREAD_FIXTURE)
+            f = "src/os/fx.jl"
+            row(file, excerpt) =
+                (file, excerpt, "holds", "a planted comment of the fixture")
+            all4 = [
+                row(f, "the kernel has one engine"),
+                row(f, "as there is no other thread that could"),
+                row(f, "a build without threads"),
+                row(f, "# nothing to lock")
+            ]
+            beyond(rows) = thread_reasons_beyond(d, rows, ("src",))
+            @test thread_reasons(d, ("src",)) == [
+                "$f:1: one engine", "$f:3: no other thread", "$f:6: without threads",
+                "$f:7: nothing to lock"
+            ]
+            @test beyond(all4) == String[]
+            @test beyond(all4[2:4]) == ["$f:1: one engine"]                         # a comment on no list
+            @test beyond(vcat(all4, [row(f, "one engine that is gone")])) ==
+                ["$f: listed, but found 0 times: one engine that is gone"]
+            @test beyond(vcat(all4, [row("src/gone.jl", "one engine")])) ==
+                ["src/gone.jl: listed, but there is no such file: one engine"]
+            @test beyond(vcat(all4, [row(f, "another thread waits")])) ==
+                ["$f: listed, but it holds no phrase of the rule: another thread waits"]
+            # an excerpt that ends inside the phrase does not cover it
+            cut = "one engine f(x) = x the list is read without a barrier, as there is no other threa"
+            @test beyond(vcat([row(f, cut)], all4[3:4])) == ["$f:3: no other thread"]
+            write(joinpath(d, "src", "os", "fx.jl"), _TD_THREAD_FIXTURE^2)
+            @test "$f: listed, but found 2 times: the kernel has one engine" in beyond(all4)
+        end
+    end
+
+    @testset "a comment that leaves code for a later step is listed with its verdict (S13RULE1F)" begin
+        root = pkgdir(LogicKernel)
+        beyond = thread_reasons_beyond(root, WAITING_REASONS; phrase=WAITING_STEP)
+        isempty(beyond) || foreach(h -> println(stderr, "  waits for a step: ", h), beyond)
+        @test isempty(beyond)
+        @test length(thread_reasons(root; phrase=WAITING_STEP)) >= length(WAITING_REASONS) >
+            0
+        @test all(r -> haskey(WAITING_VERDICTS, r[3]) && length(r[4]) > 15, WAITING_REASONS)
+    end
+
+    @testset "fixture: the rule on later steps finds each phrase, and no other wait" begin
+        mktempdir() do d
+            mkpath(joinpath(d, "src"))
+            write(joinpath(d, "src", "fx.jl"), _TD_WAITING_FIXTURE)
+            found(rows) = thread_reasons_beyond(d, rows, ("src",); phrase=WAITING_STEP)
+            all7 = [
+                "src/fx.jl:1: a later step", "src/fx.jl:2: wait for AV2",
+                "src/fx.jl:3: comes with G1",
+                "src/fx.jl:4: not ported yet", "src/fx.jl:5: until TB6",
+                "src/fx.jl:6: NOT STARTED",
+                "src/fx.jl:8: left for F8"
+            ]
+            @test found(NTuple{4, String}[]) == all7
+            row = (
+                "src/fx.jl",
+                "the test is a later step",
+                "open",
+                "a planted comment of the fixture"
+            )
+            @test found([row]) == all7[2:7]
+            @test found([
+                row, ("src/fx.jl", "waits for the lock", "other", "holds no phrase")
+            ]) ==
+                vcat(
+                [
+                    "src/fx.jl: listed, but it holds no phrase of the rule: waits for the lock"
+                ],
+                all7[2:7]
+            )
+        end
+    end
+
     @testset "no Any in LogicKernel's src beyond the allowlist" begin
         hits = any_uses_beyond(joinpath(pkgdir(LogicKernel), "src"))
         isempty(hits) || foreach(h -> println(stderr, "  Any at src/", h), hits)
@@ -665,20 +860,22 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         bad = abstract_fields_beyond(LogicKernel)
         isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
-        # both sides non-empty, through the one extractor: the tree has exactly the twenty-two listed fields
+        # both sides non-empty, through the one extractor: the tree has exactly the listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 22
+        @test length(found) == 28
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
             "IOSTREAM.ld", "PL_blob_t.acquire", "PL_blob_t.compare", "PL_blob_t.load",
             "PL_blob_t.release", "PL_blob_t.save", "PL_blob_t.write",
             "PL_global_data.resources_DB", "PL_local_data.thread_messages",
-            "PL_thread_attr.cancel", "PL_thread_info.cancel",
-            "PL_thread_info.thread_data", "defer_cell.mem", "gd_profile.thread",
-            "jpl_key_value.e", "jpl_native_state_t.ldmain", "rdf_db.search_states",
-            "sweep_state_t.ld", "swipl_module_state_t.ldmain",
-            "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"
+            "PL_thread_attr.cancel", "PL_thread_info.cancel", "PL_thread_info.discarded",
+            "PL_thread_info.thread_data", "code_gc_sync.functor_atoms", "defer_cell.mem",
+            "gd_profile.thread", "jpl_key_value.e", "jpl_native_state_t.ldmain",
+            "linger_list.object", "qprop_enum.q", "rdf_db.search_states",
+            "sweep_state_t.ld", "swipl_module_state_t.ldmain", "tbl_component.owner",
+            "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages",
+            "worklist.owner"
         ]
         @test all(
             v -> length(v[1]) > 5 && length(v[2]) > 20, values(ABSTRACT_FIELD_ALLOWED)
@@ -694,9 +891,11 @@ const _TD_UNCHECKED_ALLOWED = Dict(
             found[k] = get(found, k, 0) + 1
         end
         want = Dict(k => v[1] for (k, v) in _TD_UNCHECKED_ALLOWED)
-        for k in sort!(collect(setdiff(keys(found), keys(want))))
-            println(
-                stderr, "  unchecked access NOT on the allowlist: ", k, " (", found[k], ")"
+        for k in sort!(collect(union(keys(found), keys(want))))
+            n, listed = get(found, k, 0), get(want, k, 0)
+            n == listed || println(
+                stderr, "  unchecked access: ", k, ": ", n,
+                " uses, the allowlist says ", listed
             )
         end
         @test found == want

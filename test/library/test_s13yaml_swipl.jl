@@ -1,10 +1,12 @@
-# ORIGINAL: a differential of the foreign library yaml4pl (packages/yaml/yaml4pl.c) against swipl 10.1.20 built with
-# this C file (swipl-ld -shared).
+# ORIGINAL: a differential of the foreign library yaml4pl (packages/yaml/yaml4pl.c) against swipl 11.1.0 built with
+# this C file (swipl-ld -shared). Since the sync with 10.1.21 the C file is V10.1.21's (packages-yaml 1ce2eb4), built against
+# the same swipl with 10.1.21's PL_utf8_code_point beside it: t03 changed, t83 to t92 are new.
 # test/library/test_s13yaml_swipl.jl — one program (test_s13yaml_swipl.pl: rows t(Name, Line)), the kernel's lines
 # compared with test_s13yaml_swipl.out. The .out is written by that swipl; the swipl on PATH has no yaml package, so
 # no live run. The rows parse from strings and emit into strings. They replace the event-decoding rows of
 # test_yaml_events.jl: each event term goes through yaml_emit_event/2.
 # NOT RUN when written (edit-only, S13YAML3): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -15,7 +17,7 @@ const _YAML = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
 
 const _YAML_PL = joinpath(@__DIR__, "test_s13yaml_swipl.pl")
 const _YAML_OUT = joinpath(@__DIR__, "test_s13yaml_swipl.out")
-const _YAML_NROWS = 82
+const _YAML_NROWS = 92
 
 "Load the program into a fresh database: its engine."
 function _yaml_load(::Type{T}) where {T}
@@ -64,8 +66,8 @@ end
     # non-vacuity: every row answered, successes and errors among them
     @test length(want) == _YAML_NROWS
     @test count(contains(" yes("), want) >= 70
-    @test count(contains("ex("), want) == 29
-    @test count(endswith(" no"), want) >= 2
+    @test count(contains("ex("), want) == 30
+    @test count(endswith(" no"), want) == 1
     _yaml_same(_yaml_kernel(_YAML), want)
 end
 

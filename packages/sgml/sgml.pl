@@ -83,9 +83,10 @@
             iri_xml_namespace/3,        % +IRI, -Namespace, -LocalName
             xml_is_dom/1                % +Term
           ]).
-:- autoload(library(error),[instantiation_error/1]).
+:- autoload(library(error),[instantiation_error/1,domain_error/2]).
 :- autoload(library(iostream),[open_any/5,close_any/1]).
-:- autoload(library(lists),[member/2,selectchk/3]).
+:- autoload(library(lists),[member/2,selectchk/3,append/2,append/3]).
+:- autoload(library(apply),[maplist/3]).
 :- autoload(library(option),[select_option/3,merge_options/3]).
 
 :- meta_predicate
@@ -114,6 +115,7 @@
                        case_preserving_attributes(boolean),
                        system_entities(boolean),
                        max_memory(integer),
+                       max_entity_expansion(any),
                        ignore_doctype(boolean),
                        space(oneof([sgml,preserve,default,remove,strict])),
                        xmlns(atom),
@@ -317,6 +319,7 @@ register_cleanup :-
                  *******************************/
 
 prop(doctype(_), _).
+prop(internal_subset(_), _).
 prop(elements(_), _).
 prop(entities(_), _).
 prop(notations(_), _).
@@ -491,6 +494,7 @@ parser_option(case_sensitive_attributes(_)).
 parser_option(case_preserving_attributes(_)).
 parser_option(system_entities(_)).
 parser_option(max_memory(_)).
+parser_option(max_entity_expansion(_)).
 parser_option(ignore_doctype(_)).
 parser_option(file(_)).
 parser_option(line(_)).
@@ -505,7 +509,13 @@ parser_option(keep_prefix(_)).
 
 def_entity(entity(Name, Value), Parser) :-
     get_sgml_parser(Parser, dtd(DTD)),
-    xml_quote_attribute(Value, QValue),
+    (   xml_name(Name)
+    ->  true
+    ;   domain_error(xml_name, Name)
+    ),
+    xml_quote_attribute(Value, QValue0),
+    atomic_list_concat(Parts, '%', QValue0),
+    atomic_list_concat(Parts, '&#37;', QValue),
     setup_call_cleanup(open_dtd(DTD, [], Stream),
                        format(Stream, '<!ENTITY ~w "~w">~n',
                               [Name, QValue]),
@@ -612,7 +622,23 @@ load_html(File, Term, M:Options) :-
                     max_errors(-1),
                     syntax_errors(quiet)
                   ], Options1),
-    load_structure(File, Term, M:Options1).
+    call_cleanup(load_structure(File, Term, M:Options1),
+                 check_cached_dtd(Dialect, DTD, Options)).
+
+%   check_cached_dtd(+Type, +DTD, +Options)
+%
+%   If the document modified the cached DTD using its internal subset or
+%   the options define entities, remove the DTD from the cache such that
+%   it does not affect the next document.
+
+check_cached_dtd(Type, DTD, Options) :-
+    (   '$dtd_property'(DTD, internal_subset(true))
+    ;   memberchk(entity(_,_), Options)
+    ),
+    retract(current_dtd(Type, DTD)),
+    !,
+    free_dtd(DTD).
+check_cached_dtd(_, _, _).
 
 %!  load_xml(+Input, -DOM, +Options) is det.
 %
@@ -797,9 +823,54 @@ call_params(urlns, urlns(url,url,parser)).
 
 :- multifile
     sandbox:safe_primitive/1,
-    sandbox:safe_meta_predicate/1.
+    sandbox:safe_meta/2.
 
-sandbox:safe_meta_predicate(sgml:load_structure/3).
+%   load_structure/3 and friends are safe if the input is a string, code
+%   list or already opened stream and the call(Event, Closure) options
+%   only call safe goals.
+
+sandbox:safe_meta(sgml:Load, Called) :-
+    sandbox_load(Load, Source, Options),
+    sandbox_source(Source),
+    strip_module(Options, _, Plain),
+    is_list(Plain),
+    maplist(sandbox_option, Plain, CalledLists),
+    append(CalledLists, Called).
+
+sandbox_load(load_structure(Source, _, Options), Source, Options).
+sandbox_load(load_html(Source, _, Options), Source, Options).
+sandbox_load(load_xml(Source, _, Options), Source, Options).
+sandbox_load(load_sgml(Source, _, Options), Source, Options).
+
+sandbox_source(Source) :-
+    nonvar(Source),
+    sandbox_source_(Source).
+
+sandbox_source_(string(_)).
+sandbox_source_(codes(_)).
+sandbox_source_(stream(_)).
+
+sandbox_option(Option, Called) :-
+    nonvar(Option),
+    (   Option = call(Event, Closure)
+    ->  atom(Event),
+        call_params(Event, Template),
+        callable(Closure),
+        functor(Template, _, Arity),
+        length(Extra, Arity),
+        extend_goal(Closure, Extra, Goal),
+        Called = [Goal]
+    ;   Called = []
+    ).
+
+extend_goal(M:Closure, Extra, M:Goal) :-
+    !,
+    extend_goal(Closure, Extra, Goal).
+extend_goal(Closure, Extra, Goal) :-
+    Closure =.. List0,
+    append(List0, Extra, List),
+    Goal =.. List.
+
 sandbox:safe_primitive(sgml:dtd(Dialect, _)) :-
     dtd_alias(Dialect, _).
 sandbox:safe_primitive(sgml:xml_quote_attribute(_,_,_)).
