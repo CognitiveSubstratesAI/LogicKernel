@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -278,7 +278,7 @@ function rdf_graph(
     if ctl == FRG_FIRST_CALL
         if PL_is_variable(ld, name)
             k = alloc_foreign_state!(db.graph_enums)
-            eg = db.graph_enums.states[k]
+            eg = rdf_state(db.graph_enums, k)
             eg.i = -1
             eg.g = nothing
             advance_graph_enum(db, eg)
@@ -300,7 +300,7 @@ function rdf_graph(
         return FTRUE
     end
 
-    eg = db.graph_enums.states[k]
+    eg = rdf_state(db.graph_enums, k)
     g = eg.g
     if g === nothing ||
         !PL_unify_atom(ld, name, _atom_value(ld, g.name)) ||

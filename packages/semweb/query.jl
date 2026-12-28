@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/semweb/query.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/query.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/buffer.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/query.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/query.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/buffer.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2017, VU University Amsterdam
 # Also (query.h): Copyright (c)  2011-2015, VU University Amsterdam

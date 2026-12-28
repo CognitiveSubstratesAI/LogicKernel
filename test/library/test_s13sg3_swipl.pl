@@ -164,5 +164,16 @@ t(t162, xsd_time_string(date(2000,M,D), T, "2016-01-30")).
 t(t163, xsd_time_string(T, Y, '2016-01-30')).
 t(t164, xsd_time_string(T, Y, f(x))).
 t(t165, xsd_time_string(T, Y, 2016)).
-t(t166, xsd_number_string(N, "1\0\2")).
-t(t167, xsd_number_string(N, "12\0\")).
+t(t166, xsd_time_string(_, _, "999999999-01-30")).
+t(t167, xsd_time_string(_, _, "1000000000-01-30")).
+t(t168, xsd_time_string(_, _, "20:29:15.123456789")).
+t(t169, xsd_time_string(_, _, "20:29:15.12345678987654321")).
+t(t170, xsd_time_string(_, _, "20:29:15.0000000000001")).
+t(t171, xsd_time_string(time(1,2,-0.0), _, _)).
+t(t172, xsd_time_string(time(1,2,59.9999999999), _, _)).
+t(t173, xsd_number_string(_, "++5")).
+t(t174, xsd_number_string(_, "+-5")).
+t(t175, xsd_number_string(12345678.0e-300, _)).
+t(t176, xsd_number_string(0.000012, _)).
+t(t177, xsd_number_string(N, "1\0\2")).
+t(t178, xsd_number_string(N, "12\0\")).

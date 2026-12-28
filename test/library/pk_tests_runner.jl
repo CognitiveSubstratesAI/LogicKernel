@@ -61,7 +61,7 @@ End the Prolog threads of `gd` that a test file leaves waiting on a socket (upst
 shutdown(2) of every socket still open makes accept(2) fail and recv(2) answer the end of file. Waits at most 20 seconds;
 whether all of them ended.
 """
-function pk_stop_sockets(gd)::Bool
+function pk_stop_sockets(gd::LK.PL_global_data{T})::Bool where {T}
     fds = lock(LK.NBIO_LOCK) do
         Cint[s.socket for s in values(LK.NBIO_SOCKETS) if s.socket >= 0]
     end
@@ -69,8 +69,10 @@ function pk_stop_sockets(gd)::Bool
         @ccall shutdown(fd::Cint, LK.SHUT_RDWR::Cint)::Cint
     end
     # the thread `gc` (class system) waits for signals, on no socket: it stays
+    system = sym_key(lk_sym(T, :system))                    # (a thread's class is an atom, a term of T)
+    issystem(i) = i.class !== nothing && sym_key(i.class) == system
     waiting(i) =
-        i !== nothing && i.class !== :system && i.task !== nothing &&
+        i !== nothing && !issystem(i) && i.task !== nothing &&
         i.task !== current_task() && !istaskdone(i.task)
     return timedwait(() -> !any(waiting, copy(gd.thread.infos)), 20.0) === :ok
 end
@@ -84,6 +86,7 @@ include(popfirst!(ARGS))
 const T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 open(io -> println(io, nameof(T)), ARGS[1] * ".type", "a")
 gd = LK.PL_global_data{T}()
+LK.setPrologFlag(gd, "executable", LK.FT_ATOM | LK.FF_READONLY, ARGS[1])   # the script, not Julia: a child may start it again
 ld = LK.PL_local_data{T}(gd)
 exit(LK.main(gd, ld, ARGS))
 """

@@ -13,7 +13,7 @@ slots = [s.strip() for s in used.split(",")]
 assert len(slots) == 128
 assert [int(p, 16) for p, _ in pages] == [i for i, s in enumerate(slots) if s != "NULL"]
 assert all(s == "NULL" or s == "ucp0x%02x" % i for i, s in enumerate(slots))
-print("# UPSTREAM: swipl-devel packages/semweb/unicode_map.c @ 273ae2b588c1 (written by tools/gen_semweb_unicode_map.py)")
+print("# UPSTREAM: swipl-devel packages/semweb/unicode_map.c @ b8907abd09d8 (written by tools/gen_semweb_unicode_map.py)")
 for page, body in pages:
     values = [int(v, 16) for v in re.findall(r"0x[0-9a-f]+", body)]
     assert len(values) == 256

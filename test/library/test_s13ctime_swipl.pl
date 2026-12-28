@@ -23,6 +23,13 @@ t(k20, R) :- nb_setval(s13, 0), get_time(N), T is N+0.1, alarm_at(T, throw(first
 t(h01, R) :- alarm(100, true, Id), R = Id.
 % time_debug/1 takes an integer and fails for anything else (S13DIVCLIB2)
 t(k21, R) :- findall(X, ( member(A, [a, _, 1.5, 0]), ( catch(time:time_debug(A), E, true) -> X = yes(E) ; X = no ) ), R).
+% alarm times (time.c of 10.1.21): no NaN; a time before 1970 is 0; an installed alarm keeps its time
+t(k22, R) :- findall(E, ( member(G, [alarm(X,true,_), alarm_at(X,true,_), alarm(X,true,_,[install(false)]), install_alarm(I,X)]), X is nan, ( G = install_alarm(_,_) -> alarm(100,true,I,[install(false)]) ; true ), catch((G, E = none), error(E, _), true) ), R).
+t(k23, R) :- findall(A, ( member(X, [-5, -5.5, -1.0e300, 0.25, 1.0e15, 4.0e18]), alarm_at(X, true, Id), current_alarm(A, _, Id, _), remove_alarm(Id) ), R).
+t(k24, R) :- alarm(100, true, Id), current_alarm(A, _, Id, _), catch(install_alarm(Id, 200), error(permission_error(P,Ty,_), context(_,M)), true), current_alarm(B, _, Id, _), remove_alarm(Id), ( A =:= B -> S = same ; S = moved ), R = P-Ty-M-S.
+t(k25, R) :- alarm(100, true, Id), uninstall_alarm(Id), install_alarm(Id, 200), get_time(N), current_alarm(B, _, Id, _), remove_alarm(Id), ( abs(B-N-200) < 5 -> R = later ; R = B-N ).
+t(k26, R) :- findall(A, ( member(X, [-1.0e300, -1.0e15]), alarm(X, true, Id), current_alarm(A0, _, Id, _), remove_alarm(Id), A is floor(A0) ), R).
+t(k27, R) :- alarm(1.0e18, true, Id), current_alarm(A, _, Id, _), remove_alarm(Id), ( A >= 1.0e18, A < 1.1e18 -> R = far ; R = A ).
 % its lines. Asked of the kernel only: swipl writes them on the descriptor 2, not on `user_error`.
 t(d01, R) :-
     tmp_file(s13dbg, F), open(F, write, Err), stream_property(Old, alias(user_error)),
@@ -35,5 +42,8 @@ loop :- loop.
 spin :- nb_getval(s13, 1) -> true ; spin.
 sleep_spin :- get_time(T0), sp(T0).
 sp(T0) :- get_time(T), ( T - T0 > 0.3 -> true ; sp(T0) ).
+% the latest time. Asked of the kernel only (see the .jl).
+t(l01, R) :- X is inf, alarm_at(X, true, Id), current_alarm(A, _, Id, S), remove_alarm(Id), R = A-S.
+t(l02, R) :- X is inf, alarm(X, true, Id), current_alarm(A, _, Id, S), remove_alarm(Id), R = A-S.
 % one row: its printed answer
 row(Name, Line) :- ( t(Name, R) -> numbervars(R, 0, _), format(atom(Line), "~q", [R]) ; Line = failed ).

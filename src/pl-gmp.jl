@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-gmp.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gmp.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-inline.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-comp.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/libbf/bf_gmp.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gmp.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gmp.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-comp.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/libbf/bf_gmp.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2005-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -431,6 +431,7 @@ function gmp_too_big(ld::PL_local_data{T}, why::gmp_tb)::Bool where {T}
     return false                                            # PL_rethrow()
 end
 
+# NOT PORTED: `mp_test_alloc` (`#ifdef O_DEBUG`), which allocates and frees blocks to test the allocator hook described below.
 # PORT: pl-gmp.c gmp_check_size
 # DIVERGES: `globalStackLimit()` is upstream's `stacks.limit` in BYTES; the kernel's `stacks_limit` counts positions (words), so it is
 # multiplied by the word size, as `maxBigIntSize` above does (without its `MPZ_MAX_BYTES` bound, which upstream's test has not).
@@ -483,8 +484,8 @@ end
 # reach the same libm through `jl_get_fenv_rounding`/`jl_set_fenv_rounding`, which AllocCheck reports as allocating.
 # DIVERGES: the kernel's mode is an `Int` (the `Cint` is widened, and narrowed with `%`, a truncation that never throws);
 # Julia has no other entry to the Float64 mode (`setrounding(Float64, ...)` is a MethodError: only BigFloat has one). A mode other than to nearest
-# is held ONLY for the duration of an arithmetic evaluation (`evalExpression_cells`, pl-arith.jl, restores it in a
-# `finally`), never across calls: swipl leaves the hardware mode set, and the rest of the Julia runtime would run in it.
+# is held ONLY for the duration of an arithmetic evaluation or of reading or formatting one float (`evalExpression_cells`,
+# `_float_rounding_begin`, pl-arith.jl; restored in a `finally`), never across calls: swipl leaves the hardware mode set, and the rest of the Julia runtime would run in it.
 # Julia's compiler does not model the mode: a float operation with literal (constant) operands may be folded in to_nearest at
 # compile time, and operations are not ordered against `fesetround`; the walk's operands are run-time values, so each `+ - * /`
 # and `sqrt` reaches the hardware at its place (what the rows of test_arith_round_swipl.jl check).
@@ -1119,6 +1120,84 @@ function skipMPQOnCharp(data::Vector{UInt8}, pos::Int)::Int
     return pos
 end
 
+# PORT: pl-gmp.c check_mpz_charp
+# SYNC: 10.1.21
+# DIVERGES: `sdata`, `bits` and `stop` (one past the last byte) are 1-based positions of `data`; returns `(ok, size, neg)` where upstream
+# writes `*szp` and `*negp`.
+"The size and sign of the number whose count is at `sdata`, and whether its bits lie in `[bits, stop)` and are normalized; false for zero (pl-gmp.c)."
+function check_mpz_charp(
+    data::Vector{UInt8}, sdata::Int, bits::Int, stop::Int
+)::Tuple{Bool, Int, Bool}
+    (size, _) = load_mpz_size(data, sdata)
+    size == Int(typemin(Int32)) && return (false, 0, false)
+    neg = size < 0
+    size = abs(size)
+    if size == 0 || stop - bits < size || data[bits] == 0x00
+        return (false, 0, neg)
+    end
+    return (true, size, neg)
+end
+
+# PORT: pl-gmp.c mpz_charp_wsize
+# SYNC: 10.1.21
+# (the `mp_limb_t` branch: a limb is a word)
+"The number of global stack cells the `size` bytes of a number take (pl-gmp.c)."
+function mpz_charp_wsize(size::Int)::Int
+    limbsize = (size + sizeof(UInt64) - 1) ÷ sizeof(UInt64)
+    return (limbsize * sizeof(UInt64) + sizeof(word) - 1) ÷ sizeof(word)
+end
+
+# PORT: pl-gmp.c checkMPZOnCharp
+# SYNC: 10.1.21
+# DIVERGES: positions for pointers, as `check_mpz_charp`; returns `(pos after the number, gsize)`, with position 0 where upstream returns
+# NULL, and `gsize` the number of cells of upstream's global stack.
+"""
+Validate a number in `[pos, stop)` as `addMPZToBuffer` stored it, before `loadMPZFromCharp` loads it, which trusts its input (pl-gmp.c).
+The number must be canonical: not a tagged integer.
+"""
+function checkMPZOnCharp(data::Vector{UInt8}, pos::Int, stop::Int)::Tuple{Int, Int}
+    bits = pos + 4
+    stop - pos < 4 && return (0, 0)
+    ok, size, neg = check_mpz_charp(data, pos, bits, stop)
+    ok || return (0, 0)
+    if size <= 8                                            # must not be a tagged integer
+        mag = UInt64(0)
+        for i in 0:(size - 1)
+            mag = (mag << 8) | data[bits + i]
+        end
+        if neg ? mag <= UInt64(-(PLMINTAGGEDINT + 1)) + 1 : mag <= UInt64(PLMAXTAGGEDINT)
+            return (0, 0)
+        end
+    end
+    return (bits + size, mpz_charp_wsize(size) + 2 + _MPZ_STACK_EXTRA)
+end
+
+# PORT: pl-gmp.c checkMPQOnCharp
+# SYNC: 10.1.21
+# DIVERGES: as `checkMPZOnCharp`.
+"""
+Validate a rational in `[pos, stop)` as `addMPQToBuffer` stored it, before `loadMPQFromCharp` loads it (pl-gmp.c): its numerator is not
+zero, its denominator is larger than 1 and has no common factor with the numerator.
+"""
+function checkMPQOnCharp(data::Vector{UInt8}, pos::Int, stop::Int)::Tuple{Int, Int}
+    num_bits = pos + 8                                      # sizes come first, then the bits
+    stop - pos < 8 && return (0, 0)
+    ok, num_size, _ = check_mpz_charp(data, pos, num_bits, stop)
+    ok || return (0, 0)
+    den_bits = num_bits + num_size
+    ok, den_size, den_neg = check_mpz_charp(data, pos + 4, den_bits, stop)
+    if !ok || den_neg || (den_size == 1 && data[den_bits] == 0x01)
+        return (0, 0)
+    end
+    num, _ = load_mpz_bits(data, num_bits, num_size, false) # mpz_import
+    den, _ = load_mpz_bits(data, den_bits, den_size, false)
+    gcd(num, den) == 1 || return (0, 0)
+    return (
+        den_bits + den_size,
+        mpz_charp_wsize(num_size) + mpz_charp_wsize(den_size) + 2 + 2 * _MPZ_STACK_EXTRA
+    )
+end
+
 # PORT: pl-gmp.c isascii as _gmp_isascii
 # DIVERGES: named `_gmp_isascii` (`Base.isascii` exists); upstream defines `isascii` only under `__WINDOWS__`, where gmp.lib lacks it.
 "True when `c` is an ASCII code: `c >= 0 && c < 128` (pl-gmp.c `isascii`, the Windows definition for a gmp.lib without it)."
@@ -1144,8 +1223,8 @@ end
 # live in an `ar_context`, so that an evaluation which runs out of room can leave through `STACK_OVERFLOW_THROW` without a leaked limb.
 #   * `mp_alloc` (pl-gmp.c:169-210): outside Prolog arithmetic it calls `smp_alloc` (:174-175); inside, `gmp_check_size` (:177, the
 #     `max_integer_size` and stack-limit test of :147) and then a block of `ctx->alloc_buf` (GMP_STACK_ALLOC = 1024 `size_t` units,
-#     pl-gmp.h:242; the fast path :186-193) or a `tmp_malloc` block on the `ctx->head`/`ctx->tail` list (:195-209).
-#   * `mp_on_stack` (:214-221): the arena membership test (the one marker of it is on wip/arith2).
+#     256 since 11.1.0; pl-gmp.h:242; the fast path :186-193) or a `tmp_malloc` block on the `ctx->head`/`ctx->tail` list (:195-209).
+#   * `mp_on_stack` (:214-221): the arena membership test, the one of the five that is written (above): nothing calls it here.
 #   * `mp_free` (:224-263): `smp_free` outside arithmetic (:230); on the arena it gives back only the top block (:241-243); otherwise it
 #     unlinks the block from the list and `tmp_free`s it (:262).
 #   * `mp_realloc` (:268-333): `smp_realloc` outside arithmetic (:274); on the arena it grows the top block in place or shrinks (:291-303),
@@ -1153,8 +1232,8 @@ end
 #   * `mp_cleanup` (:337-345): walks `ctx->head` and `mp_free`s every block still on the list; its one caller is the `AR_CLEANUP` macro
 #     (pl-gmp.h:280-285, the call at :283), run when an evaluation is left by an exception. (`AR_END`, :275-279, only asserts an empty list.)
 # WHAT JULIA DOES: a `BigInt` limb array is allocated and reclaimed by Julia's GC at every size, no `ar_context` exists, so there is no
-# arena, no list, nothing to give back on a raised evaluation, and `initGMP!` replaces no allocator (`cleanupGMP!` gives none back). None of the five
-# has a function here. The pinned behaviour is the observable one: an `is/2` that builds a big intermediate and then raises leaves the database
+# arena, no list, nothing to give back on a raised evaluation, and `initGMP!` replaces no allocator (`cleanupGMP!` gives none back). None of the other
+# four has a function here. The pinned behaviour is the observable one: an `is/2` that builds a big intermediate and then raises leaves the database
 # able to evaluate big integers at once (test/core_lang/test_gmp2.jl testset "Q1: a raised evaluation leaves no arena state"; expected values
 # from swipl 10.1.20). The `max_integer_size` tripwire upstream reaches from `mp_alloc` (:177) and `mp_realloc` (:285) is `gmp_check_size`
 # above, which `gmp_check_number` (src/pl-arith.jl) calls on a function's result.

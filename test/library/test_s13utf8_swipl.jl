@@ -1,8 +1,9 @@
-# ORIGINAL: a differential of library(unicode) (packages/utf8proc/unicode.pl over unicode4pl.c) against swipl 10.1.20,
+# ORIGINAL: a differential of library(unicode) (packages/utf8proc/unicode.pl over unicode4pl.c) against swipl 11.1.0,
 # ~/.local/bin/swipl, which was built without this package: unicode4pl.c @ 670634305216 was built with `swipl-ld -shared`
 # against the libutf8proc 2.11.3 of Julia 1.13.4 (the library the port calls). test_s13utf8_swipl.jl runs one program
 # (test_s13utf8_swipl.pl: rows t(Name, Line), each row printing its own answer) and compares the kernel's lines with
-# test_s13utf8_swipl.out. The last testset pins the two answers that have no row from swipl (packages/utf8proc/unicode4pl.jl).
+# test_s13utf8_swipl.out. The rows t97 to t102 and the last testset are 10.1.21's answers (packages/utf8proc/unicode4pl.jl).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same but for t18, t19, t42, t43 and t76, which name what the libutf8proc 2.9.0 of that build has not (ambiguous width) or has older (Unicode 15.1.0): the lines here are libutf8proc 2.11.3's.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -16,7 +17,7 @@ const _S13U8_OUT = joinpath(@__DIR__, "test_s13utf8_swipl.out")
 const _S13U8_LIBRARY = normpath(
     joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "unicode.pl")
 )
-const _S13U8_NROWS = 96
+const _S13U8_NROWS = 102
 
 "Load the program into a fresh database: its engine."
 function _s13u8_load(::Type{T}) where {T}
@@ -73,7 +74,7 @@ end
     want = readlines(_S13U8_OUT)
     # non-vacuity: every row answered, successes and errors among them
     @test length(want) == _S13U8_NROWS
-    @test count(contains(" yes("), want) == 61 && count(contains(" ex("), want) == 22
+    @test count(contains(" yes("), want) == 66 && count(contains(" ex("), want) == 23
     ld = _s13u8_load(_S13U8)
     # the library under test is this tree's
     @test map(realpath, _s13u8_library_files(_S13U8, ld)) == [realpath(_S13U8_LIBRARY)]
@@ -86,12 +87,13 @@ function _s13u8_count(::Type{T}, ld, p::Symbol, args::Vector{T})::Int where {T}
     return count(_ -> true, LK.query_answers(ld, _s13u8_qualified(T, :unicode, g)))
 end
 
-@testset "S13UTF8: a class the table does not list fails; an empty mapping result fails" begin
+# 10.1.21 (packages-utf8proc 8fca2af); until then both answers were none.
+@testset "S13UTF8: the class of an isolate; an empty mapping result is the empty text" begin
     T = _S13U8
     ld = _s13u8_load(T)
     bidi = LK.mk_expr(T, T[lk_sym(T, :bidi_class), lk_var(T, UInt64(1))])
-    # U+2066 (LEFT-TO-RIGHT ISOLATE): its bidi class is not in unicode4pl.c's table
-    @test _s13u8_count(T, ld, :unicode_property, T[lk_gnd(T, Int64(0x2066)), bidi]) == 0
+    # U+2066 (LEFT-TO-RIGHT ISOLATE)
+    @test _s13u8_count(T, ld, :unicode_property, T[lk_gnd(T, Int64(0x2066)), bidi]) == 1
     # non-vacuity: a listed class answers
     @test _s13u8_count(T, ld, :unicode_property, T[lk_gnd(T, Int64(0x41)), bidi]) == 1
     # U+00AD with [ignore] maps to the empty text
@@ -100,7 +102,23 @@ end
     )
     out = lk_var(T, UInt64(2))
     @test _s13u8_count(T, ld, :unicode_map, T[lk_sym(T, Symbol("\u00ad")), out, ignore]) ==
-        0
+        1
     @test _s13u8_count(T, ld, :unicode_map, T[lk_sym(T, Symbol("a\u00ad")), out, ignore]) ==
         1
+end
+
+# White box, read from unicode4pl.c:690-745: swipl calls the uninstall function only when it unloads the library.
+@testset "S13LAST uninstall_unicode4pl puts back the hook install_unicode4pl found" begin
+    ld = _s13u8_load(_S13U8)
+    gd = LK._query_gd(ld)
+    m = LK.lookupModule(gd, lk_sym(_S13U8, :s13last_unicode))
+    LK.PL_atom_normalize_hook(gd, ld, nothing)
+    LK.install_unicode4pl(gd, ld, m)
+    @test gd.atoms.normalize_hook === LK._normalize_hook
+    @test LK.uninstall_unicode4pl(gd, ld) === nothing
+    @test gd.atoms.normalize_hook === nothing                       # old_hook was NULL
+    LK.PL_atom_normalize_hook(gd, ld, LK._normalize_hook)
+    LK.install_unicode4pl(gd, ld, m)
+    LK.uninstall_unicode4pl(gd, ld)
+    @test gd.atoms.normalize_hook === LK._normalize_hook            # another hook was there
 end

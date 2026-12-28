@@ -92,11 +92,12 @@ function _htl_swipl_paths()::Vector{String}
 end
 
 # load_foreign_library/1: use_foreign_library/1 given with -g runs as an initialization goal, whose error is printed and not raised
-"Whether swipl finds the two foreign libraries the rows load."
+"Whether swipl finds the two foreign libraries the rows load, http_stream with 10.1.21's http_read_line/3."
 function _htl_swipl_has_foreign()::Bool
     goal =
         "catch((load_foreign_library(foreign(json)), " *
-        "load_foreign_library(foreign(http_stream))), _, halt(3))"
+        "load_foreign_library(foreign(http_stream)), " *
+        "current_predicate(http_read_line/3)), _, fail) -> true ; halt(3)"
     cmd = `$(_HTL_SWIPL) -f none -q -g $goal -t halt`
     return success(pipeline(cmd; stdin=devnull, stdout=devnull, stderr=devnull))
 end
@@ -105,8 +106,8 @@ end
     want = readlines(_HTL_OUT)
     # non-vacuity: every row answered, successes, a failure and errors among them
     @test length(want) == _HTL_NROWS
-    @test count(contains(" yes("), want) == 31 && count(endswith(" no"), want) == 1
-    @test count(contains(" ex("), want) == 8
+    @test count(contains(" yes("), want) == 31 && count(endswith(" no"), want) == 2
+    @test count(contains(" ex("), want) == 7
     cd(mktempdir()) do
         ld = _htl_load(_HTL)
         # the library under test is this tree's

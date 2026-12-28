@@ -18,7 +18,7 @@ def m(i, old, new, targets=TARGETS, equivalent=None, file=F):
     return d
 
 
-NOLOCK = "        r.flags |= R_NOLOCK                                     # set(r->record, R_NOLOCK)\n"
+NOLOCK = "        set(r, R_NOLOCK)                                     # set(r->record, R_NOLOCK)\n"
 NEXT = "        n = r.next                                              # n = r->next\n"
 FIRST = "    r = rl.firstRecord                                          # for(r = rl->firstRecord; r; r=n)\n"
 WHILE = "    while r !== nothing\n" + NEXT
@@ -88,8 +88,8 @@ MUTANTS = [
       "            func(fetchWord(code, b))                            # (*func)(word2atom(fetchWord(b)))\n",
       "            fetchWord(code, b); func(LK_ZERO)\n".replace("LK_ZERO", "word(0)")),
     m("REC1-scan-integer-no-skip (KILL scanAtomsRecord: hand-made code, integers of 1, 2 and 8 bytes)",
-      "        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_INTEGER\n            skipLong(code, b)\n",
-      "        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_INTEGER\n            nothing\n"),
+      '        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_PTRINT ||\n            tag == PL_TYPE_INTEGER\n            skipLong(code, b)\n',
+      '        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_PTRINT ||\n            tag == PL_TYPE_INTEGER\n            nothing\n'),
     m("REC1-scan-value-no-skip (KILL scanAtomsRecord: hand-made code, an indirect, records with values)",
       "            skipSizeInt(code, b)\n        elseif tag == PL_TYPE_COMPOUND\n",
       "            nothing\n        elseif tag == PL_TYPE_COMPOUND\n"),
@@ -98,8 +98,8 @@ MUTANTS = [
     m("REC1-scan-compound-arity-minus (KILL scanAtomsRecord: hand-made code, a compound of arity 3)",
       ARITY, ARITY.replace("fdef)  ", "fdef) - 1  ", 1)),
     m("REC1-scan-compound-no-fetch (KILL scanAtomsRecord: hand-made code, the functor word is skipped)",
-      "            fdef = fetchWord(code, b)\n            work += arityFunctor(ld.functors, fdef)",
-      "            fdef = ld.functor_dot2\n            work += arityFunctor(ld.functors, fdef)"),
+      "            fdef = fetchWord(code, b)\n            ffunc === nothing",
+      "            fdef = ld.functor_dot2\n            ffunc === nothing"),
     m("REC1-scan-cons-one (KILL scanAtomsRecord: hand-made code, list cells)",
       "        elseif tag == PL_TYPE_CONS\n            work += 2\n", "        elseif tag == PL_TYPE_CONS\n            work += 1\n"),
     m("REC1-scan-cons-three (KILL scanAtomsRecord: hand-made code, list cells)",

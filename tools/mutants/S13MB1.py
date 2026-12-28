@@ -17,11 +17,11 @@ TARGETS = [
 MUTANTS = [
     dict(id='S13MB1-A1 _ansi_code_points accepts a NUL (KILL sa006: the bytes a 0 b are a syntax error)',
          file=TXT, targets=TARGETS,
-         old='(rc == -1 || rc == 0) && return nothing',
-         new='rc == -1 && return nothing'),
+         old='(rc == -1 || rc == 0) && return ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE',
+         new='rc == -1 && return ERR_TEXT_ILLEGAL_MULTIBYTE_SEQUENCE'),
     dict(id='S13MB1-A2 _ansi_code_points accepts a text that ends inside a sequence (KILL sa005, the 0xc3 atom row)',
          file=TXT, targets=TARGETS,
-         old='return partial ? nothing : cps',
+         old='return partial ? ERR_TEXT_INCOMPLETE_MULTIBYTE_SEQUENCE : cps',
          new='return cps'),
     dict(id='S13MB1-C1 PL_canonicalise_text: an ENC_ANSI text above 0x7f is wide (KILL the é row: ENC_ISO_LATIN_1)',
          file=TXT, targets=TARGETS,
@@ -45,6 +45,6 @@ MUTANTS = [
          new='        ((flags & Int(REP_MB)) != 0 ? ENC_ISO_LATIN_1 : ENC_ISO_LATIN_1)\n    end\n    text = PL_chars_t(Vector{UInt8}(s[1:len]), len, enc, false)    # text.length = len; text.canonical = false\n    flags &= ~Int(REP_UTF8 | REP_MB)                        # flags &= ~(REP_UTF8|REP_MB|REP_ISO_LATIN_1)\n    if flags == PL_ATOM'),
     dict(id='S13MB1-T1 PL_text_recode: no ENC_ANSI source for UTF-8 (KILL the direct recode row)',
          file=STR, targets=TARGETS,
-         old='        cps = if text.encoding === ENC_ANSI\n            _ansi_code_points(text.text, text.length)\n        else\n            _text_code_points(text)\n        end\n        cps === nothing && return false                     # encoding error',
-         new='        cps = _text_code_points(text)\n        cps === nothing && return false                     # encoding error'),
+         old='        cps = if text.encoding === ENC_ANSI\n            _ansi_code_points(text.text, text.length)\n        else\n            _text_code_points(text)\n        end\n        cps isa Int && return false                     # encoding error',
+         new='        cps = _text_code_points(text)\n        cps isa Int && return false                     # encoding error'),
 ]

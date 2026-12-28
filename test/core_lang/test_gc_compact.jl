@@ -545,7 +545,7 @@ end
         W = _gc6_wb(total=total)
         @test length(W.live) == 6
         @test system_text(() -> LK.compact_global(W.ld, W.st, W.sw), W.ld) ==
-            "system error: Mismatch in down phase: dest = $want_dest, gBase = 0\n"
+            "system error: Mismatch in down phase: dest = $want_dest, base = 0\n"
     end
 end
 
@@ -624,10 +624,10 @@ end
     @test ld.gblob == gblob - blob[n0 + 3]
     @test sw.box_index == vcat(1:(n0 + 1), 0, 0, n0 + 2)
     vw(i) = LK.consPtr(i, LK.TAG_COMPOUND | LK.STG_RESERVED)
-    @test LK.gc_renumbered(sw, vw(nb)) == vw(n0 + 2)
-    @test LK.gc_renumbered(sw, LK.set_marked(vw(nb))) == LK.set_marked(vw(n0 + 2))  # the gc bits stay
+    @test LK.gc_renumbered(ld, sw, vw(nb)) == vw(n0 + 2)
+    @test LK.gc_renumbered(ld, sw, LK.set_marked(vw(nb))) == LK.set_marked(vw(n0 + 2))  # the gc bits stay
     @test LK.gc_renumber_boxes!(ld, sw) == 0                    # every entry is alive: nothing moves, no word is rewritten
-    @test isempty(sw.box_index) && LK.gc_renumbered(sw, vw(n0 + 2)) == vw(n0 + 2)
+    @test isempty(sw.box_index) && LK.gc_renumbered(ld, sw, vw(n0 + 2)) == vw(n0 + 2)
     @test ld.vbox == box[kept] && ld.gblob == gblob - blob[n0 + 3]
 end
 

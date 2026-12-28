@@ -5,7 +5,7 @@
 #     format/3 wrote to an atom, string, codes or chars sink (the output redirect: tellString / toldString), or the error formal.
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19, evidence/O1A/o1a_rows.out, two byte-identical runs); with `swipl` on PATH
 #     the live answers are compared with the pins too. UNVERIFIED on the kernel: gate decides (a mismatch is traced, not re-pinned).
-#   * `~:d` and `~:f` print the C locale on the kernel (a stream has no locale, D9): their rows pin the kernel's answer, swipl's in the row.
+#   * `~:d` and `~:f` follow the stream's locale: their rows (k01-k05) set one.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -68,13 +68,13 @@ fz_run(File, Ns) :-
     forall(member(N, Ns), fz_pred(N)).
 """
 function _fm_swipl_lines(
-    path::String, names::Vector{String}; prelude::String=""
+    path::String, names::Vector{String}
 )::Vector{String}
     out = mktempdir() do d
         f = joinpath(d, "drv.pl")
         write(
             f,
-            _FM_DRIVER * prelude * ":- initialization((fz_run('$path', [" *
+            _FM_DRIVER * ":- initialization((fz_run('$path', [" *
             join(names, ",") * "]), halt)).\n"
         )
         read(pipeline(`swipl -q $f`; stdin=devnull, stderr=devnull), String)
@@ -271,7 +271,14 @@ const _FM_CASES = [
         "f106",
         raw"""with_output_to(atom(R), (open('/dev/null', write, S), format(S, "a~@b", [hello_out]), write(x), format(S, "~w", [y]), write(z), close(S)))"""
     ),  # current output after a call-back on another stream
-    ("e25", raw"""format(atom(R), "abc~", [])""")  # a text ending in the tilde: the NUL terminator is read as the directive
+    ("e25", raw"""format(atom(R), "abc~", [])"""),  # a text ending in the tilde: the NUL terminator is read as the directive
+    # output of a call-back that is empty while a column is pending (upstream's `sub_state.buf`; tests/library/test_profile.pl profile_report:no_samples)
+    ("f107", raw"""format(atom(R), "~t~w~10||", [''])"""),  # an empty `~w` before a column stop
+    ("f108", raw"""format(atom(R), "~t~@~3|x", [true])"""),  # a call-back that writes nothing
+    ("f109", raw"""format(atom(R), "ab~w~t~6|c", [''])"""),  # text before it
+    ("f110", raw"""format(atom(R), "~w~t~w~4|.", [x,''])"""),  # the second of two is empty
+    ("f111", raw"""format(atom(R), "~t~W~4|.", ['',[]])"""),  # the same with ~W
+    ("f112", raw"""format(atom(R), "~ta~w~q~5|b", ['',[]])""")  # the empty one inside a column
 ]
 
 # swipl 10.1.19's answer to each case, in order (the driver's whole output)
@@ -407,32 +414,41 @@ const _FM_PINNED = [
     "t_f104 c[116,95,102,49,48,52]/1(a[49,46,48,101,43,48,53,124,49,46,48,101,45,48,53,124,49,50,51,52,53,54,46,48,124,49,46,48,101,43,48,54])",
     "t_f105 c[116,95,102,49,48,53]/1(a[48,46,49,50,51,52,53,55,124,49,46,50,101,43,48,50,124,49,50,51,52,46,53,55,124,48,46,48,48,48,49])",
     "t_f106 c[116,95,102,49,48,54]/1(a[120,122])",
-    "t_e25 c[116,95,101,50,53]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[102,111,114,109,97,116,95,99,104,97,114,97,99,116,101,114],a[0])))"
+    "t_e25 c[116,95,101,50,53]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[102,111,114,109,97,116,95,99,104,97,114,97,99,116,101,114],a[0])))",
+    "t_f107 c[116,95,102,49,48,55]/1(a[32,32,32,32,32,32,32,32,32,32,124])",
+    "t_f108 c[116,95,102,49,48,56]/1(a[32,32,32,120])",
+    "t_f109 c[116,95,102,49,48,57]/1(a[97,98,32,32,32,32,99])",
+    "t_f110 c[116,95,102,49,49,48]/1(a[120,32,32,32,46])",
+    "t_f111 c[116,95,102,49,49,49]/1(a[32,32,32,32,46])",
+    "t_f112 c[116,95,102,49,49,50]/1(a[32,32,97,91,93,98])"
 ]
 
-# rows whose swipl answer differs and the kernel's is pinned: (id, goal, kernel's answer, swipl's answer); k01-k02: the kernel prints the C locale (D9); k03: flag (k), the numeric-argument overflow
-const _FM_KNOWN = [
+# (id, goal, answer) under a locale the file sets itself: the start-up locale is the machine's (LANG), so without it the rows would differ
+# from machine to machine. The answers are swipl 11.1.0's; k04 sets one without grouping. k03: a numeric argument past `int`
+# (pl-fmt.c), which raises since 10.1.21.
+const _FM_LOCALE_DIRECTIVE = ":- locale_create(L, 'C', [thousands_sep(','), decimal_point('.'), grouping([repeat(3)])]), set_locale(L).\n"
+const _FM_LOCALE = [
     (
         "k01",
         raw"""format(atom(R), "~:d|~2:d|~:D", [1234567, 1234567, 1234567])""",
-        "1234567|12345.67|1_234_567",
         "1,234,567|12,345.67|1_234_567"
     ),
     (
         "k02",
         raw"""format(atom(R), "~:f|~2:e", [1234567.5, 1234567.5])""",
-        "1234567.500000|1.23e+06",
         "1,234,567.500000|1.23e+06"
     ),
-    # flag (k): a numeric argument past `int` (pl-fmt.c:553-556). swipl 10.1.19's `int arg2 = arg*10 + dw` wraps and its
-    # overflow test `(arg2 - dw)/10 != arg` is undefined behaviour the compiler removes, so swipl prints `1` (the wrapped
-    # column argument is no column at all); the port raises format('argument overflow') as the source's test says (D-0283 item 4).
     (
         "k03",
         raw"""catch(format(atom(R), "~3000000000d", [1]), error(format(R), _), true)""",
-        "argument overflow",
-        "1"
-    )
+        "argument overflow"
+    ),
+    (
+        "k04",
+        raw"""(current_locale(O), locale_create(L, 'C', []), set_locale(L), format(atom(R), "~:d|~2:d|~:D|~:f", [1234567, 1234567, 1234567, 1234567.5]), set_locale(O))""",
+        "1234567|12345.67|1_234_567|1234567.500000"
+    ),
+    ("k05", raw"""format(atom(R), "~:d", [1234567])""", "1,234,567")
 ]
 
 "The program and cases as one file; the case predicates' names."
@@ -527,24 +543,17 @@ _fm_not_unstable(l) = !startswith(l, _FM_E18 * " ")
     )  # caught(boom)
 end
 
-@testset "known differences on the kernel: the C locale (D9, k01-k02) and the numeric-argument overflow (flag k, k03), swipl's answer noted per row" begin
-    f, names = _fm_file([(id, g) for (id, g, _, _) in _FM_KNOWN])
+@testset "~:d, ~:f under a locale the program sets (k01, k02, k04, k05); a numeric argument past int (k03)" begin
+    f, names = _fm_file([(id, g) for (id, g, _) in _FM_LOCALE])
+    write(f, _FM_LOCALE_DIRECTIVE * read(f, String))
+    want = [_fm_atomline(id, answer) for (id, _, answer) in _FM_LOCALE]
     kl, _, _ = _fm_kernel(f, names)
-    @test length(kl) == length(_FM_KNOWN) + 1
-    for ((id, g, ours, swipl_says), k) in zip(_FM_KNOWN, kl[2:end])
-        @test k == _fm_atomline(id, ours)
-        @test ours != swipl_says                                                        # the row records a known difference
+    @test length(kl) == length(_FM_LOCALE) + 1
+    for (k, w) in zip(kl[2:end], want)
+        @test k == w
     end
-    # swipl's own answers, live: grouped by the locale
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
-    if swipl !== nothing
-        f, names = _fm_file([(id, g) for (id, g, _, _) in _FM_KNOWN])
-        # the locale is set in the driver (the machine's LANG decides otherwise: CI's C locale groups nothing, a developer's
-        # en_US groups with ","; the rows' swipl answers are the grouped ones, measured on swipl 10.1.19)
-        loc = ":- locale_create(L, 'C', [thousands_sep(','), decimal_point('.'), grouping([repeat(3)])]), set_locale(L).\n"
-        @test _fm_swipl_lines(f, names; prelude=loc)[2:end] ==
-            [_fm_atomline(id, sw) for (id, _, _, sw) in _FM_KNOWN]
-    end
+    swipl === nothing || @test _fm_swipl_lines(f, names)[2:end] == want
 end
 
 @testset "e18, e25 raise existence_error(format_character, '\\0')" begin

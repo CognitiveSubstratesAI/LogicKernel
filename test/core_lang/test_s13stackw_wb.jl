@@ -140,3 +140,99 @@ end
     @test missed == 0
     @test isempty(LK.stack_violations(ld))
 end
+
+# S13UPROWS2. Upstream writes a frame, a choice point and a foreign frame over the words of an older call; here they are records and the words stay.
+@testset "garbage_collect_atoms/0: words of an older call under a record's header or above lTop keep no atom" begin
+    ld = _sw_ld()
+    w, b = _sw_blob(ld, "left by an older call")
+    k, c = _sw_blob(ld, "in a cell")
+    t = LK.PL_new_term_ref(ld)
+    LK._slot_store!(ld, t + 1, c)
+    # whether the scan finds the atom `w` with its word at the position `p`, before and after the clearing
+    function found(p::Int)::Tuple{Bool, Bool}
+        ld.slots[p + 1] = w
+        before = _sw_marked(LK.markAtomsOnLocalStack, ld, w)
+        LK._clear_unread_words!(ld)
+        after = _sw_marked(LK.markAtomsOnLocalStack, ld, w)
+        ld.slots[p + 1] = LK.word(0)
+        return before, after
+    end
+    fr = LK.pushFrame!(ld, ld.lTop)
+    p1 = ld.frames[fr].base
+    ld.lTop = p1 + LK.SIZEOF_LOCALFRAME
+    ch = LK.pushChoice!(ld, ld.lTop)
+    p2 = ld.choices[ch].base
+    ld.lTop = p2 + LK.SIZEOF_CHOICE
+    fid = LK.PL_open_foreign_frame(ld)
+    p3 = Int(fid)
+    @test found(p1) == (true, false)
+    @test found(p1 + LK.SIZEOF_LOCALFRAME - 1) == (true, false)
+    @test found(p2) == (true, false)
+    @test found(p2 + LK.SIZEOF_CHOICE - 1) == (true, false)
+    @test found(p3) == (true, false)
+    @test found(p3 + LK.SIZEOF_FLIFRAME - 1) == (true, false)
+    @test found(ld.lTop) == (true, false)
+    @test found(ld.lTop + LK.AGC_LOCAL_MARGIN - 1) == (true, false)
+    # a cell below lTop is in use: it stays, in the older frame and in the new one
+    u = LK.PL_new_term_ref(ld)
+    LK._slot_store!(ld, u + 1, b)
+    LK._clear_unread_words!(ld)
+    @test ld.slots[t + 1] == k && ld.slots[u + 1] == w
+    @test _sw_marked(LK.markAtomsOnLocalStack, ld, w)
+    @test _sw_marked(LK.markAtomsOnLocalStack, ld, k)
+end
+
+# S13UPROWS12. The C writes `struct queryFrame` (pl-incl.h) over the words; here a query is a record too, with 47 positions.
+@testset "words of an older call under the record of an open query keep no atom" begin
+    ld = _sw_ld()
+    w, b = _sw_blob(ld, "left by an older call")
+    @test LK.ensureLocalSpace(ld, LK.SIZEOF_QUERYFRAME + LK.MAXARITY)
+    qf = LK.pushQuery!(ld, ld.lTop)
+    base = ld.queries[qf].base
+    ld.lTop = base + LK.SIZEOF_QUERYFRAME + 1                       # the query and one argument
+    for p in (base, base + LK.QF_CHOICE - 1, base + LK.QF_SAVED_ENVIRONMENT)
+        ld.slots[p + 1] = w
+        @test _sw_marked(LK.markAtomsOnLocalStack, ld, w)
+        LK._clear_unread_words!(ld)
+        @test !_sw_marked(LK.markAtomsOnLocalStack, ld, w)
+    end
+    LK._slot_store!(ld, base + LK.SIZEOF_QUERYFRAME + 1, b)         # the argument is in use
+    LK._clear_unread_words!(ld)
+    @test _sw_marked(LK.markAtomsOnLocalStack, ld, w)
+end
+
+# S13TGTHOLD3. The C builds the clause of a meta-called goal on the local stack, above the variables of its frame (pl-comp.c compileClause), over the
+# words of an older call; here the clause is a record. tests/GC/test_local_blobs.pl local_streams:no_local_close needs it: the frame of forall/2's goal.
+@testset "words of an older call under the clause of a meta-called goal keep no atom" begin
+    ld = _sw_ld()
+    w, _ = _sw_blob(ld, "left by an older call")
+    k, c = _sw_blob(ld, "in the goal")
+    t = LK.PL_new_term_ref(ld)
+    LK._slot_store!(ld, t + 1, LK.mk_expr(_SW, _SW[lk_sym(_SW, :s13stackw_g), c]))
+    @test LK.ensureLocalSpace(ld, 2_000)                            # so that the compiler moves no stack
+    base = ld.lTop
+    for i in (base + 1):(base + 200)
+        ld.slots[i] = w
+    end
+    cl = LK.compileGoalClause(ld.GD, ld, -(t + 1), LK.MODULE_user(ld.GD), base)
+    @test cl isa LK.Clause{_SW}
+    from = LK.argFrameP(base, Int(cl.prolog_vars)) + 1
+    to = LK.argFrameP(base, Int(cl.variables))
+    @test to - from + 1 == LK.SIZEOF_CREF_CLAUSE + LK.sizeofClause(length(cl.codes))
+    @test !(w in ld.slots[from:to])
+    @test k in ld.slots[from:to]                                    # the goal's own atom is found there
+    @test ld.slots[to + 1] == w
+    # a goal with a variable: its first word of the clause is one nothing but the clearing writes
+    LK._slot_store!(ld, t + 1, c)
+    goal = LK.mk_expr(
+        _SW, _SW[lk_sym(_SW, :s13stackw_g), mk_var(_SW, LK.fresh_var_keys!(1))]
+    )
+    LK.putSlotValue!(ld, t + 1, goal, LK.PutVarMap())
+    base = ld.lTop
+    for i in (base + 1):(base + 200)
+        ld.slots[i] = w
+    end
+    cl = LK.compileGoalClause(ld.GD, ld, -(t + 1), LK.MODULE_user(ld.GD), base)
+    from = LK.argFrameP(base, Int(cl.prolog_vars)) + 1
+    @test !(w in ld.slots[from:LK.argFrameP(base, Int(cl.variables))])
+end

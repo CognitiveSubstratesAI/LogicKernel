@@ -67,18 +67,20 @@ end
     @test _ag2_count(gd, w) == n0 + 1
 end
 
-@testset "S13AGCR2 pl-modul.c: a module holds its name; releasing the last reference of a destroyed one drops it" begin
+@testset "S13AGCR2 pl-modul.c: a module holds its name; collecting it drops the name" begin
     gd, ld = _ag2_engine()
     name = _ag2_sym("zzq_s13_modname")
     w = LK._atom_word!(ld, name)
     n0 = _ag2_count(gd, w)
-    m = LK.lookupModule(gd, name)
+    @atomic gd.modules.gc_sync.gc_level = LK.GC_CODE_MODULE     # (11.1.0 77c3148da: only an unpinned module is collected)
+    m, ref = LK.lookupModuleRef(gd, ld, name)
+    @test ref === m && _ag2_count(gd, w) == n0 + 1              # createModule
+    @test LK.lookupModuleRef(gd, ld, name) === (m, m)
     @test _ag2_count(gd, w) == n0 + 1
-    LK.lookupModule(gd, name)
-    @test _ag2_count(gd, w) == n0 + 1
-    m.references = 1
-    m.flags |= LK.M_DESTROYED
-    LK.releaseModule_unlocked(gd, ld, m)
+    LK.releaseModuleRef(m)
+    @test LK.collectVolatileModules(gd, ld) == 0 && _ag2_count(gd, w) == n0 + 1
+    LK.releaseModuleRef(m)
+    @test LK.collectVolatileModules(gd, ld) == 1                # destroyVolatileModule
     @test _ag2_count(gd, w) == n0
 end
 
@@ -192,7 +194,8 @@ end
     LK.Sclose(st.wicFd)
 end
 
-@testset "S13AGCR2 pl-qlf.c the loader: an atom operand registers its atom" begin
+# 11.1.0: the operand itself takes none (pl-qlf.c loadPredicate, CA1_DATA), the finished clause one for each operand (register_clause_symbols)
+@testset "S13AGCR2 pl-qlf.c the loader: the clause registers its atom operands" begin
     gd, ld = _ag2_engine()
     name = "zzq_s13_operand"
     bytes = mktempdir() do d
@@ -223,9 +226,16 @@ end
         w = LK._atom_word!(ld, _ag2_sym(name))
         n1 = _ag2_count(gd, w)
         LK._qlf_instruction!(ld, st, b, op)
-        @test _ag2_count(gd, w) == n1 + 1
         LK._qlf_instruction!(ld, st, b, op)
-        @test _ag2_count(gd, w) == n1 + 2
+        @test _ag2_count(gd, w) == n1
+        def = LK.lookupProcedure(_ag2_sym("zzq_s13_pred"), 0, LK.MODULE_user(gd)).definition
+        cl = LK.Clause{_AG2T}(
+            def, LK.gen_t(0), LK.gen_t(0), LK.clsize_t(0), LK.clsize_t(0), UInt32(0),
+            b.codes, b.literals, b.procedures, UInt32(0), UInt32(0), UInt32(0),
+            LK.clsize_t(0)
+        )
+        LK.register_clause_symbols(gd, cl, false, ld)
+        @test _ag2_count(gd, w) == n1 + 3
         LK.Sclose(st.wicFd)
     end
 end

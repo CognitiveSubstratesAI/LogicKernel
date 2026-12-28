@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/sgml/util.c @ 8161f403ecdb
-# UPSTREAM: swipl-devel packages/sgml/util.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/util.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/util.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -12,7 +12,7 @@
 #       `discard_ocharbuf` and `free_ocharbuf` have no counterpart;
 #   (2) the buffer ring (`init_ring`, `my_ring`, `free_ring`, `stop_ring`, `str2ring`, `ringallo`) keeps results of a C function
 #       alive; here a result is a fresh vector;
-#   (3) `wputs` (debugging) and the Windows branches are not ported.
+#   (3) the `__WINDOWS__` lines (util.c:55-60) name `open`, `close` and `read` of the Microsoft runtime; the file loader calls Julia's.
 
 @inline _sgml_towlower(c::UInt32)::UInt32 = ccall(:towlower, Cuint, (Cuint,), c)   # towlower(c)
 
@@ -250,9 +250,24 @@ function del_icharbuf(buf::icharbuf)::Nothing
 end
 
 # PORT: util.c terminate_icharbuf
+"""
+Add a closing 0 without changing the size. If the buffer is full and cannot grow because of the memory limit, the last
+character is replaced; the parser reports `limit_reached` (util.c).
+"""
 function terminate_icharbuf(buf::icharbuf)::Nothing
-    add_icharbuf(buf, 0)
-    buf.size -= 1
+    if buf.size < buf.allocated
+        buf.data[buf.size + 1] = UInt32(0)
+    else
+        size0 = buf.size
+
+        add_icharbuf(buf, 0)
+        if buf.size > size0
+            buf.size -= 1
+        elseif buf.size > 0
+            buf.size -= 1
+            buf.data[buf.size + 1] = UInt32(0)
+        end
+    end
     return nothing
 end
 
@@ -345,9 +360,21 @@ function del_ocharbuf(buf::ocharbuf)::Nothing
 end
 
 # PORT: util.c terminate_ocharbuf
+"Add a closing 0 without changing the size, as `terminate_icharbuf` (util.c)."
 function terminate_ocharbuf(buf::ocharbuf)::Nothing
-    add_ocharbuf(buf, 0)
-    buf.size -= 1
+    if buf.size < buf.allocated
+        buf.data[buf.size + 1] = UInt32(0)
+    else
+        size0 = buf.size
+
+        add_ocharbuf(buf, 0)
+        if buf.size > size0
+            buf.size -= 1
+        elseif buf.size > 0
+            buf.size -= 1
+            buf.data[buf.size + 1] = UInt32(0)
+        end
+    end
     return nothing
 end
 
@@ -485,4 +512,12 @@ function load_sgml_file_to_charp(
         n2 -= 1
     end
     return (r2, n2)
+end
+
+# PORT: util.c wputs
+# DIVERGES: C's `stderr` is the argument `err`, as in sgml.jl. (upstream: a help for the debugger, nothing calls it)
+"Write the text `s` to the error stream (util.c)."
+function wputs(s::ichars, err::IO=stderr)::Nothing
+    print(err, String(Char[Char(sgml_at(s, i)) for i in 1:istrlen(s)]))    # fwprintf(stderr, L"%ls", s)
+    return nothing
 end

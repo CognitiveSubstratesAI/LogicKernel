@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-alloc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gc.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-alloc.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-alloc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-alloc.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -17,13 +17,12 @@
 # :996 the new block of the atom array and :3431 its release at cleanup) and in the two `idleLocalSweep()` calls of `thread_idle/2` (:1917,
 # :1923; `idleLocalSweep` is pl-atom.c:2542, also called by `PL_set_engine`, pl-thread.c:7471). The other lines of the diff
 # (`is_variant_frame` returning `bool`, `PL_LONGJMP` in `outOfStack`) are spellings of C, with the same behaviour here. `tmp_malloc`/`tmp_free`/
-# `tmp_realloc`/`stack_malloc`/`stack_free` (pl-alloc.c:1353-1450, :1486-1533, :1590-1625) exist at the pin and the kernel has no twin of them:
-# the stacks are vectors (src/pl-setup.jl) and the scratch tables are arrays of their callers.
-# DIVERGES (LB15, file-wide): the C allocator is not modelled. `alloc_lazy_zeroed` is a zero-filled `Vector{UInt8}` of `size` bytes and
+# `tmp_realloc`/`stack_malloc`/`stack_free` (pl-alloc.c:1353-1450, :1590-1625) are below, for foreign code; the kernel's own
+# stacks are vectors (src/pl-setup.jl) and its scratch tables arrays of their callers.
+# DIVERGES (LB15): the memory of the kernel's own tables is Julia's. `alloc_lazy_zeroed` is a zero-filled `Vector{UInt8}` of `size` bytes and
 # `free_lazy_zeroed` empties it (below): upstream's `mmap` (`MMAP_STACK`, `size >= MMAP_THRESHOLD`) or `PL_malloc_uncollectable` plus `memset`
-# arm, and its `munmap`/`PL_free` arm, are not modelled in a runtime whose collector owns the memory; the page-by-page use of physical
-# memory that the mapping gives is the allocator's. Nothing in the kernel calls the two yet: `allocateAtomBlock` (src/pl-atom.jl) builds its
-# block of `atom` records, which are initialised one by one (a `Vector{atom}` has no zero bit pattern). `idleLocalSweep` is a no-op (below).
+# arm, and its `munmap`/`PL_free` arm, differ in memory use only. Nothing in the kernel calls the two yet: `allocateAtomBlock` (src/pl-atom.jl) builds its
+# block of `atom` records, which are initialised one by one (a `Vector{atom}` has no zero bit pattern). `idleLocalSweep` is below.
 
 # PORT: pl-alloc.c enableSpareStack as enableSpareStack!
 # DIVERGES: the local stack's, in positions.
@@ -270,8 +269,8 @@ end
 
 # PORT: pl-alloc.c size_frame_term
 # DIVERGES: a frame is a pool index; `deRef(p)` and `isTerm(*p)` are `_deref_loc`'s answer for the
-# argument slot's location. The room test that reads the sum upstream is described at
-# `push_overflow_context` below; the kernel's `push_goal` allocates by it.
+# argument slot's location. `push_cycle` tests the room by the sum, as upstream;
+# the kernel's `push_goal` allocates by it too.
 "An upper bound of the global cells `push_goal` lays for frame `fr` (pl-alloc.c)."
 function size_frame_term(ld::PL_local_data{T}, fr::Int)::Int where {T}
     f = ld.frames[fr]
@@ -329,7 +328,7 @@ function push_goal(ld::PL_local_data{T}, fr::Int)::word where {T}
     if arity > 0
         ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)    # consCompound(&p[3])
         p += 3
-        ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), arity)  # functor->functor
+        ld.gstack[p] = lookupVolatileFunctor(ld, _atom_word!(ld, def.name), arity)  # functor->functor
         p += 1
         ad = p + arity                              # argument descriptions
         for i in 0:(arity - 1)
@@ -378,12 +377,17 @@ function push_goal(ld::PL_local_data{T}, fr::Int)::word where {T}
 end
 
 # PORT: pl-alloc.c push_cycle
-# DIVERGES: `ce` is 1-based. The test of the global stack's room is left out (ROOM TESTS, at
-# `push_overflow_context` below), so the list is always laid, where upstream returns 0 without it.
-"Lay the list of the goals of the first `depth` frames of `ce` on the global stack; its compound word (pl-alloc.c)."
+# DIVERGES: `ce` is 1-based.
+"Lay the list of the goals of the first `depth` frames of `ce` on the global stack; its compound word, or 0 without room (pl-alloc.c)."
 function push_cycle(
     ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int
 )::word where {T}
+    size = depth * 3
+    for i in 1:depth
+        size += size_frame_term(ld, ce[i].frame)
+    end
+    ld.gTop + size < _globalMax(ld) || return word(0)   # gTop+size < gMax
+
     p = allocGlobalCells!(ld, depth * 3)            # Word p = gTop; … gTop = p+depth*3
     r = consPtr(p, TAG_COMPOUND | STG_GLOBAL)       # consCompound(p)
 
@@ -405,15 +409,18 @@ end
 # PORT: pl-alloc.c push_stack
 # DIVERGES: returns the position after the pair, where upstream advances `*pp`; `name` is the key's
 # name. `p` is the cell above the dict's last pair, the next one `allocGlobalCells!` gives
-# (upstream: `gTop = p+2`). `push_cycle` always lays the list (see there), so upstream's arm that
-# gives the pair's two cells back (`gTop = p`) has no trigger and is left out.
-"Add to the dict being laid at `p` the pair of the key `name` and the goals of `ce`; the position after it (pl-alloc.c)."
+# (upstream: `gTop = p+2`).
+"Add to the dict being laid at `p` the pair of the key `name` and the goals of `ce`; the position after it, `p` without room (pl-alloc.c)."
 function push_stack(
     ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int, name::Symbol, p::Int
 )::Int where {T}
     pair = allocGlobalCells!(ld, 2)                 # gTop = p+2
     @assert pair == p "push_stack: the pair is not above the dict's last pair"
     w = push_cycle(ld, ce, depth)
+    if w == word(0)
+        ld.gTop = p - 1                             # gTop = p
+        return p
+    end
     return _push_context_pair!(ld, p, w, name)      # *p++ = w; *p++ = name
 end
 
@@ -441,20 +448,13 @@ end
 #   * The values are the kernel's own sizes and counts: bytes of 8 per position (`_used_stack`,
 #     src/pl-prims.jl), the frames and choice points this engine has. They need not equal swipl's.
 #   * The pairs are in the order of the kernel's key words (`dict_order`, src/pl-dict.jl), not swipl's.
-#   * NOT PORTED: the writer's dict arm (src/pl-write.jl), its own step.
-#   * ROOM TESTS. The test of the LOCAL stack's room, which chooses how the optional key's frames are
-#     found (a recursion is looked for when the room is below the spare's size and `LOCAL_MARGIN`), is
-#     upstream's, in positions: `roomStack(local)` is `lMax - lTop`.
-#     The two of the GLOBAL stack's room are left out — DIVERGES (Julia forces it; path to close: the one at
-#     `outOfCore`, below; audit D-1160 (3)): upstream's `push_overflow_context` tests `gTop+2*keys+extra < gMax`
-#     (else the context is the stack's name atom, so `stack` is not read here) and `push_cycle` tests
-#     `gTop+size < gMax` (else the dict gets no `cycle`, `non_terminating` or `stack` key; `size_frame_term`,
-#     whose sum that test reads, gives `push_goal`'s allocation here). The kernel has no `gMax`: the global
-#     stack grows on demand and no request is refused while an exception is processed (`ensureGlobalSpace`),
-#     so there is no bound to test and neither fallback has a trigger. An allocation Julia cannot make is
-#     its `OutOfMemoryError`.
+#   * ROOM TESTS. `gMax` is `_globalMax(ld)` (src/pl-gc.jl) and `roomStack(local)` is `lMax - lTop`, in positions. With too little room on
+#     the global stack the context is the stack's name, and in `push_cycle` the dict gets no `cycle`, `non_terminating` or `stack`.
 "The context of a stack overflow's error: a `stack_overflow` dict on the global stack, as a compound word (pl-alloc.c `push_overflow_context`)."
 function push_overflow_context(ld::PL_local_data{T}, stack::Symbol)::word where {T}
+    if ld.gTop + 2 * 7 + 6 >= _globalMax(ld)        # gTop+2*keys+extra < gMax, the caller's `extra` 6
+        return _atom_word!(ld, mk_sym(T, stack))    # PL_new_atom(stack->name)
+    end
     fr = ld.environment_frame                       # environment_frame
     globalused = _used_stack(ld, :global)           # usedStack(global): before the dict's cells
     pairs = fr != 0 ? 7 : 6
@@ -493,6 +493,29 @@ function push_overflow_context(ld::PL_local_data{T}, stack::Symbol)::word where 
     return consPtr(dict, TAG_COMPOUND | STG_GLOBAL) # consCompound(dict)
 end
 
+# ORIGINAL: upstream's `Stack` has the two sizes as fields; here they are fields of the local data, in positions.
+"The spare and the default spare of the stack `stack`, in bytes (upstream: `s->spare`, `s->def_spare`)."
+function _stack_spares(ld::PL_local_data, stack::Symbol)::Tuple{Int, Int}
+    stack === :local && return (8 * ld.local_spare, 8 * ld.local_def_spare)
+    stack === :global && return (8 * ld.global_spare, 8 * ld.global_def_spare)
+    stack === :trail && return (8 * ld.trail_spare, 8 * ld.trail_def_spare)
+    return (0, 0)                                   # GD->combined_stack
+end
+
+# ORIGINAL: `allocGlobal` answers NULL for a string that does not fit (pl-alloc.c `globalBlob`) and every string after it; the kernel counts first
+# and asks for the room at the next check. The newest strings past the room are those; what other cells put past `gMax` counts as it is.
+"The cells counted on the global stack that upstream would have refused: the newest strings, whole, until the rest fits (0: all of it fits)."
+function _refused_cells(ld::PL_local_data)::Int
+    excess = ld.gTop - _globalMax(ld)
+    over = 0
+    i = length(ld.vblob)
+    while over < excess && i > 0
+        over += ld.vblob[i]
+        i -= 1
+    end
+    return max(over, excess, 0)
+end
+
 # PORT: pl-alloc.c outOfStack as outOfStack!
 # DIVERGES: the stacks that overflow here are the local, the global and the trail one (`stack`, the name `LD->outofstack` keeps since G1-C).
 #   * A SECOND overflow OF THE SAME STACK before the first is recovered from (`LD->outofstack` still set): upstream
@@ -505,10 +528,11 @@ end
 #     `error(resource_error(stack), Ctx)`, `exception_bin` its reference, then `freezeGlobal!` — where
 #     until f3b-1 it was a value in `exception_bin`'s side entry (`SLOT_VALUE`). The frozen region is
 #     released when the outermost query ends (`_release_frozen!`, audit D-0029 (b)), as for every ball.
-# NOT PORTED: the backtraces and the low-spare message (the kernel prints nothing, decision 1);
-# the "no room for
-# exception term" abort (`gTop+5 < gMax`: the global stack grows on demand and the spares are enabled
-# first, so the five cells are always laid); the longjmp
+#   * THE ROOM. Upstream refuses the cells the global stack has no room for (`allocGlobal`), so `gTop` is not above `gMax` here, and the ball
+#     has the room the refused cells did not get. The kernel has counted them already (a string's, `globalBlob`; `allocGlobalCells!`):
+#     `_refused_cells`, the strings upstream would not have laid, are taken off the count while the ball is laid.
+# The backtrace is saved under upstream's name, `out-of-stack`, and printed with the low-spare message (a spare is in positions,
+# 8 bytes each); the combined stack (`:stack`) has no spare, as upstream's. NOT PORTED: the longjmp
 # of `STACK_OVERFLOW_THROW` — every caller that throws a local-stack overflow sets `LD->outofstack`
 # first, so the fatal branch runs before it, and the other stacks do not overflow here.
 """
@@ -523,27 +547,48 @@ function outOfStack!(
 )::Bool where {T}
     if ld.outofstack === stack                      # LD->outofstack == stack (G1-C: the stack, no longer a flag)
         ld.unusable = true                          # (see above: no fatalError)
-        error(
-            "[Thread 1]: failed to recover from ",
-            stack,
-            "-overflow: Sorry, cannot continue"
-        )   # s->name
+        text = "[Thread $(PL_thread_self())]: failed to recover from $stack-overflow"      # s->name
+        _qlf_Sdprintf!(ld, text * "\n")
+        print_backtrace_named(ld, "out-of-stack")   # print_backtrace_named(msg)
+        save_backtrace("crash")
+        print_backtrace_named(ld, "crash")
+        error(text, ": Sorry, cannot continue")
     end
+    save_backtrace("out-of-stack")                  # save_backtrace(msg)
+    spare, def_spare = _stack_spares(ld, stack)
+    if spare < def_spare ÷ 4                        # s->spare < s->def_spare/4
+        _qlf_Sdprintf!(
+            ld,
+            "[Thread $(PL_thread_self())]: $stack-overflow: spare=$spare (def=$def_spare)\nLast resource exception:\n"
+        )
+        print_backtrace_named(ld, "out-of-stack")
+    end
+    over = _refused_cells(ld)                       # (the DIVERGES of the room, above)
+    ld.gblob -= over
     enableSpareStacks!(ld)
     ld.trim_stack_requested = true                  # LD->trim_stack_requested = true (pl-alloc.c:695)
     ld.exception_processing = true
     ld.outofstack = stack                           # LD->outofstack = stack
     ctx = push_overflow_context(ld, stack)          # word ctx = push_overflow_context(s, 6)
-    p = allocGlobalCells!(ld, 5)                    # Word p = gTop; … gTop += 5 (see (*) upstream)
-    ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)   # p[0] = FUNCTOR_error2
-    ld.gstack[p + 1] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)  # p[1] = consPtr(&p[3], TAG_COMPOUND|STG_GLOBAL)
-    ld.gstack[p + 2] = ctx                                        # p[2] = ctx
-    ld.gstack[p + 3] = lookupFunctorDef(                          # p[3] = FUNCTOR_resource_error1
-        ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1
-    )
-    ld.gstack[p + 4] = _atom_word!(ld, mk_sym(T, :stack))         # p[4] = ATOM_stack
-    ld.slots[ld.exception_bin + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)   # *valTermRef(LD->exception.bin) = …
-    freezeGlobal!(ld)                               # freezeGlobal()
+    if ld.gTop + 5 < _globalMax(ld)                 # gTop+5 < gMax
+        p = allocGlobalCells!(ld, 5)                    # Word p = gTop; … gTop += 5 (see (*) upstream)
+        ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)   # p[0] = FUNCTOR_error2
+        ld.gstack[p + 1] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)  # p[1] = consPtr(&p[3], TAG_COMPOUND|STG_GLOBAL)
+        ld.gstack[p + 2] = ctx                                        # p[2] = ctx
+        ld.gstack[p + 3] = lookupFunctorDef(                          # p[3] = FUNCTOR_resource_error1
+            ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1
+        )
+        ld.gstack[p + 4] = _atom_word!(ld, mk_sym(T, :stack))         # p[4] = ATOM_stack
+        ld.slots[ld.exception_bin + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)   # *valTermRef(LD->exception.bin) = …
+        freezeGlobal!(ld)                               # freezeGlobal()
+    else
+        _qlf_Sdprintf!(
+            ld,
+            "ERROR: Out of global-stack.\nERROR: No room for exception term.  Aborting.\n"
+        )
+        ld.slots[ld.exception_bin + 1] = _atom_word!(ld, mk_sym(T, Symbol("abort")))   # *valTermRef(LD->exception.bin) = the atom
+    end
+    ld.gblob += over
     ld.exception_term = ld.exception_bin            # exception_term = exception_bin
     return false
 end
@@ -592,6 +637,15 @@ end
 @inline _stacks_in_use(ld::PL_local_data, g::Int)::Int =
     (ld.lMax + ld.local_spare) + (ld.gTop + ld.gblob + g + ld.global_spare) +
     (length(ld.trail) + ld.trail_spare)
+
+# ORIGINAL: upstream refuses a growth by what the stacks NEED, never by their sizes (af9e2e7e pl-gc.c grow_stacks: `need = ulocal + utrail +
+# uglobal`, `limit > need`). The sizes may be above the limit with little in use: an overflow that passes several queries (callProlog) is
+# trimmed in the innermost one, where the local stack is still full, and `LD->outofstack` is NULL in the others
+# (`resumeAfterException`); the local stack then keeps the size the raised limit gave it, in upstream too.
+"Do the stacks need more than the limit (pl-gc.c `grow_stacks`' `need`; at least the sizes a thread starts with)? For the run loop's own check at the call port."
+@noinline _stacks_over_limit(ld::PL_local_data)::Bool =
+    needStack(ld, :local) + needStack(ld, :global) + needStack(ld, :trail) >
+    max(ld.stacks_limit, STACKS_INITIAL)
 
 # PORT: pl-incl.h BIND_GLOBAL_SPACE
 "The global cells `hasStackSpace` keeps free beyond a request: room to bind an attributed variable (pl-incl.h)."
@@ -894,20 +948,193 @@ heapUsed()::Int = 0
 "Initialise the allocator (pl-alloc.c `initAlloc`): nothing to do in the kernel."
 initAlloc()::Nothing = nothing
 
+# ORIGINAL: `WEAK_IMPORT(MallocExtension_GetNumericProperty)` and `..._SetNumericProperty` (pl-incl.h:3250-3264): the address of the function
+# in this process, NULL when no tcmalloc is loaded. Asked again at each use, where the C keeps `wf<Name>`.
+"The address of tcmalloc's reader of a numeric property, `C_NULL` when this process has no tcmalloc."
+_tcmalloc_get()::Ptr{Cvoid} = PL_dlsym(C_NULL, "MallocExtension_GetNumericProperty")
+"The address of tcmalloc's writer of a numeric property, `C_NULL` when this process has no tcmalloc."
+_tcmalloc_set()::Ptr{Cvoid} = PL_dlsym(C_NULL, "MallocExtension_SetNumericProperty")
+
+# ORIGINAL: `WEAK_FUNC(MallocExtension_GetNumericProperty)(name, &val)`: the value, or `nothing` where the C function answers 0. The NULL
+# test is for a database that was made in another process than the one that asks.
+"The value of tcmalloc's numeric property `name`, read with the function at `get`; `nothing` when it has none."
+function _malloc_numeric_property(get::Ptr{Cvoid}, name::String)::Union{Nothing, UInt64}
+    get == C_NULL && return nothing
+    val = Ref{Csize_t}(0)
+    ok = ccall(get, Cint, (Cstring, Ref{Csize_t}), name, val)
+    return ok != 0 ? UInt64(val[]) : nothing
+end
+
+# PORT: pl-alloc.c tcmalloc_properties
+# DIVERGES: a tuple knows its length, so there is no NULL at its end.
+"The numeric properties of tcmalloc that `malloc_property/1` and `set_malloc/1` know (pl-alloc.c)."
+const tcmalloc_properties = (
+    "generic.current_allocated_bytes",
+    "generic.heap_size",
+    "tcmalloc.max_total_thread_cache_bytes",
+    "tcmalloc.current_total_thread_cache_bytes",
+    "tcmalloc.central_cache_free_bytes",
+    "tcmalloc.transfer_cache_free_bytes",
+    "tcmalloc.thread_cache_free_bytes",
+    "tcmalloc.pageheap_free_bytes",
+    "tcmalloc.pageheap_unmapped_bytes"
+)
+
+# ORIGINAL: `streq(s, *pname)` over `tcmalloc_properties`, for the bytes `PL_atom_nchars(name, NULL)` answers.
+"The index of the property with the bytes `s` in `tcmalloc_properties`, 0 when there is none."
+function _tcmalloc_property_index(s::AbstractVector{UInt8})::Int
+    for i in 1:length(tcmalloc_properties)
+        codeunits(tcmalloc_properties[i]) == s && return i
+    end
+    return 0
+end
+
+# PORT: pl-alloc.c malloc_property
+# (pl-alloc.c:1664-1736 at af9e2e7e)
+# DIVERGES: `pname` is an index in `tcmalloc_properties`, which is what the retry address holds; the function `get` is an argument. A `prop`
+# that is neither unbound nor a term `Name(Value)` fails.
+"""
+    malloc_property(ld, get, prop, handle) -> foreign_t
+
+`malloc_property(?Property)`: `Property` is `Name(Value)` for a numeric property of tcmalloc, read with the function at `get` (pl-alloc.c).
+"""
+function malloc_property(
+    ld::PL_local_data{T}, get::Ptr{Cvoid}, prop::term_t, handle::control_t{T}
+)::foreign_t where {T}
+    ctl = PL_foreign_control(handle)
+    ctl == FRG_CUTTED && return FTRUE
+    if ctl == FRG_FIRST_CALL
+        na = PL_get_name_arity(ld, prop)
+        if na !== nothing && na[2] == 1
+            s = PL_atom_nchars(ld, na[1])
+            if s !== nothing
+                i = _tcmalloc_property_index(view(s[2], 1:s[1]))
+                val =
+                    i == 0 ? nothing : _malloc_numeric_property(get, tcmalloc_properties[i])
+                if val !== nothing
+                    a = PL_new_term_ref(ld)
+                    _PL_get_arg(ld, 1, prop, a)
+                    return PL_unify_uint64(ld, a, val) ? FTRUE : FFALSE
+                end
+            end
+            return FFALSE
+        end
+        PL_is_variable(ld, prop) || return FFALSE
+        pname = 1                                           # pname = tcmalloc_properties; goto enumerate
+    else                                                    # PL_REDO
+        pname = PL_foreign_context_address(handle)
+    end
+
+    fid = PL_open_foreign_frame(ld)                         # enumerate:
+    a = PL_new_term_ref(ld)
+    while pname <= length(tcmalloc_properties)
+        name = tcmalloc_properties[pname]
+        val = _malloc_numeric_property(get, name)
+        # PL_unify_term(prop, PL_FUNCTOR_CHARS, *pname, 1, PL_INT64, val)
+        if val !== nothing && PL_unify_functor(ld, prop, mk_sym(T, Symbol(name)), 1) &&
+            PL_get_arg(ld, 1, prop, a) && PL_unify_int64(ld, a, val % Int64)
+            PL_close_foreign_frame(ld, fid)
+            pname += 1
+            return pname <= length(tcmalloc_properties) ? PL_retry_address(pname) : FTRUE
+        end
+        PL_exception(ld, 0) != 0 && return FFALSE
+        PL_rewind_foreign_frame(ld, fid)
+        a = PL_new_term_ref(ld)
+        pname += 1
+    end
+    PL_close_foreign_frame(ld, fid)
+    return FFALSE
+end
+
+# PORT: pl-alloc.c set_malloc
+# (pl-alloc.c:1738-1768 at af9e2e7e)
+# DIVERGES: the function `set` is an argument.
+"`set_malloc(+Property)`: set the numeric property `Name` of `Name(Value)` with the function at `set` (pl-alloc.c)."
+function set_malloc(
+    ld::PL_local_data{T}, set::Ptr{Cvoid}, prop::term_t
+)::foreign_t where {T}
+    na = PL_get_name_arity(ld, prop)
+    if na !== nothing && na[2] == 1
+        s = PL_atom_nchars(ld, na[1])
+        a = PL_new_term_ref(ld)
+        PL_get_arg(ld, 1, prop, a) || return FFALSE
+        val = PL_get_size_ex(ld, a, UInt64)
+        val === nothing && return FFALSE
+        if s !== nothing
+            i = _tcmalloc_property_index(view(s[2], 1:s[1]))
+            if i != 0
+                name = tcmalloc_properties[i]
+                if set != C_NULL && ccall(set, Cint, (Cstring, Csize_t), name, val) != 0
+                    return FTRUE
+                end
+                return if PL_permission_error(ld, "set", "malloc_property", prop)
+                    FTRUE
+                else
+                    FFALSE
+                end
+            end
+            return PL_domain_error(ld, "malloc_property", prop) ? FTRUE : FFALSE
+        end
+    end
+    return PL_type_error(ld, "malloc_property", prop) ? FTRUE : FFALSE
+end
+
+# ORIGINAL: the two entry points `initTCMalloc` registers, with the varargs signature of the dispatch table.
+"`malloc_property/1` as the dispatch calls it."
+pl_malloc_property1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+) where {T} = malloc_property(ld, _tcmalloc_get(), PL__t0, PL__ctx)
+"`set_malloc/1` as the dispatch calls it."
+pl_set_malloc1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+) where {T} = set_malloc(ld, _tcmalloc_set(), PL__t0)
+
+# ORIGINAL: the `PL_register_foreign_in_module` calls of `initTCMalloc`, a table that is bound on demand (see `_N_BUILTIN_VA`, src/pl-ext.jl).
+"The predicates `initTCMalloc` registers: `malloc_property/1` and `set_malloc/1`."
+const tcmalloc_extension = (
+    PL_extension(
+        "malloc_property", 1, pl_malloc_property1_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension("set_malloc", 1, pl_set_malloc1_va, PL_FA_VARARGS)
+)
+
 # PORT: pl-alloc.c initTCMalloc
-# DIVERGES: upstream imports the tcmalloc `MallocExtension_*` functions as weak symbols and, found, sets the flag `malloc` to `tcmalloc` and
-# registers `malloc_property/1` and `set_malloc/1`; the kernel is not linked with tcmalloc, every import fails and the result is 0, as
-# upstream's with the library absent. The `static` guard and `is_tcmalloc` are left out: the probe is constant, so asking again gives the
-# same 0 (no module-level mutable state).
-# `malloc_property/1` (pl-alloc.c:1624-1690) and `set_malloc/1` (:1699-1730) are the foreign predicates this function registers at :1782 and
-# :1787, only when the weak import is found: with the library absent they are not defined, so there is no function for either here
-# and a call raises `existence_error(procedure, malloc_property/1)` (`set_malloc/1` alike), which swipl 10.1.20 answers the same where
-# tcmalloc is not linked (read from the oracle, GAP-W2). The evidence is `initTCMalloc() === 0` in test/core_lang/test_alloc_leaf.jl
-# ("PL_linger / heapUsed / the init functions"): the 0 is what keeps both unregistered.
-# The Prolog-level row is test/core_lang/test_allocgap2.jl, rows ag5 (`malloc_property/1`) and ag6 (`set_malloc(foo(1))`), a differential on every
-# term type: both answer `existence_error(procedure, Name/Arity)`, as the swipl 10.1.20 table of evidence/ALLOCGAP2/probe_rows.out (GAP-W3).
-"Probe for tcmalloc; the number of its facilities found: 0 (pl-alloc.c `initTCMalloc`)."
-initTCMalloc()::Int = 0
+# (pl-alloc.c:1805-1846 at af9e2e7e)
+# DIVERGES: the database is the argument, so the `static` guard and `is_tcmalloc` are left out: each database gets its flag and its predicates.
+# The two functions are arguments with the found ones as defaults. A process without tcmalloc defines nothing, as upstream: a call of
+# `malloc_property/1` or `set_malloc/1` is `existence_error(procedure, Name/1)` there (test/core_lang/test_allocgap2.jl, rows ag5 and ag6).
+# The imports for thread_idle/2 and trim_heap/0 (`MallocExtension_MarkThreadIdle`, ...) are not made here: see `pl_thread_idle2_va`.
+"Probe for tcmalloc and, where it is in use, set the flag `malloc` and register its two predicates; how many (pl-alloc.c `initTCMalloc`)."
+function initTCMalloc(
+    gd::PL_global_data{T}, get::Ptr{Cvoid}=_tcmalloc_get(), set::Ptr{Cvoid}=_tcmalloc_set()
+)::Int where {T}
+    count = 0                                               # int set = 0
+    if get != C_NULL
+        in_use = _malloc_numeric_property(get, "generic.current_allocated_bytes")
+        (in_use !== nothing && in_use > 100000) || return 0
+        setPrologFlag(gd, "malloc", FT_ATOM, "tcmalloc")
+        _register_tcmalloc(gd, 1)
+        count += 1
+    end
+    if set != C_NULL
+        _register_tcmalloc(gd, 2)
+        count += 1
+    end
+    return count
+end
+
+# ORIGINAL: `PL_register_foreign_in_module("system", ...)` for entry `k` of `tcmalloc_extension`.
+"Register entry `k` of `tcmalloc_extension` in the module `system`."
+function _register_tcmalloc(gd::PL_global_data{T}, k::Int)::Bool where {T}
+    e = if k == 1
+        ("malloc_property", PL_FA_NONDETERMINISTIC | PL_FA_VARARGS)
+    else
+        ("set_malloc", PL_FA_VARARGS)
+    end
+    return PL_register_foreign_in_module(
+        gd, _bare_local_data(gd), "system", e[1], 1, _EXT_TCMALLOC_FIRST + k, e[2]
+    )
+end
 
 # Not a port of C code: glibc's `struct mallinfo2` (malloc.h).
 "What glibc's `mallinfo2(3)` answers; `uordblks` is the number of bytes in use."
@@ -941,7 +1168,7 @@ end
 
 # PORT: pl-alloc.c initMalloc
 "Probe the known allocators and define the flag `malloc` for the one found; whether there was one (pl-alloc.c `initMalloc`)."
-initMalloc(gd::PL_global_data)::Bool = initTCMalloc() != 0 || initPTMalloc(gd)
+initMalloc(gd::PL_global_data)::Bool = initTCMalloc(gd) != 0 || initPTMalloc(gd)
 
 # PORT: pl-alloc.c globalBlob
 # (pl-alloc.c:866-883 at 18168e62: `lw = (len+sizeof(word))/sizeof(word)`, `p = allocGlobal(2+lw)`, `mkBlobHdr(lw, pad, tag)` at
@@ -1050,6 +1277,7 @@ const SA_OFFSET = 16
 
 # PORT: pl-alloc.c pgsize
 # DIVERGES: there is no `static` cache: every call asks `sysconf` (`Sys.PAGESIZE` is an untyped global: reading it allocates).
+# `_SC_PAGESIZE` is 30 in glibc's bits/confname.h and 29 in macOS's Libc include/unistd.h:259.
 "The size of a page of memory in bytes (pl-alloc.c `pgsize`)."
 pgsize()::Int = Int(ccall(:sysconf, Clong, (Cint,), Cint(Sys.isapple() ? 29 : 30)))   # _SC_PAGESIZE
 
@@ -1122,23 +1350,24 @@ function free_lazy_zeroed(mem::Vector{UInt8}, size::Int)::Nothing
 end
 
 # PORT: pl-atom.c idleLocalSweep
-# DIVERGES (LB15; af9e2e7e pl-atom.c:2542): upstream's body is `if ( LD && LD->atoms.local.created && !LD->atoms.local.sweeping ) collectLocalAtoms();`.
-# The kernel keeps no local atoms (`LD->atoms.local` has no twin: every atom is created in the shared atom array), so `created` is always 0, the
-# test is always false and the sweep (`collectLocalAtoms`, pl-atom.c:2455-2510, with the local chunks) has nothing to sweep: the function is a no-op that keeps
-# the call sites of `thread_idle/2` as upstream has them. `PL_set_engine`'s call (pl-thread.c:7471) has no twin: the function is not in the kernel.
-"The engine goes idle: sweep its local atoms if it made any since the last sweep (pl-atom.c); the kernel has none, so nothing to do."
+# SYNC: 10.1.21
+# Called by `thread_idle/2` (below) and `PL_set_engine` (src/pl-thread.jl).
+"""
+The engine is going to idle (pl-atom.c): only its own sweep releases its local atoms, so it sweeps now if it created any since the last
+sweep. Else the resources of their blobs remain claimed for as long as it idles.
+"""
 function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}
+    if ld.atoms_local.created != 0 && !ld.atoms_local.sweeping
+        collectLocalAtoms(ld)
+    end
     return nothing
 end
 
 # PORT: pl-alloc.c thread_idle as pl_thread_idle2_va
 # (PRED_IMPL("thread_idle", 2, thread_idle, PL_FA_TRANSPARENT), pl-alloc.c:1867-1890 at the pin)
 # DIVERGES (TH1): the thread parts are unwritten by design: upstream's `MallocExtension_MarkThreadTemporarilyIdle`,
-# `_MarkThreadIdle` and `_MarkThreadBusy` tell tcmalloc what this thread does (weak symbols, no Prolog-visible effect), and
-# `garbageCollect(GC_USER)` with `trim_stack_requested` set may notify the background GC thread; the kernel has one engine
-# and the idle `garbageCollect(GC_USER)` is not wired (the NO-COUNTERPART row of docs/g1gc_safe_points.md; `pl_garbage_collect`, src/pl-gc.jl, is the
-# collector's one entry from Prolog), so `long` trims the stacks as the collector's
-# trim request would (`trimStacks!`) and `short` trims them as upstream's `trimStacks(true)`. As upstream, a `How` that is
+# `_MarkThreadIdle` and `_MarkThreadBusy` tell tcmalloc what this thread does (weak symbols, no Prolog-visible effect).
+# As upstream, `long` collects the stacks and the end of the collection trims them (a collection that is blocked or off trims nothing), and a `How` that is
 # neither atom `short` nor atom `long` does the housekeeping of neither and still runs `Goal`; a `How` that is no atom raises
 # `type_error(atom, How)` before `Goal` runs. `Goal` runs in the context module as `sig_atomic/1`'s does (`callProlog(NULL, …)`),
 # its exception passed on (`PL_Q_PASS_EXCEPTION`); the kernel's query keeps the goal's bindings, as upstream's.
@@ -1154,11 +1383,9 @@ function pl_thread_idle2_va(
         trimStacks!(ld, true)                           # trimStacks(true)
         idleLocalSweep(ld)                              # idleLocalSweep()  (af9e2e7e pl-alloc.c:1917)
     elseif sym_key(how) == sym_key(mk_sym(T, :long))
-        # DIVERGES (G1): upstream's sequence is `LD->trim_stack_requested = true; garbageCollect(GC_USER); LD->trim_stack_requested = false`
-        # (pl-alloc.c:1880): the collection, whose end does the trim. Here the trim only (`trimStacks!(ld, true)`), by the dispatcher's ruling:
-        # a collection the collector declines (blocked or off, `garbageCollect` returns without reaching its trim) would otherwise leave
-        # the stacks untrimmed, and `long` exists to trim them. No Prolog-visible difference but which cells a `long` idle moves.
-        trimStacks!(ld, true)
+        ld.trim_stack_requested = true                  # LD->trim_stack_requested = true  (af9e2e7e pl-alloc.c:1920)
+        garbageCollect(ld, Int(GC_USER); vmi_state_of=get_vmi_state)
+        ld.trim_stack_requested = false
         idleLocalSweep(ld)                              # idleLocalSweep()  (af9e2e7e pl-alloc.c:1923)
     end
 
@@ -1188,84 +1415,123 @@ const LINGER_FREE_CODES_PTR = 5
 
 # PORT: pl-alloc.c linger_always
 # DIVERGES: the list is `def.lingering` (the one list of this lane: `&def->lingering`), the database an argument (the generation
-# and `GD->halt.cleaning`); a supervisor's codes are held by the cell, any other `object` is recorded by its `objectid` and freed by
-# nothing (MEMORY: see `linger_list`). THREAD: the compare-and-swap loop is a plain write of the head: a second thread lingering on the same definition between the
-# read of `def.lingering` and its write loses its cell, which only forgets that a block was to be released (a wrapper supervisor's atoms stay counted). The `DEBUG(0, ...)`
+# and `GD->halt.cleaning`); what the cell holds of `object` is in the DIVERGES of `linger_list` (MEMORY). The `DEBUG(0, ...)`
 # assert that `object` is not already on the list is a debug build's. `linger(list, func, obj)` is this function under
 # `O_PLMT` (pl-alloc.h:76-79), which the pin's build has.
 "Put `object` on `def`'s lingering list under the current generation (pl-alloc.c); it is freed at once during the final data cleanup."
 function linger_always!(
     gd::PL_global_data{T}, def::Definition{T}, unalloc::Int, object::O
 )::Nothing where {T, O}
-    lingered = if object isa Vector{code}
+    lingered = if object isa supervisor_table{ClauseRef{T}}
         object
+    elseif object isa Vector{code}
+        supervisor_table(object, ClauseRef{T}[])
     elseif object isa ClauseIndex{T}
-        UInt(_realised_tables(object))              # what `unalloc_ci` will count
+        if object.is_list || _is_deep_index(object)
+            object                                  # its references give their clauses back
+        else
+            UInt(object.entries === nothing ? 0 : 1)    # what `unalloc_ci` will count
+        end
     elseif object isa ClauseRef{T} && unalloc == LINGER_VFREE_CLAUSE_LIST_REF
-        UInt(_realised_tables(object.clauses::ClauseList{T}))
+        object
+    elseif object isa ClauseRef{T} && unalloc == LINGER_FREE_WRAPPER_CREF
+        object.clause::Clause{T}                    # what `free_wrapper_cref` will release
     else
         objectid(object)
     end
     if gd.halt_cleaning != CLN_DATA
-        def.lingering = linger_list(
-            def.lingering, global_generation(gd), lingered, unalloc
-        )                                           # c->next = o; *list = c
+        c = linger_list{Clause{T}}(nothing, global_generation(gd), lingered, unalloc)
+        while true
+            o = @atomic def.lingering
+            @atomic c.next = o
+            (@atomicreplace def.lingering o => c).success && break  # COMPARE_AND_SWAP_PTR(list, o, c)
+        end
+    elseif lingered isa ClauseIndex{T}                      # (*unalloc)(object)
+        unalloc_ci(lingered, gd)
+    elseif lingered isa ClauseRef{T}
+        vfree_clause_list_ref(lingered, gd)
     else
-        _linger_unalloc(gd, nothing, unalloc, lingered)     # (*unalloc)(object)
+        _linger_unalloc(gd, nothing, unalloc, lingered)
     end
     return nothing
 end
 
 # ORIGINAL (S13BLOBREL3): the call through the cell's function pointer, `(*c->unalloc)(c->object)` (pl-alloc.c:246, :260); see `linger_list`.
-"Free the lingering `object` with the function `unalloc` stands for: `free_codes_ptr` for a supervisor's codes, the count of destroyed indexes for an index or a clause list, nothing for the others."
+"Free the lingering `object` with the function `unalloc` stands for: `free_codes_ptr` for a supervisor's codes, the count of destroyed indexes for a hash index of the predicate, nothing for the others."
 function _linger_unalloc(
     gd::Union{Nothing, PL_global_data}, ld::L, unalloc::Int,
-    object::Union{UInt, Vector{code}}
+    object::Union{UInt, supervisor_table, clause}
 )::Nothing where {L}
-    if unalloc == LINGER_FREE_CODES_PTR && object isa Vector{code}
-        free_codes_ptr(object, gd, ld)
+    if unalloc == LINGER_FREE_CODES_PTR && object isa supervisor_table
+        free_codes_ptr(object.codes, gd, ld)
     end
-    if (unalloc == LINGER_UNALLOC_CI || unalloc == LINGER_VFREE_CLAUSE_LIST_REF) &&
-        object isa UInt && gd !== nothing
-        @atomic gd.statistics_indexes_destroyed += object % Int     # unallocClauseIndexTable(), for each table
+    if unalloc == LINGER_FREE_WRAPPER_CREF && object isa clause && gd !== nothing
+        free_wrapper_cref(object, gd, ld)
+    end
+    if unalloc == LINGER_UNALLOC_CI && object isa UInt && gd !== nothing
+        @atomic gd.statistics_indexes_destroyed += object % Int     # unallocClauseIndexTable()
     end
     return nothing
 end
 
 # PORT: pl-alloc.c free_lingering
 # DIVERGES: the list is `def.lingering` (`&def->lingering`); `gd` and `ld` are what `free_codes_ptr` needs to give atom references back
-# (`nothing`: none is); `freeHeap(c)` is the garbage collector's, and the freed cell is emptied (see `linger_list`); `c = *p` after an unlink or a step is `c = c->next` (the compare-and-swap that can fail and re-read `p` is a
-# plain write). THREAD: a second thread linking a cell while this walks is the race the compare-and-swap closes upstream; the cell
-# it links at the head is not visited by a walk already past the head.
+# (`nothing`: none is); `freeHeap(c)` is the garbage collector's, and the freed cell is emptied (see `linger_list`). `linger_list **p` is `prev`, the cell whose `next` it
+# points to, `nothing` for `&def->lingering`.
 "Drop from `def`'s lingering list every cell lingered in a generation before `generation` and free its object (pl-alloc.c)."
 function free_lingering!(
     def::Definition{T}, generation::gen_t, gd::Union{Nothing, PL_global_data{T}}=nothing,
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
-    prev::Union{Nothing, linger_list} = nothing
-    c = def.lingering
+    prev::Union{Nothing, linger_list{Clause{T}}} = nothing
+    c = @atomic def.lingering
     while c !== nothing
-        nxt = c.next
         if c.generation < generation
-            if prev === nothing
-                def.lingering = nxt                 # *p = c->next
-            else
-                prev.next = nxt
+            while !_linger_unlink(def, prev, c)     # !COMPARE_AND_SWAP_PTR(p, c, c->next): another thread linked a cell before `c`
+                prev = _linger_next(def, prev)::linger_list{Clause{T}}  # p = &(*p)->next
             end
             object = c.object
             c.object = UInt(0)                      # freeHeap(c, sizeof(*c))
-            _linger_unalloc(gd, ld, c.unalloc, object)      # (*c->unalloc)(c->object)
+            if object isa ClauseIndex{T}                    # (*c->unalloc)(c->object)
+                unalloc_ci(object, gd, ld)
+            elseif object isa ClauseRef{T}
+                vfree_clause_list_ref(object, gd, ld)
+            else
+                _linger_unalloc(gd, ld, c.unalloc, object)
+            end
         else
-            prev = c                                # p = &(*p)->next
+            prev = _linger_next(def, prev)          # p = &(*p)->next
         end
-        c = nxt
+        c = _linger_next(def, prev)                 # c = *p
     end
     return nothing
+end
+
+# ORIGINAL: `*p` and the compare-and-swap of `*p` in `free_lingering!`, where `p` is the head of the list (`prev` is `nothing`) or the `next` of `prev`.
+"The cell after `prev` in `def`'s lingering list; the first one for `nothing`."
+function _linger_next(
+    def::Definition{T}, prev::Union{Nothing, linger_list{Clause{T}}}
+)::Union{Nothing, linger_list{Clause{T}}} where {T}
+    return prev === nothing ? (@atomic def.lingering) : (@atomic prev.next)
+end
+
+"Take `c` out of `def`'s lingering list if it is the cell after `prev`; whether it was."
+function _linger_unlink(
+    def::Definition{T}, prev::Union{Nothing, linger_list{Clause{T}}},
+    c::linger_list{Clause{T}}
+)::Bool where {T}
+    nxt = @atomic c.next
+    if prev === nothing
+        return (@atomicreplace def.lingering c => nxt).success
+    end
+    return (@atomicreplace prev.next c => nxt).success
 end
 
 # PORT: pl-alloc.c BeginPredDefs as PL_predicates_from_alloc
 # DIVERGES: upstream's table also lists `garbage_collect_heap/0` under `HAVE_BOEHM_GC` (the Boehm collector, a build option
 # the kernel has no twin of): left out.
+# The same for `GC_linger` (`GC_DEBUG` too) and `heap_gc_warn_proc`, the collector's warning hook. `xmalloc` and `xrealloc` of pl-alloc.c are under
+# `O_XMALLOC`, which no build file defines.
 "pl-alloc.c's registration table (`BeginPredDefs(alloc)`): `thread_idle/2` and `trim_heap/0`."
 const PL_predicates_from_alloc = (
     PL_extension("thread_idle", 2, pl_thread_idle2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),

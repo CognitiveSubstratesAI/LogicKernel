@@ -18,7 +18,8 @@ G1E_MORE = ["test/core_lang/test_cont_boot_swipl.jl", "test/core_lang/test_lb7_s
             "test/core_lang/test_resource_error.jl", "test/core_lang/test_set_flag_swipl.jl",
             "test/core_lang/test_tabling_state_swipl.jl", "test/test_r2_status.jl"]
 G1E_TARGETS = G1E_OWN + list(_G1D["G1D4_TARGETS"]) + G1E_MORE
-TARGETS = G1E_TARGETS
+TARGETS = [*G1E_TARGETS, "test/core_lang/test_synchk_fixes.jl"]
+# six rows run G1-E's own file alone (w10, w11: the reserve after a trim; o11: the refused limit): with G1E_TARGETS a run was 47 files
 A = "src/pl-alloc.jl"
 S = "src/pl-setup.jl"
 P = "src/pl-prims.jl"
@@ -34,7 +35,7 @@ _EG = "(_globalMax(ld) - ld.gTop < ld.global_def_spare || always)"
 _ET = "(_trailMax(ld) - length(ld.trail) < ld.trail_def_spare || always)"
 _TG = "        room = _globalMax(ld) - ld.gTop                     # roomStackP(s)\n"
 _TT = "        room = _trailMax(ld) - length(ld.trail)             # roomStackP(s)\n"
-_CAP = "        if room > 0 && room < reduce\n"
+_CAP = "        if room < reduce\n"
 
 MUTANTS = [
     # enableSpareStack
@@ -50,13 +51,13 @@ MUTANTS = [
       "(_trailMax(ld) - length(ld.trail) < ld.trail_def_spare)"),
     # trim_stack
     m("G1E-trim-global-limit-room", S, _TG,
-      "        room = ld.stacks_limit - _stacks_in_use(ld, 0)      # roomStackP(s)\n"),
-    m("G1E-trim-global-no-cap", S, _TG + _CAP, _TG + "        if false && room < reduce\n"),
-    m("G1E-trim-global-room-ge-0 (`room > 0` as `>= 0`)", S, _TG + _CAP,
-      _TG + "        if room >= 0 && room < reduce\n"),
+      "        room = ld.stacks_limit - _stacks_in_use(ld, 0)      # roomStackP(s)\n", G1E_OWN),
+    m("G1E-trim-global-no-cap", S, _TG + _CAP, _TG + "        if false && room < reduce\n", G1E_OWN),
+    m("G1E-trim-global-room-gt-0 (no room reserves the whole spare, 10.1.20's test)", S, _TG + _CAP,
+      _TG + "        if room > 0 && room < reduce\n", ["test/core_lang/test_synchk_fixes.jl"]),
     m("G1E-trim-trail-limit-room", S, _TT,
-      "        room = ld.stacks_limit - _stacks_in_use(ld, 0)      # roomStackP(s)\n"),
-    m("G1E-trim-trail-no-cap", S, _TT + _CAP, _TT + "        if false && room < reduce\n"),
+      "        room = ld.stacks_limit - _stacks_in_use(ld, 0)      # roomStackP(s)\n", G1E_OWN),
+    m("G1E-trim-trail-no-cap", S, _TT + _CAP, _TT + "        if false && room < reduce\n", G1E_OWN),
     # roomStack
     m("G1E-room-stack-limit (back to 8*stacks_limit - used)", P,
       "    return max(0, _size_stack(ld, which) - _used_stack(ld, which))   # max - top\n",
@@ -67,10 +68,10 @@ MUTANTS = [
     # set_stack_limit
     m("G1E-set-limit-first-test-in-use", S,
       "    if limit < 8 * ld.stacks_limit && limit < _stacks_size(ld)\n",
-      "    if limit < 8 * ld.stacks_limit && limit < 8 * _stacks_in_use(ld, 0)\n"),
+      "    if limit < 8 * ld.stacks_limit && limit < 8 * _stacks_in_use(ld, 0)\n", G1E_OWN),
     m("G1E-set-limit-second-test-in-use", S,
       "        if limit < _stacks_size(ld)\n",
-      "        if limit < 8 * _stacks_in_use(ld, 0)\n"),
+      "        if limit < 8 * _stacks_in_use(ld, 0)\n", G1E_OWN),
     m("G1E-stacks-size-no-trail", S,
       "    return _size_stack(ld, :local) + _size_stack(ld, :global) + _size_stack(ld, :trail)\n",
       "    return _size_stack(ld, :local) + _size_stack(ld, :global)\n"),

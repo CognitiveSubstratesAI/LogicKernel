@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of the predicates that compare an atom with names, given an atom without text (a stream
 # blob): the kernel raised a Julia error there. test_s13cifix21_swipl.pl has the rows t(Name, Line); its .out was
-# written by swipl 10.1.20 (~/.local/bin/swipl) from the same program.
+# written by swipl 11.1.0 (~/.local/bin/swipl) from the same program.
 # NOT RUN when written (edit-only, S13CIFIX21): every expectation on the kernel is UNVERIFIED: the gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

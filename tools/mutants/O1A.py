@@ -164,7 +164,7 @@ end
 ''', r'''                        nothing
 '''),
     m("O1A-C3 the digits of a numeric argument are not shifted (KILL f28, f56)",
-      r'''arg2 = arg * 10 + dw''', r'''arg2 = arg * 10'''),
+      r'''arg = arg * 10 + dw''', r'''arg = arg * 10'''),
     m("O1A-C4 `*` leaves the argument it consumed on the list (KILL f26, f08)",
       r'''                argc -= 1                       # SHIFT
 ''', r'''                nothing
@@ -178,7 +178,7 @@ end
 ''', r'''            elseif c == Int('`')
 ''', equivalent="src/os/pl-fmt.jl:485 (do_format's `elseif c == Int('`') && here < flen`) — read, not run: c is `get_chr_from_text(fmt, here)` (the line before the numeric-argument branch), which returns 0 for `here >= length(fmt)` (pl-fmt.jl:316-317), and 0 is no backquote, so c == '`' already implies here < flen; upstream's `here < fmt.length` is the same guard on a NUL-terminated text (pl-fmt.c)"),
     m("O1A-C8 a numeric argument past `int` is not refused: the kernel's raise of format('argument overflow') is gone (KILL k03; swipl 10.1.19 prints 1, flag k)",
-      r'''                        arg2 > typemax(Int32) &&
+      r'''                        arg > div(typemax(Int32) - dw, 10) &&       # INT_MAX
                             return PL_format_error(ld, "argument overflow")
 ''', r'''                        nothing
 '''),
@@ -519,24 +519,15 @@ end
       r'''    if _fmt_pow10(arg + 1) == t1
 ''', r'''    if false
 '''),
-    m("O1A-I25 the ~Ng digits are cut, not rounded (KILL f37)",
-      r'''    w = v * _fmt_pow10q(P - 1 - X) + 1 // 2
-''', r'''    w = v * _fmt_pow10q(P - 1 - X)
+    # (I25 to I29 changed the emulation of GMP's mpf; S13PKNAMES put libgmp's calls in its place)
+    m("O1A-I25 ~Ng asks libgmp for a digit less (KILL f37)",
+      r'''    tmp = string("%.", arg, 'F', Char(how))
+''', r'''    tmp = string("%.", arg - 1, 'F', Char(how))
 '''),
-    m("O1A-I26 the ~Ng digits keep the carry's extra digit (KILL f38)",
-      r'''    if ndigits(r) > P
-''', r'''    if false
-'''),
-    m("O1A-I27 ~Ng uses the exponent form from exponent -5 down only (KILL f38)",
-      r'''    if X < -4 || X >= P
-        frac''', r'''    if X < -5 || X >= P
-        frac'''),
     m("O1A-I28 ~Ng prints a lowercase exponent for ~G (KILL f37, f45)",
-      r'''UInt8(how == Int('G') ? 'E' : 'e')''', r'''UInt8('e')'''),
-    m("O1A-I29 ~0g counts as 0 significant digits (KILL f37)",
-      r'''    P = max(arg, 1)
-    neg && push!(out, UInt8('-'))''', r'''    P = arg
-    neg && push!(out, UInt8('-'))'''),
+      r'''    tmp = string("%.", arg, 'F', Char(how))
+''', r'''    tmp = string("%.", arg, "Fg")
+'''),
     # ── formatFloat: the double path (C printf) ──
     m("O1A-J1 the double path prints NaN as inf (KILL f49, f96)",
       r'''s = isnan(f) ? "nan" : "inf"''', r'''s = isnan(f) ? "inf" : "nan"'''),

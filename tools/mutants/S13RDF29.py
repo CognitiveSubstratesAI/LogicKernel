@@ -10,11 +10,11 @@ Q = "packages/semweb/query.jl"
 
 MUTANTS = [
     dict(id="RDF29-1 a resize keeps the bucket count", file=R, targets=TARGETS,
-         old="rdb.hash.bucket_count *= 2", new="rdb.hash.bucket_count *= 1"),
+         old="@atomic rdb.hash.bucket_count = count * 2", new="@atomic rdb.hash.bucket_count = count"),
     dict(id="RDF29-2 a later block is indexed as if it started at 0", file=R, targets=TARGETS,
          old="? 0 : 1 << (m - 1)", new="? 0 : 0"),
     dict(id="RDF29-3 the walk stops at the first empty bucket", file=R, targets=TARGETS,
-         old="(r === nothing && rw.bcount <= rw.rdb.hash.bucket_count) || break", new="break"),
+         old="(r === nothing && rw.bcount <= (@atomic rw.rdb.hash.bucket_count)) || break", new="break"),
     dict(id="RDF29-4 an older snapshot does not lower the generation kept", file=S, targets=TARGETS,
          old="db.snapshots.keep = ss.rd_gen\n            end", new="nothing\n            end"),
     dict(id="RDF29-5 unlinking leaves the previous link of the next", file=S, targets=TARGETS,

@@ -3,8 +3,8 @@
 # pl-zip.c Sseek_zip_entry (src/pl-zip.jl), os/pl-glob.c compareBagEntries / sort_expand (src/os/pl-glob.jl).
 # Expected values: swipl 10.1.20's own answers where the C is reachable from Prolog (`$needs_quotes/1`, `$put_quoted/4`: recorded 2026-12-09 from
 # the installed swipl, scratch files q1.pl / q2.pl of the lane, each row names the goal), else the C text at the pin 18168e62 (src/pl-funct.c
-# :534 `((size_t)2<<MSB(highest))*sizeof(FunctorDef) + highest*sizeof(struct functorDef)`, 8 and 40 bytes: next, functor, name, arity of 8 bytes
-# and `unsigned flags` padded; os/pl-glob.c :753 compareBagEntries `strcmp` or `utf8casecmp`; pl-zip.c Sseek_zip_entry `errno = ESPIPE; return -1`).
+# :534 `((size_t)2<<MSB(highest))*sizeof(FunctorDef) + highest*sizeof(struct functorDef)`, 8 and 48 bytes: next, functor, name, arity, next_free of 8 bytes,
+# flags and references of 4 (af9e2e7e pl-incl.h; swipl 11.1.0 answers 1920 bytes more after 40 new functors); os/pl-glob.c :753 compareBagEntries `strcmp` or `utf8casecmp`; pl-zip.c Sseek_zip_entry `errno = ESPIPE; return -1`).
 # `$needs_quotes/1` and `$put_quoted/4` are registered; these rows call the Julia functions with term
 # references, and a raised error is read from `PL_exception(ld, 0)`.
 # test/core_lang/test_leftrows12.jl. NOT RUN when written (edit-only lane).
@@ -108,20 +108,20 @@ _l12_opt(::Type{T}, v::Bool) where {T} = _l12_opt(T, v ? Symbol("true") : Symbol
     )
 end
 
-@testset "pl-funct.c: functor_space is (2<<MSB(highest))*8 + highest*40 bytes" begin
+@testset "pl-funct.c: functor_space is (2<<MSB(highest))*8 + highest*48 bytes" begin
     T = _L12
     ld = _l12_ld(T)
     f = ld.functors
     h0 = f.highest
     try
-        # C text, pl-funct.c:534 (sizeof(FunctorDef) = 8, sizeof(struct functorDef) = 40), worked by hand
+        # C text, pl-funct.c functor_space (sizeof(FunctorDef) = 8, sizeof(struct functorDef) = 48), worked by hand
         for (hi, want) in (
-            (1, 56),
-            (2, 4 * 8 + 80),
-            (3, 32 + 120),
-            (8, 128 + 320),
-            (1000, 8192 + 40000),
-            (1024, 16384 + 40960)
+            (1, 64),
+            (2, 4 * 8 + 96),
+            (3, 32 + 144),
+            (8, 128 + 384),
+            (1000, 8192 + 48000),
+            (1024, 16384 + 49152)
         )
             f.highest = hi
             @test LK.functor_space(f) == want
@@ -129,8 +129,10 @@ end
     finally
         f.highest = h0
     end
-    @test LK.functor_space(f) == (2 << LK.MSB(h0)) * 8 + h0 * 40
-    # a new functor raises `highest` by one: 40 bytes more, unless the array doubles (a power of two is crossed)
+    @test LK.functor_space(f) == (2 << LK.MSB(h0)) * 8 + h0 * 48
+    # a new functor raises `highest` by one: 48 bytes more, unless the array doubles (a power of two is crossed). A functor
+    # the collector took at the start-up would be used again first (create_functor), so the list of these is emptied
+    f.free = nothing
     s0 = LK.functor_space(f)
     w = LK.lookupFunctorDef(
         f,
@@ -138,8 +140,8 @@ end
         3
     )
     @test f.highest == h0 + 1 && w != 0
-    @test LK.functor_space(f) >= s0 + 40
-    @test LK.functor_space(f) == s0 + 40 || LK.MSB(f.highest) == LK.MSB(h0) + 1
+    @test LK.functor_space(f) >= s0 + 48
+    @test LK.functor_space(f) == s0 + 48 || LK.MSB(f.highest) == LK.MSB(h0) + 1
 end
 
 @testset "pl-prims.c: statistics(functor_space, X) answers functor_space, a non-zero integer" begin
@@ -529,7 +531,11 @@ end
     int(i) = lk_gnd(T, Int64(i))
     lk_expr_fx(::Type{T}) where {T} = mk_expr(T, T[atm(:f), atm(:x)])      # the compound f(x)
     en = LK._atom_word!(ld, atm(:lr12_en))
-    for ar in (2, 5, 3)                              # created in this order: swipl's index order is the creation order
+    jk, n = LK._atom_word!(ld, atm(:lr12_jk)), 0
+    while ld.functors.free !== nothing               # 11.1.0 gives the places of collected functors first, the last collected first
+        LK.lookupFunctorDef(ld.functors, jk, n += 1)
+    end
+    for ar in (2, 5, 3)                              # created in this order: with no free place the index order is the creation order
         LK.lookupFunctorDef(ld.functors, en, ar)
     end
     LK.PL_open_foreign_frame(ld)
@@ -552,6 +558,16 @@ end
     @test err == "none" && length(allsols) >= length(LK._BUILTIN_FUNCTORS)
     @test filter(s -> s[1] == "lr12_en", allsols) ==
         [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]
+    # swipl 11.1.0 after `garbage_collect_atoms/0` freed lr12_u1/1 .. lr12_u6/1 (made with =../2), then as above: [3,5,2]
+    for i in 1:6
+        LK.lookupVolatileFunctor(ld, LK._atom_word!(ld, atm(Symbol(:lr12_u, i))), 1)
+    end
+    LK.lookupVolatileFunctor(ld, jk, n + 1)          # the last one made is protected
+    @test LK.collectFunctors(ld.GD, ld) >= 6
+    rn = LK._atom_word!(ld, atm(:lr12_rn))
+    foreach(ar -> LK.lookupFunctorDef(ld.functors, rn, ar), (2, 5, 3))
+    @test first(_l12_cf(ld, atm(:lr12_rn), nothing)) ==
+        [("lr12_rn", 3), ("lr12_rn", 5), ("lr12_rn", 2)]
     @test first(_l12_cf(ld, atm(:lr12_never_zq), nothing)) == Tuple{String, Int}[]               # i: the atom has no functor
     @test _l12_cf(ld, lk_expr_fx(T), nothing) ==
         (Tuple{String, Int}[], "type_error(atom,f(x))")      # j

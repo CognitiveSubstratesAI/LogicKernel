@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of the output redirect, of open/4's locale option and of wait_for_input/3 — test/files/test_s13divstr_redirect_swipl.jl —
 # (os/pl-file.c setupOutputRedirect, closeOutputRedirect, popOutputContext, openStream, open_null_stream, wait_for_input) with swipl. The rows
-# are test_s13divstr_redirect_swipl.pl, run by its all/1 in a fresh directory; the .out holds swipl 10.1.20's lines (18168e62).
+# are test_s13divstr_redirect_swipl.pl, run by its all/1 in a fresh directory; the .out holds swipl 11.1.0's lines (af9e2e7e).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

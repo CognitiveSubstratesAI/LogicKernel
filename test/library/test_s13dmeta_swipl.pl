@@ -38,8 +38,8 @@ t(t17, L) :- r(dm([vivid, savvy, wrong, wasserman, whisky, 'Uomo', arnow, filipo
 t(t18, L) :- r(dm([breaux, box, exxon, zhao, pizza, zza, mazur, tz, czar, rizzo], X), X, L).
 % bytes outside ASCII: 199 (C cedilla) and 209 (N tilde) have rules; their lower case forms are not upcased
 t(t19, L) :- r(dm(['\xC7\a\xD1\o', '\xE7\a\xF1\o', 'm\xFC\ller'], X), X, L).
-% the four codes stop at length 4; the text stops at its first NUL
-t(t20, L) :- r(dm([supercalifragilistic, 'ab\0\CD', 'x\0\', bababax], X), X, L).
+% the four codes stop at length 4
+t(t20, L) :- r(dm([supercalifragilistic, bababax], X), X, L).
 % text types of the first argument
 t(t21, L) :- r(dm(["Peter", [p,e,t], [0'a, 0'b]], X), X, L).
 t(t22, L) :- r(double_metaphone(smith, P), P, L).
@@ -54,3 +54,6 @@ t(t28, L) :- r(double_metaphone(smith, xxx, S), S, L).
 t(t29, L) :- r(double_metaphone(smith, 'SM0', S), S, L).
 t(t30, L) :- r(double_metaphone(smith, P, zz), P, L).
 t(t31, L) :- r(double_metaphone(smith, "SM0", S), S, L).
+% 10.1.21: a text with a 0 code is refused
+t(t32, L) :- r(double_metaphone('ab\0\CD', P, S), P-S, L).
+t(t33, L) :- r(double_metaphone('x\0\', P), P, L).

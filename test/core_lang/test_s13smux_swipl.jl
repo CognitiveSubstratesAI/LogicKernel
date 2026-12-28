@@ -140,8 +140,8 @@ end
     s = _smux_stream(IOBuffer())
     @test LK.Slock(s) == 0
     @test LK.Sclose(s) == 0
-    @test (s.locks, s.references[]) == (0, 0)
-    @test s.mutex === nothing && !s.erased
+    @test (s.locks, LK.SIO_REF_COUNT(s.references[])) == (0, 0)
+    @test s.mutex === nothing && s.erased              # 10.1.21: every closed stream is
 end
 
 @testset "S13SMUX: a referenced stream is erased at close, its mutex released" begin

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/quote.c @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/quote.c @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -12,8 +12,8 @@
 #   (2) `charbuf` is a Julia vector, of bytes or of `wchar_t`s (`room_buf` and `free_buf` have nothing to do),
 #       so no allocation
 #       fails and the `ERR_ERRNO` paths are not reached;
-#   (3) the two quoting maps are constants where the C builds them at the first call, so
-#       `COMPARE_AND_SWAP_PTR` is not ported;
+#   (3) the two quoting maps are constants where the C builds them at the first call and stores the pointer with
+#       `COMPARE_AND_SWAP_PTR`, which is not ported: there is nothing to store;
 #   (4) `wchar_t` is 32 bits: the `SIZEOF_WCHAR_T == 2` branches are not ported.
 
 # PORT: quote.c CHARSET as _SGML_CHARSET

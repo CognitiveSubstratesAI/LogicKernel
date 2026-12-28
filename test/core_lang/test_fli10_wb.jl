@@ -177,9 +177,13 @@ end
     @test v == [(LK.PL_INTEGER, collect(codeunits("18446744073709551615")), 20)]
     v = LK.PL_get_arg_values(ld, b, 1, 1, LK.CVT_FLOAT | _F10_U)
     @test v == [(LK.PL_INTEGER, 1.8446744073709552e19, 0)]
-    # CVT_EXCEPTION: the refusal raises an error (the big integer: representation_error(int64_t))
+    # CVT_EXCEPTION: the refusal raises an error (the big integer I: representation_error(int64_t(I)))
     @test LK.PL_get_arg_values(ld, b, 1, 1, LK.CVT_EXCEPTION | _F10_U) === nothing
     @test LK.PL_exception(ld, 0) != 0
+    f10 = LK.PL_new_term_refs(ld, 2)
+    @test LK._PL_get_arg(ld, 1, LK.PL_exception(ld, 0), f10) &&
+        LK._PL_get_arg(ld, 1, f10, f10 + 1)
+    @test lk_culprit_text(ld, f10 + 1) == "int64_t(18446744073709551615)"      # pl-error.c int_range_error: the term itself
     LK.PL_clear_exception(ld)
     # not a compound: nothing, and an exception only with CVT_EXCEPTION
     for x in (_f10_atom(ld, "f10"), _f10_int(ld, 1), _f10_var(ld), _f10_str(ld, "f10"))

@@ -194,7 +194,8 @@ end
 _lock_nfds() = length(readdir("/proc/self/fd"))
 
 @testset "LOCK: Sopen_file's `l`/`L` letters, the flag SIO_ADVLOCK and the errno of each refusal" begin
-    @test LK._fcntl_locks_available() == (Sys.islinux() && Sys.WORD_SIZE == 64)
+    @test LK._fcntl_locks_available() ==
+        ((Sys.islinux() || Sys.isapple()) && Sys.WORD_SIZE == 64)
     avail = LK._fcntl_locks_available()
     mktempdir() do d
         cd(d) do

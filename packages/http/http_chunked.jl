@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/http_chunked.c @ 0070431d9b4c
+# UPSTREAM: swipl-devel packages/http/http_chunked.c @ 445e5152c5f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -11,6 +11,8 @@
 
 # PORT: http_chunked.c MAXHDR
 const MAXHDR = 1024                                     # max size of chunk header line
+# PORT: http_chunked.c MAXTRAILERS
+const MAXTRAILERS = 100                                 # max # trailer lines
 
 # PORT: http_chunked.c alloc_chunked_metadata
 "A new, empty metadata record (http_chunked.c)."
@@ -56,54 +58,82 @@ function free_chunked_context(
     return nothing
 end
 
-# ORIGINAL (S13H1): C's `strtol(s, &ehdr, 16)` with `errno`: the value of the hexadecimal number at the start of the
-# NUL-terminated `s` (white space, a sign and `0x` allowed; 0 without digits) and whether it left the `long` range.
-"`(value, erange)` of C's `strtol(s, &end, 16)`."
-function _strtol16(s::Vector{UInt8})::Tuple{Int, Bool}
-    i = 1
-    n = length(s)
-    while i <= n && (s[i] == 0x20 || 0x09 <= s[i] <= 0x0d)
-        i += 1
-    end
-    neg = false
-    if i <= n && (s[i] == UInt8('-') || s[i] == UInt8('+'))
-        neg = s[i] == UInt8('-')
-        i += 1
-    end
-    if i + 2 <= n && s[i] == UInt8('0') && (s[i + 1] | 0x20) == UInt8('x') &&
-        _hexval(s[i + 2]) >= 0
-        i += 2
-    end
-    v = 0                                               # accumulated negated, so `long` min fits
-    erange = false
-    while i <= n
-        d = _hexval(s[i])
-        d < 0 && break
-        if v < div(typemin(Int) + d, 16)
-            erange = true
-        else
-            v = 16 * v - d
-        end
-        i += 1
-    end
-    if erange || (!neg && v == typemin(Int))
-        return (neg ? typemin(Int) : typemax(Int), true)
-    end
-    return (neg ? v : -v, false)
-end
-
-# ORIGINAL (S13H1): the digit test of `_strtol16`.
-"The value of the hexadecimal digit `c`, or -1."
-function _hexval(c::UInt8)::Int
-    UInt8('0') <= c <= UInt8('9') && return Int(c - UInt8('0'))
-    l = c | 0x20
-    UInt8('a') <= l <= UInt8('f') && return Int(l - UInt8('a')) + 10
-    return -1
-end
-
 #                    ******************************
 #                    *         CHUNKED I/O        *
 #                    ******************************
+
+# PORT: http_chunked.c read_chunk_line
+# DIVERGES: `buf` keeps its size; the length is the answer, without a closing NUL.
+"""
+Read a line that ends with CRLF into `buf`, without the CRLF: its length, or -1 with an error on the chunked stream
+(http_chunked.c).
+"""
+function read_chunk_line(ctx::chunked_context, buf::Vector{UInt8})::Int
+    len = 0
+    cs = ctx.chunked_stream::IOSTREAM
+
+    while true
+        c = Sgetc(ctx.stream)
+
+        if c == EOF
+            Sferror(ctx.stream) == 0 &&
+                Sseterr(cs, SIO_FERR, "Unexpected EOF in chunked header")
+            return -1
+        end
+        if c == Int('\r')
+            if Sgetc(ctx.stream) != Int('\n')
+                Sseterr(cs, SIO_FERR, "Chunk header not terminated by \\r\\n")
+                return -1
+            end
+            return len
+        end
+        if c == Int('\n') || c == 0 || len + 1 >= length(buf)
+            Sseterr(
+                cs, SIO_FERR,
+                if len + 1 >= length(buf)
+                    "Chunk header too long"
+                else
+                    "Illegal character in chunk header"
+                end
+            )
+            return -1
+        end
+        len += 1
+        buf[len] = c % UInt8
+    end
+end
+
+# PORT: http_chunked.c parse_chunk_size
+# DIVERGES: the text is the first `n` bytes of `s`; `nothing` is the C's false.
+"Parse `1*HEXDIG [BWS \";\" ...]`; the number of digits is limited, so the value fits (http_chunked.c)."
+function parse_chunk_size(s::Vector{UInt8}, n::Int)::Union{Nothing, Int}
+    v = 0
+    digits = 0
+    i = 1
+
+    while i <= n
+        c = s[i]
+        if UInt8('0') <= c <= UInt8('9')
+            d = Int(c - UInt8('0'))
+        elseif UInt8('a') <= c <= UInt8('f')
+            d = Int(c - UInt8('a')) + 10
+        elseif UInt8('A') <= c <= UInt8('F')
+            d = Int(c - UInt8('A')) + 10
+        else
+            break
+        end
+        (digits += 1) > 15 && return nothing
+        v = v * 16 + d
+        i += 1
+    end
+    digits == 0 && return nothing
+    while i <= n && (s[i] == UInt8(' ') || s[i] == UInt8('\t'))
+        i += 1
+    end
+    i <= n && s[i] != UInt8(';') && return nothing
+
+    return v
+end
 
 # PORT: http_chunked.c chunked_read as Sfilter_read
 "Decode: read the data of the chunks of the original stream (http_chunked.c)."
@@ -121,47 +151,43 @@ function Sfilter_read(ctx::chunked_context, mem::Vector{UInt8}, from::Int, size:
                 ctx.avail -= rc
                 if ctx.avail == 0
                     if Sgetc(ctx.stream) != Int('\r') || Sgetc(ctx.stream) != Int('\n')
-                        Sseterr(cs, UInt32(0), "Chunk not followed by \\r\\n")
+                        Sseterr(cs, SIO_FERR, "Chunk not followed by \\r\\n")
                         return -1
                     end
                 end
                 return rc
             elseif rc == 0
-                Sseterr(cs, UInt32(0), "Unexpected EOF in chunked data")
+                Sseterr(cs, SIO_FERR, "Unexpected EOF in chunked data")
                 return -1
             else
                 return -1
             end
         else
-            hdr = zeros(UInt8, MAXHDR + 1)
-            s = Sfgets(hdr, MAXHDR, ctx.stream)
-            if s !== nothing
-                len, erange = _strtol16(hdr)
-                if erange || len < 0
-                    Sseterr(cs, UInt32(0), "Bad chunk length")
-                    return -1
-                end
-                if len == 0
-                    while true
-                        s = Sfgets(hdr, MAXHDR, ctx.stream)
-                        (
-                            s === nothing ||
-                            (hdr[1] == 0x0d && hdr[2] == 0x0a && hdr[3] == 0x00)
-                        ) && break
-                    end
-                    if s !== nothing
-                        ctx.eof_seen = true
-                        return 0
-                    end
-                    Sseterr(cs, UInt32(0), "Bad end-of-stream")
-                    return -1
-                end
-                ctx.avail = len                         # continue
-            else
-                Sferror(ctx.stream) == 0 &&
-                    Sseterr(cs, UInt32(0), "Unexpected EOF in chunked header")
+            hdr = Vector{UInt8}(undef, MAXHDR)
+
+            ll = read_chunk_line(ctx, hdr)
+            ll < 0 && return -1
+            len = parse_chunk_size(hdr, ll)
+            if len === nothing
+                Sseterr(cs, SIO_FERR, "Bad chunk length")
                 return -1
             end
+            if len == 0
+                trailers = 0
+
+                while (ll = read_chunk_line(ctx, hdr)) > 0
+                    if (trailers += 1) > MAXTRAILERS
+                        Sseterr(cs, SIO_FERR, "Too many trailers")
+                        return -1
+                    end
+                end
+                if ll == 0
+                    ctx.eof_seen = true
+                    return 0
+                end
+                return -1
+            end
+            ctx.avail = len                             # continue
         end
     end
 end
@@ -343,8 +369,8 @@ function pl_http_chunked_open3_va(
 
     s2 = Snew(ctx, (s.flags & CHUNKED_COPY_FLAGS) | SIO_FBUF, Sfilterfunctions)
 
-    max_chunk_size > 0 &&
-        Ssetbuffer(s2, Vector{UInt8}(undef, max_chunk_size), max_chunk_size)
+    max_chunk_size > 0 &&                                   # the stream allocates and frees it
+        Ssetbuffer(s2, nothing, max_chunk_size)
 
     s2.encoding = s.encoding
     ctx.parent_encoding = s.encoding
@@ -441,6 +467,7 @@ function pl_http_chunked_add_trailer3_va(
     tail = md.trailer_tail
     if tail !== nothing
         tail.next = tr
+        md.trailer_tail = tr
     else
         md.trailer_tail = tr
         md.trailer = tr

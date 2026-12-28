@@ -167,8 +167,9 @@ end
     ok, idref, info = _create(gd, ld, goal, _opts(_rf("alias", _rs("worker"))))
     @test ok && LK.PL_exception(ld, 0) == 0
     @test lk_eq(_ans(ld, idref), _rs("worker"))
-    @test info.pl_tid == 2 && LK.sym_key(info.alias::_R) == LK.sym_key(_rs("worker")) &&
-        info.class === :user && info.open_count == 1
+    @test info.pl_tid == 2 &&
+        LK.sym_key(LK.info_alias(gd, info)::_R) == LK.sym_key(_rs("worker")) &&
+        LK.sym_text(info.class) == "user" && info.open_count == 1
     @test info.goal !== nothing && info.task isa Task
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rf("self", _rs("worker")))
@@ -177,7 +178,7 @@ end
         !info.has_tid
     @test info.return_value === nothing && !info.in_exit_hooks
     @test gd.statistics_threads_finished == 1 &&
-        gd.thread.thread_table[LK.sym_key(_rs("worker"))] == 2
+        gd.thread.thread_table[LK.sym_key(_rs("worker"))] == info.symbol != 0
     @test LK.GET_LD(gd) === ld                                  # the calling task's slot is its own
     @test lk_lock_free(gd, LK.L_THREAD)
     # no alias: the id is the blob of the thread's handle (swipl 10.1.20: `<thread>(3,0x...)`)
@@ -187,7 +188,7 @@ end
     idb = LK.PL_get_atom(ld, idref)
     @test ok && idb !== nothing && LK.symbol_thread_handle(gd, idb).info === info
     @test LK.symbol_thread_handle(gd, idb).engine_id == info.pl_tid == 3 &&
-        info.alias === nothing
+        LK.info_alias(gd, info) === nothing
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rs("hi"))
     @test _ended(info) && info.status == LK.PL_THREAD_SUCCEEDED
@@ -282,7 +283,7 @@ end
             _rf("stack_limit", _rg(1000000))
         )
     )
-    @test ok && info.class === :system && info.debug === false &&
+    @test ok && LK.sym_text(info.class) == "system" && info.debug === false &&
         info.stack_limit == 1000000 && !info.detached
     @test _ended(info)
     ok, _, info = _create(gd, ld, _rs("true"), _rnil())               # debug: the calling thread's

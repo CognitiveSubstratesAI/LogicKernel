@@ -1,12 +1,12 @@
-# UPSTREAM: swipl-devel src/pl-dict.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-dict.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-dict.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-dict.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-index.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-dict.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect. Also re-cited: SWI-Prolog.h: PLVERSION ported; PL_get_arg_values, PL_get_list_slice are owner FLI1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-dict.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect. Also re-cited: SWI-Prolog.h: PLVERSION ported; PL_get_arg_values, PL_get_list_slice are in src/pl-fli.jl.
 # DICTS (pl-dict.c): the six predicates boot/init.pl calls — `is_dict/1,2`, `dict_create/3`, `put_dict/3`,
 # `select_dict/3` and `get_dict/3` — with the helpers each pulls in. A dict is a compound with the functor
 # `dict`/(2N+1) (the reserved atom `ATOM_dict`) and the layout of pl-dict.c's header:
@@ -267,10 +267,6 @@ function compare_dict_entry(ld::PL_local_data, a::Int, b::Int)::Int
     return _scalar_to_cmp(p, q)
 end
 
-# DIVERGES (SYNC3): NEW upstream `resortDict(p)` (25ebf765): re-sorts the dict whose functor cell is at `p` when
-# `dict_ordered(&t->arguments[1], arity/2, &dupl) == PL_DICT_FALSE` (`dict_order`, then `gen_remember` of every moved
-# cell when `p < LD->gen_bar`), refactored out of `resortDictsInTerm` (callers: `loadQlfTerm`, `resortDictsInClause`).
-# Not ported: generational GC (gen_bar).
 # PORT: pl-dict.c dict_order
 # (`compare_dict_entry`, the comparison `sort_r` is given, is the order `sortperm` has on the key words.)
 # DIVERGES: the pairs are sorted by their key WORDS (`SCALAR_TO_CMP` on the dereferenced key cells) with Julia's
@@ -340,6 +336,26 @@ function dict_order_term_refs(
     return 0
 end
 
+# PORT: pl-dict.c resortDict
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: `t` is the position of the functor cell.
+"Re-sort the dict whose functor cell is at `t`; nothing for another compound or a dict in order (pl-dict.c)."
+function resortDict(ld::PL_local_data, t::Int)::Nothing
+    arity = arityFunctor(ld.functors, ld.gstack[t])
+    if nameFunctor(ld.functors, ld.gstack[t]) == ATOM_dict &&
+        arity > 1 &&
+        arity % 2 == 1 &&
+        dict_ordered(ld, t + 2, arity ÷ 2, Val(true))[1] == PL_DICT_FALSE
+        dict_order(ld, t)
+        if t <= ld.gen_bar                          # moved values may be young
+            for i in 1:arity                        # see gen_assign()
+                gen_remember(ld, t + i)
+            end
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-dict.c resort_dicts_in_term
 # DIVERGES: `p` is a LOCATION (`_deref_loc`: a gstack position, or `-(t + 1)` for term reference `t`), not a `Word`;
 # the arguments of a compound are the positions `t + 1 … t + arity`. The walk is upstream's: the dicts that are not in
@@ -352,12 +368,7 @@ function resort_dicts_in_term(ld::PL_local_data, p::Int)::Nothing
         (k == DU_WORD && _is_gcompound(w)) || return nothing    # isTerm(*p)
         t = valPtr(w)
         arity = arityFunctor(ld.functors, ld.gstack[t])
-        if nameFunctor(ld.functors, ld.gstack[t]) == ATOM_dict &&
-            arity > 1 &&
-            arity % 2 == 1 &&
-            dict_ordered(ld, t + 2, arity ÷ 2, Val(true))[1] == PL_DICT_FALSE
-            dict_order(ld, t)
-        end
+        resortDict(ld, t)
         for q in (t + 1):(t + arity - 1)
             resort_dicts_in_term(ld, q)
         end
@@ -366,8 +377,7 @@ function resort_dicts_in_term(ld::PL_local_data, p::Int)::Nothing
 end
 
 # PORT: pl-dict.c resortDictsInTerm
-# DIVERGES: (upstream callers: `loadQlfTerm`, `resortDictsInClause`; the VM
-# code walk are not ported).
+# Its one caller is `loadQlfTerm` (src/pl-qlf.jl), as upstream.
 "Re-sort the dicts inside the term `t` holds (pl-dict.c `resortDictsInTerm`)."
 function resortDictsInTerm(ld::PL_local_data, t::term_t)::Nothing
     return resort_dicts_in_term(ld, -(t + 1))
@@ -1149,14 +1159,13 @@ function pl_get_dict(
     end
 
     # search:
-    # DIVERGES: `f` is read from `A2` for every pair, as upstream does since bc05e82f: `unify_ptrs_cells` may collect, which moves the dict.
     arity = arityFunctor(ld.functors, ld.gstack[valPtr(dict)])
 
     fid = PL_open_foreign_frame(ld)
     if fid != 0
         while i < arity
-            _, dict, _ = _deref_loc(ld, -(A2 + 1))          # p = valTermRef(A2); deRef(p); f = valueTerm(*p)
-            f = valPtr(dict)
+            _, w, _ = _deref_loc(ld, -(A2 + 1))             # p = valTermRef(A2): the stacks may have moved (SYNC: 10.1.21 bc05e82f4)
+            f = valPtr(w)
             _, np, _ = _deref_loc(ld, f + 1 + i + 1)        # deRef2(&f->arguments[i+1], np)    TBD: check type
             if unify_ptrs_cells(ld, f + 1 + i, -(A3 + 1), ALLOW_GC | ALLOW_SHIFT) &&
                 _dict_unify_key(ld, A1, np)
@@ -1917,7 +1926,7 @@ function get_dict_kv(ld::PL_local_data{T}, t0::term_t, arity::Int)::Bool where {
     return PL_type_error(ld, "dict", t0 + 1)
 end
 
-# PORT: pl-dict.c get_dict_kv as pl_get_dict_kv4_va
+# PORT: pl-dict.c $get_dict_kv as pl_get_dict_kv4_va
 # (PRED_IMPL("$get_dict_kv", 4, get_dict_kv, 0))
 "`\$get_dict_kv(+Index, +Dict, -K, -V)`: the `Index`-th key and value of `Dict` (pl-dict.c)."
 function pl_get_dict_kv4_va(
@@ -1926,7 +1935,7 @@ function pl_get_dict_kv4_va(
     return get_dict_kv(ld, PL__t0, 4) ? FTRUE : FFALSE
 end
 
-# PORT: pl-dict.c get_dict_kv as pl_get_dict_kv6_va
+# PORT: pl-dict.c $get_dict_kv as pl_get_dict_kv6_va
 # (PRED_IMPL("$get_dict_kv", 6, get_dict_kv, 0))
 "`\$get_dict_kv(+Index, +Dict1, +Dict2, -K, -V1, -V2)`: the `Index`-th key and the values in two dicts (pl-dict.c)."
 function pl_get_dict_kv6_va(
@@ -1935,7 +1944,7 @@ function pl_get_dict_kv6_va(
     return get_dict_kv(ld, PL__t0, 6) ? FTRUE : FFALSE
 end
 
-# PORT: pl-dict.c get_dict_kv as pl_get_dict_kv8_va
+# PORT: pl-dict.c $get_dict_kv as pl_get_dict_kv8_va
 # (PRED_IMPL("$get_dict_kv", 8, get_dict_kv, 0))
 "`\$get_dict_kv(+Index, +Dict1, +Dict2, +Dict3, -K, -V1, -V2, -V3)`: the `Index`-th key and the values in three dicts (pl-dict.c)."
 function pl_get_dict_kv8_va(

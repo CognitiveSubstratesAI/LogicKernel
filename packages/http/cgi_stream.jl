@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/http/cgi_stream.c @ 0070431d9b4c
-# UPSTREAM: swipl-devel packages/http/http_stream.c @ 0070431d9b4c
+# UPSTREAM: swipl-devel packages/http/cgi_stream.c @ 445e5152c5f7
+# UPSTREAM: swipl-devel packages/http/http_stream.c @ 445e5152c5f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -260,16 +260,15 @@ function pl_cgi_set2_va(
     sc === nothing && return FFALSE
     s, ctx = sc
     rc = cgi_set_value(ld, ctx, prop, arg)
-    rc === nothing && return FFALSE             # the stream is not released, as the C
     silent_release_stream(ld, s)
     return rc ? FTRUE : FFALSE
 end
 
-# ORIGINAL (S13H3): the body of `cgi_set` between `get_cgi_stream` and its `out:` label; `nothing` is its `return FALSE`.
-"Set the property `prop` of `ctx`; `arg` is a scratch term reference. `nothing`: a transfer encoding that is no atom."
+# ORIGINAL (S13H3): the body of `cgi_set` between `get_cgi_stream` and its `out:` label.
+"Set the property `prop` of `ctx`; `arg` is a scratch term reference."
 function cgi_set_value(
     ld::PL_local_data{T}, ctx::cgi_context{T}, prop::term_t, arg::term_t
-)::Union{Nothing, Bool} where {T}
+)::Bool where {T}
     na = PL_get_name_arity(ld, prop)
     (na === nothing || na[2] != 1) && return PL_type_error(ld, "cgi_property", prop)
     name = na[1]
@@ -282,7 +281,7 @@ function cgi_set_value(
         return set_atom(ld, ctx, arg)
     elseif _sym_is(name, :transfer_encoding)
         enc = PL_get_atom_ex(ld, arg)
-        enc === nothing && return nothing
+        enc === nothing && return false
         if compareStandard(ctx.transfer_encoding, enc, true) != CMP_EQUAL
             if _sym_is(enc, :chunked)
                 ctx.transfer_encoding = enc
@@ -363,6 +362,19 @@ function call_hook(
     return true
 end
 
+# PORT: cgi_stream.c cgi_write_chunk
+# DIVERGES: (1); `buf` is `mem` from the index `from`.
+"Write a chunk, keeping count for `content_length` and the statistics (cgi_stream.c)."
+function cgi_write_chunk(
+    ld::PL_local_data{T}, ctx::cgi_context{T}, mem::Vector{UInt8}, from::Int, size::Int
+)::Int where {T}
+    rc = chunked_write_chunk(ld, ctx.stream, ctx.metadata, mem, from, size)
+
+    rc > 0 && (ctx.chunked_written += rc)
+
+    return rc
+end
+
 # PORT: cgi_stream.c start_chunked_encoding
 # DIVERGES: (1).
 "Send the header and then, as a first chunk, the data already buffered (cgi_stream.c)."
@@ -371,9 +383,8 @@ function start_chunked_encoding(
 )::Bool where {T}
     call_hook(ld, ctx, mk_sym(T, :send_header)) || return false
     if ctx.datasize > ctx.data_offset
-        rc = chunked_write_chunk(
-            ld, ctx.stream, ctx.metadata, ctx.data, ctx.data_offset + 1,
-            ctx.datasize - ctx.data_offset
+        rc = cgi_write_chunk(
+            ld, ctx, ctx.data, ctx.data_offset + 1, ctx.datasize - ctx.data_offset
         )
         rc == -1 && return false
     end
@@ -413,7 +424,7 @@ function Sfilter_write(
     end
 
     if _sym_is(ctx.transfer_encoding, :chunked)
-        return chunked_write_chunk(ld, ctx.stream, ctx.metadata, mem, from, size)
+        return cgi_write_chunk(ld, ctx, mem, from, size)
     elseif _sym_is(ctx.transfer_encoding, :event_stream)
         written = Sfwrite(mem, from, 1, size, ctx.stream)
         Sflush(ctx.stream) < 0 && return -1
@@ -583,9 +594,13 @@ function pl_cgi_open4_va(
         method = request_method(ld, req::Int)
     end
     s = PL_get_stream_handle(ld, org)
-    s === nothing && return FFALSE
+    if s === nothing
+        request === nothing || PL_erase(ld, request)
+        return FFALSE                           # Error
+    end
     if (s.flags & SIO_OUTPUT) == 0              # only allow output stream
         silent_release_stream(ld, s)
+        request === nothing || PL_erase(ld, request)
         PL_permission_error(ld, "stream", "write", org)
         return FFALSE
     end
@@ -613,7 +628,10 @@ function pl_cgi_open4_va(
         end
         return FTRUE
     end
-    PL_instantiation_error(ld, new)
+
+    ctx.state = CGI_DISCARDED                   # close without output or hooks;
+    Sclose(s2, ld)                              # this restores and releases s
+    PL_uninstantiation_error(ld, new)
     return FFALSE
 end
 

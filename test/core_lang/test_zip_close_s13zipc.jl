@@ -37,7 +37,13 @@ end
         # with it: pl-zip.c zclose_file is Sclose, which raises
         z = _zc_zipper()
         z.writer = LK.zipOpen2_64("/dev/full", Cint(0), nothing, LK.ZFileSource())
-        @test LK.close_zipper(z, ld) != 0
+        me = LK.GLOBAL_LD()
+        LK.TLD_set_LD(ld)                       # Sclose reports in the engine of the calling thread
+        try
+            @test LK.close_zipper(z, ld) != 0
+        finally
+            LK.TLD_set_LD(me)
+        end
         @test LK.PL_exception(ld, 0) != 0
         LK.PL_clear_exception(ld)
     end
@@ -108,4 +114,39 @@ end
     @test e.ld === ld
     @test LK.Sclose(s) == 0
     @test LK.zip_close_archive(w) == 0
+end
+
+@testset "a zipper has one owner: another thread waits until it is given back (pl-zip.c 102-165, S13PIN10)" begin
+    gd, a, b = _zc_engines()
+    # a second thread of the database, with a record of its own (two engines the host makes share the main thread's); `a` has 1
+    b.thread_info = LK.alloc_thread(gd)
+    b.thread_info.pl_tid = 5
+    done(t) = timedwait(() -> istaskdone(t), 60.0) === :ok
+    waits(z, t) =
+        timedwait(60.0) do
+            istaskdone(t) || Base.@lock z.lock.cond !isempty(z.lock.cond)
+        end === :ok && !istaskdone(t)
+
+    z = _zc_zipper()
+    @test LK.zlock(a, z) && LK.zlock(a, z)      # the owner locks again: counted
+    @test (z.owner, z.lock_count) == (1, 2)
+    t = Threads.@spawn LK.zlock(b, z)
+    @test waits(z, t) && z.owner == 1
+    @test LK.zunlock(a, z)
+    @test !istaskdone(t) && (z.owner, z.lock_count) == (1, 1)
+    @test LK.zunlock(a, z)
+    @test done(t) && (z.owner, z.lock_count) == (5, 1)
+    @test LK.zunlock(b, z) && z.owner == 0 && !z.lock.locked
+
+    # the owner gives it back; another thread does not: swipl 11.1.0 ends at zdisown's assert when a second thread closes the entry
+    z = _zc_zipper()
+    @test LK.zacquire(a, z, LK.ZIP_SCAN, "goto") == (true, LK.ZIP_IDLE)
+    t = Threads.@spawn LK.zacquire(b, z, LK.ZIP_SCAN, "goto")
+    @test waits(z, t) && z.owner == 1
+    @test_throws AssertionError LK.zrelease(z, 5)
+    @test z.owner == 1 && z.lock.locked
+    c = Threads.@spawn LK.zrelease(z, 1)
+    @test done(c) && done(t) && fetch(t) == (true, LK.ZIP_IDLE)
+    @test z.owner == 5 && z.state == LK.ZIP_SCAN
+    @test LK.zrelease(z, 5) && z.owner == 0 && !z.lock.locked
 end

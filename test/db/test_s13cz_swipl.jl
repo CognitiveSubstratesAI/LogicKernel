@@ -1,7 +1,8 @@
 # ORIGINAL: S13CZ — pl-load.c (src/pl-load.jl) at the pin: the objects `open_shared_object/2` cannot open, a function name holding a NUL, a handle
-# closed twice, and the refusal of objects that need swipl's C interface. The answers of the first testset are swipl 10.1.20's (the pin) and are asked
-# of swipl again when it is on PATH. The second testset is HAND-WRITTEN: swipl provides the interface those objects need, so it opens them; this
-# system does not (DIVERGES in `open_shared_object`). The objects are compiled here with `cc`; without it those rows are skipped.
+# closed twice, and the refusal of objects that need swipl's C interface. The answers of the first testset are swipl's and are asked of swipl again
+# when it is on PATH, but for n01 and n03: 10.1.21 refuses a name with a 0 code (the rows are swipl 11.1.0's), an older swipl cuts it there. The
+# second testset is HAND-WRITTEN: swipl provides the interface those objects need, so it opens them; this system does not (DIVERGES in
+# `open_shared_object`). The objects are compiled here with `cc`; without it those rows are skipped.
 # NOT RUN when written (edit-only): every expectation on the kernel is UNVERIFIED.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -12,9 +13,10 @@ const _CZ_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
 const _CZ_CC = Sys.which("cc")
-# `r(Goal, L)`: true, false, or the message of the `shared_object(open, Msg)` error
+# `r(Goal, L)`: true, false, the message of the `shared_object(open, Msg)` error, or the formal term of another error
 const _CZ_HEAD = raw"""
-r(G, L) :- catch(( call(G) -> L = true ; L = false ), error(shared_object(open, M), _), L = M).
+r(G, L) :- catch(( call(G) -> L = true ; L = false ), error(E, _),
+    ( E = shared_object(open, M) -> L = M ; format(atom(L), "~q", [E]) )).
 """
 const _CZ_ROWS = raw"""
 t(n01, L) :- r((open_shared_object('libc.so.6', H), call_shared_object_function(H, "rand\0\x")), L).
@@ -83,9 +85,9 @@ end
             "t(f02, L) :- r(open_shared_object('$d', _), L).\n"
         names = ["n01", "n02", "n03", "n04", "f01", "f02"]
         want = [
-            "n01" => "true",
+            "n01" => "representation_error(nul_terminated_string(\"rand\\0\\x\"))",
             "n02" => "false",
-            "n03" => "false",
+            "n03" => "representation_error(nul_terminated_string(\"\\0\\rand\"))",
             "n04" => "true",
             "f01" => "$text: invalid ELF header",
             "f02" => "$d: cannot read file data: Is a directory"

@@ -49,16 +49,18 @@ MUTANTS = [
          old='''            return m === nothing ? MODULE_user(gd) : m''',
          new='''            return m === nothing ? MODULE_system(gd) : m'''),
     dict(id="W1-5 an unqualified term outside a frame is looked up in `system`", file=P, targets=TC,
-         old='''    return MODULE_user(gd)
-end
-
-# PORT: pl-proc.c get_procedure
-''',
-         new='''    return MODULE_system(gd)
-end
-
-# PORT: pl-proc.c get_procedure
-'''),
+         old=(
+             "    return MODULE_user(gd)\n"
+             "end\n"
+             "\n"
+             "# PORT: pl-proc.c get_module as"
+         ),
+         new=(
+             "    return MODULE_system(gd)\n"
+             "end\n"
+             "\n"
+             "# PORT: pl-proc.c get_module as"
+         )),
     # ---- get_procedure
     dict(id="W1-6 GP_NAMEARITY is ignored", file=P, targets=TD,
          old='''    if (how & GP_NAMEARITY) != 0
@@ -107,16 +109,36 @@ end
          new='''    elseif hm == GP_FIND
         isCurrentProcedure(sym_key(name), arity, m)'''),
     dict(id="W1-16 GP_EXISTENCE_ERROR raises nothing", file=P, targets=TC,
-         old='''    if (how & GP_EXISTENCE_ERROR) != 0                              # notfound:''',
-         new='''    if false                                                        # notfound:'''),
+         old=(
+             "    p !== nothing && return p\n"
+             "    if (how & GP_EXISTENCE_ERROR) != 0                              # notfound:\n"
+         ),
+         new=(
+             "    p !== nothing && return p\n"
+             "    if false                                                        # notfound:\n"
+         )),
     dict(id="W1-17 the existence error names the functor, not the term", file=P, targets=TC,
-         old='''    if (how & GP_EXISTENCE_ERROR) != 0                              # notfound:
-        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :procedure), descr)''',
-         new='''    if (how & GP_EXISTENCE_ERROR) != 0                              # notfound:
-        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :procedure), PL_new_term_ref(ld))'''),
+         old=(
+             "    p !== nothing && return p\n"
+             "    if (how & GP_EXISTENCE_ERROR) != 0                              # notfound:\n"
+             "        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :procedure), descr)\n"
+         ),
+         new=(
+             "    p !== nothing && return p\n"
+             "    if (how & GP_EXISTENCE_ERROR) != 0                              # notfound:\n"
+             "        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :procedure), PL_new_term_ref(ld))\n"
+         )),
     dict(id="W1-18 a mode of no case answers nothing, not the C's assert(0)", file=P, targets=TC,
-         old='''        error("get_procedure: unknown mode $hm (assert(0) upstream)")''',
-         new='''        nothing'''),
+         old=(
+             '        error("get_procedure: unknown mode $hm (assert(0) upstream)")\n'
+             "    end\n"
+             "    p !== nothing && return p\n"
+         ),
+         new=(
+             "        nothing\n"
+             "    end\n"
+             "    p !== nothing && return p\n"
+         )),
     # ---- get_functor_procedure: GP_TYPE_QUIET
     dict(id="W1-19 GP_TYPE_QUIET is ignored by get_functor_procedure", file=P, targets=TF,
          old='''        (how & GP_TYPE_QUIET) == 0 &&           # if ( how & GP_TYPE_QUIET ) return false''',

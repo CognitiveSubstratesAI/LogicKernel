@@ -100,17 +100,20 @@ end
 # `Goal@Module` has a module operand (I_DEPARTATM user, user:context_module/1). Row t44 of test_copy_predicate_clauses_swipl.jl has none: the
 # compiler drops `user:` in a clause of user, so its copy differs by the procedure alone.
 @testset "copy_predicate_clauses/2: the module operand, the erased clause (S13BI-6, -12, -15)" begin
-    _, ld = _m14_new("""
-    :- dynamic m14_e/1.
-    m14_at(M) :- @(context_module(M), user).
-    m14_copy :- copy_predicate_clauses(m14_at/1, m14_m:m14_at/1).
-    m14_new :- findall(X, m14_m:m14_at(X), L), L == [m14_m].
-    m14_old :- findall(X, m14_at(X), L), L == [user].
-    m14_erased :-
-        assertz(m14_e(1)), assertz(m14_e(2)),
-        ( m14_e(_), retract(m14_e(1)), copy_predicate_clauses(m14_e/1, m14_e2/1) -> true ),
-        findall(X, m14_e2(X), L), L == [2].
-    """)
+    _, ld = _m14_new(
+        """
+:- dynamic m14_e/1.
+m14_at(M) :- @(context_module(M), user).
+m14_copy :- copy_predicate_clauses(m14_at/1, m14_m:m14_at/1).
+m14_new :- findall(X, m14_m:m14_at(X), L), L == [m14_m].
+m14_old :- findall(X, m14_at(X), L), L == [user].
+m14_erased :-
+    assertz(m14_e(1)), assertz(m14_e(2)),
+    ( m14_e(_), retract(m14_e(1)), copy_predicate_clauses(m14_e/1, m14_e2/1) -> true ),
+    findall(X, m14_e2(X), L), L == [2],
+    predicate_property(m14_e2(_), number_of_clauses(1)).       % the erased clause was not copied (S13BI-6)
+"""
+    )
     @test _m14_true(ld, :m14_old)
     @test _m14_true(ld, :m14_copy)
     @test _m14_true(ld, :m14_new)                           # -15: the copy still names user

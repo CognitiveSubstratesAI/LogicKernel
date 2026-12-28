@@ -224,15 +224,16 @@ _elist(xs...) = isempty(xs) ? "nil" : _ec("[|]", xs[1], _elist(xs[2:end]...))
 _en(name, cy, ti, si, ca, re, ex) =
     _ec("n", _ea(name), "i$cy", "i$ti", "i$si", "i$ca", "i$re", "i$ex")
 
+# node/8 since 11.1.0: the last argument is the memory of the node (pl-prof.c unify_relatives), here nothing
 const _FR_PL = raw"""
 pf(_).
 pg(_).
 ph(_).
-norm(node(Id, Cy, Ti, Si, Ca, Re, Ex), n(N, Cy, Ti, Si, Ca, Re, Ex)) :-
+norm(node(Id, Cy, Ti, Si, Ca, Re, Ex, mem(0, 0, 0, 0)), n(N, Cy, Ti, Si, Ca, Re, Ex)) :-
     ( atom(Id) -> N = Id ; ( Id = _:PI -> true ; PI = Id ), PI = N/_ ).
-w0(R) :- findall(Cr-Ce, ( between(1, 3, _), '$prof_procedure_data'(pf/1, _, _, _, _, _, Cr, Ce) ), L),
+w0(R) :- findall(Cr-Ce, ( between(1, 3, _), '$prof_procedure_data'(pf/1, _, _, _, _, _, Cr, Ce, _) ), L),
     L = [X, X, X], X = Cr0-Ce0, maplist(norm, Cr0, Cr1), maplist(norm, Ce0, Ce1), R = Cr1-Ce1.
-w1(R) :- '$prof_procedure_data'(pg/1, _, _, _, _, _, Cr, Ce), maplist(norm, Cr, Cr1), maplist(norm, Ce, Ce1), R = Cr1-Ce1.
+w1(R) :- '$prof_procedure_data'(pg/1, _, _, _, _, _, Cr, Ce, _), maplist(norm, Cr, Cr1), maplist(norm, Ce, Ce1), R = Cr1-Ce1.
 """
 
 @testset "EVID3: free_relatives, the relatives chains of a hand-built call tree" begin

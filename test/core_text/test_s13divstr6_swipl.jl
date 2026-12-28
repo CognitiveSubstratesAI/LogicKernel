@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of attributed variables as text arguments and white-box sets of pl-text.c — test/core_text/test_s13divstr6_swipl.jl —
 # (os/pl-text.c PL_get_text: canBind under CVT_VARNOFAIL, case_write's encodings; textToAtom, unify_text: text_error) with swipl. The rows
-# are test_s13divstr6_swipl.pl, run by its all/1; the .out holds swipl 10.1.20's lines (18168e62).
+# are test_s13divstr6_swipl.pl, run by its all/1; the .out holds swipl 11.1.0's lines (af9e2e7e).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

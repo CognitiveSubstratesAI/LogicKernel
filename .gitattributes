@@ -15,6 +15,9 @@ packages/json/*.pl -text -whitespace linguist-vendored
 packages/json/http/*.pl -text -whitespace linguist-vendored
 # the vendored pldoc library and web files (packages/pldoc) are byte-identical copies of the pin's
 packages/pldoc/* -text -whitespace linguist-vendored
+# upstream's files of packages/stomp and packages/chr/Tests, byte-identical copies
+packages/stomp/*.pl -text -whitespace linguist-vendored
+packages/chr/Tests/* -text -whitespace linguist-vendored
 # the vendored zlib library file (packages/zlib/zlib.pl) is a byte-identical copy of the pin's
 packages/zlib/*.pl -text -whitespace linguist-vendored
 # the vendored pcre library file is a byte-identical copy of the pin's

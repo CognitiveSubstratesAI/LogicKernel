@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/skiplist.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/skiplist.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/skiplist.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/skiplist.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2016, VU University Amsterdam
 #
@@ -14,7 +14,8 @@
 # (3) C reads the slot below level 0 before its loop condition ends the loop; that read is not made.
 # (4) the allocation callback is gone (Julia's GC owns a cell), and so is its default `sl_malloc`; with it the failure of
 #     new_skipcell.
-# (5) the DEBUG prints and skiplist_debug, which only sets their level, are not here.
+# (5) the DEBUG prints and skiplist_debug, which only sets their level, are not here: no file of the package calls
+#     skiplist_debug, so the level is 0 and C never reaches a print (rdf_debug/1 has a level of its own, debug.jl).
 
 # PORT: skiplist.h SKIPCELL_MAX_HEIGHT
 const SKIPCELL_MAX_HEIGHT = 31

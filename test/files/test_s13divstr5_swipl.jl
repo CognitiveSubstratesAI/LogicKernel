@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of the last part of pl-file.c and white-box sets of pl-stream.c's errno — test/files/test_s13divstr5_swipl.jl —
 # (os/pl-file.c PL_get_stream_handle, set_stream_position, seek, current_io, $set_source_location, copy_stream_data; os/pl-stream.c) with
-# swipl. The rows are test_s13divstr5_swipl.pl, run by its all/1 in a fresh directory; the .out holds swipl 10.1.20's lines (18168e62).
+# swipl. The rows are test_s13divstr5_swipl.pl, run by its all/1 in a fresh directory; the .out holds swipl 11.1.0's lines (af9e2e7e).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

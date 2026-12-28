@@ -41,7 +41,8 @@ TP = "test/core_lang/test_trie_preds_swipl.jl"
 TO = "test/core_lang/test_cont_boot_swipl.jl"
 TB = "test/db/test_boot_image_swipl.jl"
 TG = "test/core_lang/test_trie_gen_swipl.jl"   # the .pl/.out rows t52, t53 (tabling over the trie: TR4-K4, TR4-S4; EQ8)
-TARGETS = [TC, TW, TP, TO, TB, TG]           # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
+TCO = "test/core_lang/test_trie_compile_once.jl"   # TR4-K1 alone: every other file's second compile loops for ever under it
+TARGETS = [TC, TW, TP, TO, TB, TG, TCO]      # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
 F = "src/pl-trie.jl"
 W = "src/pl-wam.jl"
 V = "src/pl-vmi.jl"
@@ -135,8 +136,8 @@ MUTANTS = [
     # ---- clause creation, compile_trie, '$trie_compile'
     m("TR4-C1 the clause holds no variable slots (KILL TC t6, t35, t47: the T_VAR cells lie outside the frame)",
       "    nvars = clsize_t(TRIE_VAR_OFFSET + st.maxvar)", "    nvars = clsize_t(TRIE_VAR_OFFSET)"),
-    m("TR4-K1 compile_trie compiles again (KILL TC t51: two '$trie_compile' give two clauses, C1 == C2 fails)",
-      "    dbref != 0 && return dbref\n", "    nothing\n"),
+    m("TR4-K1 compile_trie compiles again (KILL TCO: the second compile raises the refusal of the clause instead of returning the first)",
+      "    dbref != 0 && return dbref\n", "    nothing\n", targets=[TCO]),
     m("TR4-K2 an empty trie is compiled when it holds one value (KILL TC t21, t29, t4: the atom fail for an empty trie)",
       "        if tr.value_count == 0\n            dbref = _atom_word!", "        if tr.value_count == 1\n            dbref = _atom_word!"),
     m("TR4-K3 the generator instruction by the wrong arity (KILL TC t0, t1: T_TRIE_GEN3 for key-only)",

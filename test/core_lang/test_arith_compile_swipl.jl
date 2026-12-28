@@ -155,15 +155,17 @@ end
 
 # (predicate, arity, the instructions its first clause holds)
 const _AC_EMITS = [
-    ("lt", 2, (LK.A_ENTER, LK.A_VAR0, LK.A_VAR1, LK.A_LT)),
-    ("le", 2, (LK.A_ENTER, LK.A_LE)), ("gt", 2, (LK.A_ENTER, LK.A_GT)),
-    ("ge", 2, (LK.A_ENTER, LK.A_GE)), ("eq", 2, (LK.A_ENTER, LK.A_EQ)),
-    ("ne", 2, (LK.A_ENTER, LK.A_NE)),
-    ("lit_i", 1, (LK.A_ENTER, LK.A_VAR0, LK.A_INTEGER, LK.A_LT)),
+    ("lt", 2, (LK.A_CMP_VV,)), ("le", 2, (LK.A_CMP_VV,)), ("gt", 2, (LK.A_CMP_VV,)),   # 10.1.21: one instruction
+    ("ge", 2, (LK.A_CMP_VV,)), ("eq", 2, (LK.A_CMP_VV,)), ("ne", 2, (LK.A_CMP_VV,)),
+    ("xlt", 2, (LK.A_ENTER, LK.A_VAR0, LK.A_VAR1, LK.A_LT)),
+    ("xle", 2, (LK.A_ENTER, LK.A_LE)), ("xgt", 2, (LK.A_ENTER, LK.A_GT)),
+    ("xge", 2, (LK.A_ENTER, LK.A_GE)), ("xeq", 2, (LK.A_ENTER, LK.A_EQ)),
+    ("xne", 2, (LK.A_ENTER, LK.A_NE)),
+    ("lit_i", 1, (LK.A_CMP_VI,)),
     ("lit_z", 1, (LK.A_ENTER, LK.A_MPZ, LK.A_GT)),
     ("lit_q", 1, (LK.A_ENTER, LK.A_MPQ, LK.A_EQ)),
     ("lit_d", 1, (LK.A_ENTER, LK.A_DOUBLE, LK.A_NE)),
-    ("lit_n", 1, (LK.A_ENTER, LK.A_INTEGER, LK.A_LT)),
+    ("lit_n", 1, (LK.A_CMP_VI,)),
     ("add2", 3, (LK.A_ENTER, LK.A_VAR0, LK.A_VAR1, LK.A_ADD, LK.A_IS)),
     ("mul2", 3, (LK.A_ENTER, LK.A_MUL, LK.A_IS)),
     ("fn0", 1, (LK.A_ENTER, LK.A_FUNC0, LK.A_IS)),
@@ -172,7 +174,7 @@ const _AC_EMITS = [
     ("fn2d", 3, (LK.A_ENTER, LK.A_FUNC2, LK.A_IS)),
     ("nest", 5, (LK.A_ENTER, LK.A_ADD, LK.A_FUNC2, LK.A_FUNC1, LK.A_IS)),
     ("slots", 7, (LK.A_ENTER, LK.A_VAR, LK.A_ADD, LK.A_MUL, LK.A_IS)),
-    ("slotcmp", 5, (LK.A_ENTER, LK.A_VAR, LK.A_GT, LK.A_GE)),
+    ("slotcmp", 5, (LK.A_CMP_VV,)),
     ("chain", 2, (LK.A_ENTER, LK.A_FIRSTVAR_IS, LK.A_VAR)),
     ("ev", 2, (LK.A_ENTER, LK.A_VAR0, LK.A_IS)),
     ("ch1", 1, (LK.A_ENTER, LK.A_INTEGER, LK.A_IS)),
@@ -180,8 +182,8 @@ const _AC_EMITS = [
     ("ischk", 2, (LK.A_ENTER, LK.A_VAR1, LK.A_IS)),
     ("lit3", 1, (LK.A_ENTER, LK.A_IS)),
     ("void_is", 0, (LK.A_ENTER,)),
-    ("alt", 2, (LK.A_ENTER, LK.A_LT)), ("isalt", 2, (LK.A_ENTER, LK.A_IS)),
-    ("nancmp", 1, (LK.A_ENTER, LK.A_FIRSTVAR_IS, LK.A_EQ)),
+    ("alt", 2, (LK.A_CMP_VI,)), ("isalt", 2, (LK.A_ENTER, LK.A_IS)),
+    ("nancmp", 1, (LK.A_ENTER, LK.A_FIRSTVAR_IS, LK.A_CMP_VV)),
     ("div0", 1, (LK.A_ENTER, LK.A_FUNC2, LK.A_IS)),
     ("mix", 2, (LK.A_ENTER, LK.A_ADD, LK.A_FUNC2, LK.A_FUNC1))
 ]
@@ -190,7 +192,7 @@ const _AC_EMITS = [
     names = _ac_names()
     expected = String.(readlines(_AC_OUT))
     # not a vacuous agreement: a line per row, the rows' own evidence is in it
-    @test length(names) == 28
+    @test length(names) == 29
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test !any(l -> endswith(l, " exception") || occursin(" undefined", l), expected)
@@ -198,7 +200,10 @@ const _AC_EMITS = [
     @test count(l -> occursin(_codes("evaluable"), l), expected) >= 6
     @test count(l -> occursin(_codes("instantiation_error"), l), expected) >= 2
     @test count(l -> occursin(_codes("zero_divisor"), l), expected) >= 4
-    @test occursin("i15511210043330985984000000", expected[17])           # t15: fact(25), the bigint through A_MUL / A_FIRSTVAR_IS
+    # t15: fact(25), the bigint through A_MUL / A_FIRSTVAR_IS (looked up by its name: 58bf6c161 put a row before it)
+    @test occursin(
+        "i15511210043330985984000000", expected[1 + findfirst(==("t15"), names)]
+    )
 
     # the rows are compiled to the arithmetic instructions (else they would test is/2 as a call, not the instructions)
     gd = LK.PL_global_data{_TL}()

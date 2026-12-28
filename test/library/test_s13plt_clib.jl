@@ -15,7 +15,7 @@ const _PKCLIB = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigI
 end
 
 @testset "packages/clib/test_cgi.pl [$(nameof(_PKCLIB))]" begin
-    pk_run_test_file(_PKCLIB, "clib", "test_cgi.pl", :test_cgi)
+    pk_run_test_file(_PKCLIB, "clib", "test_cgi.pl", :test_cgi; executable=true)   # post/4 starts prolog(swipl)
 end
 
 @testset "packages/clib/test_crypt.pl [$(nameof(_PKCLIB))]" begin

@@ -16,7 +16,7 @@ C = "packages/tipc/tipc.jl"
 A = "packages/archive/archive4pl.jl"
 
 MUTANTS = [
-    dict(id="DF-P1 the directory keeps no closing zero (t06, t61)", file=P, targets=T_PR,
+    dict(id="DF-P1 the directory keeps no closing zero (t06)", file=P, targets=T_PR,
          old="        info.cwd = vcat(cwd, 0x00)\n", new="        info.cwd = vcat(cwd, 0x78, 0x00)\n"),
     dict(id="DF-P2 environment/1 replaces the environment (t57)", file=P, targets=T_PR,
          old="    if pass\n        count0 = count\n", new="    if false\n        count0 = count\n"),
@@ -25,7 +25,7 @@ MUTANTS = [
     dict(id="DF-P4 a second environment option is taken (t56)", file=P, targets=T_PR,
          old="    isempty(eb) || return PL_error(\n", new="    true || return PL_error(\n"),
     dict(id="DF-P5 a text with a zero code is taken (t56)", file=P, targets=T_PR,
-         old="    if 0x00 in r[2]\n", new="    if false\n"),
+         old="    r = PL_get_chars(ld, arg, UInt32(CVT_ATOMIC | CVT_EXCEPTION | REP_FN))\n", new="    r = PL_get_nchars(ld, arg, UInt32(CVT_ATOMIC | CVT_EXCEPTION | REP_FN))\n    r = r === nothing ? r : r[2]\n"),
     dict(id="DF-P6 environment([]) is an empty environment (t57)", file=P, targets=T_PR,
          old="    pass && count == 0 && return true  ", new="    pass && count == 0 && (info.envp = eb; return true)  "),
     dict(id="DF-P7 priority -21 is allowed (t60)", file=P, targets=T_PR,
@@ -61,9 +61,9 @@ MUTANTS = [
          old='            Int(fd),\n            Int(slave)\n', new="            Int(fd),\n            Int(fd)\n"),
     dict(id="DF-N7 a receive that must not wait runs the event hook until there is input (S13DIVCLIB3)", file=N, targets=T_PK,
          old="        (flags & MSG_DONTWAIT) == 0 && !wait_socket(ld, s) && return -1\n", new="        !wait_socket(ld, s) && return -1\n"),
-    dict(id="DF-C1 a tipc read raises in the opener's engine (S13DIVCLIB3)", file=C, targets=T_TS,
+    dict(id="DF-C1 a tipc read handles the signals of the opener's engine (S13DIVCLIB3)", file=C, targets=T_TS,
          old="return nbio_read(ld, h.socket,", new="return nbio_read(h.ld, h.socket,"),
-    dict(id="DF-C2 a tipc write raises in the opener's engine (S13DIVCLIB3)", file=C, targets=T_TS,
+    dict(id="DF-C2 a tipc write handles the signals of the opener's engine (S13DIVCLIB3)", file=C, targets=T_TS,
          old="return nbio_write(ld, h.socket,", new="return nbio_write(h.ld, h.socket,"),
     dict(id="DF-K1 install_socket registers no blob type (S13DIVCLIB3)", file=K, targets=T_TS,
          old="    PL_register_blob_type(gd.atoms, socket_blob)\n", new=""),

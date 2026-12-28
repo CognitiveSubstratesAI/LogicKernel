@@ -37,7 +37,7 @@ MUTANTS = [
       '        lock(eld.scan_lock)                                 # simpleMutexLock(&ld->thread.scan_lock)\n        try\n            markPredicatesInEnvironments!(eld, gd, tr_starts)\n        finally\n            unlock(eld.scan_lock)\n        end\n',
       '        markPredicatesInEnvironments!(eld, gd, tr_starts)\n'),
     m('CLH-M7 cgc_thread_stats: the host engines are not counted (KILL the second engine)', P,
-      'for eld in _host_engines(gd)                    # DIVERGES (3)', 'for eld in empty(_host_engines(gd))'),
+      'for eld in _host_engines(gd)                    # DIVERGES (4)', 'for eld in empty(_host_engines(gd))'),
     m('CLH-M8 cgc_thread_stats: an engine a record counted is counted again (KILL want)', P,
       'counted && continue                         # by the loop over the records', 'counted = false'),
     m('CLH-M9 cgc_thread_stats: the caller of an unnamed record is counted twice (KILL want)', P,

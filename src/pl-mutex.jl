@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-mutex.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-mutex.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-thread.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -15,8 +15,7 @@
 # LOCKING: a mutex is held by a thread: `owner` is the holder's id (`PL_thread_self(ld)`), `count` its lock count, and the system
 # lock `mutex` (a `sys_mutex`, upstream's `pthread_mutex_t`) is held while `owner != 0`. A lock of a mutex another thread holds
 # waits for it in slices of 250 ms, handling the signals between them (`pthread_mutex_timedlock`), as upstream. A thread that
-# ends while it holds a mutex leaves it locked by it, as the pin does (the unlocking at thread exit is 11.1.0's `unlock_mutexes_of_thread`,
-# the pin sync's). The table (`gd.thread.mutex_table`, a `Table`) is changed under `L_UMUTEX`.
+# ends releases the mutexes it holds (`unlock_mutexes_of_thread`, SYNC: 10.1.21). The table (`gd.thread.mutex_table`, a `Table`) is changed under `L_UMUTEX`.
 # An anonymous mutex is a blob of type `mutex` (`PL_BLOB_UNIQUE`) whose payload is the mutex's number in `gd.thread.mutex_refs`
 # (upstream: the pointer). Atom references are counted (`PL_register_atom`/`PL_unregister_atom`); the atom GC
 # frees the blob nothing holds, and the mutex with it: `release_mutexref`, the `release` slot of `PL_blob_t`
@@ -40,6 +39,7 @@ sys_mutex() = sys_mutex(Threads.Condition(), false)
 mutable struct pl_mutex{T} <: AbstractUserMutex
     const mutex::sys_mutex                          # the system mutex
     count::Int                                      # lock count
+    users::Int                                      # # get_mutex() without put_mutex() (SYNC: 10.1.21 c6b1ae7d6)
     owner::Int                                      # integer id of the owner (0: none)
     id::T                                           # id of the mutex
     const serial::Int                               # number in gd.thread.mutex_refs
@@ -161,8 +161,8 @@ const mutex_blob = PL_blob_t(
 # DIVERGES: the database's atom table is the argument; `mutex_blob.atom_name = ATOM_mutex` is the name atom given to the registration
 # (`PL_register_blob_type`, whose registration lives in the database, `blob_registration`). Since MUTEX1 the type is registered when
 # `initMutexes` runs (the database's construction, `initPrologThreads!`), where THR-T12 left it to `lookupBlob`'s first use at an
-# anonymous mutex; `lookupBlob` finds it registered. Since MUTEX3 `setupProlog` calls it first, right after `do_init_atoms!` and
-# before `initDBRef!` (upstream: initPrologThreads is the first call of do_init_atoms, pl-atom.c:2070), so the call of `initMutexes`
+# anonymous mutex; `lookupBlob` finds it registered. Since MUTEX3 `setupProlog` calls it first, before `do_init_atoms!` and
+# `initDBRef!` (upstream: initPrologThreads is the first call of do_init_atoms, pl-atom.c:2070), so the call of `initMutexes`
 # later finds the type registered and does nothing.
 "Register the blob type of the user mutexes in `atoms`, its name atom the built-in `mutex` (pl-mutex.c)."
 function initMutexRef(atoms::atoms_t)::Nothing
@@ -242,13 +242,13 @@ function mutexCreate(ld::PL_local_data{T}, name::Union{Nothing, T})::pl_mutex{T}
     else
         id = name::T                                    # m->id = name
     end
-    m = pl_mutex{T}(sys_mutex(), 0, 0, id, serial, anonymous, false, false, true)   # pthread_mutex_init; m->initialized = true
+    m = pl_mutex{T}(sys_mutex(), 0, 0, 0, id, serial, anonymous, false, false, true)   # pthread_mutex_init; m->initialized = true
     ts.mutex_refs[serial] = m
     addNewHTable(ld, ts.mutex_table::MutexTable{T}, sym_key(id), UInt64(serial))   # addNewHTableWP(GD->thread.mutexTable, m->id, m)
     if anonymous
         PL_unregister_atom(gd.atoms, blob_handle(id), ld)          # reclaim on GC
     elseif gd.atoms.builtin != 0
-        _registered_atom_word!(gd.atoms, gd.atom_symbols, id)      # PL_register_atom(m->id); try_really_destroy_mutex unregisters
+        _registered_atom_word!(gd.atoms, gd.atom_symbols, id, ld)  # PL_register_atom(m->id); try_really_destroy_mutex unregisters
     end
     return m
 end
@@ -294,8 +294,11 @@ end
 function mutex_create1(ld::PL_local_data, A1::term_t)::Bool
     gd = _query_gd(ld)
     PL_LOCK(gd, L_UMUTEX)
-    rval = unlocked_pl_mutex_create(ld, A1) !== nothing
-    PL_UNLOCK(gd, L_UMUTEX)
+    rval = try
+        unlocked_pl_mutex_create(ld, A1) !== nothing
+    finally
+        PL_UNLOCK(gd, L_UMUTEX)
+    end
     return rval
 end
 
@@ -319,12 +322,16 @@ function mutex_create2(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where
 
     gd = _query_gd(ld)
     PL_LOCK(gd, L_UMUTEX)
-    rval = unlocked_pl_mutex_create(ld, A1) !== nothing
-    PL_UNLOCK(gd, L_UMUTEX)
+    rval = try
+        unlocked_pl_mutex_create(ld, A1) !== nothing
+    finally
+        PL_UNLOCK(gd, L_UMUTEX)
+    end
     return rval
 end
 
 # PORT: pl-mutex.c get_mutex
+# SYNC: 10.1.21 c6b1ae7d6
 # DIVERGES: the mutex (or `nothing`, with the error raised) is the result where upstream writes `*mutex`; the blob's payload is the mutex's
 # number in `mutex_refs` (upstream: the pointer); a record released by `unalloc_mutex` answers `nothing` without an error, as a freed
 # pointer would be undefined. `isTextAtom` is `pl-incl.jl`'s.
@@ -337,45 +344,74 @@ function get_mutex(
     id::Union{Nothing, T} = nothing
     m::Union{Nothing, pl_mutex{T}} = nothing
     is_ref = false
+    serial = 0
+    missing_ = false
 
     name = PL_get_atom(ld, t)
     if name !== nothing
         if is_blob(name) && atomValue(gd.atoms, blob_handle(name)).type === mutex_blob
             at = atomValue(gd.atoms, blob_handle(name))
             serial = Int(reinterpret(Int64, at.name[1:8])[1])
-            m = ts.mutex_refs[serial]::Union{Nothing, pl_mutex{T}}    # m = ref->mutex
             is_ref = true
         elseif isTextAtom(name)
             id = name
         end
     end
 
-    if !is_ref
-        if id === nothing
-            PL_error(ld, ERR_TYPE, mk_sym(T, :mutex), t)
-            return nothing
-        end
-
-        PL_LOCK(gd, L_UMUTEX)
-        mt = ts.mutex_table
-        v = mt === nothing ? NULL_VALUE : lookupHTable(mt, sym_key(id))   # lookupHTableWP(GD->thread.mutexTable, id)
-        if v != NULL_VALUE
-            m = ts.mutex_refs[Int(v)]::Union{Nothing, pl_mutex{T}}
-        elseif create
-            m = unlocked_pl_mutex_create(ld, t)
-        else
-            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :mutex), t)
-        end
-        PL_UNLOCK(gd, L_UMUTEX)
+    if !is_ref && id === nothing
+        PL_error(ld, ERR_TYPE, mk_sym(T, :mutex), t)
+        return nothing
     end
 
-    if m !== nothing
-        if !m.destroyed
+    PL_LOCK(gd, L_UMUTEX)
+    try
+        if is_ref
+            m = ts.mutex_refs[serial]::Union{Nothing, pl_mutex{T}}    # m = ref->mutex
+        else
+            mt = ts.mutex_table
+            v = mt === nothing ? NULL_VALUE : lookupHTable(mt, sym_key(id::T))    # lookupHTableWP(GD->thread.mutexTable, id)
+            if v != NULL_VALUE
+                m = ts.mutex_refs[Int(v)]::Union{Nothing, pl_mutex{T}}
+            elseif create
+                m = unlocked_pl_mutex_create(ld, t)
+            else
+                missing_ = true
+            end
+        end
+
+        # out:
+        if m !== nothing && !m.destroyed
+            m.users += 1                              # see put_mutex
             return m
         end
+    finally
+        PL_UNLOCK(gd, L_UMUTEX)
+    end
+    if missing_ || m !== nothing
         PL_error(ld, ERR_EXISTENCE, mk_sym(T, :mutex), t)
     end
 
+    return nothing
+end
+
+# PORT: pl-mutex.c put_mutex
+# SYNC: 10.1.21 c6b1ae7d6
+# DIVERGES: the local data is an argument.
+"""
+Give back the mutex `m` of a successful `get_mutex` (pl-mutex.c): called once for each. A mutex is only destroyed when no thread
+is using it; `mutex_destroy/1` on a mutex in use sets `auto_destroy`, and the last user destroys it.
+"""
+function put_mutex(ld::PL_local_data{T}, m::pl_mutex{T})::Nothing where {T}
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_UMUTEX)
+    try
+        m.users -= 1
+        if m.users == 0 && m.auto_destroy
+            try_really_destroy_mutex(ld, m)
+        end
+    finally
+        PL_UNLOCK(gd, L_UMUTEX)
+    end
     return nothing
 end
 
@@ -413,6 +449,21 @@ function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
         unlock(sm.cond)
     end
     return taken                                            # one exit after the `finally` (an early `return` inside it drew JET's convert(Bool, Nothing))
+end
+
+# ORIGINAL (design R4 (a)): `simpleMutexLock(&z->lock)` of a lock one task may take and another give back (pl-zip.c `zown`).
+"Take the system lock `sm`, waiting for it as long as it is held."
+function sys_mutex_lock(sm::sys_mutex)::Nothing
+    lock(sm.cond)
+    try
+        while sm.locked
+            wait(sm.cond)
+        end
+        sm.locked = true
+    finally
+        unlock(sm.cond)
+    end
+    return nothing
 end
 
 # ORIGINAL (design R4 (a)):
@@ -472,12 +523,15 @@ function PL_mutex_lock(ld::PL_local_data, m::pl_mutex)::Bool
 end
 
 # PORT: pl-mutex.c mutex_lock as mutex_lock
+# SYNC: 10.1.21 c6b1ae7d6
 # (PRED_IMPL("mutex_lock", 1, mutex_lock, 0); the body only)
 "The body of `mutex_lock(+MutexId)`: lock the mutex, creating it when it is not yet made (pl-mutex.c)."
 function mutex_lock(ld::PL_local_data, A1::term_t)::Bool
     m = get_mutex(ld, A1, true)
     m === nothing && return false
-    return PL_mutex_lock(ld, m)
+    rc = PL_mutex_lock(ld, m)
+    put_mutex(ld, m)
+    return rc
 end
 
 # PORT: pl-mutex.c PL_mutex_trylock
@@ -500,12 +554,15 @@ function PL_mutex_trylock(ld::PL_local_data, m::pl_mutex)::Bool
 end
 
 # PORT: pl-mutex.c mutex_trylock as mutex_trylock
+# SYNC: 10.1.21 c6b1ae7d6
 # (PRED_IMPL("mutex_trylock", 1, mutex_trylock, 0); the body only)
 "The body of `mutex_trylock(+MutexId)`: lock the mutex when no other thread holds it (pl-mutex.c)."
 function mutex_trylock(ld::PL_local_data, A1::term_t)::Bool
     m = get_mutex(ld, A1, true)
     m === nothing && return false
-    return PL_mutex_trylock(ld, m)
+    rc = PL_mutex_trylock(ld, m)
+    put_mutex(ld, m)
+    return rc
 end
 
 # PORT: pl-mutex.c PL_mutex_unlock
@@ -528,6 +585,7 @@ function PL_mutex_unlock(ld::PL_local_data, m::pl_mutex)::Bool
 end
 
 # PORT: pl-mutex.c mutex_unlock as mutex_unlock
+# SYNC: 10.1.21 c6b1ae7d6
 # (PRED_IMPL("mutex_unlock", 1, mutex_unlock, 0); the body only. Upstream's note: the error message is not thread-safe, the owner may
 # change between the failed unlock and the test)
 "The body of `mutex_unlock(+MutexId)`: unlock the mutex once; a `permission_error` when the calling thread does not hold it (pl-mutex.c)."
@@ -536,17 +594,12 @@ function mutex_unlock(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
     m === nothing && return false
 
     if PL_mutex_unlock(ld, m)
-        if m.auto_destroy
-            gd = _query_gd(ld)
-            PL_LOCK(gd, L_UMUTEX)
-            try_really_destroy_mutex(ld, m)
-            PL_UNLOCK(gd, L_UMUTEX)
-        end
-
+        put_mutex(ld, m)                              # may destroy if auto_destroy
         return true
     else
         msg = m.owner != 0 ? "not owner" : "not locked"
 
+        put_mutex(ld, m)
         return PL_error(
             ld, "mutex_unlock", 1, msg, ERR_PERMISSION, mk_sym(T, :unlock),
             mk_sym(T, :mutex), A1
@@ -554,38 +607,61 @@ function mutex_unlock(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
     end
 end
 
-# PORT: pl-mutex.c mutex_unlock_all as mutex_unlock_all
-# (PRED_IMPL("mutex_unlock_all", 0, mutex_unlock_all, 0); the body only)
-# DIVERGES: `e` walks the table in the order of its map; the enumerator is `newTableEnum`'s. The pin does not call it at thread exit.
-"The body of `mutex_unlock_all/0`: release every mutex the calling thread holds, whatever its count (pl-mutex.c)."
-function mutex_unlock_all(ld::PL_local_data{T})::Bool where {T}
-    ts = _query_gd(ld).thread
+# PORT: pl-mutex.c unlock_mutexes_of_thread
+# SYNC: 10.1.21 99eec999d
+# DIVERGES: the local data is an argument; `e` walks the table in the order of its map, the enumerator is `newTableEnum`'s.
+"""
+Release every mutex the calling thread holds, whatever its count (pl-mutex.c). Upstream calls it on thread exit too, such that a
+mutex held by a terminated thread is not considered to be owned by a new thread that reuses its id.
+"""
+function unlock_mutexes_of_thread(ld::PL_local_data{T})::Nothing where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
     tid = PL_thread_self(ld)
 
     mt = ts.mutex_table
-    mt === nothing && return true
-    e = newTableEnum(mt)
-    while true
-        found, _, tv = advanceTableEnum(e)
-        found || break
-        m = ts.mutex_refs[Int(tv)]::Union{Nothing, pl_mutex{T}}
-        m === nothing && continue
+    mt === nothing && return nothing
 
-        if m.owner == tid
-            m.count = 0
-            m.owner = 0
-            sys_mutex_unlock(m.mutex)
+    PL_LOCK(gd, L_UMUTEX)                             # mutexes cannot be destroyed
+    try
+        e = newTableEnum(mt)
+        while true
+            found, _, tv = advanceTableEnum(e)
+            found || break
+            m = ts.mutex_refs[Int(tv)]::Union{Nothing, pl_mutex{T}}
+            m === nothing && continue
+
+            if m.owner == tid
+                m.count = 0
+                m.owner = 0
+                sys_mutex_unlock(m.mutex)
+            end
         end
+        freeTableEnum(e)
+    finally
+        PL_UNLOCK(gd, L_UMUTEX)
     end
-    freeTableEnum(e)
+    return nothing
+end
+
+# PORT: pl-mutex.c mutex_unlock_all as mutex_unlock_all
+# SYNC: 10.1.21 99eec999d
+# (PRED_IMPL("mutex_unlock_all", 0, mutex_unlock_all, 0); the body only)
+"The body of `mutex_unlock_all/0`: release every mutex the calling thread holds (pl-mutex.c)."
+function mutex_unlock_all(ld::PL_local_data{T})::Bool where {T}
+    unlock_mutexes_of_thread(ld)
     return true
 end
 
 # PORT: pl-mutex.c try_really_destroy_mutex
+# SYNC: 10.1.21 c6b1ae7d6
 # (pl-mutex.c:495-515 at the pin; the caller holds `L_UMUTEX`)
 # DIVERGES: the local data is an argument.
 "Destroy `m` when the calling thread can lock it and holds it once; whether it was destroyed (pl-mutex.c)."
 function try_really_destroy_mutex(ld::PL_local_data{T}, m::pl_mutex{T})::Bool where {T}
+    if m.destroyed || m.users > 0
+        return false                                  # see put_mutex
+    end
     if PL_mutex_trylock(ld, m)
         if m.count == 1
             gd = _query_gd(ld)
@@ -611,6 +687,7 @@ function try_really_destroy_mutex(ld::PL_local_data{T}, m::pl_mutex{T})::Bool wh
 end
 
 # PORT: pl-mutex.c mutex_destroy as mutex_destroy
+# SYNC: 10.1.21 c6b1ae7d6
 # (PRED_IMPL("mutex_destroy", 1, mutex_destroy, 0); the body only)
 "The body of `mutex_destroy(+MutexId)`: destroy the mutex now, or at its last unlock when it is held (pl-mutex.c)."
 function mutex_destroy(ld::PL_local_data, A1::term_t)::Bool
@@ -619,15 +696,20 @@ function mutex_destroy(ld::PL_local_data, A1::term_t)::Bool
 
     gd = _query_gd(ld)
     PL_LOCK(gd, L_UMUTEX)
-    if !try_really_destroy_mutex(ld, m)
-        m.auto_destroy = true
+    try
+        m.users -= 1                                      # our get_mutex
+        if !try_really_destroy_mutex(ld, m)
+            m.auto_destroy = true
+        end
+    finally
+        PL_UNLOCK(gd, L_UMUTEX)
     end
-    PL_UNLOCK(gd, L_UMUTEX)
 
     return true
 end
 
 # PORT: pl-mutex.c pl_with_mutex
+# SYNC: 10.1.21 c6b1ae7d6
 # (FRG("with_mutex", 2, pl_with_mutex, META|ISO), pl-ext.c:187; pl-mutex.c:758-777 at the pin: the `O_PLMT` branch)
 # DIVERGES: `NULL` for the module is `0`, as pl-pro.jl's `sig_atomic/1`; the local data is an argument.
 "`with_mutex(+Mutex, :Goal)`: run `Goal` as once/1 while holding `Mutex`, creating it when it is not yet made (pl-mutex.c)."
@@ -636,9 +718,13 @@ function pl_with_mutex(
 )::foreign_t where {T}
     m = get_mutex(ld, mutex, true)
     m === nothing && return FFALSE
-    PL_mutex_lock(ld, m) || return FFALSE
+    if !PL_mutex_lock(ld, m)
+        put_mutex(ld, m)
+        return FFALSE
+    end
     rval = callProlog(_query_gd(ld), ld, 0, goal, PL_Q_PASS_EXCEPTION)
     PL_mutex_unlock(ld, m)
+    put_mutex(ld, m)                                  # may destroy if auto_destroy
 
     return rval ? FTRUE : FFALSE
 end
@@ -774,7 +860,7 @@ function _mprop_call(
     return mutex_status_property(ld, m, arg)
 end
 
-# ORIGINAL: the state of `mutex_property/2` (upstream `mprop_enum`) as one `Int`, the layout of `_qpenc`: `x` is the number of the mutex
+# ORIGINAL: the state of `mutex_property/2` (upstream `mprop_enum`) as one `Int`: `x` is the number of the mutex
 # in `mutex_refs` (0: none yet), `e` (the mutexes are enumerated) and `ep` (the properties are enumerated) are 0 or 1, `p` is the
 # property index 1..2.
 "Encode the state of `mutex_property/2`."
@@ -795,6 +881,7 @@ end
 # ORIGINAL: `advanceTableEnum(state->e, NULL, &tv)` over the mutex table: the number of the next live mutex after `x`.
 # DIVERGES: the mutexes come in the order of their creation (upstream: the order of the table's buckets, which no answer relies on); a
 # mutex is live when the table maps its id to its number (a destroyed one was deleted from the table, a name made again has a new number).
+# Pinned in test/core_lang/test_s13ruled2_wb.jl.
 "The number of the first mutex after number `x` that is in the mutex table, or 0."
 function _next_mutex(ts::thread_state{T}, x::Int)::Int where {T}
     mt = ts.mutex_table
@@ -812,11 +899,49 @@ function _next_mutex(ts::thread_state{T}, x::Int)::Int where {T}
     return 0
 end
 
+# PORT: pl-mutex.c next_enum_mutex
+# SYNC: 10.1.21 c6b1ae7d6
+# DIVERGES: `x` is `state->m` as its number (0: none) and the result the next one's, 0 where upstream answers false with
+# `state->m` NULL; the table walk is `_next_mutex`.
+"""
+The next mutex after number `x` of the mutex table, claimed as `get_mutex` does, such that it is not destroyed while its
+properties are read; the claim on `x` is given back (pl-mutex.c).
+"""
+function next_enum_mutex(ld::PL_local_data{T}, x::Int)::Int where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    x == 0 || put_mutex(ld, ts.mutex_refs[x]::pl_mutex{T})
+
+    while true
+        x = _next_mutex(ts, x)
+        x == 0 && return 0
+        found = false
+
+        PL_LOCK(gd, L_UMUTEX)
+        try
+            r = ts.mutex_refs[x]
+            if r !== nothing
+                m = r::pl_mutex{T}
+                mt = ts.mutex_table::MutexTable{T}
+                if lookupHTable(mt, sym_key(m.id)) == UInt64(x) && !m.destroyed
+                    m.users += 1
+                    found = true
+                end
+            end
+        finally
+            PL_UNLOCK(gd, L_UMUTEX)
+        end
+
+        found && return x
+    end
+end
+
 # PORT: pl-mutex.c advance_mstate
-# DIVERGES: the state is `(x, e, ep, p)`, see `_mpenc`; returns `(more, x, p)`.
+# SYNC: 10.1.21 c6b1ae7d6
+# DIVERGES: the state is `(x, e, ep, p)`, see `_mpenc`; returns `(more, x, p)`, `x` 0 when the last mutex was given back.
 "Step the state of `mutex_property/2` to the next property, then to the next mutex (pl-mutex.c)."
 function advance_mstate(
-    ts::thread_state{T}, x::Int, e::Int, ep::Int, p::Int
+    ld::PL_local_data{T}, x::Int, e::Int, ep::Int, p::Int
 )::Tuple{Bool, Int, Int} where {T}
     if ep != 0
         p += 1
@@ -826,29 +951,35 @@ function advance_mstate(
         p = 1
     end
     if e != 0
-        nx = _next_mutex(ts, x)
-        if nx != 0
-            return (true, nx, p)
-        end
+        x = next_enum_mutex(ld, x)
+        return (x != 0, x, p)
     end
     return (false, x, p)
 end
 
-# PORT: pl-mutex.c free_mstate
-# (pl-mutex.c:612-618 at the pin)
-# DIVERGES: the state is the `Int` of `_mpenc` (a value held by the foreign context, not a record), so `freeTableEnum(state->e)` has no
-# enumerator to free (`e` is a flag, see `_next_mutex`) and `freeForeignState(state, sizeof(*state))` has no memory to give back: the
-# function is called where upstream calls it (the cut of `mutex_property/2`) and releases nothing.
-"Release the state of `mutex_property/2` (pl-mutex.c `free_mstate`): nothing to release, the state is an `Int`."
-function free_mstate(state::Int)::Nothing
-    return nothing                                   # if (state->e) freeTableEnum(state->e); freeForeignState(state, sizeof(*state))
+# PORT: pl-mutex.c done_mstate
+# SYNC: 10.1.21 c6b1ae7d6
+# DIVERGES: the state is the `Int` of `_mpenc` (a value held by the foreign context, not a record): `x` is `state->m` as its number, there
+# is no enumerator for `freeTableEnum(state->e)` (`e` is a flag, see `_next_mutex`) and no memory for `freeForeignState`, so upstream's
+# argument `allocated` is not taken.
+"Release the state of `mutex_property/2`: the claim on its mutex number `x` (0: none) is given back (pl-mutex.c)."
+function done_mstate(ld::PL_local_data{T}, x::Int)::Nothing where {T}
+    if x != 0
+        put_mutex(ld, _query_gd(ld).thread.mutex_refs[x]::pl_mutex{T})
+    end
+    return nothing
 end
 
+# PORT: pl-mutex.c free_mstate
+# (`#define free_mstate(state) done_mstate(state, true)`)
+"Release the state `state` (`_mpenc`) the choice point of `mutex_property/2` holds (pl-mutex.c)."
+free_mstate(ld::PL_local_data, state::Int)::Nothing = done_mstate(ld, _mpdec(state)[1])
+
 # PORT: pl-mutex.c mutex_property as pl_mutex_property2_va
+# SYNC: 10.1.21 c6b1ae7d6
 # (PRED_IMPL("mutex_property", 2, mutex_property, PL_FA_NONDETERMINISTIC), pl-mutex.c:622-735)
 # DIVERGES: the retry state is an `Int` (`_mpenc`), as message_queue_property/2's (src/pl-thread.jl): there is no foreign state to free
-# and no table enumerator (`free_mstate` is called on the cut and releases nothing; upstream's other two calls, at the exits of the
-# enumeration, free a heap state that does not exist here). For a mutex given as the first argument the state names it by its number in
+# and no table enumerator; the claim on the mutex of the state is given back as upstream does. For a mutex given as the first argument the state names it by its number in
 # `mutex_refs`; `get_mutex(..., false)` raises `existence_error(mutex, M)` for an unknown mutex, as upstream. The control flow is upstream's.
 "`mutex_property(?Mutex, ?Property)`, non-deterministic: `alias(Name)` and `status(Status)` of one mutex or of every mutex (pl-mutex.c)."
 function pl_mutex_property2_va(
@@ -893,7 +1024,7 @@ function pl_mutex_property2_va(
     elseif ctl == FRG_REDO
         x, e, ep, p = _mpdec(PL_foreign_context(PL__ctx))
     elseif ctl == FRG_CUTTED
-        free_mstate(PL_foreign_context(PL__ctx))         # state = CTX_PTR; free_mstate(state)
+        free_mstate(ld, PL_foreign_context(PL__ctx))     # state = CTX_PTR; free_mstate(state)
         return FTRUE
     else
         return FFALSE
@@ -901,13 +1032,11 @@ function pl_mutex_property2_va(
 
     # enumerate:
     if x == 0                                                    # first time, enumerating mutexes
-        x = _next_mutex(ts, 0)
-        x == 0 && return FFALSE
+        x = next_enum_mutex(ld, 0)
+        x == 0 && return FFALSE                                  # done_mstate(state, ...)
     end
 
-    r = ts.mutex_refs[x]
-    r === nothing && return FFALSE
-    m = r::pl_mutex{T}
+    m = ts.mutex_refs[x]::pl_mutex{T}                            # claimed: its record stays
 
     a1 = PL_new_term_ref(ld)
     if ep == 0
@@ -917,27 +1046,36 @@ function pl_mutex_property2_va(
     while true
         if _mprop_call(ld, p, m, a1)
             if ep != 0
-                PL_unify_functor(ld, property, mk_sym(T, mprop_list[p]), 1) || return FFALSE
+                if !PL_unify_functor(ld, property, mk_sym(T, mprop_list[p]), 1)
+                    done_mstate(ld, x)                           # error:
+                    return FFALSE
+                end
                 a = PL_new_term_ref(ld)
                 _PL_get_arg(ld, 1, property, a)                  # PL_unify_term(property, PL_FUNCTOR, f, PL_TERM, arg)
-                PL_unify(ld, a, a1) || return FFALSE
+                if !PL_unify(ld, a, a1)
+                    done_mstate(ld, x)                           # error:
+                    return FFALSE
+                end
             end
-            if e != 0
-                unify_mutex(ld, mutex, m) || return FFALSE
+            if e != 0 && !unify_mutex(ld, mutex, m)
+                done_mstate(ld, x)                               # error:
+                return FFALSE
             end
 
-            more, x, p = advance_mstate(ts, x, e, ep, p)
+            more, x, p = advance_mstate(ld, x, e, ep, p)
             if more
                 return PL_retry(_mpenc(x, e, ep, p))             # ForeignRedoPtr(state)
             end
+            done_mstate(ld, x)
             return FTRUE
         end
 
-        more, x, p = advance_mstate(ts, x, e, ep, p)
-        more || return FFALSE                                    # error:
-        r = ts.mutex_refs[x]
-        r === nothing && return FFALSE
-        m = r::pl_mutex{T}
+        more, x, p = advance_mstate(ld, x, e, ep, p)
+        if !more                                                 # error:
+            done_mstate(ld, x)
+            return FFALSE
+        end
+        m = ts.mutex_refs[x]::pl_mutex{T}
     end
 end
 

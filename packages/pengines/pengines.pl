@@ -118,6 +118,22 @@ from Prolog or JavaScript.
 :- autoload(library(uuid), [uuid/2]).
 :- endif.
 
+%   Each pengine runs in a temporary module (see in_temporary_module/3).
+%   These are only reclaimed if code garbage collection includes
+%   modules.  We raise the Prolog flag gc_code to `module` unless it is
+%   `false`, which is used for debugging.
+
+:- if(current_prolog_flag(gc_code, _)).
+enable_module_gc :-
+    current_prolog_flag(gc_code, Level),
+    (   ( Level == clause ; Level == procedure )
+    ->  set_prolog_flag(gc_code, module)
+    ;   true
+    ).
+
+:- initialization(enable_module_gc).
+:- endif.
+
 
 :- meta_predicate
     pengine_create(:),
@@ -131,6 +147,7 @@ from Prolog or JavaScript.
     prepare_goal/3,                 % +GoalIn, -GoalOut, +Options
     authentication_hook/3,          % +Request, +Application, -User
     not_sandboxed/2,                % +User, +App
+    allow_remote_server/2,          % +App, +URL
     pengine_flush_output_hook/0.
 
 :- predicate_options(pengine_create/1, 1,
@@ -254,9 +271,59 @@ An error will be returned if the pengine could not be created:
 pengine_create(M:Options0) :-
     translate_local_sources(Options0, Options, M),
     (   select_option(server(BaseURL), Options, RestOptions)
-    ->  remote_pengine_create(BaseURL, RestOptions)
-    ;   local_pengine_create(Options)
+    ->  check_remote_access(BaseURL),
+        remote_pengine_create(BaseURL, RestOptions)
+    ;   check_local_create(Options),
+        local_pengine_create(Options)
     ).
+
+%!  sandboxed_pengine(-Me) is semidet.
+%
+%   True when the calling thread is a pengine that runs sandboxed.
+
+sandboxed_pengine(Me) :-
+    pengine_self(Me),
+    \+ pengine_not_sandboxed(Me).
+
+%!  check_remote_access(+URL) is det.
+%
+%   A sandboxed pengine may only access  remote resources if the setting
+%   `allow_remote` of its application is `true` and, if the hook
+%   allow_remote_server/2 is defined, this hook succeeds.
+
+check_remote_access(URL) :-
+    sandboxed_pengine(Me),
+    !,
+    get_pengine_application(Me, Application),
+    (   setting(Application:allow_remote, true)
+    ->  true
+    ;   permission_error(access, remote_pengine, URL)
+    ),
+    (   \+ clause(allow_remote_server(_,_), _)
+    ->  true
+    ;   allow_remote_server(Application, URL)
+    ->  true
+    ;   permission_error(access, remote_pengine, URL)
+    ).
+check_remote_access(_).
+
+%!  check_local_create(+Options) is det.
+%
+%   A sandboxed pengine may not claim a user for the pengines it
+%   creates and src_url(URL) is a remote access.
+
+check_local_create(Options) :-
+    sandboxed_pengine(_),
+    !,
+    (   option(user(User), Options)
+    ->  permission_error(set, pengine_user, User)
+    ;   true
+    ),
+    (   option(src_url(URL), Options)
+    ->  check_remote_access(URL)
+    ;   true
+    ).
+check_local_create(_).
 
 %!  translate_local_sources(+OptionsIn, -Options, +Module) is det.
 %
@@ -337,7 +404,24 @@ pengine_send2(Name, Event, Options) :-
     !,
     delay_message(pengine(Target), Event, Options).
 pengine_send2(Target, Event, Options) :-
+    check_target(Target),
     delay_message(pengine(Target), Event, Options).
+
+%!  check_target(+Pengine) is det.
+%
+%   A sandboxed pengine may only interact with itself and the pengines
+%   it created.  Other pengines are not its business.
+
+check_target(Target) :-
+    sandboxed_pengine(Me),
+    !,
+    (   (   Target == Me
+        ;   child(_, Target)
+        )
+    ->  true
+    ;   permission_error(access, pengine, Target)
+    ).
+check_target(_).
 
 delay_message(Target, Event, Options) :-
     option(delay(Delay), Options),
@@ -625,7 +709,8 @@ pengine_destroy(ID) :-
 pengine_destroy(Name, Options) :-
     (   child(Name, ID)
     ->  true
-    ;   ID = Name
+    ;   ID = Name,
+        check_target(ID)
     ),
     option(force(true), Options),
     !,
@@ -820,6 +905,8 @@ current_pengine_application(Application) :-
            'IP addresses from which remotes are NOT allowed to connect').
 :- setting(debug_info, boolean, false,
            'Keep information to support source-level debugging').
+:- setting(allow_remote, boolean, false,
+           'Allow sandboxed pengines to access remote pengines').
 
 
 system:term_expansion((:- pengine_application(Application)), Expanded) :-
@@ -874,6 +961,11 @@ system:term_expansion((:- pengine_application(Application)), Expanded) :-
                             'Keep information to support source-level \c
                             debugging')),
                 DebugInfoSetting),
+    expand_term((:- setting(Application:allow_remote, boolean,
+                            setting(pengines:allow_remote),
+                            'Allow sandboxed pengines to access \c
+                            remote pengines')),
+                AllowRemoteSetting),
     flatten([ pengines:current_application(Application),
               ThreadPoolSizeSetting,
               ThreadPoolStacksSetting,
@@ -884,7 +976,8 @@ system:term_expansion((:- pengine_application(Application)), Expanded) :-
               ProgramSpaceSetting,
               AllowFromSetting,
               DenyFromSetting,
-              DebugInfoSetting
+              DebugInfoSetting,
+              AllowRemoteSetting
             ], Expanded).
 
 % Register default application
@@ -1575,6 +1668,14 @@ pengine_not_sandboxed(ID) :-
     not_sandboxed(User, App),
     !.
 
+%%  allow_remote_server(+Application, +URL) is semidet.
+%
+%   Hook to restrict the remote resources a sandboxed pengine of
+%   Application may access if the setting `allow_remote` is `true`.
+%   If this hook is defined, a sandboxed pengine may only create a
+%   remote pengine at URL or load source from URL (`src_url` option)
+%   if this hook succeeds.
+
 %%  not_sandboxed(+User, +Application) is semidet.
 %
 %   This hook is called to see whether the Pengine must be executed in a
@@ -1596,6 +1697,7 @@ remote process, else does nothing at all.
 */
 
 pengine_pull_response(Pengine, Options) :-
+    check_target(Pengine),
     pengine_remote(Pengine, Server),
     !,
     remote_pengine_pull_response(Server, Pengine, Options).
@@ -1951,8 +2053,9 @@ pengine_process_event(success(ID, Sol, _Proj, _Time, More), Closure, true, _) :-
 pengine_process_event(failure(ID, _Time), Closure, true, _Options) :-
     debug(pengine(transition), '~q: 3 = /~q => 2', [ID, failure]),
     ignore(call(Closure, failure(ID))).
-pengine_process_event(error(ID, Error), Closure, Continue, _Options) :-
-    debug(pengine(transition), '~q: 3 = /~q => 2', [ID, error(Error)]),
+pengine_process_event(error(ID, Error0), Closure, Continue, _Options) :-
+    debug(pengine(transition), '~q: 3 = /~q => 2', [ID, error(Error0)]),
+    remote_error(Error0, Error),
     (   call(Closure, error(ID, Error))
     ->  Continue = true
     ;   forall(child(_,Child), pengine_destroy(Child)),
@@ -2051,8 +2154,10 @@ wait_event(Template, State, Options) :-
 process_event(create(_ID, Features), Template, State, Options) :-
     memberchk(answer(First), Features),
     process_event(First, Template, State, Options).
-process_event(error(_ID, Error), _Template, _, _Options) :-
+process_event(error(_ID, Error0), _Template, _, _Options) :-
+    remote_error(Error0, Error),
     throw(Error).
+
 process_event(failure(_ID, _Time), _Template, _, _Options) :-
     fail.
 process_event(prompt(ID, Prompt), Template, State, Options) :-
@@ -2089,6 +2194,21 @@ process_event(success(ID, Solutions, Time, More),
     process_event(success(ID, Solutions, _Proj, Time, More),
                   Template, State, Options).
 
+
+%!  remote_error(+Error0, -Error) is det.
+%
+%   An error received from a (remote) pengine is data.  If it is a bare
+%   format(Fmt, Args) ball, printing it as a message would format it
+%   with Fmt, which may call goals using ~@ (code execution by the
+%   server).  We wrap it as error(format(Fmt, Args), _), which is
+%   printed without calling goals.
+
+remote_error(Error0, Error) :-
+    nonvar(Error0),
+    Error0 = format(Fmt, Args),
+    !,
+    Error = error(format(Fmt, Args), _).
+remote_error(Error, Error).
 
 pengine_rpc_prompt(ID, Prompt, Term) :-
     prompt(ID, Prompt, Term0),
@@ -2555,7 +2675,11 @@ http_pengine_send(Request) :-
             random_delay,
             broadcast(pengine(send(ID, Event))),
             thread_send_message(Thread, pengine_request(Event)),
-            wait_and_output_result(ID, Queue, Format, TimeLimit, Collate)
+            wait_and_output_result(ID, Queue, Format, TimeLimit, Collate),
+            (   Event == destroy
+            ->  destroy_if_busy(ID, Thread)
+            ;   true
+            )
         ;   atom(ID)
         ->  pengine_died(Format, ID)
         ;   http_404([], Request)
@@ -2564,6 +2688,21 @@ http_pengine_send(Request) :-
     ->  pengine_died(Format, ID)
     ;   output_result(ID, Format, error(ID, Error))
     ).
+
+%!  destroy_if_busy(+Pengine, +Thread) is det.
+%
+%   A destroy request is processed when the pengine waits for a
+%   request.  If the pengine is running a query, we answer the HTTP
+%   request with pending output of the query, after which nothing
+%   supervises the pengine and the query may run forever.  Therefore,
+%   if the pengine did not yet read the destroy request, we abort it.
+
+destroy_if_busy(Pengine, Thread) :-
+    catch(thread_peek_message(Thread, pengine_request(destroy)), _, fail),
+    !,
+    debug(pengine(event), 'Pengine ~q is busy; forcing destroy', [Pengine]),
+    catch(pengine_destroy(Pengine, [force(true)]), _, true).
+destroy_if_busy(_, _).
 
 pengine_died(Format, Pengine) :-
     output_result(Pengine, Format,

@@ -15,10 +15,10 @@ MUTANTS = [
     dict(id="CHRT-2 the context is the static route's own predicate", file=F, targets=T,
          old='osf === nothing ? nothing : osf.definition', new='nothing'),
     dict(id="CHRT-3 the message does not name the library", file=F, targets=T,
-         old='text_string(txt) * ": cannot open shared object file: No such file or directory",',
+         old='ename * ": cannot open shared object file: No such file or directory",',
          new='"cannot open shared object file: No such file or directory",'),
     dict(id="CHRT-4 the action is not open", file=F, targets=T,
          old='''ld, :open,
-        text_string(txt)''', new='''ld, :close,
-        text_string(txt)'''),
+        ename''', new='''ld, :close,
+        ename'''),
 ]

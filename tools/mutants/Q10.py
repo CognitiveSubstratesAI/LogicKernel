@@ -18,6 +18,7 @@
 # pl-read.jl) are not mutated here.
 TARGETS = ["test/core_lang/test_style_check_swipl.jl"]
 P = "src/pl-prims.jl"
+TARGETS_BOOT = ["test/core_lang/test_boot_child.jl"]     # Q10-A8 breaks the boot: the child-process boot runs first
 MUTANTS = [
     dict(id="Q10-A1 the new style set is never stored: the set stays as it was (KILL sc03, sc04, sc11, sc13, sc16, sc20)",
          file=P, targets=TARGETS,
@@ -47,7 +48,9 @@ MUTANTS = [
          old="            ld.debugstatus_styleCheck = n\n",
          new="            ld.debugstatus_styleCheck = abs(n)\n"),
     dict(id="Q10-A8 the predicate is registered under another name: every row is undefined (KILL sc01-sc20)", file=P,
-         targets=TARGETS,
+         targets=TARGETS_BOOT + TARGETS,
          old="PL_extension(\"\\$style_check\", 2, pl_style_check2_va, PL_FA_VARARGS)",
          new="PL_extension(\"\\$style_check_\", 2, pl_style_check2_va, PL_FA_VARARGS)"),
 ]
+
+TARGETS = TARGETS + TARGETS_BOOT                     # every target a row names (the plan reads TARGETS)

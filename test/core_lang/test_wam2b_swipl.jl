@@ -150,7 +150,9 @@ _w_act(cf::Int, pred, flags::Int) = LK.pl_sigaction_t{_R}(cf, pred, flags)
     let (db, h, pr) = _w_sig()
         old = _w_act(7, nothing, 9)
         for bad in (-1, 65, 1000)
-            @test LK.PL_sigaction(h, bad, _w_act(0, pr, 0), old) == -1
+            Libc.errno(0)
+            @test (LK.PL_sigaction(h, bad, _w_act(0, pr, 0), old), Libc.errno()) ==
+                (-1, Libc.EINVAL)
         end
         @test (old.sa_cfunction, old.sa_predicate, old.sa_flags) == (7, nothing, 9)
         @test all(sh -> sh.predicate === nothing, h)
@@ -165,16 +167,17 @@ _w_act(cf::Int, pred, flags::Int) = LK.pl_sigaction_t{_R}(cf, pred, flags)
         @test LK.PL_sigaction(h, 0, _w_act(0, pr, 0), nothing) == 42
         @test h[LK.SIGNAL_INDEX(40)].predicate === pr
         @test h[LK.SIGNAL_INDEX(41)].predicate === pr
-        # the slots below SIG_USER_OFFSET are not searched
-        @test h[LK.SIGNAL_INDEX(39)].flags == 0
-        @test h[LK.SIGNAL_INDEX(39)].predicate === nothing
+        # the slots below SIG_USER_OFFSET are not searched (all eight are the kernel's own signals since SIG_TRACE_GC)
+        @test all(s -> h[LK.SIGNAL_INDEX(s)].predicate === nothing, 32:39)
     end
     # a full user range: -2 (upstream's EBUSY test cannot hold; DIVERGES in the marker)
     let (db, h, pr) = _w_sig()
         for s in 40:64
             @test LK.PL_sigaction(h, s, _w_act(0, pr, 0), nothing) == s
         end
-        @test LK.PL_sigaction(h, 0, _w_act(0, pr, 0), nothing) == -2
+        Libc.errno(0)
+        @test (LK.PL_sigaction(h, 0, _w_act(0, pr, 0), nothing), Libc.errno()) ==
+            (-2, Int(Libc.EBUSY))
         h[LK.SIGNAL_INDEX(64)].flags = 0                             # the last slot free again: the search ends ON it
         @test LK.PL_sigaction(h, 0, nothing, nothing) == 64
     end
@@ -201,7 +204,10 @@ _w_act(cf::Int, pred, flags::Int) = LK.pl_sigaction_t{_R}(cf, pred, flags)
         sh = h[LK.SIGNAL_INDEX(45)]
         @test sh.flags == LK.PLSIG_PREPARED | LK.PLSIG_THROW
         @test sh.predicate === nothing && sh.handler == 0
-        @test LK.PL_sigaction(h, 45, _w_act(0, pr, LK.PLSIG_THROW), nothing) == -1
+        Libc.errno(0)
+        @test (
+            LK.PL_sigaction(h, 45, _w_act(0, pr, LK.PLSIG_THROW), nothing), Libc.errno()
+        ) == (-1, Libc.EINVAL)
         @test LK.PL_sigaction(h, 45, _w_act(3, nothing, LK.PLSIG_THROW), nothing) == -1
         @test sh.flags == LK.PLSIG_PREPARED | LK.PLSIG_THROW && sh.predicate === nothing
         # a predicate with a cfunction is EINVAL too; so is a predicate with THROW on a free slot

@@ -1,7 +1,7 @@
 t01 yes(4)
 t02 yes(4)
 t03 yes(4)
-t04 yes(0)
+t04 yes(4)
 t05 yes(x)
 t06 ex(domain_error(uuid_options,[version(1)]),A)
 t07 ex(domain_error(uuid_options,[format(text)]),A)

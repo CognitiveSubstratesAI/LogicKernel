@@ -271,3 +271,25 @@ t21(R) :-
     catch(call(G, y), error(type_error(T3, _), _), true),
     erase(Ref),
     R = T1-T2-T3.
+
+% t22: the wrapper's clause is erased and collected while its supervisor still runs it: the supervisor keeps the clause, with the atom only
+% the clause names (made at run time: the program's text does not hold it). (SYNC: 10.1.21)
+:- dynamic seen22/1.
+p22(1).
+wrap22 :-
+    atom_concat(wrapper22_, own_atom, A),
+    wrap_predicate(p22(_), w, W, (assertz(seen22(A)), W)).
+drop22 :-
+    functor(H, '$wrap$p22', 1),
+    findall(R, clause(H, _, R), [R]),
+    erase(R).
+t22(R) :-
+    wrap22,
+    drop22,
+    garbage_collect_clauses,
+    garbage_collect_atoms,
+    findall(L, ( between(1, 2000, I), atom_concat(filler22_, I, F), atom_length(F, L) ), Ls),
+    length(Ls, N),
+    p22(X),
+    findall(S, seen22(S), Ss),
+    R = N-X-Ss.

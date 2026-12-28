@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-write.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-write.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -740,7 +740,7 @@ end
 
 # PORT: pl-write.c wcs_backskip
 # DIVERGES: the position is a 1-based index into the text (upstream's `const wchar_t *`) and the result is the index
-# `len` characters before it; `SIZEOF_WCHAR_T` is 4, so no UTF-16 trail surrogate is skipped (upstream's `#else` branch).
+# `len` characters before it. An element of the text is a whole code point on every system, so this is upstream's `#else` branch.
 "The index `len` characters before the index `s` of a wide text (pl-write.c)."
 function wcs_backskip(s::Int, len::Int)::Int
     return s - len
@@ -824,15 +824,18 @@ PutCloseBrace(s::IOSTREAM)::Bool = Putc(Int(')'), s)
 unicode_quoted_escape(c::Int)::Bool = PL_wcwidth(c) < 0
 
 # PORT: pl-write.c putQuoted
+# SYNC: 10.1.21
 "Write `c` inside a text quoted by `quote`: the number of characters written, or -1 (pl-write.c)."
 function putQuoted(c::Int, qc::Int, flags::Int, stream::IOSTREAM)::Int
     if (flags & PL_WRT_CHARESCAPES) != 0
-        if !unicode_quoted_escape(c) && c != qc && c != Int('\\') &&
+        if c != 0 && !unicode_quoted_escape(c) && c != qc && c != Int('\\') &&
             Scanrepresent(c, stream) == 0
             Putc(c, stream) || return -1
         else
             esc = if c == qc
                 string(Char(c))
+            elseif c == 0
+                "0\\"
             elseif c == 7
                 "a"
             elseif c == Int('\b')
@@ -1223,6 +1226,105 @@ function _live_blob_writes_as(
     return Sclose(s, ld) == 0 && eq
 end
 
+# PORT: pl-atom.c matchLiveBlob
+# SYNC: 10.1.21
+# DIVERGES: placed with `scanLiveBlobs`; the write hook stands for the type, and `*found` and `*ambiguous` are the second and third answer. A
+# candidate without an interface symbol gets one first (`_fli_blob_symbol!`). `Sopenmem` that fails counts as a text that differs: it does not fail here.
+"""
+    matchLiveBlob(ld, a, hook, text, len, found, ambiguous) -> (go_on, found, ambiguous)
+
+Called with a reference to the candidate `a` (pl-atom.c): if it writes as the first `len` bytes of `text` it becomes `found` and keeps the
+reference. `go_on` is false if the search must stop: a second match makes the text ambiguous, and `found` is 0 again.
+"""
+function matchLiveBlob(
+    ld::PL_local_data, a::UInt64, hook::Function, text::AbstractVector{UInt8}, len::Int,
+    found::UInt64, ambiguous::Bool
+)::Tuple{Bool, UInt64, Bool}
+    atoms = ld.atoms
+    _fli_blob_symbol!(ld, a)
+    if !_live_blob_writes_as(ld, hook, a, text, len)
+        PL_unregister_atom(atoms, a, ld)        # !eq
+        return (true, found, ambiguous)
+    end
+
+    if found != 0                               # ambiguous: refuse to guess
+        PL_unregister_atom(atoms, a, ld)
+        PL_unregister_atom(atoms, found, ld)
+        return (false, UInt64(0), true)
+    end
+    return (true, a, ambiguous)                 # keep the reference
+end
+
+# PORT: pl-atom.c MAX_TABLE_CANDIDATES
+# SYNC: 10.1.21
+"The number of candidates `localBlobsByAddress` answers at most (pl-atom.c)."
+const MAX_TABLE_CANDIDATES = 4
+
+# ORIGINAL: the payloads the kernel's blob types give an object with number `addr`: a clause or record reference, a stream with only an input or
+# only an output.
+"The blob data that may stand for the address `addr`."
+_address_payloads(addr::UInt64)::Vector{Vector{UInt8}} = [
+    Vector{UInt8}(reinterpret(UInt8, [addr])),
+    Vector{UInt8}(reinterpret(UInt8, [addr, UInt64(0)])),
+    Vector{UInt8}(reinterpret(UInt8, [UInt64(0), addr]))
+]
+
+# PORT: pl-atom.c localBlobsByAddress
+# SYNC: 10.1.21
+# DIVERGES: the "address" is the number the blob's writer prints: the atom word, or the number that stands for the pointer in the payload (a
+# clause, a record; a stream has two, for its input and its output). So up to four buckets are searched where upstream hashes the address: that
+# of the slot the word names, and those of the three payloads. The slot may be reused meanwhile: then its bucket is another one, and the atoms found
+# there are checked as upstream checks them. A blob type whose data is a number here has no PL_BLOB_NOCOPY, so that flag is not asked for: a
+# local unique atom whose type has a writer is never a text. The answer is the vector of the candidates and their types.
+"""
+The local `PL_BLOB_UNIQUE|PL_BLOB_NOCOPY` atoms of other threads with address `addr`, which the scan of the atom array skips (pl-atom.c). They are
+found in the atom table, where the bucket protocol keeps an atom from being destroyed while we look at it, so a reference may be taken,
+which promotes the atom.
+"""
+function localBlobsByAddress(
+    ld::PL_local_data, addr::UInt64
+)::Vector{Tuple{UInt64, PL_blob_t}}
+    atoms = ld.atoms
+    cands = Tuple{UInt64, PL_blob_t}[]
+    names = _address_payloads(addr)
+    hashes = UInt32[MurmurHashAligned2(s, length(s), MURMUR_SEED) for s in names]
+    index = indexAtom(addr)
+    if 0 < index < (@atomic atoms.highest)
+        push!(hashes, fetchAtomArray(atoms, index).hash_value)
+    end
+
+    t = acquire_atom_table(atoms, ld)
+    mask = UInt32(t.buckets - 1)
+    for j in eachindex(hashes)
+        v = (hashes[j] & mask) + 1
+        any(k -> (hashes[k] & mask) + 1 == v, 1:(j - 1)) && continue    # searched before
+        acquire_atom_bucket(ld, t, v)
+
+        a = @atomic t.table[v]
+        while a !== nothing && length(cands) < MAX_TABLE_CANDIDATES
+            ref = @atomic a.references
+            if ATOM_IS_VALID(ref) && ATOM_IS_LOCAL(ref)
+                type = a.type
+                name = a.name
+                Threads.atomic_fence()                  # MEMORY_BARRIER()
+                if (@atomic a.references) == ref && type.flags & PL_BLOB_UNIQUE != 0 &&
+                    _blob_write_hook(type) !== nothing &&
+                    (a.atom == addr || name in names) &&
+                    localAtomOwner(atoms, a.atom) !== ld.atoms_local &&
+                    bump_atom_references(atoms, a, ref, type, ld)
+                    push!(cands, (a.atom, type))
+                end
+            end
+            a = @atomic a.next
+        end
+    end
+
+    release_atom_table(atoms, ld)
+    release_atom_bucket(ld)
+
+    return cands
+end
+
 # PORT: pl-atom.c scanLiveBlobs
 # DIVERGES: placed after `_blob_write_hook` (pl-atom.jl is loaded before it) and takes the database and the engine (an atom without an interface symbol gets one, `_fli_blob_symbol!`, as in
 # `current_blob`). The "data pointer" of a blob (`atom->name`) is its atom word here (the kernel has no C addresses), the number its writer prints
@@ -1233,7 +1335,8 @@ end
 
 The blob that writes as the first `len` bytes of `text`, found by scanning the atom table: the candidates are the
 atoms whose word is `addr` if `by_addr`, else those of the blob type named `type_name`. `found` is an atom word, or
-0 if there is no match or more than one (`ambiguous`) (pl-atom.c). The caller owns a reference on `found`.
+0 if there is no match or more than one (`ambiguous`) (pl-atom.c). The caller owns a reference on `found`. Local atoms of other threads
+are only found by address, using the atom table.
 """
 function scanLiveBlobs(
     gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, addr::UInt64,
@@ -1242,6 +1345,7 @@ function scanLiveBlobs(
 )::Tuple{UInt64, Bool} where {T}
     atoms = ld.atoms
     found = UInt64(0)
+    ambiguous = false
     index = 1
     i = MSB(index)
     last = false
@@ -1266,24 +1370,37 @@ function scanLiveBlobs(
                     !blob_name_is_null(btype, at.length, at.name) &&    # PL_free_blob() was called
                     (by_addr ? at.atom == addr : btype.name == type_name) &&
                     at.atom != ATOM_garbage_collected &&
-                    bump_atom_references(atoms, at, refs)
-                    _fli_blob_symbol!(ld, at.atom)
-                    if !_live_blob_writes_as(ld, hook, at.atom, text, len)
-                        PL_unregister_atom(atoms, at.atom, ld)      # !eq
-                    elseif found != 0                               # ambiguous: refuse to guess
-                        PL_unregister_atom(atoms, at.atom, ld)
-                        PL_unregister_atom(atoms, found, ld)
-                        return (UInt64(0), true)
-                    else
-                        found = at.atom                             # keep the reference
-                    end
+                    bump_scanned_references(atoms, at, refs, btype, ld)     # SYNC: 10.1.21
+                    go_on, found, ambiguous = matchLiveBlob(
+                        ld, at.atom, hook, text, len, found, ambiguous
+                    )
+                    go_on || return (found, ambiguous)
                 end
                 index += 1
             end
         end
         i += 1
     end
-    return (found, false)
+
+    if by_addr                                          # SYNC: 10.1.21
+        cands = localBlobsByAddress(ld, addr)
+        for j in eachindex(cands)
+            a, type = cands[j]
+            hook = _blob_write_hook(type)
+            hook === nothing && continue                # not so: localBlobsByAddress() asks for it
+            go_on, found, ambiguous = matchLiveBlob(
+                ld, a, hook, text, len, found, ambiguous
+            )
+            if !go_on
+                for k in (j + 1):length(cands)
+                    PL_unregister_atom(atoms, cands[k][1], ld)
+                end
+                return (found, ambiguous)
+            end
+        end
+    end
+
+    return (found, ambiguous)
 end
 
 # PORT: pl-atom.c lookupLiveBlob
@@ -1381,6 +1498,10 @@ function separate_number(s::IOSTREAM, negative::Bool, fmt::String)::Bool
 
     return true
 end
+
+# ORIGINAL: `get_atom_text(options->integer_format, &fmt)`, read when the options are scanned.
+"The text of the format atom `a`, empty for an atom without a text (a blob, `[]`)."
+_format_text(a::T) where {T} = (isTextAtom(a) ? sym_text(a) : "")::String
 
 # PORT: pl-write.c writeNumber
 # DIVERGES: with the default formats a number is written as `do_format` writes it, directly: an
@@ -2648,7 +2769,7 @@ function bind_varnames(ld::PL_local_data{T}, names::term_t)::Bool where {T}
 
             name = PL_get_atom_ex(ld, namet)
             name === nothing && return false
-            if !atomIsAnyVarName(sym_text(name))
+            if is_blob(name) || !atomIsAnyVarName(sym_text(name))     # get_atom_text(): a blob has no text
                 return PL_domain_error(ld, "variable_name", namet)
             end
 
@@ -2735,15 +2856,17 @@ function pl_write_term3(
     attr = vals[19]
     priority = something(vals[20], 1200)::Int
     partial = something(vals[21], false)::Bool
-    spacing = vals[22] === nothing ? :standard : _sym_of_text(sym_text(vals[22]::T))
+    spacing = vals[22] === nothing ? :standard : _sym_of_text(_atom_name(vals[22]::T))
     blobs = vals[23]
     cycles = something(vals[24], true)::Bool
     varnames = something(vals[25], 0)::Int
     nl = something(vals[26], false)::Bool
     fullstop = something(vals[27], false)::Bool
     no_lists = something(vals[28], false)::Bool
-    integer_format = vals[29] === nothing ? "~d" : sym_text(vals[29]::T)
-    float_format = vals[30] === nothing ? "~h" : sym_text(vals[30]::T)
+    # DIVERGES: an atom without a text (a blob, `[]`) is the empty format, an error when a number is written: upstream defines no answer
+    # for such an atom
+    integer_format = vals[29] === nothing ? "~d" : _format_text(vals[29]::T)
+    float_format = vals[30] === nothing ? "~h" : _format_text(vals[30]::T)
 
     flags = 0
     if attr === nothing || _is_nil(gd, attr::T)     # attr == ATOM_nil

@@ -1,9 +1,10 @@
-# ORIGINAL: a differential of library(json) (packages/json/json.pl over json.c) against swipl 10.1.20 with the json.c
+# ORIGINAL: a differential of library(json) (packages/json/json.pl over json.c) against swipl 11.1.0 with the json.c
 # and json.pl of the package commit the pin names (131f0c660; json.c built with swipl-ld, the oracle of the pin has no
 # json package). One program (test_s13json_swipl.pl: rows t(Name, Line)), the kernel's lines compared with
 # test_s13json_swipl.out, written from swipl. No live swipl run: CI's swipl cannot load library(json). The program
 # reaches the library through the `home` flag's tree (tools/build_home.jl: library/ext/json -> packages/json).
 # NOT RUN on the kernel when written (edit-only, S13JSON): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -41,9 +42,10 @@ end
 
 @testset "S13JSON: library(json) == swipl's answers (the .out), through a program" begin
     want = readlines(_JS_OUT)
-    # non-vacuity: every row answered, values and errors among them
+    # non-vacuity: every row answered, values and errors among them (t09, t16; t14, an integer where a text is asked, is no error
+    # since packages-json 8be86c1)
     @test length(want) == _JS_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" error("), want) == 3
+    @test count(contains(" error("), want) == 2
     got = _js_kernel(_JS)
     for i in 1:max(length(got), length(want))
         g = get(got, i, "(none)")

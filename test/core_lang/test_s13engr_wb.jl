@@ -82,10 +82,10 @@ end
     @test !LK.debugmode(other, false, nothing, UInt32(0)) && !other.debugstatus_debugging
 
     # the class of another thread: set_thread_class and update_debug_mode_from_class name the calling engine
-    gd.thread.debug_classes[:er_class] = true
-    @test LK.set_thread_class(ld, other.thread_info, :er_class)
+    gd.thread.debug_classes[LK.sym_key(LK.mk_sym(_ER, :er_class))] = true
+    @test LK.set_thread_class(ld, other.thread_info, other, LK.mk_sym(_ER, :er_class))
     @test other.debugstatus_debugging && !ld.debugstatus_debugging
-    gd.thread.debug_classes[:er_class] = false
+    gd.thread.debug_classes[LK.sym_key(LK.mk_sym(_ER, :er_class))] = false
     @test LK.update_debug_mode_from_class(other, old, ld) && old[]
     @test !other.debugstatus_debugging
 
@@ -151,7 +151,7 @@ end
         @test LK.pl_debug_thread_class4_va(ld, t0, 4, ctx) == LK.FTRUE
         return LK.PL_get_integer_ex(ld, t0 + 2), LK.PL_get_integer_ex(ld, t0 + 3)
     end
-    info.class = :er_class
+    info.class = LK.mk_sym(_ER, :er_class)
     info.status = LK.PL_THREAD_EXITED
     @test ask(Symbol("true")) == (0, 0) && !other.debugstatus_debugging      # ended
     @test ask(Symbol("false")) == (0, 0)

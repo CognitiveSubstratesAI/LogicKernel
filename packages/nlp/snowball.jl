@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/snowball.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/snowball.c @ b8570e776407
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -69,8 +69,10 @@ function get_cache(gd::PL_global_data{T})::stem_cache{T} where {T}
 end
 
 # PORT: snowball.c ATOM_HASH
-"The bucket (0-based) of the atom word `a` (snowball.c)."
-ATOM_HASH(a::word) = Int((a >> 7) % UInt32 & UInt32(STEMMER_BUCKETS - 1))
+# SYNC: 10.1.21 a8fbac4: by `PL_atom_index`.
+"The bucket (0-based) of the atom `a` (snowball.c)."
+ATOM_HASH(ld::PL_local_data{T}, a::T) where {T} =
+    Int(PL_atom_index(ld, a) % UInt32 & UInt32(STEMMER_BUCKETS - 1))
 
 # PORT: snowball.c get_lang_stemmer
 # DIVERGES: returns the stemmer, or `nothing` after raising, where the C writes `*stemmerp`; a failed allocation throws
@@ -85,7 +87,7 @@ function get_lang_stemmer(
         PL_type_error(ld, "atom", t)
         return nothing
     end
-    k = ATOM_HASH(_atom_word!(ld, lang))
+    k = ATOM_HASH(ld, lang)
     s = cache.stemmers[k + 1]
     while s !== nothing
         compareStandard(s.language, lang, true) == CMP_EQUAL && return s.stemmer
@@ -105,6 +107,7 @@ end
 
 # PORT: snowball.c snowball as pl_snowball3_va
 # (PL_register_foreign("snowball", 3, snowball, 0))
+# SYNC: 10.1.21 91e8913
 # DIVERGES: varargs.
 "`snowball(+Algorithm, +In, -Stem)` (snowball.c)."
 function pl_snowball3_va(
@@ -117,6 +120,13 @@ function pl_snowball3_va(
     )
     r === nothing && return FFALSE
     len, s = r
+    len > typemax(Int32) &&
+        return if PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_word_length))
+            FTRUE
+        else
+            FFALSE
+        end
+
     stemmed = sb_stemmer_stem(st, s, len)
     stemmed === nothing && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE
     olen = sb_stemmer_length(st)

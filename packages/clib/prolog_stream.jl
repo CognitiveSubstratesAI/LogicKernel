@@ -1,11 +1,11 @@
-# UPSTREAM: swipl-devel packages/clib/prolog_stream.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/prolog_stream.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2015-2016, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 #
 # S13CPSTR (packages/clib/prolog_stream.c): the foreign half of library(prolog_stream): open_prolog_stream/4, a text
 # stream whose read, write and close call Prolog predicates of a module, registered by `install_prolog_stream` when
-# `use_foreign_library(foreign(prolog_stream))` runs through `'$activate_static_extension'/1` (src/pl-load.jl).
+# `use_foreign_library(foreign(prolog_stream))` runs through `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) the database and the engine that opened the stream are fields of the context; the callbacks run in the engine of
@@ -131,7 +131,7 @@ function Sfilter_read(
     if buffered !== nothing
         left = ctx.buflen - ctx.sent
 
-        if left < size
+        if left <= size                             # SYNC: 10.1.21 (packages-clib 5ff56f1)
             copyto!(mem, from, buffered, ctx.sent + 1, left)
             ctx.buffered = nothing
             rc = left

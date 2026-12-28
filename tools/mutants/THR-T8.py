@@ -27,14 +27,14 @@ MUTANTS = [
     dict(
         id='T8-M1 a thread whose goal succeeded is FAILED (KILL b1, T9 r01)',
         file=T,
-        old='    if rc\n        info.status = PL_THREAD_SUCCEEDED\n',
-        new='    if rc\n        info.status = PL_THREAD_FAILED\n',
+        old='        if rc\n            info.status = PL_THREAD_SUCCEEDED\n',
+        new='        if rc\n            info.status = PL_THREAD_FAILED\n',
     ),
     dict(
         id='T8-M2 a thread whose goal failed is SUCCEEDED (KILL b2, T9 r01)',
         file=T,
-        old='    else\n        info.status = PL_THREAD_FAILED\n    end\n    PL_UNLOCK(gd, L_THREAD)\n    return nothing\nend\n',
-        new='    else\n        info.status = PL_THREAD_SUCCEEDED\n    end\n    PL_UNLOCK(gd, L_THREAD)\n    return nothing\nend\n',
+        old='        else\n            info.status = PL_THREAD_FAILED\n        end\n    finally\n        PL_UNLOCK(gd, L_THREAD)\n    end\n    return nothing\nend\n',
+        new='        else\n            info.status = PL_THREAD_SUCCEEDED\n        end\n    finally\n        PL_UNLOCK(gd, L_THREAD)\n    end\n    return nothing\nend\n',
     ),
     dict(
         id='T8-M3 thread_exit/1 is not told from an exception: the class tested is stop (KILL b4, T9 r01)',
@@ -51,14 +51,14 @@ MUTANTS = [
     dict(
         id='T8-M5 an exception is recorded as EXITED (KILL b3, T9 r01)',
         file=T,
-        old='                info.return_value = PL_record(ld, ex)\n                info.status = PL_THREAD_EXCEPTION\n',
-        new='                info.return_value = PL_record(ld, ex)\n                info.status = PL_THREAD_EXITED\n',
+        old='                    info.return_value = PL_record(ld, ex)\n                    info.status = PL_THREAD_EXCEPTION\n',
+        new='                    info.return_value = PL_record(ld, ex)\n                    info.status = PL_THREAD_EXITED\n',
     ),
     dict(
         id="T8-M6 a detached thread's exception is recorded like another's",
         file=T,
-        old='        if info.detached\n            info.return_value = nothing\n            info.status = PL_THREAD_EXCEPTION\n',
-        new='        if false\n            info.return_value = nothing\n            info.status = PL_THREAD_EXCEPTION\n',
+        old='            if info.detached\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n',
+        new='            if false\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n',
         # kills: refuted equivalence (the GitHub battery of 2026-12-20: the mutant's run failed, so a test already kills it)
     ),
     dict(
@@ -70,7 +70,7 @@ MUTANTS = [
     dict(
         id='T8-M8 the record of a detached thread is kept at its end (KILL T9 r03 _freed)',
         file=T,
-        old='    (info.detached || acknowledge) && free_thread_info(gd, info) ',
+        old='    (detached || acknowledge) && free_thread_info(gd, info) ',
         new='    false && free_thread_info(gd, info) ',
     ),
     dict(
@@ -124,8 +124,8 @@ MUTANTS = [
     dict(
         id='T8-M17 the refused alias keeps the reserved record (KILL b9/b11/b12 count)',
         file=T,
-        old='        if !aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)\n            free_thread_info(gd, info)\n            return FFALSE\n',
-        new='        if !aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)\n            return FFALSE\n',
+        old='        if !aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)\n            end_inherit(ld, ldold)\n            free_thread_info(gd, info)\n            return FFALSE\n',
+        new='        if !aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)\n            end_inherit(ld, ldold)\n            return FFALSE\n',
     ),
     dict(
         id='T8-M18 the alias error names another message (KILL b11)',
@@ -151,3 +151,10 @@ for _m in MUTANTS:
         _m['targets'] = _t + [x for x in _g if x not in _t]
 TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
 TARGETS = list(dict.fromkeys(TARGETS))
+# M10 and M15 got no verdict with 16 and 17 files each (the jobs were cut): each runs only the file that holds the testset its KILL text names
+# (M10: THR-B1 b17 waits for the status RUNNING; M15: THR-T8 r08, the bound id 2 that is not the alias).
+_ONE_FILE = {'T8-M10': 'test/core_lang/test_thr_b1_swipl.jl', 'T8-M15': 'test/core_lang/test_thr_t8_class_a_swipl.jl'}
+for _m in MUTANTS:
+    _f = _ONE_FILE.get(_m['id'].split()[0])
+    if _f is not None:
+        _m['targets'] = [_f]

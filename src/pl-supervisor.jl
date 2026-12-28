@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-supervisor.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-supervisor.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -16,9 +16,8 @@
 # freeing a supervisor does not exist; lingering one for other threads is recorded on `def.lingering` since STRUCT-C (`freeSupervisor`). The database's global data
 # is passed in where upstream reads `global_generation()`.
 #
-# Since V5a2, the deterministic foreign supervisors (`createForeignSupervisor`). Left out: the
-# non-deterministic ones (`I_FOPENNDET` …, V9) (`S_TRIE_GEN`, compiled tries, is in since TR4, `S_THREAD_LOCAL` since S13BRK2 (`setThreadLocalDefinition!`),
-# `S_INCR_DYNAMIC` since TB6 (`dynamicSupervisor`)). Since TAB1-min (T3/T4/T5) the wrapper supervisors
+# The foreign supervisors, deterministic and not, are `createForeignSupervisor`'s; `S_TRIE_GEN` (compiled tries) is in since TR4,
+# `S_THREAD_LOCAL` since S13BRK2 (`setThreadLocalDefinition!`), `S_INCR_DYNAMIC` since TB6 (`dynamicSupervisor`). Since TAB1-min (T3/T4/T5) the wrapper supervisors
 # (`S_CALLWRAPPER`, `S_TABLED`; src/pl-wrap.jl) are installed by `'$c_wrap_predicate'/5` and kept by `freeCodesDefinition!`;
 # `S_WRAP` and the shared `wrapper` block (`PL_code_data.wrapper`) belong to the closure's copy of the wrapped predicate;
 # since WRAP1 the run loop runs `S_WRAP` and `S_CALLWRAPPER`, and since TAB1 TB3 `S_TABLED` too (label `S_TABLED` of `PL_next_solution_guarded`).
@@ -39,7 +38,8 @@ function initSupervisors()::PL_code_data
         code[S_MULTIFILE, I_EXIT],          # MAKE_SV1(multifile, S_MULTIFILE)
         code[S_STATIC, I_EXIT],             # MAKE_SV1(staticp, S_STATIC)
         code[S_WRAP, I_EXIT],               # MAKE_SV1(wrapper, S_WRAP)
-        code[S_TRIE_GEN, I_EXIT]            # MAKE_SV1(trie_gen, S_TRIE_GEN) (TR4)
+        code[S_TRIE_GEN, I_EXIT],           # MAKE_SV1(trie_gen, S_TRIE_GEN) (TR4)
+        ReentrantLock()                     # supervisor_lock: free
     )
 end
 
@@ -110,15 +110,16 @@ end
 # This method DIVERGES: it is the one WITH the database (STRUCT-C): a non-shared block (upstream: `size > 0`, the length word) that has to linger
 # (`do_linger`) is put on `def.lingering` (`linger_always!`: `linger(&def->lingering, free_codes_ptr, codes)`, upstream's
 # `free_codes_ptr` frees it, from `free_lingering!`); a block that need not linger is `freeCodes(codes)`. The method without
-# `gd` above stays for the callers that have none; it records nothing.
+# `gd` above stays for the callers that have none; it records nothing. `crefs` are the clause references of `codes`: a caller that lingers a
+# supervisor another thread may run gives them, and holds `supervisor_lock` from its store of the new supervisor on.
 "Release supervisor `codes` of `def`: a block another thread may run lingers on `def.lingering` (pl-supervisor.c)."
 function freeSupervisor(
     gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code}, do_linger::Bool,
-    ld::L=nothing
+    ld::L=nothing, crefs::AbstractVector{ClauseRef{T}}=ClauseRef{T}[]
 )::Nothing where {T, L}
     if !_shared_supervisor(def.code_data, codes)        # size > 0: 0 is built-in, see initSupervisors()
         if do_linger
-            linger_always!(gd, def, LINGER_FREE_CODES_PTR, codes)
+            linger_always!(gd, def, LINGER_FREE_CODES_PTR, supervisor_table(codes, crefs))
         else
             freeCodes(codes, gd, ld)
         end
@@ -146,8 +147,14 @@ function freeCodesDefinition!(
                 freeSupervisor(gd, def, codes, do_linger, ld)
             end
         else
-            def.codes = virgin
-            freeSupervisor(gd, def, codes, do_linger, ld)
+            lock(def.code_data.supervisor_lock)
+            try
+                codes, crefs = _supervisor_fields(def)          # what is installed now: another thread may have replaced it since the test
+                def.codes = virgin
+                freeSupervisor(gd, def, codes, do_linger, ld, crefs)
+            finally
+                unlock(def.code_data.supervisor_lock)
+            end
         end
     end
     return nothing
@@ -173,7 +180,8 @@ end
 # `memcmp` compares the reference pointers inside the code; a shared block equals only itself.
 "Whether supervisor (`c1`, `r1`) is the same code as (`c2`, `r2`) (pl-supervisor.c)."
 function equalSupervisors(
-    cd::PL_code_data, c1::Vector{code}, r1::Vector{R}, c2::Vector{code}, r2::Vector{R}
+    cd::PL_code_data, c1::Vector{code}, r1::AbstractVector{R}, c2::Vector{code},
+    r2::AbstractVector{R}
 )::Bool where {R}
     if c1 !== c2
         if !_shared_supervisor(cd, c1) && !_shared_supervisor(cd, c2) && c1 == c2 &&
@@ -186,15 +194,17 @@ function equalSupervisors(
 end
 
 # PORT: pl-supervisor.c getClauses
-# DIVERGES: fills `refp` (emptied first) with up to `max` clause references; no reference count on
-# the predicate (`acquire_def`) — that serves clause GC across threads. `LD->reload.generation` is the calling thread's (`_reload_generation`).
+# DIVERGES: fills `refp` (emptied first) with up to `max` clause references. The walk is marked in the calling thread's
+# record (`GET_LD`): a task without local data walks the list unmarked. `LD->reload.generation` is `_reload_generation`.
 "Collect up to `max` clauses of `def` visible now into `refp`; the number visible (pl-supervisor.c)."
 function getClauses(
     gd::PL_global_data{T}, def::Definition{T}, refp::Vector{ClauseRef{T}}, max::Int
 )::Int where {T}
     found = 0
+    ld = GET_LD(gd)
     rgen = _reload_generation(gd)
     empty!(refp)
+    ld === nothing || acquire_def(ld, def)
     cref = def.impl_clauses.first_clause
     while cref !== nothing
         if visibleClause(
@@ -207,6 +217,7 @@ function getClauses(
         end
         cref = cref.next
     end
+    ld === nothing || release_def(ld)
     return found
 end
 
@@ -227,7 +238,8 @@ end
 function createUndefSupervisor(def::Definition{T})::Bool where {T}
     sv = undefSupervisor(def)
     if sv !== nothing
-        def.codes, def.codes_crefs = sv
+        def.codes_crefs = supervisor_table(sv[1], sv[2])
+        def.codes = sv[1]
         return true
     end
     return false
@@ -351,7 +363,7 @@ function chainPredicateSupervisor(
             # (`def.arity > 0`: an arity-0 predicate has no masks, `impl_clauses.args === nothing`;
             # upstream's loop runs zero times there)
             loffset = -1
-            args = def.impl_clauses.args::Vector{arg_info}
+            args = (@atomic :acquire def.impl_clauses.args)::Vector{arg_info}
             for i in 0:(def.arity - 1)
                 ma = args[i + 1].meta               # def->impl.any.args[i].meta
                 if MA_NEEDS_TRANSPARENT(ma)
@@ -387,25 +399,23 @@ function createSupervisor(
 end
 
 # PORT: pl-supervisor.c setSupervisor as setSupervisor!
-# DIVERGES: the database is an argument (`PL_LOCK`), no `MEMORY_BARRIER()` (as `setDefaultSupervisor`); the supervisor is
-# its code and its side table (`codes`, `crefs`), as `createSupervisor` returns it. Called by pl-wrap.jl's
+# DIVERGES: the database is an argument (`PL_LOCK`); the supervisor is
+# its code and its side table (`codes`, `crefs`), as `createSupervisor` returns it, stored and lingered as in `setDefaultSupervisor`. Called by pl-wrap.jl's
 # `$c_wrap_predicate`, as upstream's pl-wrap.c is its only caller.
 "Install supervisor (`codes`, `crefs`) as `def`'s: the old one is kept when it is the same code, else the indexes are re-decided (pl-supervisor.c)."
 function setSupervisor!(
     gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code},
-    crefs::Vector{ClauseRef{T}}
+    crefs::AbstractVector{ClauseRef{T}}
 )::Nothing where {T}
     PL_LOCK(gd, L_PREDICATE)
     try
-        old, oldrefs = def.codes, def.codes_crefs
+        old, oldrefs = installed_supervisor(def)
 
         if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
-            freeSupervisor(def, codes, false)
+            freeSupervisor(gd, def, codes, false)
         else
             reconsiderIndexes!(def)
-            def.codes = codes
-            def.codes_crefs = crefs
-            freeSupervisor(def, old, true)
+            _install_supervisor!(gd, def, codes, crefs)
         end
     finally
         PL_UNLOCK(gd, L_PREDICATE)
@@ -414,8 +424,68 @@ function setSupervisor!(
     return nothing
 end
 
+# ORIGINAL (S13RULE1E): code and side table are two fields where upstream has the one pointer `def->codes` (a closure: `def.impl.wrapped.supervisor`).
+# A writer stores the table before the code, so a reader takes them the other way round; it has one supervisor when the table is of that
+# code. A shared block has no operand that reads a table, so any table will do.
+"The code and the side table in the supervisor fields of `def`, the code first; they may be of two supervisors while another thread stores one."
+@inline function _supervisor_fields(
+    def::Definition{T}
+)::Tuple{Vector{code}, supervisor_table{ClauseRef{T}}} where {T}
+    codes = def.codes
+    MEMORY_ACQUIRE()
+    return codes, def.codes_crefs
+end
+
+"The same two of the wrapped supervisor of the closure `c`."
+@inline function _supervisor_fields(
+    c::closure{T}
+)::Tuple{Vector{code}, supervisor_table{ClauseRef{T}}} where {T}
+    codes = c.supervisor
+    MEMORY_ACQUIRE()
+    return codes, c.supervisor_crefs
+end
+
+"The supervisor installed in `h`, a definition or a closure: its code and the side table of that code."
+function installed_supervisor(
+    h::Union{Definition{T}, closure{T}}
+)::Tuple{Vector{code}, supervisor_table{ClauseRef{T}}} where {T}
+    codes, crefs = _supervisor_fields(h)
+    crefs.codes === codes && return codes, crefs
+    cd = h isa closure{T} ? h.def.code_data : h.code_data
+    _shared_supervisor(cd, codes) && return codes, crefs
+    lock(cd.supervisor_lock)                            # one is being stored: wait for its end
+    try
+        return _supervisor_fields(h)
+    finally
+        unlock(cd.supervisor_lock)
+    end
+end
+
+# ORIGINAL: the end of `setSupervisor` and `setDefaultSupervisor`, `MEMORY_BARRIER(); def->codes = codes; freeSupervisor(def, old, true);`.
+# The table is stored before the code: a thread that sees the new code sees its table. One that still has the old code finds its table on
+# the lingering list; `supervisor_lock` covers the moment between the two.
+# The old one is read under the lock: `freeCodesDefinition!` and `unwrap_predicate/2` do not hold `L_PREDICATE`, as upstream's do not.
+"Make `codes` with its clause references `crefs` the supervisor of `def` and let the one it replaces linger."
+function _install_supervisor!(
+    gd::PL_global_data{T}, def::Definition{T}, codes::Vector{code},
+    crefs::AbstractVector{ClauseRef{T}}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Nothing where {T}
+    table = supervisor_table(codes, crefs)
+    lock(def.code_data.supervisor_lock)
+    try
+        old, oldrefs = _supervisor_fields(def)
+        def.codes_crefs = table
+        Threads.atomic_fence()                          # MEMORY_BARRIER()
+        def.codes = codes
+        freeSupervisor(gd, def, old, true, ld, oldrefs)
+    finally
+        unlock(def.code_data.supervisor_lock)
+    end
+    return nothing
+end
+
 # PORT: pl-supervisor.c setDefaultSupervisor
-# DIVERGES: no memory barrier; the table `codes_crefs` is stored BEFORE `codes` (a reader that sees the new code sees its table). Since THR-T14FIX
+# DIVERGES: the store of the new supervisor is `_install_supervisor!`. Since THR-T14FIX
 # the body runs under `PL_LOCK(L_PREDICATE)` as upstream's (pl-supervisor.c:494-507): two threads that first call the same predicate each ran
 # `createSupervisor` from the shared `S_VIRGIN` and the later store replaced the code the earlier thread was already running, so its `S_TRUSTME`
 # found no table (`supervisor_crefs`, src/pl-wrap.jl: "the running supervisor of $thread_init is not in its wrapper chain").
@@ -433,7 +503,7 @@ function setDefaultSupervisor(
     if (def.flags & P_LOCKED_SUPERVISOR) == 0
         PL_LOCK(gd, L_PREDICATE)
         try
-            old, oldrefs = def.codes, def.codes_crefs
+            old, oldrefs = installed_supervisor(def)
             codes, crefs = createSupervisor(gd, def)
             if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
                 freeSupervisor(gd, def, codes, false, ld)
@@ -441,9 +511,7 @@ function setDefaultSupervisor(
             else
                 reconsiderIndexes!(def)             # clause shape changed; re-decide
                 update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)
-                def.codes_crefs = crefs
-                def.codes = codes
-                freeSupervisor(gd, def, old, true, ld)
+                _install_supervisor!(gd, def, codes, crefs, ld)
             end
         finally
             PL_UNLOCK(gd, L_PREDICATE)
@@ -466,9 +534,11 @@ function _create_wrapped_supervisor!(
         codes = c.supervisor
         if codes[1] == S_VIRGIN
             codes, crefs = createSupervisor(gd, c.predicate)
-            c.supervisor_crefs = crefs
+            lock(c.def.code_data.supervisor_lock)       # `resetWrappedSupervisor` does not hold L_PREDICATE; nothing here throws
+            c.supervisor_crefs = supervisor_table(codes, crefs)
             Threads.atomic_fence()                      # MEMORY_BARRIER()
             c.supervisor = codes                        # DEF->impl.wrapped.supervisor = codes
+            unlock(c.def.code_data.supervisor_lock)
         end
         return codes
     finally
@@ -503,28 +573,31 @@ function createForeignSupervisor!(
     @assert (def.flags & P_FOREIGN) != 0
     if (def.flags & P_VARARG) == 0 && def.arity > MAX_FLI_ARGS
         name = if ld === nothing                        # predicateName(def)
-            string(sym_text(def.name), "/", def.arity)
+            string(_message_text(def.name), "/", def.arity)
         else
             _autoload_predicate_name(_query_gd(ld), def)
         end
         sysError(ld, "Too many arguments to foreign function $name (>$MAX_FLI_ARGS)")
         return false
     end
-    if (def.flags & P_NONDET) == 0
+    codes = if (def.flags & P_NONDET) == 0
         if (def.flags & P_VARARG) != 0
-            def.codes = code[I_FCALLDETVA, code(f)]
+            code[I_FCALLDETVA, code(f)]
         else
-            def.codes = code[I_FCALLDET0 + code(def.arity), code(f), I_FEXITDET]
+            code[I_FCALLDET0 + code(def.arity), code(f), I_FEXITDET]
         end
     else
         if (def.flags & P_VARARG) != 0
-            def.codes = code[I_FOPENNDET, I_FCALLNDETVA, code(f), I_FEXITNDET, I_FREDO]
+            code[I_FOPENNDET, I_FCALLNDETVA, code(f), I_FEXITNDET, I_FREDO]
         else
-            def.codes = code[
+            code[
                 I_FOPENNDET, I_FCALLNDET0 + code(def.arity), code(f), I_FEXITNDET, I_FREDO
             ]
         end
     end
+    def.codes_crefs = supervisor_table(codes, ClauseRef{T}[])   # no clause reference; before the code, see `_supervisor_fields`
+    MEMORY_RELEASE()
+    def.codes = codes
     return true
 end
 

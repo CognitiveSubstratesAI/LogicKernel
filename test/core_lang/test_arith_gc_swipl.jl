@@ -165,7 +165,7 @@ end
         ("t2a", 3, (LK.A_FIRSTVAR_IS, LK.A_VAR0)),
         ("t3a", 4, (LK.A_FIRSTVAR_IS, LK.A_VAR1)),
         ("t4a", 5, (LK.A_FIRSTVAR_IS, LK.A_VAR2)),
-        ("t5a", 4, (LK.A_FIRSTVAR_IS, LK.A_VAR, LK.A_LT))
+        ("t5a", 4, (LK.A_FIRSTVAR_IS, LK.A_CMP_VV))
     )
         proc = LK.isCurrentProcedure(sym_key(_tls(name)), arity, LK.MODULE_user(gd))
         @test proc !== nothing
@@ -187,5 +187,31 @@ end
     else
         sw = swipl_lines(_AG_PL, names)
         @test sw == expected                                       # the .out is swipl's, still
+    end
+end
+
+# S13R1110L: the second variable of a two-variable comparison is the only later reader of its big integer; garbage lies below it,
+# so the collection moves it (pl-gc.c walk_and_mark, A_CMP_VV marks both).
+const _AG_CMP = """
+:- set_prolog_flag(optimise, true).
+t6(R) :- t6a(0, 0, 0, R).
+t6a(_, _, _, R) :- numlist(1, 200, _), Y is 7**30, numlist(1, 200, _), X is Y*3, garbage_collect, Y < X, R = yes.
+"""
+
+@testset "AR1-GCWALK-1: a collection keeps the second variable of a later comparison" begin
+    mktempdir() do d
+        pl = joinpath(realpath(d), "cmp.pl")
+        write(pl, _AG_CMP)
+        expected = String["ok", "t6 c[116,54]/1(a[121,101,115])"]
+        gd = LK.PL_global_data{_TL}()
+        ld = LK.PL_local_data{_TL}(gd)
+        st, _ = LK.load_file!(gd, ld, pl)
+        proc = LK.isCurrentProcedure(sym_key(_tls("t6a")), 4, LK.MODULE_user(gd))
+        @test st === :ok &&
+            LK.A_CMP_VV in proc.definition.impl_clauses.first_clause.clause.codes
+        @test kernel_lines(pl, ["t6"]) == expected
+        if get(ENV, "LOGICKERNEL_NO_SWIPL", "") != "1" && Sys.which("swipl") !== nothing
+            @test swipl_lines(pl, ["t6"]) == expected
+        end
     end
 end

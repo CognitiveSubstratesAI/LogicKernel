@@ -1,10 +1,10 @@
 # ORIGINAL: MOD5b's gate (lk-channel evidence/r2/design/modules.md §7) — `'$declare_module'/6` (declareModule), `'$destroy_module'/1`
-# (destroyModule, acquireModule/releaseModule) and the temporary-module class, against swipl 10.1.19; the rows are tests/core_lang style.
+# (destroyTemporaryModule, acquireModule/releaseModule) and the temporary-module class, against swipl 10.1.19; the rows are tests/core_lang style.
 # test/core_lang/test_declare_destroy_swipl.jl — declaring and destroying modules (pl-modul.c, MOD5b), through a PROGRAM (the pattern of
 # test/core_lang/test_export_import_swipl.jl): the first declaration (class, file, line, the source module), re-declaration (same file,
 # another file with and without `Redefine`, the class set before the refusal, the public table cleared, the super module replaced),
 # the six classes, the argument errors, `'$destroy_module'/1` (a temporary module; every other class refused; a name of no module
-# succeeds), what is left after a destroy (the name is free for a new module, the source and typein modules go back to `user`)
+# succeeds), what is left after a destroy (the module, empty, with its name and class; the source and typein modules stay)
 # and the compiler's refusal of a temporary module named in a clause body (`getTargetModule!`).
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run IN ORDER in one database, each wrapped in
 #     `catch(Goal, error(F, _), R = raised(F))` and followed by `mb_done` (the source and typein modules back to `user`).
@@ -222,7 +222,7 @@ const _MB_CASES = [
         "d12",
         raw"'$declare_module'(mtd5, temporary, user, '/mb/t.pl', 1, false), '$destroy_module'(mtd5), '$destroy_module'(mtd5), R = ok"
     ),
-    # e01-e04: the procedures of a destroyed module; the name is free for a new, user-class module in another file
+    # e01-e04: the procedures of a destroyed module; it may be declared again, as a user-class module in another file
     (
         "e01",
         raw"'$declare_module'(mtd6, temporary, user, '/mb/t.pl', 1, false), assertz(mtd6:tp(1)), mtd6:tp(X0), '$destroy_module'(mtd6), catch(mtd6:tp(_), error(E, _), true), R = X0-E"
@@ -240,7 +240,7 @@ const _MB_CASES = [
         raw"'$declare_module'(mtd12, temporary, user, '/mb/t.pl', 1, false), '$declare_module'(mtd12b, temporary, mtd12, '/mb/t.pl', 1, false), '$destroy_module'(mtd12), '$module_property'(mtd12b, class(C)), R = C"
     ),
     # f01-f05: a temporary module named in a clause body is refused (pl-comp.c getTargetModule); a goal run by call/1 is not a clause;
-    # once the module is destroyed its name is a plain user module again
+    # a destroyed module keeps the class temporary until it is collected, so its name is still refused (f04)
     (
         "f01",
         raw"'$declare_module'(mtd8, temporary, user, '/mb/t.pl', 1, false), catch(assertz((mbtb :- mtd8:foo)), error(E, _), true), R = E"
@@ -267,7 +267,10 @@ function _mb_file()::Tuple{String, Vector{String}}
     return f, names
 end
 
-# the swipl answers: filled by evidence/MOD5b/gen_rows.py --fill
+# the swipl answers: filled by evidence/MOD5b/gen_rows.py --fill. All rows are 11.1.0's (af9e2e7e). With the flag gc_code at its default `clause`, '$destroy_module'/1 only abolishes the module
+# (pl-modul.c:1258-1284 abolishModule, 2792-2804 destroyTemporaryModule; upstream 534ec274c, 77c3148da): the module keeps its name and the
+# class temporary (:1269) and nobody's source or typein module is reset. So d01 still has a class, d02 and d03 name the module itself, and
+# f04's clause still refers to a temporary module (pl-comp.c:2326).
 const _MB_PINNED = [
     "ok",
     "t_a01 c[116,95,97,48,49]/1(c[91,124,93]/2(a[109,110,97],c[91,124,93]/2(a[117,115,101,114],c[91,124,93]/2(a[47,109,98,47,102,49,46,112,108],c[91,124,93]/2(i3,nil)))))",
@@ -300,9 +303,9 @@ const _MB_PINNED = [
     "t_b06 c[116,95,98,48,54]/1(c[45]/2(i8,c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[58]/2(a[109,110,115,53],c[47]/2(a[115,117,112,95,115],i1)))))",
     "t_c01 c[116,95,99,48,49]/1(a[115,121,115,116,101,109])",
     "t_c02 c[116,95,99,48,50]/1(a[117,115,101,114])",
-    "t_d01 c[116,95,100,48,49]/1(a[103,111,110,101])",
-    "t_d02 c[116,95,100,48,50]/1(c[45]/2(a[109,116,100,50],a[117,115,101,114]))",
-    "t_d03 c[116,95,100,48,51]/1(a[117,115,101,114])",
+    "t_d01 c[116,95,100,48,49]/1(c[115,116,105,108,108]/1(a[116,101,109,112,111,114,97,114,121]))",
+    "t_d02 c[116,95,100,48,50]/1(c[45]/2(a[109,116,100,50],a[109,116,100,50]))",
+    "t_d03 c[116,95,100,48,51]/1(a[109,116,100,51])",
     "t_d04 c[116,95,100,48,52]/1(a[111,107])",
     "t_d05 c[116,95,100,48,53]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[100,101,115,116,114,111,121],a[109,111,100,117,108,101],a[109,110,97])))",
     "t_d06 c[116,95,100,48,54]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[100,101,115,116,114,111,121],a[109,111,100,117,108,101],a[117,115,101,114])))",
@@ -319,7 +322,7 @@ const _MB_PINNED = [
     "t_f01 c[116,95,102,48,49]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[114,101,102,101,114,101,110,99,101],a[109,111,100,117,108,101],a[109,116,100,56]))",
     "t_f02 c[116,95,102,48,50]/1(a[111,107])",
     "t_f03 c[116,95,102,48,51]/1(a[111,107])",
-    "t_f04 c[116,95,102,48,52]/1(a[111,107])",
+    "t_f04 c[116,95,102,48,52]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[114,101,102,101,114,101,110,99,101],a[109,111,100,117,108,101],a[109,116,100,56])))",
     "t_f05 c[116,95,102,48,53]/1(a[116,101,109,112,111,114,97,114,121])"
 ]
 
@@ -438,25 +441,26 @@ end
     @test count(l -> !occursin(" ", l), _MB_PINNED) == 1                                # only "ok" has no answer; no row fails
 end
 
-@testset "a destroyed module keeps its record; its name is free (H3)" begin
-    # kernel-side: swipl cannot be asked about a module's index. UNVERIFIED on the kernel: gate decides.
+@testset "a destroyed module is reset and keeps its name (H3)" begin
+    # kernel-side: swipl cannot be asked about a module's record. The values are read from the C of af9e2e7e. UNVERIFIED on the kernel: gate decides.
     f, names = _mb_file()
-    _, gd, _ = _mb_kernel(f, names)
+    _, gd, ld = _mb_kernel(f, names)
     ms = [m for m in gd.modules if m.name == sym_key(_mbs("mtd7"))]
-    @test length(ms) == 2
-    old, new = ms
-    @test (old.flags & LK.M_DESTROYED) != 0
-    @test (new.flags & LK.M_DESTROYED) == 0
-    @test new.index > old.index
-    @test LK.isCurrentModule(gd.modules, _mbs("mtd7")) === new
-    @test old.references == 0
-    @test old.file == 0                       # unlinkSourceFilesModule released the file
-    @test isempty(old.procedures) && isempty(old.public_)   # unallocModule destroyed the tables (pl-modul.c:363-366)
-    # the row's call `mtd7:tq(_)` in the NEW module makes an undefined procedure there (lookupProcedure): never the old one
-    newtq = get(new.procedures, (sym_key(_mbs("tq")), 1), nothing)
-    @test newtq === nothing || newtq.definition.module_ == new.index
+    @test length(ms) == 1                                   # e02 destroyed it and declared it again: the same module
+    m7 = only(ms)
+    @test LK.isCurrentModule(gd.modules, _mbs("mtd7")) === m7
+    @test (@atomic m7.gc_flags) & LK.MG_DESTROY == 0 && LK.isPermanentModule(m7) # gc_code = clause: a module is made pinned
+    @test (@atomic m7.gc_references) == 0                   # and references to it are not counted
+    m1 = LK.findModule(gd.modules, _mbs("mtd1"))            # d01 destroyed it: the state of a new module but for the class (pl-modul.c:1258-1284)
+    @test m1 !== nothing && sym_key(m1.class) == sym_key(_mbs("temporary"))
+    @test m1.file == 0 && m1.line_no == 0 && (@atomic m1.source_refs) == 0     # unlinkSourceFilesModule released the files
+    @test isempty(m1.public_) && (@atomic :acquire m1.supers) == [LK.MODULE_user(gd).index]
+    # e01's predicate is abolished, not taken out: its procedure is pinned
+    m6 = LK.findModule(gd.modules, _mbs("mtd6"))
+    p6 = m6.procedures[(sym_key(_mbs("tp")), 1)]
+    @test !LK.isDefinedProcedure(gd, p6) && (p6.definition.flags & LK.P_DYNAMIC) == 0
     mna = LK.isCurrentModule(gd.modules, _mbs("mna"))
-    @test mna !== nothing && (mna.flags & LK.M_DESTROYED) == 0 && mna.file != 0
+    @test mna !== nothing && mna.file != 0
     # b06 (abolishProcedure's imported branch): user's sup_s/1 was linked into mns5 by a call, the re-declaration removed the link:
     # a fresh definition of mns5's own, user's shared once again (UNVERIFIED on the kernel: gate decides)
     us = LK.isCurrentModule(gd.modules, _mbs("user"))
@@ -468,6 +472,82 @@ end
     @test p5.definition.shared == 1                         # upstream's newDefinition (b94d7de5; its memset left 0)
     mtd8 = LK.isCurrentModule(gd.modules, _mbs("mtd8"))     # f04 destroyed it, f05 declared it again as temporary
     @test mtd8 !== nothing && sym_key(mtd8.class) == sym_key(_mbs("temporary"))
+end
+
+@testset "gc_code = module: '\$destroy_module'/1 leaves a temporary module to the clause GC pass (pl-modul.c, 77c3148da)" begin
+    # kernel-side, read from the C: set_module(M:class(temporary)) makes a module whose pins are dropped by '$destroy_module'/1, references to it
+    # are counted, and collectVolatileModules takes an empty module nothing refers to. UNVERIFIED on the kernel: gate decides.
+    f, names = _mb_file()
+    _, gd, ld = _mb_kernel(f, names)
+    @atomic gd.modules.gc_sync.gc_level = LK.GC_CODE_MODULE
+    name = _mbs("mtdgc")
+    # the foreign predicate `p` called on the atom mtdgc
+    function call1(p)
+        fid = LK.PL_open_foreign_frame(ld)
+        t = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t, name)
+        rc = p(ld, t, 1, LK.control_t{_MB}(LK.FRG_FIRST_CALL, UInt(0), nothing))
+        LK.PL_close_foreign_frame(ld, fid)
+        return rc
+    end
+    # a new temporary module mtdgc, as set_module/1 makes it
+    function temporary()
+        LK.PL_LOCK(gd, LK.L_MODULE)
+        m = try
+            LK._lookupTemporaryModule!(
+                gd.modules, gd.code_data, name, gd.options.traditional, gd.atoms,
+                gd.atom_symbols
+            )
+        finally
+            LK.PL_UNLOCK(gd, LK.L_MODULE)
+        end
+        m.class = _mbs("temporary")
+        return m
+    end
+    LK.collectVolatileModules(gd, ld)                       # what the rows left
+    n = LK._statistics_modules(gd)
+    m = temporary()
+    @test LK._statistics_modules(gd) == n + 1
+    @test (@atomic m.gc_flags) & (LK.MG_PINNED | LK.MG_TEMPORARY) ==
+        LK.MG_PINNED | LK.MG_TEMPORARY
+    @test !LK.isPermanentModule(m)
+    sf = LK.lookupSourceFile(gd, _mbs("/mb/gc.pl"), true)
+    @test LK.declareModule(gd, ld, name, _mbs("temporary"), _mbs("user"), sf, 3, false)
+    @test m.file == sf.index && ld.modules_source == m.index
+
+    # acquireModule counts, a permanent module is not counted
+    @test LK.acquireModule(gd, name) === m && (@atomic m.gc_references) == 1
+    um = LK.MODULE_user(gd)
+    r0 = @atomic um.gc_references
+    @test LK.acquireModule(gd, _mbs("user")) === um && (@atomic um.gc_references) == r0
+
+    @test call1(LK.pl_destroy_module1_va) == LK.FTRUE
+    @test (@atomic m.gc_references) == 1                    # the predicate gave its own reference back
+    @test (@atomic m.gc_flags) & (LK.MG_PINNED | LK.MG_TEMPORARY) == 0
+    @test m.file == 0 && (@atomic m.source_refs) == 0 && LK.isEmptyModule(gd, m)
+    @test LK.collectVolatileModules(gd, ld) == 0            # referenced
+    @test LK.findModule(gd.modules, name) === m
+    LK.releaseModule(gd, ld, m)
+    @test (@atomic m.gc_references) == 0
+    @test LK.collectVolatileModules(gd, ld) == 0            # the source module of an engine (markVolatileModules)
+    @test LK.findModule(gd.modules, name) === m && (@atomic m.gc_flags) & LK.MG_DESTROY == 0
+    ld.modules_source = um.index
+    ld.modules_typein = m.index
+    @test LK.collectVolatileModules(gd, ld) == 0            # its typein module
+    ld.modules_typein = um.index
+    @test LK.collectVolatileModules(gd, ld) == 1
+    @test LK.findModule(gd.modules, name) === nothing && LK._statistics_modules(gd) == n
+    @test (@atomic m.gc_flags) & LK.MG_DESTROY != 0         # unlike upstream the record is not used again
+
+    # the name is free for a new module; '$destroy_module'/1 of a module that is not temporary raises and keeps no reference
+    m2, ref = LK.lookupModuleRef(gd, ld, name)
+    @test m2 !== m && ref === m2 && (@atomic m2.gc_references) == 1
+    @test sym_key(m2.class) == sym_key(_mbs("user"))
+    @test call1(LK.pl_destroy_module1_va) == LK.FFALSE
+    LK.PL_clear_exception(ld)
+    @test (@atomic m2.gc_references) == 1
+    LK.releaseModuleRef(ref)
+    @test LK.collectVolatileModules(gd, ld) == 1
 end
 
 @testset "Q7: declaring a module whose static predicate has clauses" begin

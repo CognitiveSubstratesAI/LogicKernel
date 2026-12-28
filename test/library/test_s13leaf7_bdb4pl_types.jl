@@ -10,7 +10,7 @@ const LK = LogicKernel
     @test isempty(st.dbs) && isempty(st.envs) && isempty(st.ctxs) &&
         isempty(st.transactions)
     e = st.default_env
-    @test e.env == C_NULL && !e.symbol && e.serial == 0 && e.flags == 0x0 &&
+    @test e.env == C_NULL && e.symbol == 0 && e.serial == 0 && e.flags == 0x0 &&
         e.thread == 0 && e.home === nothing
     @test LK.bdb_state().default_env !== e                                                    # one state per database
 end

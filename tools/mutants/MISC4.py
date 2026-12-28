@@ -51,8 +51,8 @@ MUTANTS = [
       "function destroy_indirect_table(tr::trie{T})::Nothing where {T}\n    tr.indirects = nothing\n",
       "function destroy_indirect_table(tr::trie{T})::Nothing where {T}\n    nothing\n", IND_TARGETS),
     m("MISC4-I5 trie_intern_indirect does not keep the table it made (aimed by T: the second value of a trie gets handle 2, the first answers its handle again)", R,
-      "                tab = new_indirect_table(T)\n                tr.indirects = tab\n",
-      "                tab = new_indirect_table(T)\n", IND_TARGETS),
+      "a reader takes no lock\n                tr.indirects = tab\n",
+      "a reader takes no lock\n", IND_TARGETS),
     m("MISC4-I6 trie_intern_indirect without `add` makes a table (aimed by T: tr.indirects === nothing after the lookup)", R,
       "        add || return word(0)\n",
       "        add || return word(1)\n", IND_TARGETS),
@@ -67,8 +67,22 @@ MUTANTS = [
       "            if !GLOBALLY_VISIBLE_CLAUSE(cl, ddi.access[i])\n", GC_TARGETS),
     # both conditions: the inner one alone repeats the outer under the lock, and without a second thread between them it changes nothing
     m("MISC4-G3 maybeUnregisterDirtyDefinition! forgets a predicate that still has erased clauses (KILL test_s13rows12_wb.jl: the flag stays while one clause is erased)", Q,
-      "    if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0\n        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n        try\n            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0\n",
-      "    if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0\n        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n        try\n            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0\n", ["test/core_lang/test_s13rows12_wb.jl"]),
+      (
+          "    if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0 &&\n"
+          "        ((def.flags & P_DYNAMIC) != 0 || no_older_goal(def, ddi))\n"
+          "        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n"
+          "        try\n"
+          "            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0 &&\n"
+          "                ((def.flags & P_DYNAMIC) != 0 || no_older_goal(def, ddi))\n"
+      ),
+      (
+          "    if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0 &&\n"
+          "        ((def.flags & P_DYNAMIC) != 0 || no_older_goal(def, ddi))\n"
+          "        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n"
+          "        try\n"
+          "            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses >= 0 &&\n"
+          "                ((def.flags & P_DYNAMIC) != 0 || no_older_goal(def, ddi))\n"
+      ), GC_TARGETS + ["test/core_lang/test_s13rows12_wb.jl"]),
     m("MISC4-G4 pl_garbage_collect_clauses! cleans no predicate (aimed by T: clauses_cgc_reclaimed >= 2, t_ref_held)", Q,
       "    if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 0\n",
       "    if (def.flags & P_FOREIGN) == 0 && def.impl_clauses.erased_clauses > 99999\n", GC_TARGETS),

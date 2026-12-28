@@ -91,6 +91,7 @@ const RX_PORT_ANY = r"^#\s*PORT:"
 const RX_DIVERGES = r"^#\s*DIVERGES:\s*(.*?)\s*$"
 # The generated R2 status (docs/architecture.md): its scanners and renderer live in tools/r2_status.jl.
 Base.include(@__MODULE__, joinpath(@__DIR__, "r2_status.jl"))   # Base.include: warm.sh loads this file into a fresh Module(), which has no `include`
+Base.include(@__MODULE__, joinpath(@__DIR__, "sync_target.jl"))
 
 const RX_PACKAGE_PATH = r"^packages/([^/]+)/(.+)$"
 
@@ -186,6 +187,12 @@ const SPLIT_PORTS = Dict{String, Tuple{Vararg{String}}}(
     "swipl-devel src/os/pl-os.c" => ("src/os/windows/pl-os-win.jl",),
     "swipl-devel src/os/pl-stream.c" => ("src/os/windows/pl-stream-win.jl",),
     "swipl-devel src/os/windows/uxnt.c" => ("src/os/windows/uxnt-win.jl",),
+    "swipl-devel src/os/pl-files.c" => ("src/os/windows/pl-files-win.jl",),
+    "swipl-devel src/pl-ntconsole.c" => ("src/os/windows/pl-ntconsole-win.jl",),
+    "swipl-devel src/pl-thread.c" => ("src/os/windows/pl-thread-win.jl",),
+    "swipl-devel packages/clib/nonblockio.c" => ("packages/clib/nonblockio-win.jl",),
+    "swipl-devel packages/clib/process.c" => ("packages/clib/process-win.jl",),
+    "swipl-devel packages/libedit/libedit4pl.c" => ("packages/libedit/libedit4pl-win.jl",),
     # packages/: a C file ported over several files, a header ported beside its C file (`_h`, `_types`), a glue file
     # named after the library it wraps, and nlp's libstemmer_c/ tree, which is flat here
     "swipl-devel packages/PDT/pdt_console.c" => ("packages/PDT/pdt_console_install.jl",),
@@ -321,7 +328,8 @@ const SPLIT_PORTS = Dict{String, Tuple{Vararg{String}}}(
     ),
     "swipl-devel packages/table/order.c" => ("packages/table/table_types.jl",),
     "swipl-devel packages/utf8proc/uniname.h" => ("packages/utf8proc/uniname_types.jl",),
-    "swipl-devel packages/windows/plregtry.c" => ("packages/windows/plregtry_install.jl",)
+    "swipl-devel packages/windows/plregtry.c" => ("packages/windows/plregtry_install.jl",),
+    "swipl-devel packages/yaml/yaml4pl.c" => ("packages/yaml/yaml4pl_types.jl",)
 )
 
 "Whether kernel file `rel` may hold a port of `repo`/`path`: its mirrored path, or a listed part of a split port."
@@ -343,7 +351,7 @@ function split_parts_dangling(root::AbstractString; table=SPLIT_PORTS)::Vector{S
     return dangling
 end
 
-# A marker for a name that is NEW at the upstream target (TAG1: af9e2e7e) while the pin stays older (18168e62): the file
+# A marker for a name that is NEW at the upstream target (tools/SYNC_TARGET) while the pin stays older: the file
 # the header cites has no such name at the pin, so the name check cannot pass until the pin moves (D-1520 (1), the audit's
 # ruling; no marker is edited, no check is skipped). The names are DECLARED, one row per (kernel file, marker name,
 # upstream path), never matched by a pattern or by the name alone, so any other missing name is still
@@ -354,62 +362,10 @@ end
 const NewAtTarget = @NamedTuple{
     file::String, name::String, upstream::String, new_at::String, reason::String
 }
-const _TAG1_NEW = "TAG1: new at the target, the pin stays older"
-const NEW_AT_TARGET = NewAtTarget[
-    (file="src/pl-incl.jl", name="VARIANT_BIT", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="TAGEX_MASK", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="KIND_MPQ", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="indKind", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="isMarkedOrIndHdr", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="hasTag", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="CELL_VAL_SHIFT", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="isPtrInt", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="consPtrInt", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="TAGEX_INDIRECT_MPQ", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/pl-incl.jl", name="TAGEX_PTRINT", upstream="src/pl-data.h",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    (file="src/os/pl-table.jl", name="htable_advance_kvs", upstream="src/os/pl-table.c",
-        new_at="af9e2e7e", reason=_TAG1_NEW),
-    # TAG1 C9b: the marker src/pl-hash.jl:68 is what port_check reads; the function has no caller in src (D-1046 (2)
-    # dropped a manifest row for an unused function; here the marker is listed instead, audit D-1520 (ii))
-    (file="src/pl-hash.jl", name="MurmurHashWide", upstream="src/pl-hash.c",
-        new_at="af9e2e7e", reason=_TAG1_NEW * "; no caller in src"),
-    # names of the target's code ported while the pin is older (S13EE's port_check repair)
-    (file="src/pl-alloc.jl", name="alloc_lazy_zeroed", upstream="src/pl-alloc.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-alloc.jl", name="free_lazy_zeroed", upstream="src/pl-alloc.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-alloc.jl", name="idleLocalSweep", upstream="src/pl-atom.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-incl.jl", name="CL_SHARED_SLOTS", upstream="src/pl-incl.h",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-qlf.jl", name="CLAUSE_SHARED_SLOTS", upstream="src/pl-qlf.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-trace.jl", name="context_refs", upstream="src/pl-trace.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-trace.jl", name="save_context", upstream="src/pl-trace.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-trace.jl", name="restore_context", upstream="src/pl-trace.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="src/pl-trace.jl", name="writeContextFrameSafe", upstream="src/pl-trace.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="packages/ssl/ssl4pl.jl", name="ssl_switch_config",
-        upstream="packages/ssl/ssl4pl.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older"),
-    (file="packages/yaml/yaml4pl.jl", name="emit_event",
-        upstream="packages/yaml/yaml4pl.c",
-        new_at="af9e2e7e", reason="new at the target, the pin stays older")
-]
+# the target is named in ONE file, tools/SYNC_TARGET (`first(sync_target(root), 8)` is a row's `new_at`); without it no sync runs, and
+# the table has no rows either
+# no sync runs: no rows
+const NEW_AT_TARGET = NewAtTarget[]
 
 "Upstream paths an ORIGINAL file at `rel` would shadow (swipl-devel)."
 function shadowed_paths(rel::AbstractString)::Vector{String}
@@ -1362,12 +1318,8 @@ const RX_PACKAGE_HEADER = r"^#\s*UPSTREAM(?:-PARTS)?:\s*(\S+)\s+(\S.*?)\s+@\s+([
 
 # Headers that cite another commit and whose upstream text at the pin DIFFERS, so the citation cannot be corrected
 # without reading the port against the pin's text. Exactly (file, path, commit); printed, not violations; a row whose
-# header no longer disagrees is PACKAGE-LISTED-STALE. Both are ahead of the pin's packages-clib 1bf95202fc6b
-# (bool/int cleanup in the two files).
-const PACKAGE_COMMIT_LISTED = (
-    ("packages/clib/error.jl", "packages/clib/error.c", "ed3593ebb246"),
-    ("packages/clib/files.jl", "packages/clib/files.c", "ed3593ebb246")
-)
+# header no longer disagrees is PACKAGE-LISTED-STALE. None at af9e2e7e.
+const PACKAGE_COMMIT_LISTED = ()
 
 "The `<name>: <40 hex>` lines of the pin file at `root` (empty without the file); the caller looks up package names."
 function read_package_pins(root::AbstractString)::Dict{String, String}

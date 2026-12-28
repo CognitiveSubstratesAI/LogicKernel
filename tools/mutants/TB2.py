@@ -28,17 +28,16 @@
 TW = "test/core_lang/test_tabling_worklist_swipl.jl"
 TCR = "test/core_lang/test_cont_run_swipl.jl"
 TCL = "test/core_lang/test_cleanup_swipl.jl"
-TARGETS = [TW, TCR, TCL]                  # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
+TARGETS = [TW, TCR, TCL, "test/core_text/test_synb_fixes.jl"]                  # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
 TAB = "src/pl-tabling.jl"
 WAM = "src/pl-wam.jl"
 CONT = "src/pl-cont.jl"
 MUTANTS = [
     # ── components and worklist sets (pl-tabling.c:2620-3330 at the pin) ──
-    dict(id="TB2-H1 tbl_pointer! hands out a new handle at every unify, no reuse of `obj.ptr` (DEFERRED KILL: no row reads a handle twice)",
-         file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (white-box row: unify the same worklist twice through `tbl_unify_pointer` and compare the two integers, `length(ld.tabling.pointers)` after the queries); the rows read answers, a second handle to the live object answers the same, and `tbl_pointer_release!` frees only the last",
-         old="    obj.ptr != 0 && return obj.ptr\n",
-         new="    nothing\n"),
+    dict(id="TB2-H1 tbl_pointer! hands out a new handle at every unify, no reuse of `c.ptr` (KILL sb2 of S13SYNB)",
+         file=TAB, targets=[TW, "test/core_text/test_synb_fixes.jl"],
+         old="    c.ptr == 0 && (c.ptr = new_tbl_handle(",
+         new="    (c.ptr = new_tbl_handle("),
     dict(id="TB2-C1 set_component_status never counts a completed component off (DEFERRED KILL: `active_components` is read only by the sweep of table_complete_all)",
          file=TAB, targets=[TW],
          equivalent="DEFERRED KILL: owner TB3 (white-box row after the queries: `ld.tabling.active_components == 0`); table_complete_all reads it once, to call `sweep_orphan_dynamic_tables` (TB1), which frees only orphaned DYNAMIC tables, none in TW's static program",
@@ -105,8 +104,8 @@ MUTANTS = [
          new="    nothing\n"),
     dict(id="TB2-W6 complete_worklist with destroy leaves the answer trie incomplete (KILL twl06/twl07/twm04/twm08: `$tbl_table_status` is not `complete`)",
          file=TAB, targets=[TW],
-         old="            answer_nodes_discardable(ld, atrie) && (atrie.flags |= TRIE_DISCARDABLE)\n            atrie.flags |= TRIE_COMPLETE\n",
-         new="            answer_nodes_discardable(ld, atrie) && (atrie.flags |= TRIE_DISCARDABLE)\n"),
+         old="            answer_nodes_discardable(ld, atrie) && set(atrie, TRIE_DISCARDABLE)\n            set(atrie, TRIE_COMPLETE)\n",
+         new="            answer_nodes_discardable(ld, atrie) && set(atrie, TRIE_DISCARDABLE)\n"),
     dict(id="TB2-W7 worklist_negative does not mark the worklist negative (DEFERRED KILL: tnot is TB4's, TW has no negation)",
          file=TAB, targets=[TW],
          equivalent="DEFERRED KILL: owner TB4 (a tnot/1 row: a tabled goal under tnot in a stratified program, pinned from swipl; `$tbl_wkl_negative/1` is the caller, pl-tabling.c:5374)",
@@ -238,11 +237,10 @@ MUTANTS = [
          equivalent="DEFERRED KILL: owner TB4 (a row that reads the Status of `'$tbl_table_complete_all'/3` of a nested SCC, `complete` against `final`, through the WFS completion of boot/tabling.pl's `done_leader`/`completion`); only the top-level status is not `merged` in TW",
          old="        status = scc.parent !== nothing ? :complete : :final\n",
          new="        status = scc.parent !== nothing ? :final : :complete\n"),
-    dict(id="TB2-Q13 get_scc accepts a freed component, no magic test (DEFERRED KILL: no TW row calls the SCC predicates on a freed component)",
-         file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB5 (a row: call `'$tbl_free_component'/1` twice on one handle, expect `existence_error(table component, _)`); `free_component` zeroes `c.magic` and TW never reuses a handle",
-         old="    if !(c isa tbl_component{T}) || c.magic != COMPONENT_MAGIC\n",
-         new="    if !(c isa tbl_component{T})\n"),
+    dict(id="TB2-Q13 a handle is accepted without the check of its slot (KILL sb2 of S13SYNB)",
+         file=TAB, targets=[TW, "test/core_text/test_synb_fixes.jl"],
+         old="            if idx < length(slots) && slots[idx + 1].check == check\n",
+         new="            if idx < length(slots)\n"),
     # ── `tbl_reset_add_answer` and the worklist of a frame (pl-tabling.c:4934) ──
     dict(id="TB2-R1 tbl_reset_add_answer answers true when the answer does NOT complete the table, `!=` for `==` (KILL twl01: I_EXITRESET cuts the choice points of the open tabled call; the closure is cut short)",
          file=TAB, targets=[TW],
@@ -259,7 +257,7 @@ MUTANTS = [
     # ── the inspection predicates (pl-tabling.c:6767-6942) ──
     dict(id="TB2-N1 unify_component_status names an active component `merged` (DEFERRED KILL: TW calls none of the inspection predicates)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB5 (rows that call `'$tbl_scc'(L)`, `'$tbl_scc_data'(SCC, D)` and `'$tbl_worklist_data'(WL, D)` in the middle of a tabled call and encode the result, pinned from swipl: one row per unify_* function: unify_wl_set, unify_scc_set, unify_pointer_or_nil, unify_cluster, unify_clusters); the status atom of an active component is read by `$tbl_scc_data/2`",
+         equivalent="DEFERRED KILL: owner TB5 (rows that call `'$tbl_scc'(L)`, `'$tbl_scc_data'(SCC, D)` and `'$tbl_worklist_data'(WL, D)` in the middle of a tabled call and encode the result, pinned from swipl: one row per unify_* function: unify_wl_set, unify_scc_set, unify_component_or_null, unify_cluster, unify_clusters); the status atom of an active component is read by `$tbl_scc_data/2`",
          old="        status = :active\n    elseif scc.status == SCC_MERGED\n",
          new="        status = :merged\n    elseif scc.status == SCC_MERGED\n"),
     # ── the engine hooks (pl-vmi.c:4823-5839, pl-wam.c:873-944, pl-cont.c:586-626) ──
@@ -277,8 +275,8 @@ MUTANTS = [
          new="            if !ier_rc                              # answer completes the table\n"),
     dict(id="TB2-V3 I_EXITRESET continues after tbl_reset_add_answer instead of failing (KILL twl01: the reset's exit falls into the next instruction, the answer is returned to the generator's caller)",
          file=WAM, targets=[TW],
-         old="            @goto shallow_backtrack                 # BODY_FAILED\n",
-         new="            @goto next_instruction                  # BODY_FAILED\n"),
+         old="            ld.exception_term != 0 && @goto b_throw # THROW_EXCEPTION\n            @goto shallow_backtrack                 # BODY_FAILED\n",
+         new="            ld.exception_term != 0 && @goto b_throw # THROW_EXCEPTION\n            @goto next_instruction                  # BODY_FAILED\n"),
     dict(id="TB2-V4 I_CALLCLEANUP checks the callable of `'$tbl_leader'/5`'s last argument too, `<= 5` for `< 5` (KILL twl01: the Trie argument is no callable, a type_error out of every first tabled call)",
          file=WAM, targets=[TW, TCL],
          old="    if icc_arity < 5                                # if ( arity < 5 && !mustBeCallable(...) )\n",

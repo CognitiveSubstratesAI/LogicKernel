@@ -341,11 +341,12 @@ end
     @test LK.importDefinitionModule(gd, ld, mm, d1, Int(LK.PROC_WEAK))
     p1 = LK.isCurrentProcedure(sym_key(d1.name), d1.arity, mm)
     @test p1 !== nothing && p1.definition === d1
-    @test p1.flags == LK.PROC_WEAK && p1.source_no == 0
+    @test (@atomic p1.flags) == LK.PROC_WEAK | LK.PROC_PINNED && p1.source_no == 0
     @test d1.shared == 2
     # the same definition again: nothing changes (the flags stay those of the first import)
     @test LK.importDefinitionModule(gd, ld, mm, d1, 0)
-    @test d1.shared == 2 && p1.flags == LK.PROC_WEAK && p1.definition === d1
+    @test d1.shared == 2 && (@atomic p1.flags) == LK.PROC_WEAK | LK.PROC_PINNED &&
+        p1.definition === d1
     # an UNDEFINED procedure of the module takes the definition over; the one it held is unshared
     d2 = _p1_def(gd, :p1_imp2)
     mp2 = LK.lookupProcedure(_p1s(:p1_imp2), 1, mm)
@@ -432,7 +433,7 @@ end
     @test gd.modules[def.module_].last_modified == update && mod_before < update
     @test (def.flags & LK.P_MODIFIED) == 0
     @test (def.flags & LK.P_DIRTYREG) != 0 && haskey(gd.procedures_dirty, def)
-    # only a creation: the generation moves, no dirty registration
+    # only a creation: the generation moves; since 11.1.0 the predicate is registered as dirty too (pl-proc.c:3023)
     defB = _p1_def(gd, :p1_rg)
     cB = _p1_add!(gd, ld, defB, _p1_e(T, :p1_rg, a(:b)))
     cB.generation_created = G
@@ -441,7 +442,7 @@ end
     gen1 = LK.global_generation(gd)
     LK.reconsultFinalizePredicate(gd, ld, rl, defB, rB)
     @test cB.generation_created == gen1 + 1 && LK.global_generation(gd) == gen1 + 1
-    @test (defB.flags & LK.P_DIRTYREG) == 0 && !haskey(gd.procedures_dirty, defB)
+    @test (defB.flags & LK.P_DIRTYREG) != 0 && haskey(gd.procedures_dirty, defB)
     @test (defB.flags & LK.P_MODIFIED) == 0
     # a reload record without P_MODIFIED: nothing happens
     defB.flags |= LK.P_MODIFIED

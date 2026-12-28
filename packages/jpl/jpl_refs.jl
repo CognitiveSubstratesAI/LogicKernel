@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -64,10 +64,16 @@ function load_jref(ld::PL_local_data, fd::IOSTREAM)::word
 end
 
 # PORT: jpl.c jref_blob
+# SYNC: 10.1.21 (packages-jpl 1c86cd0)
 # DIVERGES: `PL_BLOB_MAGIC` is the Julia type.
-"The blob type of a reference to a Java object: unique by the reference, named `jref`."
+"""
+The blob type of a reference to a Java object: unique by the reference, named `jref`. References are thread-local
+blobs: the thread that creates them reclaims them in its own sweep, which also runs the release hook in a thread that is
+attached to the JVM. Another thread that refers to the same Java object finds the blob and promotes it.
+"""
 const jref_blob = PL_blob_t(
-    PL_BLOB_UNIQUE, "jref", release_jref_handle, nothing, write_jref_handle, nothing,
+    PL_BLOB_UNIQUE | PL_BLOB_LOCAL, "jref", release_jref_handle, nothing, write_jref_handle,
+    nothing,
     save_jref, load_jref
 )
 
@@ -102,13 +108,17 @@ function jni_free_iref(
     return false
 end
 
-# PORT: jpl.c jni_String_to_atom
-# DIVERGES: (2), (3), (6)
-"The atom of the Java String `s`; `nothing` if `s` is null."
-function jni_String_to_atom(
-    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}, s::jobject
-)::Union{Nothing, T} where {T}
-    s == C_NULL && return nothing
+# PORT: jpl.c jni_String_to_text
+# SYNC: 10.1.21 (packages-jpl 1c86cd0)
+# DIVERGES: (2), (3), (6). Upstream's `a` that is not NULL is `t == 0` here, and the atom is the second result.
+"""
+Convert the Java String `s` to an atom. If `t` is 0 the atom is the second result, else `t` is unified with it, which
+makes a new atom thread-local, and the second result is `nothing`. The first result is false if `s` is null.
+"""
+function jni_String_to_text(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}, s::jobject, t::term_t
+)::Tuple{Bool, Union{Nothing, T}} where {T}
+    s == C_NULL && return (false, nothing)
 
     len = Int(
         ccall(
@@ -138,13 +148,38 @@ function jni_String_to_atom(
         jcpi += 1
     end
     resize!(wp, wpi)
-    a = PL_new_atom_wchars(ld, wpi, wp)
+    a::Union{Nothing, T} = nothing
+    if t == 0
+        a = PL_new_atom_wchars(ld, wpi, wp)
+        rc = a !== nothing
+    else
+        rc = PL_unify_wchars(ld, t, PL_ATOM, wpi, wp)
+    end
 
     ccall(
         jni_function(env, jni_env_slot.ReleaseStringChars), Cvoid,
         (Ptr{Cvoid}, jobject, Ptr{jchar}), env, s, jcp
     )
-    return a
+    return (rc, a)
+end
+
+# PORT: jpl.c jni_String_to_atom
+# DIVERGES: (2), (3)
+"The atom of the Java String `s`; `nothing` if `s` is null."
+function jni_String_to_atom(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}, s::jobject
+)::Union{Nothing, T} where {T}
+    return jni_String_to_text(jpl, ld, env, s, 0)[2]
+end
+
+# PORT: jpl.c jni_unify_String
+# SYNC: 10.1.21 (packages-jpl 1c86cd0)
+# DIVERGES: (2)
+"Unify `t` with the atom of the Java String `s`; false if `s` is null."
+function jni_unify_String(
+    jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}, s::jobject, t::term_t
+)::Bool where {T}
+    return jni_String_to_text(jpl, ld, env, s, t)[1]
 end
 
 # ORIGINAL (S13JPL3): upstream's `(*env)->NewString` call, made in four places.
@@ -445,32 +480,54 @@ function jni_hr_add_unlocked(
     return (JNI_HR_ADD_NEW, reinterpret(jpl_pointer, gref))
 end
 
+# PORT: jpl.c jni_hr_unlink
+# SYNC: 10.1.21 (packages-jpl 04a58cf)
+# DIVERGES: (5); upstream's `HrEntry **epp` is the table and the slot `index`, from 1.
+"Remove the entry of the reference `iref` from the chain of the slot `index`; false if it is not there."
+function jni_hr_unlink(
+    env::Ptr{Cvoid}, table::Hr_Table, index::Int, iref::jpl_pointer
+)::Bool
+    prev::Union{Nothing, Hr_Entry} = nothing
+    ep = table.slots[index]
+    while ep !== nothing
+        if reinterpret(jpl_pointer, ep.obj) == iref     # found the sought entry?
+            ccall(
+                jni_function(env, jni_env_slot.DeleteGlobalRef), Cvoid,
+                (Ptr{Cvoid}, jobject),
+                env, ep.obj
+            )
+            if prev === nothing                         # bypass the entry
+                table.slots[index] = ep.next
+            else
+                prev.next = ep.next
+            end
+            table.count -= 1
+            return true                                 # entry found and removed
+        end
+        prev = ep
+        ep = ep.next
+    end
+    return false
+end
+
 # PORT: jpl.c jni_hr_del_unlocked
-# DIVERGES: (2), (5); where there is no table yet upstream reads a null pointer, here the answer is false.
-"Remove the entry of the reference `iref` and delete its global reference; false if it is not in the table."
+# SYNC: 10.1.21 (packages-jpl 04a58cf)
+# DIVERGES: (2), (5)
+"""
+Remove the entry of the reference `iref` and delete its global reference; false if it is not in the table. The entry of
+a valid reference is in the slot of its object's `identityHashCode()`; if that cannot be computed every slot is searched.
+"""
 function jni_hr_del_unlocked(jpl::jpl_statics, env::Ptr{Cvoid}, iref::jpl_pointer)::Bool
     table = jpl.hr_table
-    table === nothing && return false
-    for index in 1:(table.length)                       # for each slot
-        prev::Union{Nothing, Hr_Entry} = nothing
-        ep = table.slots[index]
-        while ep !== nothing
-            if reinterpret(jpl_pointer, ep.obj) == iref    # found the sought entry?
-                ccall(
-                    jni_function(env, jni_env_slot.DeleteGlobalRef), Cvoid,
-                    (Ptr{Cvoid}, jobject),
-                    env, ep.obj
-                )
-                if prev === nothing                     # bypass the entry
-                    table.slots[index] = ep.next
-                else
-                    prev.next = ep.next
-                end
-                table.count -= 1
-                return true
-            end
-            prev = ep
-            ep = ep.next
+    (table === nothing || iref == 0) && return false
+
+    hash = jni_hr_hash(jpl, env, reinterpret(jobject, iref))
+    if hash !== nothing
+        jni_hr_unlink(env, table, HASH_INDEX(table, hash) + 1, iref) && return true
+    else
+        ccall(jni_function(env, jni_env_slot.ExceptionClear), Cvoid, (Ptr{Cvoid},), env)
+        for index in 1:(table.length)                   # for each slot
+            jni_hr_unlink(env, table, index, iref) && return true
         end
     end
     return false

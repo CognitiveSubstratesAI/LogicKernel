@@ -1,15 +1,10 @@
 # ORIGINAL: LEFTROWS17's mutant list — no swipl-devel counterpart.
-# tools/mutants/LEFTROWS17.py — the mutation battery of the function LEFTROWS17 added: src/pl-btree.jl (`pl_btree_find_node5_va`,
-# pl-btree.c's `$btree_find_node/5`). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format:
+# tools/mutants/LEFTROWS17.py — the mutation battery of the functions LEFTROWS17 added. Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format:
 # tools/mutate_drive.py's (as LEFTROWS16.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
-# Each id names the testset of test/core_lang/test_btree_leftrows17.jl that kills it (KILL). Verdicts: written by the battery, not yet
+# Each id names the testset that kills it (KILL). Verdicts: written by the battery, not yet
 # run. The `old` strings are code-only substrings (no trailing comment: fmt re-aligns those), each counted once in the file at write time.
-# TARGETS (audit D-0238): every test file that exercises the mutated code. The predicate is not registered and has no caller in src/ or
-# in another test: the new test file is the only one.
-# NOT mutated: the mask `& 0xff` of the three position bytes (the rows use positions below 16 only: a mask of 0xf survives; a position
-# above 15 needs a compound of 16 arguments).
-TBT = ["test/core_lang/test_btree_leftrows17.jl"]
-B = "src/pl-btree.jl"
+# TARGETS (audit D-0238): every test file that exercises the mutated code.
+# rows B1 to B20 changed `$btree_find_node/5`, which upstream removed (af9e2e7ed): the rows of src/pl-btree.jl are in S13TGTA.py.
 HW = "src/pl-hash.jl"
 TR = "src/pl-trace.jl"
 TTR = ["test/core_lang/test_trace_leftrows17.jl"]
@@ -21,88 +16,8 @@ UN = "src/pl-undo.jl"
 WR = "src/pl-wrap.jl"
 TBH = ["test/core_lang/test_blobhooks_leftrows17.jl"]
 # the baseline runs every file a mutant names (tools/mutate_ci.py), so TARGETS is their union; each row names its own.
-TARGETS = TBT + TTR + TES + THW + TBH
+TARGETS = TTR + TES + THW + TBH
 MUTANTS = [
-    dict(id="LEFTROWS17-B1 the right position is read one too high (KILL `the position is 256*256*KeyPos + ...`, `found`)",
-         file=B, targets=TBT,
-         old='    rp = (UInt32(p & 0xff) - UInt32(1))                     # (p       & 0xff)-1, an unsigned int',
-         new='    rp = (UInt32(p & 0xff) + UInt32(1))                     # (p       & 0xff)-1, an unsigned int'),
-    dict(id="LEFTROWS17-B2 the left position is not decremented (KILL `found`, `not found`)",
-         file=B, targets=TBT,
-         old='    lp = (UInt32((p >> 8) & 0xff) - UInt32(1))',
-         new='    lp = (UInt32((p >> 8) & 0xff))'),
-    dict(id="LEFTROWS17-B3 the key position is the left byte (KILL `the position is 256*256*KeyPos + ...`)",
-         file=B, targets=TBT,
-         old='    kp = (UInt32((p >> 16) & 0xff) - UInt32(1))',
-         new='    kp = (UInt32((p >> 8) & 0xff) - UInt32(1))'),
-    dict(id="LEFTROWS17-B4 the root is any word, a non-compound too (KILL `errors`, the atom and integer rows)",
-         file=B, targets=TBT,
-         old='    if !(k == DU_WORD && _is_gcompound(w))                  # if ( !isTerm(*t) )',
-         new='    if !(k == DU_WORD)                  # if ( !isTerm(*t) )'),
-    dict(id="LEFTROWS17-B5 the arity test ignores the right position (KILL `errors`, right 9 and right 0)",
-         file=B, targets=TBT,
-         old="    if arity <= Int(kp) || arity <= Int(lp) || arity <= Int(rp)",
-         new="    if arity <= Int(kp) || arity <= Int(lp)"),
-    dict(id="LEFTROWS17-B6 the arity test ignores the left position (KILL `errors`, left 9 and left 0)",
-         file=B, targets=TBT,
-         old="    if arity <= Int(kp) || arity <= Int(lp) || arity <= Int(rp)",
-         new="    if arity <= Int(kp) || arity <= Int(rp)"),
-    dict(id="LEFTROWS17-B7 the arity test ignores the key position (KILL `errors`, key at 5)",
-         file=B, targets=TBT,
-         old="    if arity <= Int(kp) || arity <= Int(lp) || arity <= Int(rp)",
-         new="    if arity <= Int(lp) || arity <= Int(rp)"),
-    dict(id="LEFTROWS17-B8 a key position equal to the arity is read, as the C does (KILL `errors`, the DIVERGES row)",
-         file=B, targets=TBT,
-         old="    if arity <= Int(kp) || arity <= Int(lp) || arity <= Int(rp)",
-         new="    if arity < Int(kp) || arity <= Int(lp) || arity <= Int(rp)"),
-    dict(id="LEFTROWS17-B9 the key is compared for equality only: never smaller (KILL `not found`)",
-         file=B, targets=TBT,
-         old='        d = compareStandard_cells(ld, kloc, fpos + 1 + Int(kp), false)   # compareStandard(k, &f->arguments[kp])',
-         new='        d = compareStandard_cells(ld, kloc, fpos + 1 + Int(kp), true)   # compareStandard(k, &f->arguments[kp])'),
-    dict(id="LEFTROWS17-B10 the key is compared with the node's left argument (KILL `found`)",
-         file=B, targets=TBT,
-         old='        d = compareStandard_cells(ld, kloc, fpos + 1 + Int(kp), false)   # compareStandard(k, &f->arguments[kp])',
-         new='        d = compareStandard_cells(ld, kloc, fpos + 1 + Int(lp), false)   # compareStandard(k, &f->arguments[kp])'),
-    dict(id="LEFTROWS17-B11 a found key answers `<` (KILL `found`, Arg)",
-         file=B, targets=TBT,
-         old="PL_unify_atom(ld, A5, mk_sym(T, :(=)))",
-         new="PL_unify_atom(ld, A5, mk_sym(T, :<))"),
-    dict(id="LEFTROWS17-B12 a found key does not unify Node (KILL `the tree is dereferenced; Node and Arg ...`, Node bound to 7)",
-         file=B, targets=TBT,
-         old='            return unify_ptrs_cells(ld, tloc, -(A4 + 1)) &&\n                   PL_unify_atom(ld, A5, mk_sym(T, :(=)))   # ATOM_equals',
-         new='            return true &&\n                   PL_unify_atom(ld, A5, mk_sym(T, :(=)))   # ATOM_equals'),
-    dict(id="LEFTROWS17-B13 a missing node does not unify Node (KILL `not found`)",
-         file=B, targets=TBT,
-         old='            return unify_ptrs_cells(ld, tloc, -(A4 + 1)) &&   # nomatch:\n                   PL_unify_atom(ld, A5, mk_sym(T, arg == lp ? :< : :>))   # ATOM_smaller : ATOM_larger (lp == rp: `<`)',
-         new='            return true &&   # nomatch:\n                   PL_unify_atom(ld, A5, mk_sym(T, arg == lp ? :< : :>))   # ATOM_smaller : ATOM_larger (lp == rp: `<`)'),
-    dict(id="LEFTROWS17-B14 a smaller key goes right and a larger key left (KILL `found`, `not found`)",
-         file=B, targets=TBT,
-         old='arg = d == CMP_LESS ? lp : rp',
-         new='arg = d == CMP_LESS ? rp : lp'),
-    dict(id="LEFTROWS17-B15 the side of a missing node is chosen by the right position (KILL `the position ...`, lp == rp row)",
-         file=B, targets=TBT,
-         old='mk_sym(T, arg == lp ? :< : :>)',
-         new='mk_sym(T, arg == rp ? :> : :<)'),
-    dict(id="LEFTROWS17-B16 a sub-tree of another functor is walked into (KILL `a sub-tree of another functor ends the walk`)",
-         file=B, targets=TBT,
-         old='|| ld.gstack[valPtr(nw)] != fd',
-         new='|| false'),
-    dict(id="LEFTROWS17-B17 the walk stays at the root (KILL `found`, key 3)",
-         file=B, targets=TBT,
-         old='tloc = argpos                                       # t = n',
-         new='nothing                                             # t = n'),
-    dict(id="LEFTROWS17-B18 the key is read from the tree argument (KILL `found`)",
-         file=B, targets=TBT,
-         old="    kloc = -(A1 + 1)",
-         new="    kloc = -(A2 + 1)"),
-    dict(id="LEFTROWS17-B19 the position is read from the key argument (KILL `the position ...`, `errors`)",
-         file=B, targets=TBT,
-         old="    p = PL_cvt_i_uint(ld, A3)",
-         new="    p = PL_cvt_i_uint(ld, A1)"),
-    dict(id="LEFTROWS17-B20 a bad position raises no error and the walk goes on with a good one (KILL `errors`, Pos is not an integer)",
-         file=B, targets=TBT,
-         old='p === nothing && return false',
-         new='p === nothing && (p = 66051)'),
     # ---- pl-hash.jl MurmurHashWord (piece 2): TARGETS = test/core_lang/test_hash_word_leftrows17.jl (no other caller in src/ or test/) ----
     dict(id="LEFTROWS17-H1 the start is the seed alone, sizeof(v) is not xored in (KILL `known answers`, `== MurmurHashAligned2`)",
          file=HW, targets=THW,

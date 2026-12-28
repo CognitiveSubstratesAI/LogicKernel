@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/dtoa.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-dtoa.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/dtoa.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-dtoa.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
 #

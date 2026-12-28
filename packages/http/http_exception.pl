@@ -115,6 +115,27 @@ map_exception_to_http_status(error(threads_in_pool(_Pool), _),
               busy,
               [connection(close)],
               []) :- !.
+map_exception_to_http_status(error(resource_error(max_request_size), Ctx),
+              payload_too_large(MaxSize),
+              [connection(close)],
+              []) :-
+    !,
+    (   subsumes_term(context(_, payload_too_large(_)), Ctx)
+    ->  Ctx = context(_, payload_too_large(MaxSize))
+    ;   true
+    ).
+map_exception_to_http_status(error(timeout_error(read, _),
+                                   context(_, in_http_request)),
+              request_timeout,
+              [connection(close)],
+              []) :-
+    !.
+map_exception_to_http_status(error(resource_error(Limit), _),
+              request_header_fields_too_large,
+              [connection(close)],
+              []) :-
+    header_limit(Limit),
+    !.
 map_exception_to_http_status(E,
               resource_error(E),
               [connection(close)],
@@ -129,11 +150,15 @@ map_exception_to_http_status(E,
     !,
     discard_stack_trace(E, E2).
 map_exception_to_http_status(E,
-              server_error(E),
+              server_error(E2),
               [connection(close)],
-              []).
+              []) :-
+    in_or_exclude_backtrace(E, E2).
 
 is_resource_error(error(resource_error(_), _)).
+
+header_limit(max_line_length).
+header_limit(max_header_size).
 
 bad_request_exception(error(Error, Context)) :-
     nonvar(Error),
@@ -156,6 +181,7 @@ default_bad_request_error(type_error(_, _), http_parameter(_)).
 default_bad_request_error(syntax_error(http_request_line(_)), _).
 default_bad_request_error(syntax_error(http_request(_)), _).
 default_bad_request_error(syntax_error(_), in_http_request).
+default_bad_request_error(domain_error(_, _), in_http_request).
 
 discard_stack_trace(error(Formal, context(_,Msg)),
                     error(Formal, context(_,Msg))).

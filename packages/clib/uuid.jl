@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/uuid.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/uuid.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2021, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -15,7 +15,7 @@
 #   (4) the constants of <ossp/uuid.h> are written here.
 
 # ORIGINAL (S13CSTRI): <ossp/uuid.h>'s library name and constants (DIVERGES (4)).
-const _OSSP_UUID = "libossp-uuid.so.16"
+const _OSSP_UUID = os_library("libossp-uuid.so.16", "ossp-uuid")
 const UUID_RC_OK = Cint(0)
 const UUID_MAKE_V1 = Cuint(1)
 const UUID_MAKE_V3 = Cuint(2)
@@ -141,7 +141,7 @@ function pl_uuid2_va(
     if mode == UUID_MAKE_V1 || mode == UUID_MAKE_MC || mode == UUID_MAKE_V4
         uuid = _uuid_create()
         # uuid_make(uuid, mode)
-        urc = @ccall "libossp-uuid.so.16".uuid_make(uuid::Ptr{Cvoid}; mode::Cuint)::Cint
+        urc = @ccall _OSSP_UUID.uuid_make(uuid::Ptr{Cvoid}; mode::Cuint)::Cint
         urc != UUID_RC_OK && return _uuid_warning(ld, "make", urc) ? FTRUE : FFALSE
     else
         if isempty(ns)
@@ -154,7 +154,7 @@ function pl_uuid2_va(
         ccall((:uuid_load, _OSSP_UUID), Cint, (Ptr{Cvoid}, Cstring), uuid_ns, ns)
         # uuid_make(uuid, mode, uuid_ns, str)
         urc = GC.@preserve str begin
-            @ccall "libossp-uuid.so.16".uuid_make(
+            @ccall _OSSP_UUID.uuid_make(
                 uuid::Ptr{Cvoid}; mode::Cuint, uuid_ns::Ptr{Cvoid}, pointer(str)::Ptr{UInt8}
             )::Cint
         end

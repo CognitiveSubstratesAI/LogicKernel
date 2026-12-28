@@ -29,7 +29,7 @@ MUTANTS = [
          old="                    _qlf_backtrace!(ld, 5, PL_BT_SAFE) ",
          new="                    _qlf_backtrace!(ld, 5, 0) "),
     dict(id="DBG1-5 a backtrace after a diagnostic is not collected", file="src/pl-qlf.jl", targets=TL,
-         old="    push!(ld.messages, (:error, mk_sym(T, Symbol(bt))))\n",
+         old="    push!(ld.messages, (:error, mk_sym(T, _sym_of_text(bt))))\n",
          new=""),
     # ── put_environment (pl-cont.c:216) ──
     dict(id="DBG1-6 the shift_check line collects no backtrace", file=C, targets=TC,

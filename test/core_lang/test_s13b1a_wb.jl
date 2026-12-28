@@ -268,6 +268,36 @@ end
     _b1_drop!(ld, t)
     _b1_collect!(gd, ld)
     @test !_b1_alive(ld, wk, "locale") && k.magic == 0
+    # S13HOLD6: the slot of the number goes with the locale (upstream: `PL_free(l)`), and a second release finds nothing to do
+    @test gd.locale.refs[l.serial] === nothing && gd.locale.refs[k.serial] === nothing
+    @test gd.locale.refs[gd.locale.default_locale.serial] === gd.locale.default_locale
+end
+
+@testset "S13HOLD6: a locale whose last reference is a stream's goes with it (Ssetlocale pl-stream.c:1953-1971: releaseLocale(lo))" begin
+    gd, ld = _b1_new()
+    # closed by an engine
+    l, w = _b1_locale(gd, ld, "!")
+    s = LK.Sopen_string(Vector{UInt8}(codeunits("s13hold6")), 8, "r")
+    LK.Ssetlocale(s, LK._locale_snapshot(gd, l))
+    _b1_collect!(gd, ld)
+    @test l.symbol === nothing && gd.locale.refs[l.serial] === l
+    @test LK.S__close(s, 0, ld) == 0
+    @test l.references[] == 0 && l.magic == 0 && gd.locale.refs[l.serial] === nothing
+    # replaced: the old locale goes, the new one stays
+    a, _ = _b1_locale(gd, ld, "a")
+    b, _ = _b1_locale(gd, ld, "b")
+    s = LK.Sopen_string(Vector{UInt8}(codeunits("s13hold6")), 8, "r")
+    LK.Ssetlocale(s, LK._locale_snapshot(gd, a))
+    _b1_collect!(gd, ld)                                            # both blobs go: b is freed, a has the stream
+    @test gd.locale.refs[b.serial] === nothing && gd.locale.refs[a.serial] === a
+    c, _ = _b1_locale(gd, ld, "c")
+    LK.free_stream_locale(ld, LK.Ssetlocale(s, LK._locale_snapshot(gd, c)))
+    @test a.magic == 0 && gd.locale.refs[a.serial] === nothing
+    @test c.magic == LK.LOCALE_MAGIC && gd.locale.refs[c.serial] === c
+    # a locale that its blob still names is not freed by the stream
+    LK.free_stream_locale(ld, LK.Ssetlocale(s, nothing))
+    @test c.references[] == 1 && c.magic == LK.LOCALE_MAGIC &&
+        gd.locale.refs[c.serial] === c
 end
 
 @testset "a stream counts a reference on its locale (Ssetlocale pl-stream.c:1953-1971, S__close :2323)" begin

@@ -16,9 +16,9 @@ MUTANTS = [
          old='    unlock(mf.mutex)                                            # UNLOCK(mf)\n', new=''),
     dict(id='ATREF3-memfile-empty-atom', file=M, targets=TM,
          old='    isempty(m.data) && m.atom == 0 &&\n', new='    isempty(m.data) &&\n'),
-    dict(id='ATREF3-jpl-string-unreg', file='packages/jpl/jpl_convert.jl', targets=TJ,
-         old='        return a !== nothing && PL_unify_atom(ld, t, a)\n',
-         new='        a === nothing || PL_unregister_atom(ld, a)\n        return a !== nothing && PL_unify_atom(ld, t, a)\n'),
+    dict(id='ATREF3-jpl-string-unreg', file='packages/jpl/jpl_refs.jl', targets=TJ,
+         old='        rc = PL_unify_wchars(ld, t, PL_ATOM, wpi, wp)\n',
+         new='        rc = PL_unify_wchars(ld, t, PL_ATOM, wpi, wp)\n        PL_unregister_atom(ld, PL_get_atom(ld, t))\n'),
     dict(id='ATREF3-jpl-new-atom', file='packages/jpl/jpl_fli.jl', targets=TJ,
          old='        PL_register_atom(ld, atom)      # C\'s PL_new_atom_wchars', new='        # C\'s PL_new_atom_wchars'),
 ]

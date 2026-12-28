@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/table/order.c @ 7f46221b8b58
-# UPSTREAM: swipl-devel packages/table/order.h @ 7f46221b8b58
+# UPSTREAM: swipl-devel packages/table/order.c @ 377d072b7790
+# UPSTREAM: swipl-devel packages/table/order.h @ 377d072b7790
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2015, University of Amsterdam
 #

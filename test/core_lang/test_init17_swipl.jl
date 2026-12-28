@@ -242,6 +242,28 @@ end
     _i17_close(m2)
 end
 
+@testset "PL_save_ctty, PL_restore_ctty (pl-os.c af9e2e7e:3040, 3059): the user streams, nothing without a terminal of another session" begin
+    gd, ld = _i17_dbs()
+    streams = (LK.Suser_input(ld), LK.Suser_output(ld), LK.Suser_error(ld))
+    m, s, name = _i17_pty()
+    nul = _i17_open("/dev/null", 2)
+    old = map(x -> x.fileno, streams)
+    try
+        foreach(x -> (x.fileno = nul), streams)
+        @test LK.PL_save_ctty(ld) === nothing
+        streams[2].fileno = s
+        st = LK.PL_save_ctty(ld)
+        @test st isa Vector{LK.ctty_state} && [c.valid for c in st] == [false, true, false]
+        @test st[2].fd == s && st[2].name == name
+        d = st[2].dup
+        @test LK.PL_restore_ctty(st) === nothing && _i17_fdflags(d) == -1
+        @test LK.PL_restore_ctty(nothing) === nothing
+    finally
+        foreach((x, o) -> (x.fileno = o), streams, old)
+        foreach(_i17_close, (nul, s, m))
+    end
+end
+
 @testset "restore_ctty (pl-os.c:2861): the duplicate lives (nothing to restore), the terminal lives, the terminal was revoked" begin
     m, s, name = _i17_pty()
     orig = _i17_attr(s)

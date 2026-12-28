@@ -235,11 +235,6 @@ MUTANTS = [
     dict(id="S1-46 append mode does not append", file=S, targets=T,
          old='''            Base.Filesystem.JL_O_APPEND\n''',
          new='''            0\n'''),
-    dict(id="S1-47 a held reference does not erase a closed stream", file=S, targets=T,
-         old='''        s.erased = true\n    end\n''',
-         new='''        nothing\n    end\n''',
-         equivalent="`erased` is read only by get_stream_handle, whose stream comes from the table, and freeStream has cleared "
-                    "the table entry of a closed stream (src/os/pl-file.jl:692; read at :310): its blob names no stream either way"),
     dict(id="S1-48 aliasStream takes no reference", file=F, targets=T,
          old='''    Sacquire(s)
     names = get!(Vector{T}, gd.stream_alias_names, ctx)''',

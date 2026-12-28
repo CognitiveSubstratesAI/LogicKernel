@@ -40,7 +40,7 @@ MUTANTS = [
          file=T, targets=START,
          old="        if alias !== nothing && !_on_process_thread()\n", new="        if alias !== nothing\n"),
     dict(id="S13RESATOM-9 no OS thread is ever named (KILL SW R3, R4)", file=T, targets=START,
-         old="_on_process_thread()::Bool = Int(gettid()) == Int(Libc.getpid())\n", new="_on_process_thread()::Bool = true\n"),
+         old="_on_process_thread()::Bool = Sys.islinux() && Int(gettid()) == Int(Libc.getpid())\n", new="_on_process_thread()::Bool = true\n"),
     dict(id="S13RESATOM-10 the debug mode of a new thread is its creator's (KILL SW R1 cases 5, 6)", file=T, targets=START,
          old="        update_debug_mode_from_class(ld, nothing)\n\n        PL_open_foreign_frame(ld)\n",
          new="        PL_open_foreign_frame(ld)\n"),

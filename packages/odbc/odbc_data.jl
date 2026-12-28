@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/odbc/odbc.c @ 8bc416c67403
+# UPSTREAM: swipl-devel packages/odbc/odbc.c @ 86c46b486439
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2025, University of Amsterdam,
 #            VU University Amsterdam, SWI-Prolog Solutions b.v.
@@ -162,25 +162,34 @@ function get_datetime(
 end
 
 # PORT: odbc.c bind_parameters
-# DIVERGES: the C's DEBUG prints are not made. A list with more elements than the statement has parameters raises
-# `domain_error(parameter_list, List)`; the C does not count the elements.
+# SYNC: 10.1.21 6fc7c58
 "Write the values of the list `parms` into the parameter buffers of the statement (odbc.c)."
 function bind_parameters(
-    ld::PL_local_data{T}, ctxt::odbc_context{T}, parms::term_t
+    ld::PL_local_data{T}, st::odbc_state{T}, ctxt::odbc_context{T}, parms::term_t
 )::Bool where {T}
     tail = PL_copy_term_ref(ld, parms)
     head = PL_new_term_ref(ld)
-    i = 0
+    kind, nargs = PL_skip_list(ld, parms, 0)
 
+    kind == PL_LIST || return odbc_type_error(ld, parms, "list")
+    if nargs != Int(ctxt.NumParams)
+        ex = PL_new_term_ref(ld)
+
+        return PL_put_int64(ld, ex, nargs) &&
+               PL_domain_error(ld, "odbc_parameter_count", ex)
+    end
+
+    i = 0
     while PL_get_list(ld, tail, head, tail)
         i += 1
-        i <= length(ctxt.params) || return odbc_domain_error(ld, parms, "parameter_list")
         prm = ctxt.params[i]
         if prm.len_value == SQL_LEN_DATA_AT_EXEC_0
+            odbc_debugging(st, 2) &&
+                _odbc_sdprintf(ld, "bind_parameters(): Delaying column $i\n")
             prm.put_data = PL_copy_term_ref(ld, head)
             continue
         end
-        GC.@preserve prm _bind_parameter(ld, ctxt, prm, head) || return false
+        GC.@preserve prm _bind_parameter(ld, st, ctxt, prm, head) || return false
     end
     PL_get_nil(ld, tail) || return odbc_type_error(ld, tail, "list")
 
@@ -190,7 +199,8 @@ end
 # ORIGINAL: the `switch(prm->cTypeID)` of `bind_parameters`, one parameter at a time.
 "Write `head` into the buffer of `prm` as its C type asks."
 function _bind_parameter(
-    ld::PL_local_data{T}, ctxt::odbc_context{T}, prm::odbc_parameter{T}, head::term_t
+    ld::PL_local_data{T}, st::odbc_state{T}, ctxt::odbc_context{T},
+    prm::odbc_parameter{T}, head::term_t
 )::Bool where {T}
     c = prm.cTypeID
     if c == SQL_C_SLONG
@@ -209,7 +219,7 @@ function _bind_parameter(
         unsafe_store!(Ptr{Float64}(prm.ptr_value), f)
         prm.len_value = SQLLEN(sizeof(Float64))
     elseif c == SQL_C_CHAR || c == SQL_C_WCHAR || c == SQL_C_BINARY
-        return _bind_text_parameter(ld, ctxt, prm, head)
+        return _bind_text_parameter(ld, st, ctxt, prm, head)
     elseif c == SQL_C_TYPE_DATE
         date = get_date(ld, head)
         date === nothing && return try_null(ld, ctxt, prm, head, "date")
@@ -236,7 +246,8 @@ end
 # width.
 "Write the text of `head` into the buffer of `prm`."
 function _bind_text_parameter(
-    ld::PL_local_data{T}, ctxt::odbc_context{T}, prm::odbc_parameter{T}, head::term_t
+    ld::PL_local_data{T}, st::odbc_state{T}, ctxt::odbc_context{T},
+    prm::odbc_parameter{T}, head::term_t
 )::Bool where {T}
     flags, expected = plTypeID_convert_flags(Int(prm.plTypeID))
 
@@ -247,15 +258,18 @@ function _bind_text_parameter(
     if prm.cTypeID == SQL_C_WCHAR
         ws = PL_get_wchars(ld, head, flags)
         ws === nothing && return odbc_type_error(ld, head, expected)
-        len = SQLLEN(length(ws) * sizeof(SQLWCHAR))
-        len > prm.length_ind[] &&
+        len = SQLLEN(odbc_utf16_units(ws) * sizeof(SQLWCHAR))
+        if len > prm.length_ind[]
+            odbc_debugging(st, 1) && _odbc_sdprintf(
+                ld, "Column-width (SQL_C_WCHAR) = $(prm.length_ind[])\n"
+            )
             return odbc_representation_error(ld, head, "column_width")
+        end
         prm.len_value = len
         o = Ptr{SQLWCHAR}(prm.ptr_value)
-        for (k, w) in enumerate(ws)
-            unsafe_store!(o, w % SQLWCHAR, k)
+        for (k, u) in enumerate(odbc_utf16_encode(ws))
+            unsafe_store!(o, u, k)
         end
-        unsafe_store!(o, SQLWCHAR(0), length(ws) + 1)
         return true
     end
     rep = prm.cTypeID == SQL_C_CHAR ? ctxt.connection.rep_flag : Int(REP_ISO_LATIN_1)
@@ -267,7 +281,11 @@ function _bind_text_parameter(
     end
     s === nothing && return odbc_type_error(ld, head, expected)
     len = SQLLEN(length(s))
-    len > prm.length_ind[] && return odbc_representation_error(ld, head, "column_width")
+    if len > prm.length_ind[]
+        odbc_debugging(st, 1) &&
+            _odbc_sdprintf(ld, "Column-width (SQL_C_CHAR) = $(prm.length_ind[])\n")
+        return odbc_representation_error(ld, head, "column_width")
+    end
     o = Ptr{UInt8}(prm.ptr_value)
     for (k, b) in enumerate(s)
         unsafe_store!(o, b, k)
@@ -288,10 +306,9 @@ function _odbc_put_data(
     put = odbc_symbol(ld, st, "SQLPutData")
     put === nothing && return false
     if is_sql_null(ld, p.put_data, ctxt.null)
-        ccall(
-            put, SQLRETURN, (SQLHANDLE, Ptr{Cvoid}, SQLLEN),
-            ctxt.hstmt, C_NULL, SQL_NULL_DATA
-        )
+        @ccall gc_safe = true $put(
+            ctxt.hstmt::SQLHANDLE, C_NULL::Ptr{Cvoid}, SQL_NULL_DATA::SQLLEN
+        )::SQLRETURN
         return true
     end
     flags, expected = plTypeID_convert_flags(Int(p.plTypeID))
@@ -301,12 +318,11 @@ function _odbc_put_data(
             _odbc_cancel(ld, st, ctxt)
             return odbc_type_error(ld, p.put_data, expected)
         end
-        tmp = SQLWCHAR[w % SQLWCHAR for w in ws]
-        push!(tmp, SQLWCHAR(0))
-        GC.@preserve tmp ccall(
-            put, SQLRETURN, (SQLHANDLE, Ptr{Cvoid}, SQLLEN),
-            ctxt.hstmt, pointer(tmp), length(ws) * sizeof(SQLWCHAR)
-        )
+        tmp = odbc_utf16_encode(ws)
+        GC.@preserve tmp @ccall gc_safe = true $put(
+            ctxt.hstmt::SQLHANDLE, pointer(tmp)::Ptr{Cvoid},
+            (odbc_utf16_units(ws) * sizeof(SQLWCHAR))::SQLLEN
+        )::SQLRETURN
     else
         rep = if p.cTypeID == SQL_C_BINARY
             Int(REP_ISO_LATIN_1)
@@ -319,9 +335,9 @@ function _odbc_put_data(
             return odbc_type_error(ld, p.put_data, expected)
         end
         len, s = r
-        GC.@preserve s ccall(
-            put, SQLRETURN, (SQLHANDLE, Ptr{Cvoid}, SQLLEN), ctxt.hstmt, pointer(s), len
-        )
+        GC.@preserve s @ccall gc_safe = true $put(
+            ctxt.hstmt::SQLHANDLE, pointer(s)::Ptr{Cvoid}, len::SQLLEN
+        )::SQLRETURN
     end
     return true
 end
@@ -332,7 +348,7 @@ function _odbc_cancel(
     ld::PL_local_data{T}, st::odbc_state{T}, ctxt::odbc_context{T}
 )::Nothing where {T}
     fn = odbc_symbol(ld, st, "SQLCancel")
-    fn === nothing || ccall(fn, SQLRETURN, (SQLHANDLE,), ctxt.hstmt)
+    fn === nothing || @ccall gc_safe = true $fn(ctxt.hstmt::SQLHANDLE)::SQLRETURN
     return nothing
 end
 
@@ -374,7 +390,7 @@ function _odbc_execute_first(
         ctxt = clone
     end
 
-    bind_parameters(ld, ctxt, args) || return FFALSE
+    bind_parameters(ld, st, ctxt, args) || return FFALSE
 
     odbc_set(ctxt, CTX_INUSE)
     odbc_clear(ctxt, CTX_PREFETCHED)
@@ -386,7 +402,7 @@ function _odbc_execute_first(
     unlock(st.context_mutex)
     execute = odbc_symbol(ld, st, "SQLExecute")
     execute === nothing && return FFALSE
-    ctxt.rc = ccall(execute, SQLRETURN, (SQLHANDLE,), ctxt.hstmt)
+    ctxt.rc = @ccall gc_safe = true $execute(ctxt.hstmt::SQLHANDLE)::SQLRETURN
     lock(st.context_mutex)
     odbc_clear(ctxt, CTX_EXECUTING)
     if 0 <= self < length(st.executing_contexts)
@@ -397,9 +413,9 @@ function _odbc_execute_first(
         param_data = odbc_symbol(ld, st, "SQLParamData")
         param_data === nothing && return FFALSE
         token = Ref{Ptr{Cvoid}}(C_NULL)
-        ctxt.rc = ccall(
-            param_data, SQLRETURN, (SQLHANDLE, Ref{Ptr{Cvoid}}), ctxt.hstmt, token
-        )
+        ctxt.rc = @ccall gc_safe = true $param_data(
+            ctxt.hstmt::SQLHANDLE, token::Ref{Ptr{Cvoid}}
+        )::SQLRETURN
         if ctxt.rc == SQL_NEED_DATA
             p = ctxt.params[Int(UInt(token[]))]
             _odbc_put_data(ld, st, ctxt, p) || return FFALSE
@@ -472,11 +488,14 @@ function odbc_next_result_set(
     more === nothing && return false
     free_stmt = odbc_symbol(ld, st, "SQLFreeStmt")
     free_stmt === nothing && return false
-    rc = ccall(more, SQLRETURN, (SQLHANDLE,), ctxt.hstmt)
+    rc = @ccall gc_safe = true $more(ctxt.hstmt::SQLHANDLE)::SQLRETURN
     # Free the buffers of the previous result set; they are prepared again for the new one.
-    ccall(free_stmt, SQLRETURN, (SQLHANDLE, SQLUSMALLINT), ctxt.hstmt, SQL_UNBIND)
+    @ccall gc_safe = true $free_stmt(
+        ctxt.hstmt::SQLHANDLE, SQL_UNBIND::SQLUSMALLINT
+    )::SQLRETURN
     free_parameters(ld, Int(ctxt.NumCols), ctxt.result)
     ctxt.result = odbc_parameter{T}[]
+    ctxt.db_row = word(0)                                   # ctxt->result = NULL (`_odbc_has_result`)
     odbc_clear(ctxt, CTX_BOUND)
 
     if rc == SQL_NO_DATA_FOUND
@@ -513,14 +532,14 @@ function odbc_fetch(
         odbc_set(ctxt, CTX_BOUND)
     end
 
-    if isempty(ctxt.result)                             # not a SELECT statement
+    if !_odbc_has_result(ctxt)                             # not a SELECT statement
         rows = Ref{SQLLEN}(0)
         if ctxt.rc != SQL_NO_DATA_FOUND
             count = odbc_symbol(ld, st, "SQLRowCount")
             count === nothing && return false
-            ctxt.rc = ccall(
-                count, SQLRETURN, (SQLHANDLE, Ref{SQLLEN}), ctxt.hstmt, rows
-            )
+            ctxt.rc = @ccall gc_safe = true $count(
+                ctxt.hstmt::SQLHANDLE, rows::Ref{SQLLEN}
+            )::SQLRETURN
         end
         if ctxt.rc == SQL_SUCCESS || ctxt.rc == SQL_SUCCESS_WITH_INFO ||
             ctxt.rc == SQL_NO_DATA_FOUND
@@ -554,14 +573,13 @@ function odbc_fetch(
     if orientation == SQL_FETCH_NEXT
         fetch = odbc_symbol(ld, st, "SQLFetch")
         fetch === nothing && return false
-        ctxt.rc = ccall(fetch, SQLRETURN, (SQLHANDLE,), ctxt.hstmt)
+        ctxt.rc = @ccall gc_safe = true $fetch(ctxt.hstmt::SQLHANDLE)::SQLRETURN
     else
         scroll_fn = odbc_symbol(ld, st, "SQLFetchScroll")
         scroll_fn === nothing && return false
-        ctxt.rc = ccall(
-            scroll_fn, SQLRETURN, (SQLHANDLE, SQLSMALLINT, SQLLEN),
-            ctxt.hstmt, orientation, offset % SQLINTEGER
-        )
+        ctxt.rc = @ccall gc_safe = true $scroll_fn(
+            ctxt.hstmt::SQLHANDLE, orientation::SQLSMALLINT, (offset % SQLINTEGER)::SQLLEN
+        )::SQLRETURN
     end
 
     if ctxt.rc == SQL_NO_DATA_FOUND                     # no alternative
@@ -646,16 +664,16 @@ function pl_odbc_set_option(
     ld::PL_local_data{T}, st::odbc_state{T}, option::term_t
 )::Bool where {T}
     if PL_is_functor(ld, option, mk_sym(T, :connection_pooling), 1)
-        is_pooled = PL_get_typed_arg_ex(ld, 1, option, PL_get_bool, "bool")
+        is_pooled = PL_get_typed_arg_ex(ld, 1, option, PL_get_bool, "boolean")
         is_pooled === nothing && return false
         if is_pooled                        # pooling cannot be turned off again
             set_attr = odbc_symbol(ld, st, "SQLSetEnvAttr")
             set_attr === nothing && return false
-            rc = ccall(
-                set_attr, SQLRETURN, (SQLHANDLE, SQLINTEGER, Ptr{Cvoid}, SQLINTEGER),
-                C_NULL, SQL_ATTR_CONNECTION_POOLING,
-                Ptr{Cvoid}(UInt(SQL_CP_ONE_PER_HENV)), SQL_IS_INTEGER
-            )
+            rc = @ccall gc_safe = true $set_attr(
+                C_NULL::SQLHANDLE, SQL_ATTR_CONNECTION_POOLING::SQLINTEGER,
+                (Ptr{Cvoid}(UInt(SQL_CP_ONE_PER_HENV)))::Ptr{Cvoid},
+                SQL_IS_INTEGER::SQLINTEGER
+            )::SQLRETURN
             rc == SQL_SUCCESS ||
                 return PL_warning(
                     _query_gd(ld), ld, "Could not configure connection pooling"
@@ -669,7 +687,16 @@ end
 #                  *       TYPE CONVERSION      *
 #                  ******************************
 
+# PORT: odbc.c TEXT_CTYPE
+# SYNC: 10.1.21 0bf7917
+# Text is exchanged using the wide character functions if the connection uses the `unicode` encoding. Otherwise the driver
+# converts to its code page, which is not related to the rep_flag of the connection.
+"The C type of a text column on the connection of `ctxt` (odbc.c)."
+TEXT_CTYPE(ctxt::odbc_context)::SQLSMALLINT =
+    ctxt.connection.encoding == ENC_SQLWCHAR ? SQL_C_WCHAR : SQL_C_CHAR
+
 # PORT: odbc.c CvtSqlToCType
+# SYNC: 10.1.21 0bf7917
 # DIVERGES: (1), (2). The C's assert on another Prolog type is an error.
 "The C type a column of SQL type `fSqlType` is fetched as for the Prolog type `plTypeID` (odbc.c)."
 function CvtSqlToCType(
@@ -678,10 +705,8 @@ function CvtSqlToCType(
 )::SQLSMALLINT where {T}
     pl = Int(plTypeID)
     if pl == SQL_PL_DEFAULT
-        if fSqlType == SQL_CHAR || fSqlType == SQL_VARCHAR || fSqlType == SQL_LONGVARCHAR
-            return SQL_C_CHAR
-        elseif _odbc_is_wide_type(fSqlType)
-            return ctxt.connection.encoding == ENC_SQLWCHAR ? SQL_C_WCHAR : SQL_C_CHAR
+        if _odbc_is_text_type(fSqlType)
+            return TEXT_CTYPE(ctxt)
         elseif _odbc_is_binary_type(fSqlType)
             return SQL_C_BINARY
         elseif fSqlType == SQL_DECIMAL || fSqlType == SQL_NUMERIC
@@ -709,8 +734,8 @@ function CvtSqlToCType(
     elseif pl == SQL_PL_ATOM || pl == SQL_PL_STRING || pl == SQL_PL_CODES
         if _odbc_is_binary_type(fSqlType)
             return SQL_C_BINARY
-        elseif _odbc_is_wide_type(fSqlType)
-            return ctxt.connection.encoding == ENC_SQLWCHAR ? SQL_C_WCHAR : SQL_C_CHAR
+        elseif _odbc_is_text_type(fSqlType)
+            return TEXT_CTYPE(ctxt)
         end
         return SQL_C_CHAR
     elseif pl == SQL_PL_INTEGER
@@ -729,9 +754,10 @@ function CvtSqlToCType(
     return error("odbc: CvtSqlToCType: unknown Prolog type $pl")            # assert(0)
 end
 
-# ORIGINAL: the case labels of the wide character types in `CvtSqlToCType`.
-_odbc_is_wide_type(t::SQLSMALLINT)::Bool =
-    t == SQL_WCHAR || t == SQL_WVARCHAR || t == SQL_WLONGVARCHAR
+# ORIGINAL: the case labels of the character types in `CvtSqlToCType`.
+_odbc_is_text_type(t::SQLSMALLINT)::Bool =
+    t == SQL_CHAR || t == SQL_VARCHAR || t == SQL_LONGVARCHAR || t == SQL_WCHAR ||
+    t == SQL_WVARCHAR || t == SQL_WLONGVARCHAR
 
 # ORIGINAL: the case labels of the binary types in `CvtSqlToCType`.
 _odbc_is_binary_type(t::SQLSMALLINT)::Bool =
@@ -757,14 +783,14 @@ function put_chars(
 end
 
 # PORT: odbc.c put_wchars
-# DIVERGES: each code unit is one code point, as the C's copy into `wchar_t`.
+# SYNC: 10.1.21 0bf7917
 "Unify `val` with the `len` SQLWCHAR units `chars` as the Prolog type asks (odbc.c)."
 function put_wchars(
     ld::PL_local_data{T}, val::term_t, plTypeID::Int, len::Int,
     chars::Vector{SQLWCHAR}
 )::Bool where {T}
-    tmp = UInt32[chars[i] for i in 1:len]
-    return PL_unify_wchars(ld, val, plTypeID_to_pltype(plTypeID), len, tmp)
+    tmp = odbc_utf16_decode(chars, len)
+    return PL_unify_wchars(ld, val, plTypeID_to_pltype(plTypeID), length(tmp), tmp)
 end
 
 #                  ******************************
@@ -775,8 +801,8 @@ end
 const SQL_NO_TOTAL = SQLLEN(-4)
 
 # PORT: odbc.c pl_put_column
-# DIVERGES: (1), (2). The DEBUG prints are not made. The block buffer is a vector, grown until the next read fits in
-# it; the loop that reads a value of known length stops when nothing is left to read.
+# SYNC: 10.1.21 6fc7c58
+# DIVERGES: (1), (2), (6).
 "Put column `nth` (0-based) of the current row in `col`; with `source(true)` as `column(Table, Column, Value)` (odbc.c)."
 function pl_put_column(
     ld::PL_local_data{T}, st::odbc_state{T}, c::odbc_context{T}, nth::Int, col::term_t
@@ -793,8 +819,9 @@ function pl_put_column(
         val = cell + 2
     end
 
-    ok = if p.ptr_value == C_NULL                           # use SQLGetData()
-        _odbc_put_get_data(ld, st, c, p, nth, val)
+    truncated = p.ptr_value != C_NULL && _odbc_is_truncated(p)
+    ok = if p.ptr_value == C_NULL || truncated              # use SQLGetData()
+        _odbc_put_get_data(ld, st, c, p, nth, val, truncated)
     elseif p.length_ind[] == SQL_NULL_DATA
         put_sql_null(ld, val, c.null) ? true : nothing
     else
@@ -807,86 +834,81 @@ function pl_put_column(
     return true
 end
 
+# ORIGINAL: the size of the terminating 0 of the C type of a column, an inline `switch` and `?:` in `pl_put_column`.
+"The bytes of the 0 that ends a value of C type `cTypeID`."
+function _odbc_pad(cTypeID::SQLSMALLINT)::Int
+    cTypeID == SQL_C_CHAR && return sizeof(SQLCHAR)
+    cTypeID == SQL_C_WCHAR && return sizeof(SQLWCHAR)
+    return 0
+end
+
+# ORIGINAL: the test for `truncated` in `pl_put_column`.
+"Whether the driver returned more than declared for the bound column `p`."
+function _odbc_is_truncated(p::odbc_parameter)::Bool
+    c = p.cTypeID
+    ind = p.length_ind[]
+    return ind != SQL_NULL_DATA &&
+           (c == SQL_C_CHAR || c == SQL_C_WCHAR || c == SQL_C_BINARY) &&
+           (ind < 0 || ind > p.len_value - _odbc_pad(c))
+end
+
 # ORIGINAL: the SQLGetData() arm of `pl_put_column`. It answers `true` with `val` filled, `nothing` where the C
 # returns FALSE, and `:report` where the C returns `report_status(c)`.
 "Fetch an unbound column with `SQLGetData` and put it in `val`."
 function _odbc_put_get_data(
     ld::PL_local_data{T}, st::odbc_state{T}, c::odbc_context{T}, p::odbc_parameter{T},
-    nth::Int, val::term_t
+    nth::Int, val::term_t, truncated::Bool
 )::Union{Nothing, Bool, Symbol} where {T}
     get_data = odbc_symbol(ld, st, "SQLGetData")
     get_data === nothing && return nothing
-    buf = zeros(UInt8, 256)
-    data = buf
+    bufsize = 256
+    data = zeros(UInt8, bufsize)
+    len = 0                                                 # bytes of data received
+    pad = _odbc_pad(p.cTypeID)                              # size of terminating 0
+    first = true
     ind = Ref{SQLLEN}(0)
     column = SQLUSMALLINT(nth + 1)
 
-    c.rc = _odbc_get_data(get_data, c, column, p.cTypeID, buf, 0, length(buf), ind)
-    (c.rc == SQL_SUCCESS || c.rc == SQL_SUCCESS_WITH_INFO) || return :report
-    len = Int(ind[])
-    if len == SQL_NULL_DATA
-        return put_sql_null(ld, val, c.null) ? true : nothing
-    elseif len == SQL_NO_TOTAL
-        pad = p.cTypeID == SQL_C_CHAR ? 1 : 0
-        readsofar = length(buf) - pad
-        bufsize = 2048                                      # must be > sizeof(buf)
-        data = zeros(UInt8, bufsize)
-        copyto!(data, buf)
-        while true                                          # Read blocks
-            c.rc = _odbc_get_data(
-                get_data, c, column, p.cTypeID, data, readsofar, bufsize - readsofar, ind
-            )
-            len = Int(ind[])
-            if c.rc == SQL_ERROR
-                return :report
-            elseif len == SQL_NO_DATA_FOUND                 # previous block was final one
-                len += readsofar
-                break
-            elseif len == SQL_NO_TOTAL                      # more blocks are yet to come
-                readsofar += bufsize - readsofar - pad
-                bufsize *= 2
-                resize!(data, bufsize)
-            elseif len <= bufsize - readsofar               # this block is the last one
-                len += readsofar
-                break
-            else
-                readsofar += len
-                bufsize = max(bufsize * 2, readsofar + 1)
-                resize!(data, bufsize)
+    odbc_debugging(st, 2) &&
+        _odbc_sdprintf(ld, "Fetching value for column $(nth + 1) using SQLGetData()\n")
+
+    # Read the data in chunks. Never trust the length indicator to be the number of bytes written: it is the number of
+    # bytes that remained before the call or SQL_NO_TOTAL. A driver may return more data than it announced.
+    while true
+        avail = bufsize - len
+
+        c.rc = _odbc_get_data(get_data, c, column, p.cTypeID, data, len, avail, ind)
+        c.rc == SQL_NO_DATA_FOUND && !first && break        # previous chunk was the last
+        if c.rc != SQL_SUCCESS && c.rc != SQL_SUCCESS_WITH_INFO
+            odbc_debugging(st, 1) &&
+                _odbc_sdprintf(ld, "SQLGetData() returned $(Int(c.rc))\n")
+            if truncated && first                           # driver does not support
+                PL_representation_error(ld, "odbc_column_truncated")
+                return nothing
             end
-            if c.rc == SQL_SUCCESS || c.rc == SQL_NO_DATA_FOUND
-                len = readsofar
-                break
-            end
+            return :report
         end
-    elseif len >= length(buf)
-        pad = if p.cTypeID == SQL_C_CHAR
-            sizeof(SQLCHAR)
-        elseif p.cTypeID == SQL_C_WCHAR
-            sizeof(SQLWCHAR)
+        left = Int(ind[])
+        if first && left == SQL_NULL_DATA
+            return put_sql_null(ld, val, c.null) ? true : nothing
+        end
+        first = false
+
+        if left != SQL_NO_TOTAL && left >= 0 && left <= avail - pad
+            len += left                                     # got all remaining data
+            break
+        end
+
+        len += avail - pad                                  # buffer is full: more data
+        newsize = if left != SQL_NO_TOTAL && left >= 0 && left < typemax(Int) - bufsize
+            len + (left - (avail - pad)) + pad
         else
-            0
+            bufsize * 2
         end
-        todo = len - length(buf) + 2 * pad
-        data = zeros(UInt8, len + pad)
-        copyto!(data, buf)                          # you don't get the data twice!
-        ep = length(buf) - pad
-        ind2 = Ref{SQLLEN}(0)
-        while todo > 0
-            c.rc = _odbc_get_data(get_data, c, column, p.cTypeID, data, ep, todo, ind2)
-            len2 = Int(ind2[])
-            todo -= len2
-            ep += len2
-            if c.rc == SQL_SUCCESS
-                len = ep
-                break
-            elseif c.rc != SQL_SUCCESS_WITH_INFO
-                stream = Serror(ld)
-                _fli_stream_text(stream, "ERROR: $(Int(c.rc))\n")
-                stream === nothing || Sflush(stream)
-                return :report
-            end
-        end
+        newsize <= bufsize && (newsize = bufsize * 2)
+        pad > 1 && (newsize = div(newsize + pad - 1, pad) * pad)    # keep wide chars aligned
+        resize!(data, newsize)
+        bufsize = newsize
     end
 
     ok = if p.cTypeID == SQL_C_WCHAR
@@ -910,11 +932,10 @@ function _odbc_get_data(
     fn::Ptr{Cvoid}, c::odbc_context, column::SQLUSMALLINT, cTypeID::SQLSMALLINT,
     data::Vector{UInt8}, offset::Int, room::Int, ind::Base.RefValue{SQLLEN}
 )::SQLRETURN
-    return GC.@preserve data ccall(
-        fn, SQLRETURN,
-        (SQLHANDLE, SQLUSMALLINT, SQLSMALLINT, Ptr{UInt8}, SQLLEN, Ref{SQLLEN}),
-        c.hstmt, column, cTypeID, pointer(data) + offset, room, ind
-    )
+    return GC.@preserve data @ccall gc_safe = true $fn(
+        c.hstmt::SQLHANDLE, column::SQLUSMALLINT, cTypeID::SQLSMALLINT,
+        (pointer(data) + offset)::Ptr{UInt8}, room::SQLLEN, ind::Ref{SQLLEN}
+    )::SQLRETURN
 end
 
 # ORIGINAL: the bytes of a bound column, copied out of the buffer the driver wrote.

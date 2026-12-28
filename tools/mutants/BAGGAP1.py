@@ -14,9 +14,7 @@
 #   * BAGGAP1-A6: `>=` for `>` in the oversize test of alloc_mem_pool (src/pl-bag.jl): for bytes == chunksize - 24 the other branch
 #     recomputes `_pool_tmp_nalloc(bytes + 24)` = `_pool_tmp_nalloc(chunksize)`, which is `chunksize` (below the threshold the
 #     request itself; above it chunksize is already a page multiple less the header, and rounding it up again gives it back).
-#   * BAGGAP1-M5: `j -= 2` for `j -= 1` in markAtomsFindall: the first call of `markAtomsAnswers` raises (always), so the second
-#     iteration of the inner loop never runs and the decrement is never read.
-#   * BAGGAP1-M8: the argument of the marking call: `markAtomsAnswers` raises without reading its argument.
+# BAGGAP1-M5 and -M8 were EQUIVALENT while `markAtomsAnswers` raised; it marks the record now, so T kills them.
 T = "test/core_lang/test_baggap1.jl"
 TARGETS = [T]
 B = "src/pl-bag.jl"
@@ -34,7 +32,7 @@ BIG = "        if bytes > chunksize - _MEM_CHUNK_HEADER\n            chunksize =
 NEW = "        csize = chunksize - _MEM_CHUNK_HEADER       # c->size = chunksize-sizeof(mem_chunk)\n        c = mem_chunk(\n            mp.chunks, csize, _pool_roundup(bytes, sizeof(Ptr{Cvoid})),\n            Vector{UInt8}(undef, csize)\n        )\n        mp.chunks = c\n        ptr = mem_ptr(c, 0)                         # (char *)(mp->chunks+1)\n"
 NAL = "    req < 32768 - 16 && return req\n    pg = pgsize()\n\n    return cld(req + 16, pg) * pg - 16\n"
 CLR = "    c = mp.chunks\n\n    while c !== mp.first\n        p = c.prev::mem_chunk\n        c.data = UInt8[]                            # tmp_free(c)\n        c = p\n    end\n\n    mp.chunk_count = 1\n    mp.chunks = mp.first\n    mp.first.used = 0\n"
-MAF = "        i = length(ld.bags)\n\n        while i >= 1                                    # for( ; bag; bag = bag->parent )\n            bag = ld.bags[i]\n            j = length(bag.answers)\n\n            while j >= 1                                # scanSegStack(&bag->answers, markAtomsAnswers)\n                markAtomsAnswers(ld, bag.answers[j])\n                j -= 1\n            end\n\n            i -= 1\n        end\n"
+MAF = "        i = length(ld.bags)\n\n        while i >= 1                                    # for( ; bag; bag = bag->parent )\n            bag = ld.bags[i]\n            j = length(bag.answers)\n\n            while j >= 1                                # scanSegStack(&bag->answers, markAtomsAnswers)\n                markAtomsAnswers(ld, bag.answers[j], mark, functors)\n                j -= 1\n            end\n\n            i -= 1\n        end\n"
 POOLA = "    p.used += ((n * esize) + sizeof(Float64) - 1) & ~(sizeof(Float64) - 1)\n\n    return p.base !== nothing ? at : nothing\n"
 
 MUTANTS = [
@@ -128,17 +126,17 @@ MUTANTS = [
     m("BAGGAP1-M3 markAtomsFindall leaves out the last answer (aimed by T: one answer in a bag)", B,
       MAF, MAF.replace("    j = length(bag.answers)\n", "    j = length(bag.answers) - 1\n")),
     m("BAGGAP1-M4 markAtomsFindall never calls the marking (aimed by T: the marks)", B,
-      MAF, MAF.replace("                markAtomsAnswers(ld, bag.answers[j])\n", "                nothing\n")),
-    m("BAGGAP1-M5 markAtomsFindall steps the inner loop by 2", B,
+      MAF, MAF.replace("                markAtomsAnswers(ld, bag.answers[j], mark, functors)\n", "                nothing\n")),
+    m("BAGGAP1-M5 markAtomsFindall steps the inner loop by 2 (aimed by T: two and three answers in a bag)", B,
       MAF, MAF.replace("                j -= 1\n", "                j -= 2\n")),
     m("BAGGAP1-M6 markAtomsFindall skips a suspended bag (aimed by T: the suspended bag with an answer)", B,
       MAF, MAF.replace("            bag = ld.bags[i]\n", "            bag = ld.bags[i]\n            bag.suspended && (i -= 1; continue)\n")),
     m("BAGGAP1-M7 markAtomsFindall starts below the innermost bag (aimed by T: the innermost bag with answers, the one below empty)", B,
       MAF, MAF.replace("        i = length(ld.bags)\n", "        i = length(ld.bags) - 1\n")),
-    m("BAGGAP1-M8 markAtomsFindall marks the first answer of every bag", B,
-      MAF, MAF.replace("markAtomsAnswers(ld, bag.answers[j])", "markAtomsAnswers(ld, bag.answers[1])")),
+    m("BAGGAP1-M8 markAtomsFindall marks the first answer of every bag (aimed by T: two answers in a bag)", B,
+      MAF, MAF.replace("markAtomsAnswers(ld, bag.answers[j], ", "markAtomsAnswers(ld, bag.answers[1], ")),
     m("BAGGAP1-M9 markAtomsAnswers marks nothing (aimed by T: the marks)", B,
-      "    markAtomsRecord(ld, r)\n", "    nothing\n"),
+      "    markAtomsRecord(ld, r, mark, functors) ", "    nothing\n"),
     # --- pool_alloc, pool_create
     m("BAGGAP1-P1 pool_alloc does not round the piece to 8 bytes (aimed by T pool_alloc: used 24, 48, 56)", S,
       POOLA, POOLA.replace("((n * esize) + sizeof(Float64) - 1) & ~(sizeof(Float64) - 1)", "n * esize")),

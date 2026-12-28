@@ -3,8 +3,10 @@
 # `_fcall_ndet`, discardForeignFrame's CALL_FCUTTED; repeat/0 its first user, audit D-0149 item 3), run ONCE, in CI. The
 # format is tools/mutate_drive.py's. NOT LISTED, carried by name into NF4b's list (D-0141's pattern): "the a1 FRG_CUTTED call
 # is skipped" — repeat/0 does nothing at FRG_CUTTED, so only a built-in that frees state there (sub_atom/5, NF4b) can tell.
-TARGETS = ["test/core_lang/test_repeat_swipl.jl"]
-T = TARGETS
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+T = ["test/core_lang/test_repeat_swipl.jl"]
+TARGETS = BOOT + T
 W = "src/pl-wam.jl"
 P = "src/pl-prims.jl"
 E = "src/pl-ext.jl"
@@ -34,7 +36,7 @@ MUTANTS = [
     dict(id="NF4-6 discardForeignFrame decodes REDO_INT without the shift", file=W, targets=T,
          old='''        context.context = wcl >> FRG_REDO_BITS      # (uintptr_t)(wcl >> FRG_REDO_BITS): `word`, unsigned''',
          new='''        context.context = wcl                       # (uintptr_t)(wcl >> FRG_REDO_BITS): `word`, unsigned'''),
-    dict(id="NF4-7 discardForeignFrame calls an a1 built-in through the VA tree", file=W, targets=T,
+    dict(id="NF4-7 discardForeignFrame calls an a1 built-in through the VA tree", file=W, targets=BOOT + T,
          old='''        _fcall_ndet(func, ld, 0, context)           # CALL_FCUTTED(argc, function, &context)''',
          new='''        _fcall_va(func, ld, 0, argc, context)       # CALL_FCUTTED(argc, function, &context)'''),
     dict(id="NF4-8 the supervisor of an a1 NDET built-in calls the VA instruction", file=S, targets=T,

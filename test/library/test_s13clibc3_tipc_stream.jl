@@ -132,7 +132,7 @@ end
 @testset "S13CLIBC3: a listening socket has the input stream only" begin
     ld = _c3_new()
     h, s, peer = _c3_pair(ld, LK.tipc_unify_socket, LK.AF_TIPC)
-    s.flags |= LK.PLSOCK_LISTEN
+    @atomic s.flags |= LK.PLSOCK_LISTEN
     @test LK.tipc_open_socket3_va(ld, h, 3, _c3_ctx()) == LK.FTRUE
     @test LK.tipc_get_socket(ld, h + 1) === s
     @test LK.PL_is_variable(ld, h + 2)
@@ -172,12 +172,14 @@ end
     @test LK._blob_registration(gd2.atoms, LK.tipc_blob) !== nothing
 end
 
-# sockcommon.c calls PL_raise_exception in the thread that reads or writes, not in the one that opened the stream
-@testset "S13DIVCLIB4: a tipc stream raises in the engine of the calling thread" begin
+# nbio_read and nbio_write raise no Prolog exception: they answer -1 with errno set, and the stream layer reports it (nonblockio.c, the
+# note (**), packages-clib ed3593e)
+@testset "S13DIVCLIB4: a tipc stream leaves its error in errno and raises in no engine" begin
     gd = LK.PL_global_data{_C3T}()
     ld = LK.PL_local_data{_C3T}(gd)
     LK.PL_open_foreign_frame(ld)
     other = LK.alloc_thread(gd).thread_data::LK.PL_local_data{_C3T}
+    other.GD = gd                                                   # copy_local_data! of thread_create sets it
     LK.PL_open_foreign_frame(other)
     h, s, peer = _c3_pair(ld, LK.tipc_unify_socket, LK.AF_TIPC)
     @test LK.tipc_open_socket3_va(ld, h, 3, _c3_ctx()) == LK.FTRUE
@@ -188,12 +190,39 @@ end
     try
         s.socket = Cint(1000000)                                    # EBADF
         LK.TLD_set_LD(other)
-        @test LK.Sfilter_read(in_, zeros(UInt8, 8), 1, 8) == -1
-        @test LK.PL_exception(other, 0) != 0 && LK.PL_exception(ld, 0) == 0
-        LK.PL_clear_exception(other)
-        @test LK.Sfilter_write(out, zeros(UInt8, 8), 1, 8) == -1
-        @test LK.PL_exception(other, 0) != 0 && LK.PL_exception(ld, 0) == 0
-        LK.PL_clear_exception(other)
+        mem = zeros(UInt8, 8)
+        Libc.errno(0)
+        rc, err = LK.Sfilter_read(in_, mem, 1, 8), Libc.errno()
+        @test (rc, err) == (-1, Libc.EBADF)
+        Libc.errno(0)
+        rc, err = LK.Sfilter_write(out, mem, 1, 8), Libc.errno()
+        @test (rc, err) == (-1, Libc.EBADF)
+        @test LK.PL_exception(other, 0) == 0 && LK.PL_exception(ld, 0) == 0
+        # while it waits the calling thread's signals are handled, not those of the engine that opened the stream
+        s.socket = fd
+        gc = LK.SIGMASK_MASK(LK.SIG_ATOM_GC)
+        @test LK.raiseSignal(ld, LK.SIG_ATOM_GC)
+        sent = @async ccall(
+            :send, Cssize_t, (Cint, Ptr{UInt8}, Csize_t, Cint), peer, UInt8[7], 1, 0
+        )
+        @test LK.Sfilter_read(in_, mem, 1, 8) == 1 && mem[1] == 0x07
+        @test fetch(sent) == 1
+        @test ((@atomic :acquire ld.gc.sig_pending) & gc) != 0
+        big = zeros(UInt8, 1 << 22)                                 # more than the socket holds: it waits for the reader
+        taken = @async begin
+            part, n = zeros(UInt8, 1 << 16), 0
+            while n < length(big)
+                r = ccall(
+                    :recv, Cssize_t, (Cint, Ptr{UInt8}, Csize_t, Cint), peer, part,
+                    length(part), 0x40
+                )                                                   # MSG_DONTWAIT
+                r > 0 ? (n += r) : yield()
+            end
+            n
+        end
+        @test LK.Sfilter_write(out, big, 1, length(big)) == length(big)
+        @test fetch(taken) == length(big)
+        @test ((@atomic :acquire ld.gc.sig_pending) & gc) != 0
     finally
         LK.TLD_set_LD(old)
         s.socket = fd

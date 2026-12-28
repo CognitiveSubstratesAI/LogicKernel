@@ -15,7 +15,7 @@ MUTANTS = [
          old='    dlhandle = fn == "libjpl" ? _DL_STATIC_JPL : PL_dlopen(fn, Int(dlflags))\n',
          new='    dlhandle = PL_dlopen(fn, Int(dlflags))\n'),
     dict(id="JPLP12-3 the install function is not run", file=L, targets=T,
-         old='        Base.invokelatest(\n            install_jpl, gd, ld, gd.modules[contextModule(gd, ld, ld.environment_frame)]\n        )\n', new=''),
+         old='        Base.invokelatest(install_jpl, gd, ld, PL_context(ld))\n', new=''),
     dict(id="JPLP12-4 the static extension jpl is not listed", file=L, targets=T,
          old='    ("jpl", install_jpl),\n', new=''),
     dict(id="JPLP12-5 Java is not told where its native library is", file=J, targets=T,

@@ -1,6 +1,8 @@
 # ORIGINAL: a differential of the stack limit in the lists of a text and a white-box set of a wrapped stream's control function —
 # test/core_text/test_s13divstr8_swipl.jl — (os/pl-text.c unify_text over pl-codelist.h INIT_SEQ_STRING; os/pl-file.c controlWrappedIO)
-# with swipl. The rows are test_s13divstr8_swipl.pl, run by its all/1; the .out holds swipl 10.1.20's lines (18168e62).
+# with swipl. The rows are test_s13divstr8_swipl.pl, run by its all/1; the .out holds swipl 11.1.0's lines (af9e2e7e).
+# The *_loop rows are resource errors since 25ebf765d (the lists that a minor collection kept are old data that the next minor collection
+# does not look at); the *_major rows run the same loops with the flag gc_generational off, where every list is collected.
 # NOT RUN: written edit-only
 using Test, LogicKernel
 const LK = LogicKernel
@@ -40,7 +42,7 @@ end
     @test st === :ok
     want = split(chomp(read(_D8_OUT, String)), '\n')
     got = split(chomp(_d8_call(gd, ld, :all)), '\n')
-    @test length(want) == 17
+    @test length(want) == 22
     @test length(got) == length(want)
     for (g, w) in zip(got, want)
         @test g == w

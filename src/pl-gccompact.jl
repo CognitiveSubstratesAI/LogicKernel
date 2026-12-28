@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -164,26 +164,29 @@ end
 # ORIGINAL: an entry whose box cell is not marked is dead: its box is garbage. Upstream has no table: the bytes of a dead indirect are cells
 # like any other, and `compact_global` moves the live cells down over them. Here the live ENTRIES move down in the table, in their order (the
 # boxes stay ascending, `_check_vbox!`), so after a collection the table is as long as the live boxes are many, as upstream's stack is as
-# high as its live cells. `sw.box_index[i]` is the new number of the old entry `i`, 0 for a dead one; it is EMPTY when no entry is dead:
-# every number stays and no word is rewritten. `vbox` holds the OLD positions still; the up phase re-points them. Runs after the mark phase
-# and before the first sweep: the walk is over the entries made since the last collection and those alive then.
+# high as its live cells. `sw.box_index` is EMPTY when no entry is dead: every number stays and no word is rewritten. `vbox` holds the OLD
+# positions still; the up phase re-points them. Runs after the mark phase and before the first sweep.
+# A MINOR collection (V10.1.21) neither moves nor frees a cell at or below `young_base`, marks none of them, and does not walk them: so with
+# the table. The boxes ascend, so the entries of the old boxes are its first `ld.gc.old_boxes` (`gen_young_base!`): alive without a mark,
+# they keep their numbers and are not looked at. `sw.box_index[i - old_boxes]` is the new number of the entry `i` above them, 0 for a dead one.
 "Move the live entries of the value table to its front and note their new numbers in `sw.box_index`; the number of entries dropped."
 function gc_renumber_boxes!(ld::PL_local_data{T}, sw::gc_sweep_counts)::Int where {T}
     index = sw.box_index
+    old = ld.gc.old_boxes
     n = length(ld.vbox)
-    resize!(index, n)
-    live = 0
-    for i in 1:n
+    resize!(index, n - old)
+    live = old
+    for i in (old + 1):n
         if is_marked(ld.gstack[ld.vbox[i]])
             live += 1
-            index[i] = live
+            index[i - old] = live
             if live < i
                 ld.vbox[live] = ld.vbox[i]
                 ld.vtable[live] = ld.vtable[i]
                 ld.vblob[live] = ld.vblob[i]
             end
         else
-            index[i] = 0
+            index[i - old] = 0
             ld.gblob -= ld.vblob[i]             # its blob's cells are garbage with its box
         end
     end
@@ -200,11 +203,12 @@ end
 # ── the compaction ──────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-gc.c downskip_combine_garbage
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: `current` is the position of the first (topmost) garbage cell the down scan met and the result the
 # position of the BOTTOM of the garbage (the scan then steps below it); no large-cell arm (ruling D1);
 # `dest` is the count of marked cells at or below the cell, as in `compact_global`; the bottom of the stack is
 # position 1 (upstream's dummy marked cell below it is not needed: the loop stops at 0); the hole is made by
-# `make_gc_hole` (G1-5) over `bottom..current` inclusive.
+# `make_gc_hole` (G1-5) over `bottom..current` inclusive. A minor collection's bottom is `young_base + 1` (V10.1.21: a sentinel cell).
 """
     downskip_combine_garbage(ld, sw, current, dest) -> Int
 
@@ -216,7 +220,8 @@ function downskip_combine_garbage(
 )::Int where {T}
     top_gc = current
     cur = current - 1
-    while cur >= 1
+    yb = ld.gc.young_base
+    while cur > yb
         w = ld.gstack[cur]
         # DIVERGES (TAG1): af9e2e7e stops at `isMarkedOrIndHdr(*current)` (pl-gc.c:3105, 3552), a MARK or FIRST bit or the header of an indirect
         # (STG_LOCAL with the indirect tags). The kernel's stacks hold no indirect header (a value is a word of the side table, docs/tag1_design.md
@@ -228,30 +233,33 @@ function downskip_combine_garbage(
         end
         cur -= 1
     end
-    return make_gc_hole(ld, 1, top_gc)
+    return make_gc_hole(ld, yb + 1, top_gc)
 end
 
 # PORT: pl-gc.c compact_global
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: heights and 1-based positions (header): the down scan starts at the last used cell `gTop`, `dest`
 # starts at `total_marked` and a marked cell has the new position `dest` BEFORE the decrement; the end of the
 # down phase must find `dest == 0`; no large cells (ruling D1); a cell that moves and is a value-table box
 # re-points `ld.vbox` (`gc_box_index`), after the word of a cell that names a value-table entry has got the entry's
 # new number (`gc_renumbered`; `collect_phase` has dropped the entries of the dead boxes); the checks are
 # `sysError`, the `CHK_SECURE` dumps are not kept; `gTop` becomes the new height.
+# V10.1.21: `base` is `young_base`, a height: the scans cover `base+1..gTop` and the marked cells land above it.
 """
     compact_global(ld, st, sw)
 
 Compact the marked cells of the global stack to its bottom, keeping their order (pl-gc.c): the down phase
 unwinds the relocation chains and chains the downward references, the up phase moves the cells and chains the
-upward ones. Sets `ld.gTop` to `st.total_marked`.
+upward ones. Sets `ld.gTop` to `ld.gc.young_base + st.total_marked`.
 """
 function compact_global(
     ld::PL_local_data{T}, st::gc_mark_counts, sw::gc_sweep_counts
 )::Nothing where {T}
     top = ld.gTop
-    dest = st.total_marked                                      # the new position of the topmost marked cell
+    base = ld.gc.young_base
+    dest = base + st.total_marked                               # the new position of the topmost marked cell
     current = top
-    while current >= 1                                          # scanning global stack downwards
+    while current > base                                        # scanning global stack downwards
         w = ld.gstack[current]
         if is_marked(w)
             is_first(w) && update_relocation_chain(ld, sw, current, dest)
@@ -266,8 +274,8 @@ function compact_global(
         end
         current -= 1
     end
-    if dest != 0
-        sysError_noreturn(ld, "Mismatch in down phase: dest = $dest, gBase = 0\n")
+    if dest != base
+        sysError_noreturn(ld, "Mismatch in down phase: dest = $dest, base = $base\n")
     end
     if sw.relocation_cells != sw.relocated_cells
         sysError_noreturn(
@@ -276,8 +284,8 @@ function compact_global(
         )
     end
 
-    dest = 1                                                    # scanning global stack upwards
-    for current in 1:top
+    dest = base + 1                                             # scanning global stack upwards
+    for current in (base + 1):top
         w = ld.gstack[current]
         is_marked(w) || continue                                # garbage: skipped cell by cell
         if is_first(w)
@@ -285,7 +293,7 @@ function compact_global(
             w = ld.gstack[current]
         end
         if _is_vword(w)                                         # its entry has moved in the table
-            w = gc_renumbered(sw, w)
+            w = gc_renumbered(ld, sw, w)
             ld.gstack[current] = w
         end
         bi = gc_box_index(ld, current)
@@ -297,10 +305,10 @@ function compact_global(
         ld.gstack[dest] = clear_marked(ld.gstack[dest])
         dest += 1
     end
-    if dest - 1 != st.total_marked
+    if dest - 1 != base + st.total_marked
         sysError_noreturn(
             ld,
-            "Mismatch in up phase: dest = $(dest - 1), gBase+total_marked = $(st.total_marked)\n"
+            "Mismatch in up phase: dest = $(dest - 1), base+total_marked = $(base + st.total_marked)\n"
         )
     end
     ld.gTop = dest - 1
@@ -395,6 +403,7 @@ end
 # ── the collect phase ───────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-gc.c collect_phase
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: the three counters live in `sw` (`marks_swept`, `relocation_chains`, `relocation_cells`,
 # `relocated_cells`) and in `st` (`needs_relocation`); `saved_bar_at` is the SLOT POSITION of the saved frozen
 # bar `gvars_to_term_refs` returned (0 = NULL), swept by `sweep_frozen_bar`; the trail has been compacted

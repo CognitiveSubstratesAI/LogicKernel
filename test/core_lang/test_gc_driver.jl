@@ -782,8 +782,10 @@ end
         (8 * LK._trailMax(ld)) ÷ 3 + (8 * LK._globalMax(ld)) ÷ 6
     @test LK.tight(ld, :trail) == LK.GROW_TIGHT && LK.tight(ld, :global) == 0
     before = sizes(ld)
+    shifts = ld.shift_status.trail_shifts
     @test LK.shiftTightStacks!(ld) == LK.BOOLEX_TRUE
     @test sizes(ld) == (before[1], before[2], 2 * before[3])
+    @test ld.shift_status.trail_shifts == shifts + 1              # pl-gc.c grow_stacks: the trail's shift is counted
     # nothing tight: nothing changes
     ld = scratch()
     before = sizes(ld)

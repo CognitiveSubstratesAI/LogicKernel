@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/cpp/test_ffi.c @ 362e083c11f7
+# UPSTREAM: swipl-devel packages/cpp/test_ffi.c @ 264f8d3b74d5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2023, SWI-Prolog Solutions b.v.
 # The foreign predicates of packages-cpp's test_ffi.c in Julia, so that packages/cpp/test_ffi.pl runs.
@@ -160,7 +160,7 @@ end
 "The text of the term `t` as `writeq/1` writes it."
 function ffi_term_chars(ld::PL_local_data{T}, t::term_t)::String where {T}
     t == 0 && return "<null-term>"
-    r = PL_get_nchars(ld, t, CVT_ALL | CVT_WRITEQ | CVT_EXCEPTION)
+    r = PL_get_nchars(ld, t, CVT_ALL | CVT_WRITEQ | CVT_EXCEPTION, false)
     r === nothing && return "<invalid term>"
     return String(Char.(view(r[2], 1:r[1])))
 end
@@ -174,7 +174,9 @@ function unify_term_as_term_or_string(
     a1 != 0 && use_unify && return PL_unify(ld, a1, a2)
     buf = codeunits("<null-term>")
     if a1 != 0
-        r = PL_get_nchars(ld, a1, CVT_ALL | CVT_WRITEQ | REP_UTF8 | CVT_EXCEPTION)
+        r = PL_get_nchars(
+            ld, a1, CVT_ALL | CVT_WRITEQ | REP_UTF8 | CVT_EXCEPTION, false
+        )
         buf = if r === nothing
             codeunits("<unknown-term:$a1>")
         else
@@ -423,6 +425,120 @@ end
 # ORIGINAL (S13CPPX): `PL_get_atom_chars()` as a `String`.
 function _ffi_atom_string(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
     return _atom_cstring(ld, t)
+end
+
+# PORT: test_ffi.c ffi_count_solutions_ as pl_ffi_count_solutions2_va
+# SYNC: 10.1.21 (packages-cpp 264f8d3)
+"""
+`ffi_count_solutions(+Name, -Count)`: count the solutions of `test_ffi:Name/0`, opening the query directly on the
+predicate rather than through `call/1`.
+"""
+function pl_ffi_count_solutions2_va(
+    ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    name = _ffi_atom_string(ld, t0)
+    name === nothing && return _ffi_rc(PL_type_error(ld, "atom", t0))
+
+    pred = PL_predicate(ld, name, 0, "test_ffi")
+    qid = PL_open_query(gd, ld, nothing, UInt32(PL_Q_PASS_EXCEPTION), pred, 0)
+    qid == 0 && return FFALSE
+    count = 0
+    while PL_next_solution(gd, ld, qid) != 0
+        count += 1
+    end
+    ok = PL_exception(ld, qid) == 0
+    (PL_cut_query(ld, qid) == 0 || !ok) && return FFALSE
+    return _ffi_rc(PL_unify_integer(ld, t0 + 1, count))
+end
+
+# PORT: test_ffi.c ignore_signal
+ignore_signal(sig::Cint)::Cvoid = nothing
+
+# PORT: test_ffi.c ffi_exception_with_signal_ as pl_ffi_exception_with_signal2_va
+# SYNC: 10.1.21 (packages-cpp 264f8d3)
+# DIVERGES: upstream keeps the signal it allocated in a static variable; here it is found again by its handler in the
+# table of the database, as the kernel keeps no mutable state at module level.
+"""
+`ffi_exception_with_signal(:Goal, -String)`: run `Goal`, which must raise an exception, using `PL_Q_PASS_EXCEPTION`. With
+the exception pending, raise a signal and convert the exception to a string. A signal raised while an exception is pending
+must not make the conversion fail: signal handling is deferred. The signal is a synthetic one in the Prolog range.
+"""
+function pl_ffi_exception_with_signal2_va(
+    ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    call_pred = PL_predicate(ld, "call", 1, nothing)
+    handler = Int(UInt(@cfunction(ignore_signal, Cvoid, (Cint,))))
+    ok = false
+
+    sig = something(findfirst(sh -> sh.handler == handler, gd.signals_handlers), 0)
+    if sig != 0
+        sig += MINSIGNAL - 1                         # the inverse of SIGNAL_INDEX
+    else
+        act = pl_sigaction_t{T}(handler, nothing, PLSIG_SYNC)
+        sig = PL_sigaction(gd.signals_handlers, 0, act, nothing)
+        sig <= 0 && return _ffi_rc(PL_resource_error(ld, "signals"))
+    end
+
+    qid = PL_open_query(gd, ld, nothing, UInt32(PL_Q_PASS_EXCEPTION), call_pred, t0)
+    qid == 0 && return FFALSE
+    if PL_next_solution(gd, ld, qid) == 0
+        ex = PL_exception(ld, qid)
+
+        if ex != 0
+            PL_raise(ld, sig)
+            s = PL_get_nchars(ld, ex, CVT_WRITEQ | REP_UTF8 | CVT_EXCEPTION, false)
+            if s !== nothing
+                ok = PL_unify_chars(
+                    ld, t0 + 1, PL_STRING | Int(REP_UTF8), length(s[2]), s[2]
+                )
+            end
+        end
+    end
+    PL_cut_query(ld, qid)
+    PL_clear_exception(ld)
+
+    return _ffi_rc(ok)
+end
+
+# PORT: test_ffi.c ffi_atom_arg_ as pl_ffi_atom_arg1_va
+# SYNC: 10.1.21 (packages-cpp 264f8d3)
+"`ffi_atom_arg(+Atom)`: a deterministic foreign predicate that validates its argument."
+function pl_ffi_atom_arg1_va(
+    ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
+)::foreign_t where {T}
+    return _ffi_rc(PL_get_atom_chars(ld, t0) !== nothing)
+end
+
+# PORT: test_ffi.c functor_ref_ffi as pl_functor_ref_ffi4_va
+# SYNC: 10.1.21 (packages-cpp 264f8d3)
+"""
+`functor_ref_ffi(+Name, +Arity, +Refs, -Term)`: create `Name/Arity` using `PL_new_functor`, add `Refs` references using
+`PL_register_functor`, unify `Term` with a compound and drop all its references using `PL_unregister_functor`. So, the
+functor is only kept alive by `Term`.
+"""
+function pl_functor_ref_ffi4_va(
+    ld::PL_local_data{T}, t0::term_t, ac::Int, ctx::control_t{T}
+)::foreign_t where {T}
+    name = PL_get_atom_ex(ld, t0)
+    name === nothing && return FFALSE
+    arity = PL_get_size_ex(ld, t0 + 1)
+    arity === nothing && return FFALSE
+    refs = PL_get_integer_ex(ld, t0 + 2)
+    refs === nothing && return FFALSE
+
+    f = PL_new_functor(ld, name, arity)
+    for _ in 1:refs
+        PL_register_functor(ld, f)
+    end
+    rc = PL_unify_functor(ld, t0 + 3, name, arity)
+    for _ in 1:refs
+        PL_unregister_functor(ld, f)
+    end
+    PL_unregister_functor(ld, f)                    # reference of PL_new_functor()
+
+    return _ffi_rc(rc)
 end
 
 # PORT: test_ffi.c throw_instantiation_error_ffi as pl_throw_instantiation_error_ffi1_va
@@ -711,6 +827,11 @@ const test_ffi_extension = (
     PL_extension("atom_ffi_", 2, pl_atom_ffi2_va, PL_FA_VARARGS),
     PL_extension("ffi_options", 2, pl_ffi_options2_va, PL_FA_VARARGS),
     PL_extension("ffi_call_exc", 6, pl_ffi_call_exc6_va, PL_FA_VARARGS),
+    PL_extension("ffi_count_solutions", 2, pl_ffi_count_solutions2_va, PL_FA_VARARGS),
+    PL_extension("ffi_atom_arg", 1, pl_ffi_atom_arg1_va, PL_FA_VARARGS),
+    PL_extension(
+        "ffi_exception_with_signal", 2, pl_ffi_exception_with_signal2_va, PL_FA_VARARGS
+    ),
     PL_extension("sdprintf", 1, pl_sdprintf1_va, PL_FA_VARARGS),
     PL_extension("sdprintfnl", 1, pl_sdprintfnl1_va, PL_FA_VARARGS),
     PL_extension("query_flags_str", 2, pl_query_flags_str2_va, PL_FA_VARARGS),
@@ -749,6 +870,7 @@ const test_ffi_extension = (
         "throw_resource_error_ffi", 1, pl_throw_resource_error_ffi1_va, PL_FA_VARARGS
     ),
     PL_extension("int_info_ffi", 5, pl_int_info_ffi5_va, PL_FA_VARARGS),
+    PL_extension("functor_ref_ffi", 4, pl_functor_ref_ffi4_va, PL_FA_VARARGS),
     PL_extension("arg_values_ffi", 5, pl_arg_values_ffi5_va, PL_FA_VARARGS),
     PL_extension("list_slice_ffi", 6, pl_list_slice_ffi6_va, PL_FA_VARARGS)
 )

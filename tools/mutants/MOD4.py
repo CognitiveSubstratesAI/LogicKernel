@@ -91,7 +91,11 @@ TS_ZX = ["test/core_lang/test_zero_exports.jl"] + [f for f in TS_ALL if f != "te
     "test/core_lang/test_slot_indirects.jl",
     "test/foreign/test_query_answers.jl",
 ]
-TARGETS = TS_ZX                                      # the baseline's targets (mutate_ci.py plan reads TARGETS): every list's files
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + TS_ZX                                      # the baseline's targets (mutate_ci.py plan reads TARGETS): every list's files
+# Q1-Q8 run the file with the a and b rows, K2 the allocation pin of findall/3 and bagof/3: the whole lists were 65 and 68 files
+ZPIN = ["test/core_lang/test_zero_exports.jl"]
 W = "src/pl-wam.jl"
 S = "src/pl-supervisor.jl"
 P = "src/pl-proc.jl"
@@ -108,29 +112,29 @@ _CLEANUP_QUALIFIED = ("every cleanup frame passed mustBeCallable first (src/pl-w
                       "goal the handler calls is always `Module:Goal` with an atom Module (src/pl-wam.jl:1098-1118)")
 MUTANTS = [
     # ── pl-wam.c m_qualify_argument ──
-    dict(id="MOD4-Q1 m_qualify_argument builds Context:Arg but does not store it: an unqualified argument stays bare (KILL a01-a06, a11, a17, a22)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q1 m_qualify_argument builds Context:Arg but does not store it: an unqualified argument stays bare (KILL a01-a06, a11, a17, a22)", file=W, targets=TS_MP,
          old="        ld.slots[i] = consPtr(p2, TAG_COMPOUND | STG_GLOBAL)    # *k = consPtr(p2, STG_GLOBAL|TAG_COMPOUND)\n",
          new="        nothing\n"),
-    dict(id="MOD4-Q2 m_qualify_argument qualifies with user, not the frame's context module (KILL a01-a06: m2)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q2 m_qualify_argument qualifies with user, not the frame's context module (KILL a01-a06: m2)", file=W, targets=TS_MP,
          old="        ld.gstack[p2 + 1] = _atom_word!(ld, gd.modules[contextModule(gd, ld, fr)].atom)  # p2[1] = contextModule(fr)->name\n",
          new="        ld.gstack[p2 + 1] = _atom_word!(ld, gd.modules[MODULE_user(gd).index].atom)\n"),
-    dict(id="MOD4-Q3 m_qualify_argument never walks an a:b:g chain: the outer qualifier is kept (KILL a13, a14, a16)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q3 m_qualify_argument never walks an a:b:g chain: the outer qualifier is kept (KILL a13, a14, a16)", file=W, targets=TS_MP,
          old="                w = aw                              # p = ap\n",
          new="                break\n"),
-    dict(id="MOD4-Q4 m_qualify_argument walks past a non-atom qualifier: V:m1:x becomes m1:x (KILL a15)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q4 m_qualify_argument walks past a non-atom qualifier: V:m1:x becomes m1:x (KILL a15)", file=W, targets=TS_MP,
          old="                (mk == DU_WORD && isAtomW(mw)) || break     # if (! isAtom(*a1)) break\n",
          new="                nothing\n"),
-    dict(id="MOD4-Q5 a cyclic qualifier chain raises type_error(callable, _), not acyclic_term (KILL a19)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q5 a cyclic qualifier chain raises type_error(callable, _), not acyclic_term (KILL a19)", file=W, targets=TS_MP,
          old="                    PL_error(ld, ERR_TYPE, mk_sym(T, :acyclic_term), t)\n",
          new="                    PL_error(ld, ERR_TYPE, mk_sym(T, :callable), t)\n"),
     # ── pl-vmi.c S_MQUAL, S_LMQUAL ──
-    dict(id="MOD4-Q6 S_MQUAL ignores m_qualify_argument's failure: a cyclic chain in a non-last meta argument does not throw there (KILL a24)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q6 S_MQUAL ignores m_qualify_argument's failure: a cyclic chain in a non-last meta argument does not throw there (KILL a24)", file=W, targets=TS_MP,
          old="    mq_rc || @goto b_throw                          # if ( !rc ) THROW_EXCEPTION\n",
          new="    nothing\n"),
-    dict(id="MOD4-Q7 S_LMQUAL ignores m_qualify_argument's failure (KILL a19)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q7 S_LMQUAL ignores m_qualify_argument's failure (KILL a19)", file=W, targets=TS_MP,
          old="    lmq_rc || @goto b_throw                         # if ( !rc ) THROW_EXCEPTION\n",
          new="    nothing\n"),
-    dict(id="MOD4-Q8 S_LMQUAL does not reset the frame's context to its predicate's module (KILL a10, b01, b02)", file=W, targets=TS_ALL,
+    dict(id="MOD4-Q8 S_LMQUAL does not reset the frame's context to its predicate's module (KILL a10, b01, b02)", file=W, targets=TS_MP,
          old="    setContextModule!(ld.frames[FR], (ld.frames[FR].predicate::Definition{T}).module_)  # setContextModule(FR, FR->predicate->module)\n",
          new="    nothing\n"),
     # ── pl-supervisor.c chainPredicateSupervisor ──
@@ -147,7 +151,7 @@ MUTANTS = [
     dict(id="MOD4-M1 meta_declaration accepts 10 as a meta-argument specifier (KILL e01)", file=P, targets=TS_MP,
          old='            e > 9 && return PL_domain_error(ld, "meta_argument_specifier", arg)\n',
          new='            e > 10 && return PL_domain_error(ld, "meta_argument_specifier", arg)\n'),
-    dict(id="MOD4-M2 meta_declaration reads `:` as `?`: the argument is not qualified (KILL a06, a20-a23)", file=P, targets=TS_MP,
+    dict(id="MOD4-M2 meta_declaration reads `:` as `?`: the argument is not qualified (KILL a06, a20-a23)", file=P, targets=BOOT + TS_MP,
          old="            elseif mk == sym_key(mk_sym(T, :(:)))\n                MA_META\n",
          new="            elseif mk == sym_key(mk_sym(T, :(:)))\n                MA_ANY\n"),
     dict(id="MOD4-M3 mode/1 accepts the meta-only specifiers (KILL e08: domain_error(mode, :))", file=P, targets=TS_MP,
@@ -176,7 +180,7 @@ MUTANTS = [
     dict(id="MOD4-K1 _is_colon2_word looks the `:/2` functor up per call (a boxed `:` symbol) (KILL zero_exports pin)", file="src/pl-fli.jl", targets=TS_ZX,
          old="    return ld.gstack[valPtr(w)] == FUNCTOR_colon2           # valueTerm(w)->definition == FUNCTOR_colon2\n",
          new="    return ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(:))), 2)\n"),
-    dict(id="MOD4-K2 m_qualify_argument looks the `:/2` functor up per call (a boxed `:` symbol) (KILL zero_exports pin)", file=W, targets=TS_ZX,
+    dict(id="MOD4-K2 m_qualify_argument looks the `:/2` functor up per call (a boxed `:` symbol) (KILL zero_exports pin)", file=W, targets=ZPIN,
          old="        p2 = _alloc_compound!(ld, FUNCTOR_colon2, 2)    # p2 = gTop; gTop += 3; p2[0] = FUNCTOR_colon2\n",
          new="        p2 = _alloc_compound!(ld, lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(:))), 2), 2)\n"),
 ]

@@ -73,7 +73,7 @@ end
             "\nERROR: Received fatal signal 11 (segv)\n",
             "Thread: ",
             "Running on_halt hooks with status 139\n",
-            "Killing $(getpid()) with default signal handlers\n"
+            "Killing $(LK._signal_pid()) with default signal handlers\n"
         )
     ]
     @test all(!isnothing, at) && issorted(first.(at))

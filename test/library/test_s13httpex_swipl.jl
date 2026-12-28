@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of the reader against swipl on the examples and demos of packages/http, packages/redis and
 # packages/stomp. test_s13httpex_swipl.pl reads each .pl file term by term and writes each term; the lines of
-# test_s13httpex_swipl.out are swipl 10.1.20's for the same program, `FILE TERM`. The files are only read, never loaded.
+# test_s13httpex_swipl.out are swipl 11.1.0's for the same program, `FILE TERM`. The files are only read, never loaded.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

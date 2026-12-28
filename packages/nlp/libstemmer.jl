@@ -1,9 +1,12 @@
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/libstemmer/libstemmer_utf8.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/libstemmer/libstemmer_utf8.c @ b8570e776407
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/nlp/libstemmer_c/libstemmer/libstemmer_utf8.c (licence: the package's)
 #
 # S13SNOW1: the libstemmer interface over the translated stemmers of packages/nlp/stemmer/. Only the UTF-8 encoding
 # exists.
+# NOT PORTED: libstemmer.c, the same six functions as libstemmer_utf8.c (`sb_getenc`, `sb_stemmer_delete`, `sb_stemmer_length`,
+# `sb_stemmer_list`, `sb_stemmer_new`, `sb_stemmer_stem`) over the table with the other encodings: libstemmer_c/CMakeLists.txt
+# compiles libstemmer_utf8.c only. `sb_stemmer_delete` of that file frees a stemmer, which Julia's collector does.
 
 # PORT: libstemmer_utf8.c sb_stemmer
 # DIVERGES: the three function pointers are the stemmer's number `module_` (stemmer/modules_utf8.jl); `close` is the GC's.

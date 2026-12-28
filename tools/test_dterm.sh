@@ -24,6 +24,7 @@
 # entry of tools/package_blobs.txt, and only while that list is the reviewed one and the pin's. A file that lies at another path
 # here than upstream's is exempt by its own row, at that path only (audit D-1674 item 1; rows "UP-m*", "UP-n*").
 #
+# The second list, tools/swipl_test_blobs.txt (audit D-1697 item 1), is read by the same reader; rows "UT-*".
 # (10) THE LINES OF THE OWNER'S WORD OF 2026-12-25 (rows "LINE-*"): each passes whole, in the file of its path, and nowhere else;
 # "BLOB-*": the library file that passes by path and blob id; "UP-p*": the pin's file and the reviewed lists.
 #
@@ -678,7 +679,7 @@ LSPEC=(
     'packages/ssl/test_ssl.pl:test('\''Confirm that an exception in the verification callback triggers a connection abo''rt'\'', Status = error(_)):-'
     'packages/ssl/test_ssl.pl:    do_verification_test(17, try_ssl_client('\''www.example.com'\'', abo''rt_verify_hook), _, Status).'
     'tools/package_blobs.txt:100644 blob 671f5908fd748a79754c2bf660df6d9eb0ecf20e'$'\t''packages/xpce/prolog/lib/trace/icons/abo''rt.svg'
-    'packages/clib/nonblockio.jl:    Libc.ENETUNREACH => :enetunreach, Libc.ECONNABO''RTED => :econnabo''rted,'
+    'packages/clib/nonblockio.jl:        Libc.ENETUNREACH => :enetunreach, Libc.ECONNABO''RTED => :econnabo''rted,'
     'test/core_lang/test_s13divwam_print_wb.jl:# fails counts as printed, pl-error.c:1054-1057) and the more urgent of the two balls stays pending: the abo''rt'
     'test/core_lang/test_s13divwam_print_wb.jl:    # an abo''rt: its class is above the pending error/2'\''s, so it replaces it in `exception_bin` (pl-fli.c PL_raise_exception,'
     'test/core_lang/test_s13divwam_print_wb.jl:    abo''rt = LK.mk_expr(_DWP, _DWP[LK.mk_sym(_DWP, :unwind), LK.mk_sym(_DWP, :abo''rt)])'
@@ -689,8 +690,20 @@ LSPEC=(
     'packages/xpce/src/ker/self.jl:@pce function cra''shPce(pce::Pce)::status'
     'packages/xpce/src/ker/self.jl:        NAME_cra''sh, 0, nothing, cra''shPce,'
     'packages/xpce/src/ker/self.jl:        NAME_debugging, "Write in an illegal address to force a cra''sh"'
+    'src/pl-alloc.jl:            "ERROR: Out of global-stack.\nERROR: No room for exception term.  Abo''rting.\n"'
+    'test/core_lang/test_s13rule1o_wb.jl:        "ERROR: Out of global-stack.\nERROR: No room for exception term.  Abo''rting.\n"'
+    'test/core_lang/test_stack_limit.jl:        "\nERROR: Out of global-stack.\nERROR: No room for exception term.  Abo''rting.\n" *'
+    'test/core_lang/test_s13rule1f_wb.jl:    @test _f1_call(db, "nb_setval(s13r1f, 0), prolog_listen(abo''rt, nb_setval(s13r1f, 1))")'
+    'tools/mutants/S13RULE1I.py:         old="            PutString(\"abo''rt\\n\", out)                       # the echo of the key a\n",'
+    'tools/mutants/S13RULE1I.py:         new="            PutString(\"abo''rt\\n\", out)\n            unblockSignal(sig)\n"),'
+    'test/core_lang/test_s13keys_sset.out:t_close_on_abo''rt [instantiation_error,set_stream(stream,close_on_abo''rt(1)),set_stream(stream,close_on_abo''rt(on)),set_stream(stream,close_on_abo''rt(off)),set_stream(stream,close_on_abo''rt(true)),set_stream(stream,close_on_abo''rt(false))]-stream_property(stream,close_on_abo''rt(false))'
+    'test/core_lang/test_s13keys_sset.pl:t_close_on_abo''rt(R) :- o([close_on_abo''rt(_), close_on_abo''rt(1), close_on_abo''rt(on), close_on_abo''rt(off), close_on_abo''rt(true), close_on_abo''rt(false)], close_on_abo''rt(_), R).'
+    'test/core_lang/test_s13keys_sset.pl:      t_close_on_abo''rt, t_record_position, t_record_position_on, t_line_position, t_file_name, t_timeout, t_timeout_float, t_timeout_neg, t_timeout_big, t_tty, t_encoding,'
+    'test/core_lang/test_s13rule1o_wb.jl:@testset "a ball without room is the atom abo''rt" begin'
+    'tools/mutants/S13FIXD5.py:    dict(id="A1 the cells upstream refuses take the ball'\''s room (KILL a01, a02, a03: abo''rt)", file=AL,'
+    'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
 )
-LSPEC_N=119
+LSPEC_N=131
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi
@@ -914,6 +927,129 @@ if [ -n "${LOGICKERNEL_UPSTREAM_SWIPL_DEVEL:-}" ] || [ -e "$HOME/dev-zone/swipl-
 else
     echo "  NOTE no swipl-devel checkout: the list was NOT compared with upstream's tree here (test/test_vendored_packages.jl does it in CI)"
 fi
+
+# --- D-1697 item 1 (2026-12-25): upstream's own test files at the pinned commit, unchanged (rows "UT-*") -----------------
+# tools/swipl_test_blobs.txt, the second list: the same reader, a SHA-256 and a pin (vendor/swipl-devel/PIN) of its own. THE GUARD:
+# its entries are exactly the files under vendor/swipl-devel/tests whose text the scan would refuse, each with the blob id it has there.
+UTL="$SCRATCH/utlist"; mkdir -p "$UTL"
+UTPIN="$(sed -n 's/^commit: //p' "$REPO/vendor/swipl-devel/PIN")"
+# ut_entries LIST SHA256 — the ONE extractor, for both sides: dterm.sh's own reader of a list, in byte order
+ut_entries() { (D0164_TESTS_LIST="$1"; D0164_TESTS_LIST_SHA256="$2"; d0164_upstream_tests 2> /dev/null) | LC_ALL=C sort; }
+# the other side, in the list's own form: what lies there and holds a term outside every allowlisted token
+{
+    echo "# SWI-Prolog/swipl-devel $UTPIN — made from the vendored files"
+    grep -rliE "$TERMS164" "$REPO/vendor/swipl-devel/tests" | LC_ALL=C sort | while IFS= read -r f; do
+        d0164_filter < "$f" | grep -iE "$TERMS164" > /dev/null || continue
+        p="${f#"$REPO/vendor/swipl-devel/"}"
+        printf '100644 blob %s\t%s\t%s\n' "$(git hash-object --no-filters "$f")" "$p" "vendor/swipl-devel/$p"
+    done
+} > "$UTL/there"
+UTREAL="$TOOLS/swipl_test_blobs.txt"
+# ut_guard LIST SHA256 — both sides non-empty and equal
+ut_guard() {
+    local a b
+    a="$(ut_entries "$1" "$2")"; b="$(ut_entries "$UTL/there" "$(upsha "$UTL/there")")"
+    [ -n "$a" ] && [ -n "$b" ] && [ "$a" = "$b" ]
+}
+ut_count() { ut_entries "$1" "$(upsha "$1")" | grep -c .; }
+UTN="$(grep -vc '^#' "$UTREAL")"
+ut_guard "$UTREAL" "$D0164_TESTS_LIST_SHA256" && ok "UT-g1: the reviewed list is the vendored test files that hold a term ($UTN entries)" ||
+    bad "UT-g1: tools/swipl_test_blobs.txt is not the vendored test files that hold a term" "$(diff <(ut_entries "$UTREAL" "$D0164_TESTS_LIST_SHA256") <(ut_entries "$UTL/there" "$(upsha "$UTL/there")"))"
+# each altered list has its own SHA-256 here, and as many entries as it should: what fails is the comparison, not the reading
+ut_fails() {  # ut_fails ROW LIST COUNT
+    if cmp -s "$2" "$UTREAL"; then bad "$1: the list was not altered"
+    elif [ "$(ut_count "$2")" != "$3" ]; then bad "$1: the altered list gives $(ut_count "$2") entries, not $3"
+    elif ut_guard "$2" "$(upsha "$2")"; then bad "$1: the guard passes"
+    else ok "$1"; fi
+}
+awk -F'\t' '!d && /^1/ { c = substr($1, 13, 1); $1 = substr($1, 1, 12) (c == "0" ? "1" : "0") substr($1, 14); d = 1 } { print }' OFS='\t' "$UTREAL" > "$UTL/altered"
+ut_fails "UT-g2: the guard fails when one blob id is altered" "$UTL/altered" "$UTN"
+UTX=tests/GC/test_gc_generational.pl
+{ cat "$UTREAL"; printf '100644 blob %s\t%s\t%s\n' "$(git hash-object --no-filters "$REPO/vendor/swipl-devel/$UTX")" "$UTX" "vendor/swipl-devel/$UTX"; } > "$UTL/added"
+ut_fails "UT-g3: the guard fails when one path is added (a vendored file that needs no entry, with its own blob id)" "$UTL/added" "$((UTN + 1))"
+sed '$d' "$UTREAL" > "$UTL/dropped"
+ut_fails "UT-g4: the guard fails when one entry is dropped" "$UTL/dropped" "$((UTN - 1))"
+for v in altered added dropped; do
+    ut_guard "$UTL/$v" "$D0164_TESTS_LIST_SHA256" && bad "UT-g5: the $v list counts under the reviewed SHA-256" || ok "UT-g5: the $v list gives nothing under the reviewed SHA-256"
+done
+# the scan itself, with the real list: each listed file, and what is not (path, blob id) of an entry
+while IFS="$(printf '\t')" read -r _ here; do
+    upcommit "$here" "$REPO/$here"; REAL=1 up_passes "UT-a1: ${here##*/} is let through at its path here"
+done < <(ut_entries "$UTREAL" "$D0164_TESTS_LIST_SHA256")
+UTF=vendor/swipl-devel/tests/core_text/test_write.pl
+upcommit "$UTF" "$REPO/$UTF"
+(D0164_TESTS_LIST="$UTL/none"; updiff | REAL=1 uphits) > /dev/null && ok "UT-b1: without the list the same file is read" || bad "UT-b1: without the list the same file passes"
+sed "s/$UTPIN/2222222222222222222222222222222222222222/" "$UTREAL" > "$UTL/otherpin"
+(D0164_TESTS_LIST="$UTL/otherpin"; D0164_TESTS_LIST_SHA256="$(upsha "$UTL/otherpin")"; updiff | REAL=1 uphits) > /dev/null && ok "UT-b2: with a list of another commit than vendor/swipl-devel/PIN the file is read" || bad "UT-b2: a list of another commit is used"
+(D0164_LIST="$UTL/none"; updiff | REAL=1 uphits) > /dev/null && bad "UT-b3: a packages' list that cannot be read voids the test files' list" || ok "UT-b3: the test files' list stands without the packages' list"
+upcommit "$UTF" "$UPL/a"; REAL=1 up_refused "UT-b4: another file's text at a listed path"
+sed '1s/./#/' "$REPO/$UTF" > "$UTL/n1"
+[ "$(cmp -l "$REPO/$UTF" "$UTL/n1" | wc -l)" = 1 ] && ok "UT-b5a: the changed copy differs in exactly one byte" || bad "UT-b5a: the changed copy does not differ in one byte"
+upcommit "$UTF" "$UTL/n1"; REAL=1 up_refused "UT-b5: a listed file with one byte changed is read"
+upcommit "${UTF%/*}/copy.pl" "$REPO/$UTF"; REAL=1 up_refused "UT-b6: a listed blob at another path beside it"
+upcommit "${UTF#vendor/swipl-devel/}" "$REPO/$UTF"; REAL=1 up_refused "UT-b7: a listed blob at upstream's path"
+if [ -n "${LOGICKERNEL_UPSTREAM_SWIPL_DEVEL:-}" ] || [ -e "$HOME/dev-zone/swipl-devel/.git" ]; then
+    o="$("$TOOLS/vendor_swipl.sh" scan-check 2>&1)" && ok "UT-t1: $o" || bad "UT-t1: the test files' list is not upstream's tree" "$o"
+else
+    echo "  NOTE no swipl-devel checkout: tools/swipl_test_blobs.txt was NOT compared with upstream's tree here"
+fi
+
+# --- D-1699 item 1: the name of an upstream test file, keyed on its path and blob id (rows "RD-*") -----------------------
+# ONE extractor for both sides, `<blob id> <upstream path> <name>`: the entries of D0164_NAMED, and the vendored test files whose
+# base name the plain grep matches, outside D0164_ALLOW, with the blob id they have there.
+rd_rows() { LC_ALL=C awk -F'\t' 'NF == 3 { print $1 " " $2 " " $3 }' | LC_ALL=C sort; }
+rd_entries() { printf '%s\n' "$@" | rd_rows; }
+rd_there() {
+    (cd "$REPO/vendor/swipl-devel" && find tests -type f | LC_ALL=C sort | while IFS= read -r p; do
+        b="${p##*/}"
+        printf '%s\n' "$b" | (D0164_TESTS_LIST="$UTL/none"; d0164_filter 2> /dev/null) | grep -iE "$TERMS164" > /dev/null || continue
+        printf '%s\t%s\t%s\n' "$(git hash-object --no-filters "$p")" "$p" "$b"
+    done) | rd_rows
+}
+rd_guard() { local a b; a="$(rd_entries "$@")"; b="$(rd_there)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" = "$b" ]; }
+RDN=${#D0164_NAMED[@]}
+rd_guard "${D0164_NAMED[@]}" && ok "RD-g1: the named entries are the vendored test files whose name holds a term ($RDN)" ||
+    bad "RD-g1: D0164_NAMED is not the vendored test files whose name holds a term" "$(diff <(rd_entries "${D0164_NAMED[@]}") <(rd_there))"
+IFS="$(printf '\t')" read -r rdb rdp rdt <<< "${D0164_NAMED[0]}"
+rdx="$([ "${rdb:0:1}" = 0 ] && echo 1 || echo 0)${rdb:1}"
+RDALT="$rdx$(printf '\t')$rdp$(printf '\t')$rdt"
+[ "$(rd_entries "$RDALT" | grep -c .)" = 1 ] && ! rd_guard "$RDALT" && ok "RD-g2: the guard fails when the blob id is altered" || bad "RD-g2: the guard passes with an altered blob id"
+allowed "RD-t1: the name as a call writes it" "    up_run_test_file(_UPT, \"debug\", \"$rdt\")"
+allowed "RD-t2: the name in a manifest row" "100644 blob $rdb	$rdp"
+refused "RD-v1: the name glued into a longer name" "my_$rdt"
+refused "RD-v2: the name without its extension" "${rdt%.pl}"
+refused "RD-v3: the word beside the name" "$rdt and $ABO"
+(D0164_NAMED=("$RDALT"); hits "$rdt") > /dev/null 2>&1 && ok "RD-b1: with an altered blob id the name is refused" || bad "RD-b1: the name passes with an altered blob id"
+(D0164_NAMED=("$rdb$(printf '\t')tests/debug/other.pl$(printf '\t')$rdt"); hits "$rdt") > /dev/null 2>&1 && ok "RD-b2: with another path the name is refused" || bad "RD-b2: the name passes with another path"
+(D0164_TESTS_LIST="$UTL/none"; hits "$rdt") > /dev/null 2>&1 && ok "RD-b3: without the reviewed list the name is refused" || bad "RD-b3: the name passes without the list"
+
+# --- D-1699 item 2: keyed lines of our own files (rows "LN-*") ------------------------------------------------------------
+# ONE extractor for both sides, `<blob id> <path> <line>`: the entries of D0164_LINES, and the lines of the ruled file that
+# the filter refuses, with the blob id the file has here.
+LNF=packages/clib/nonblockio-win.jl
+ln_rows() { LC_ALL=C awk -F'\t' 'NF >= 3 { print $1 " " $2 " " $3 }' | LC_ALL=C sort; }
+ln_entries() { printf '%s\n' "$@" | ln_rows; }
+ln_there() {
+    local b
+    b="$(git hash-object --no-filters "$REPO/$LNF")"
+    d0164_filter < "$REPO/$LNF" | grep -niE "$TERMS164" | cut -d: -f1 | while read -r n; do printf '%s\t%s\t%s\n' "$b" "$LNF" "$n"; done | ln_rows
+}
+ln_guard() { local a b; a="$(ln_entries "$@")"; b="$(ln_there)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" = "$b" ]; }
+ln_guard "${D0164_LINES[@]}" && ok "LN-g1: the keyed lines are the refused lines of $LNF, at its blob id" ||
+    bad "LN-g1: REFIT D0164_LINES in tools/githooks/dterm.sh: $LNF is blob $(git hash-object --no-filters "$REPO/$LNF"), refused at the lines below (entries < / file >)" "$(diff <(ln_entries "${D0164_LINES[@]}") <(ln_there))"
+IFS="$(printf '\t')" read -r lnb lnp lnn lnt <<< "${D0164_LINES[0]}"
+lnx="$([ "${lnb:0:1}" = 0 ] && echo 1 || echo 0)${lnb:1}"
+lnrow() { printf '%s\t%s\t%s\t%s' "$1" "$2" "$3" "$lnt"; }
+LNALT=("$(lnrow "$lnx" "$lnp" "$lnn")" "${D0164_LINES[@]:1}")
+[ "$(ln_entries "${LNALT[@]}" | grep -c .)" = "${#D0164_LINES[@]}" ] && ! ln_guard "${LNALT[@]}" && ok "LN-g2: the guard fails when one blob id is altered" || bad "LN-g2: the guard passes with an altered blob id"
+upcommit "$LNF" "$REPO/$LNF"; REAL=1 up_passes "LN-a1: the keyed lines of ${LNF##*/} are let through"
+(D0164_LINES=("${LNALT[@]}"); updiff | REAL=1 uphits) > /dev/null && ok "LN-b1: with an altered blob id the line is refused" || bad "LN-b1: the line passes with an altered blob id"
+(D0164_LINES=("$(lnrow "$lnb" "$lnp" $((lnn + 1)))" "${D0164_LINES[@]:1}"); updiff | REAL=1 uphits) > /dev/null && ok "LN-b2: with another line number the line is refused" || bad "LN-b2: the line passes under another number"
+(D0164_LINES=("$(lnrow "$lnb" packages/clib/other.jl "$lnn")" "${D0164_LINES[@]:1}"); updiff | REAL=1 uphits) > /dev/null && ok "LN-b3: with another path the line is refused" || bad "LN-b3: the line passes with another path"
+{ cat "$REPO/$LNF"; echo "# more"; } > "$SCRATCH/lnmore"
+upcommit "$LNF" "$SCRATCH/lnmore"; REAL=1 up_refused "LN-b4: the file changed below the keyed lines is read again"
+upcommit packages/clib/copy.jl "$REPO/$LNF"; REAL=1 up_refused "LN-b5: the same blob at another path"
+refused "LN-b6: the message text in any other stream" "$lnt"
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]

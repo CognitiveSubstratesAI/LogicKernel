@@ -3,7 +3,7 @@
 # test/library/test_s13csock2_swipl.jl — creation, options, addresses, errors, datagrams, AF_UNIX, IPv6, host names,
 # the loading of prolog_server.pl, udp_broadcast.pl and streampool.pl, and round trips over the loopback through ONE
 # program (test_s13csock2_swipl.pl: rows t(Name, Line)), the kernel's lines compared with test_s13csock2_swipl.out,
-# written from swipl 10.1.20. The known differences are pinned below.
+# written from swipl 10.1.20 with the clib C of 10.1.21 (packages-clib 5ff56f1). The known differences are pinned below.
 # NOT RUN when written (edit-only, S13CSOCK2): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -15,15 +15,19 @@ const _SK = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _SK_PL = joinpath(@__DIR__, "test_s13csock2_swipl.pl")
 const _SK_OUT = joinpath(@__DIR__, "test_s13csock2_swipl.out")
-const _SK_NROWS = 72
+const _SK_NROWS = 84
+# the rows 10.1.20 answers in the same way (it ends at t79 and t80)
+const _SK_PINNED = setdiff(
+    1:_SK_NROWS, (46, 70, 71, 73, 74, 75, 77, 78, 79, 80, 81, 83, 84)
+)
 const _SK_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
 
 # what swipl runs over the same program
 const _SK_DRIVER = raw"""
-main :- current_prolog_flag(argv, [P]), consult(P),
-    forall(( between(1, 72, I), format(atom(N), "t~|~`0t~d~2+", [I]) ),
+main :- current_prolog_flag(argv, [P|As]), consult(P),
+    forall(( member(A, As), atom_number(A, I), format(atom(N), "t~|~`0t~d~2+", [I]) ),
            ( findall(L, t(N, L), Ls), Ls \== []
            -> forall(member(L, Ls), format("~w ~w~n", [N, L]))
            ;  format("~w NOROW~n", [N]) )).
@@ -75,8 +79,8 @@ end
     want = readlines(_SK_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _SK_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" yes("), want) == 35
-    @test count(contains(" ex("), want) == 37
+    @test count(contains(" yes("), want) == 41
+    @test count(contains(" ex("), want) == 43
     _sk_same(_sk_kernel(_SK), want)
 end
 
@@ -88,16 +92,17 @@ end
     else
         drv = joinpath(mktempdir(), "drv.pl")
         write(drv, _SK_DRIVER)
-        cmd = `$(_SK_SWIPL) -f none -q -g main -t halt $drv -- $(_SK_PL)`
+        cmd = `$(_SK_SWIPL) -f none -q -g main -t halt $drv -- $(_SK_PL) $(_SK_PINNED)`
         live = String.(
             split(chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n')
         )
-        _sk_same(live, readlines(_SK_OUT))
+        _sk_same(live, readlines(_SK_OUT)[_SK_PINNED])
     end
 end
 
 "The lines of the single goal `socket:(G)`, `G` given as Prolog text in a `r/3` call."
-function _sk_line(::Type{T}, goal::String; gd=LK.PL_global_data{T}()) where {T}
+function _sk_line(::Type{T}, goal::String) where {T}
+    gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
     st, ball = LK.load_file!(gd, ld, _SK_PL)
     @test st === :ok && ball === nothing
@@ -113,8 +118,7 @@ function _sk_line(::Type{T}, goal::String; gd=LK.PL_global_data{T}()) where {T}
 end
 
 # KNOWN DIFFERENCE: swipl 10.1.20 ends the goal with an API error on an unknown domain or type of
-# '$host_address'/3, and its reverse lookup answers a name for an address it never was given (it looks up the bytes of
-# a local pointer). DIVERGES (4) of packages/clib/socket.jl.
+# '$host_address'/3. DIVERGES (4) of packages/clib/socket.jl.
 @testset "S13CSK3: host_address/3 where swipl has no defined answer" begin
     @test _sk_line(_SK, "host_address(x, _, [domain(foo)])") ==
         ["ex(domain_error(socket_domain,foo),context(socket:'\$host_address'/3,A))"]
@@ -123,20 +127,6 @@ end
     # /etc/hosts of a Linux machine
     @test _sk_line(_SK, "host_address(H, ip(127,0,0,1), []), H == localhost") ==
         ["yes(ok)"]
-end
-
-# socket.c:556 `unify_address` asserts on an IPv6 sender; the kernel calls `__assert_fail`, which with `halt_exit`
-# false records 128+SIGABRT and lets the call fail.
-@testset "S13CSK3: a datagram received on an IPv6 socket is the assertion of unify_address" begin
-    gd = LK.PL_global_data{_SK}()
-    gd.halt_exit = false
-    @test _sk_line(
-        _SK,
-        "socket_create(S, [domain(inet6), type(dgram)]), tcp_bind(S, '::1':P), " *
-        "udp_send(S, x, '::1':P, []), udp_receive(S, _, _, [])";
-        gd=gd
-    ) == ["no"]
-    @test gd.halt_exited == [128 + 6]
 end
 
 # swipl 10.1.20: sending on an IPv6 datagram socket, to a host name, to an `ip/8` address, and the two errors of an

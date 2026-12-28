@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/zlib/zlib4pl.c @ 866a5e39f731
+# UPSTREAM: swipl-devel packages/zlib/zlib4pl.c @ 9f4be6fe8c63
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -158,7 +158,8 @@ end
 
 # zlib4pl.c zread
 # (upstream lines 158-176: the `initialized == false` arm)
-"Start the inflater for `ctx.format`: the result of the last libz call (zlib4pl.c)."
+# SYNC: 10.1.21 8089c9e: the result is that of `inflateInit*`; a failing `inflateGetHeader` does not change it.
+"Start the inflater for `ctx.format`: the result of its `inflateInit*` call (zlib4pl.c)."
 function _zread_init(ctx::ZContext)::Cint
     zs = ctx.zstate
     fmt = ctx.format
@@ -170,9 +171,10 @@ function _zread_init(ctx::ZContext)::Cint
         return zlib_inflate_init2!(zs, Cint(-MAX_WBITS))
     end
     gz_header_zero!(ctx.zhead)
-    zlib_inflate_init2!(zs, Cint(MAX_WBITS + 32))
-    rc = zlib_inflate_get_header!(zs, ctx.zhead)
-    rc != Z_OK && _zdprintf(ctx, "inflateGetHeader() failed\n")
+    rc = zlib_inflate_init2!(zs, Cint(MAX_WBITS + 32))
+    if rc == Z_OK && zlib_inflate_get_header!(zs, ctx.zhead) != Z_OK
+        _zdprintf(ctx, "inflateGetHeader() failed\n")
+    end
     return rc
 end
 
@@ -196,6 +198,7 @@ end
 
 # PORT: zlib4pl.c zread as Sfilter_read
 # (upstream lines 124-258)
+# SYNC: 10.1.21 8089c9e: `goto again` for the two recursive calls, and an inflater that does not start is a stream error.
 # DIVERGES: 5, 6, 7, 8, 9.
 "Read up to `size` decompressed bytes into `mem` at `from`: the count, 0 at end of file, -1 on error (zlib4pl.c `zread`)."
 function Sfilter_read(ctx::ZContext, mem::Vector{UInt8}, from::Int, size::Int)::Int
@@ -232,7 +235,16 @@ function Sfilter_read(ctx::ZContext, mem::Vector{UInt8}, from::Int, size::Int)::
                     zs, ctx.next_in == 0 ? Ptr{UInt8}(C_NULL) : pointer(pm, ctx.next_in)
                 )
                 if !ctx.initialized                         # 158
-                    _zread_init(ctx)                        # 159-175: the result is not tested
+                    irc = _zread_init(ctx)                  # 159-175
+                    if irc != Z_OK
+                        imsg = if irc == Z_MEM_ERROR
+                            "zlib: not enough memory"
+                        else
+                            "zlib: initialization failed"
+                        end
+                        _zseterr(ctx, imsg)
+                        return -1
+                    end
                     ctx.initialized = true                  # 177
                     sync_stream(ctx, pm)                    # 178
                 end
@@ -292,7 +304,7 @@ end
 
 # PORT: zlib4pl.c zwrite4
 # (upstream lines 261-314)
-# DIVERGES: 6, 8.
+# DIVERGES: 6.
 "Compress the `size` bytes of `mem` at `from` with `flush` (`Z_NO_FLUSH`, `Z_SYNC_FLUSH`, `Z_FINISH`) and write the output to the parent: `size`, or -1 on error (zlib4pl.c)."
 function zwrite4(ctx::ZContext, mem::Vector{UInt8}, from::Int, size::Int, flush::Cint)::Int
     zs = ctx.zstate
@@ -367,7 +379,7 @@ end
 
 # PORT: zlib4pl.c zclose as Sfilter_close
 # (upstream lines 349-395)
-# DIVERGES: 5, 8.
+# DIVERGES: 5.
 "Close the zlib stream: end the (de)compressor, finish the output, free the context, close the parent if asked to (zlib4pl.c)."
 function Sfilter_close(ctx::ZContext)::Int
     parent = ctx.stream

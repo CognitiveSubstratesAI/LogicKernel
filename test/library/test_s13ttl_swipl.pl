@@ -3,8 +3,9 @@
 % test_s13ttl_swipl.out holds swipl's answers.
 % The last four rows (S13DIVSEM2) were answered by swipl 10.1.12 and its own packages/semweb.
 :- use_module(library(semweb/rdf_db)).
-:- use_foreign_library(foreign(turtle)).
 :- use_module(library(semweb/turtle)).
+% turtle.c's predicates are those of the module turtle: a foreign library is installed once, in the module that loads it first
+:- add_import_module(user, turtle, end).
 :- use_module(library(semweb/rdf_ntriples)).
 :- use_module(library(yall)).
 
@@ -90,3 +91,5 @@ t(pn_local_dots, A) :-
 t(iri_prefix, A) :-
     findall(X-P, ( member(X, ['', abc, /, 'http://a/%41', 'http://a#b c', 'http://a#b']), iri_turtle_prefix(X, P) ), Ps),
     term_to_atom(Ps, A).
+% 10.1.21 (packages-semweb b8907ab): a code above 0x10ffff. Expected value from turtle.c.
+t(uchar_too_large, A) :- rd('<s:a> <s:p> "\\U00110000" .', [on_error(error)], A).

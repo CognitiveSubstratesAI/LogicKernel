@@ -88,10 +88,9 @@ end
     end
 end
 
-# KNOWN DIFFERENCE: swipl 10.1.20 answers `true` for open_shared_object and the path of boot.prc for resource_database
-@testset "the two flags of the build that are left undefined" begin
+# KNOWN DIFFERENCE: swipl 10.1.20 answers the path of boot.prc for resource_database
+@testset "the flag of the build that is left undefined" begin
     gd, _ = df4_dbs()
-    @test LK.current_prolog_flag(gd, "open_shared_object") === nothing
     @test LK.current_prolog_flag(gd, "resource_database") === nothing
 end
 

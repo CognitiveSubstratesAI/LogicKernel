@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/sgml/parser.c @ 8161f403ecdb
-# UPSTREAM: swipl-devel packages/sgml/parser.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/parser.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/parser.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2020, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -254,21 +254,82 @@ function find_pentity(d::dtd, id::dtd_symbol)::Union{Nothing, dtd_entity}
     return nothing
 end
 
-# PORT: parser.c entity_file
-function entity_file(d::dtd, e::dtd_entity)::Union{Nothing, Vector{ichar}}
+# PORT: parser.c entity_file_ex
+# DIVERGES: memory is the garbage collector's; the answer holds the path and whether it was found through the catalog
+# rather than being the system identifier itself, where upstream sets `*catalog`.
+"The file of the external entity `e` and whether the catalog gave it (parser.c)."
+function entity_file_ex(d::dtd, e::dtd_entity)::Tuple{Union{Nothing, Vector{ichar}}, Bool}
     if e.type == ET_SYSTEM || e.type == ET_PUBLIC
         f = find_in_catalogue(e.catalog_location, (e.name::dtd_symbol).name, e.extid,
             e.exturl,
             IS_XML_DIALECT(d.dialect))
 
         if f !== nothing                # owned by catalog
+            catalog = f !== e.exturl
+
             if is_absolute_path(f) || is_url(f) || e.baseurl === nothing
-                return istrdup(f)
+                return (istrdup(f), catalog)
             else
-                return localpath(e.baseurl, f)
+                return (localpath(e.baseurl, f), catalog)
             end
         end
     end
+    return (nothing, false)
+end
+
+# PORT: parser.c entity_file
+"The file of the external entity `e` (parser.c)."
+entity_file(d::dtd, e::dtd_entity)::Union{Nothing, Vector{ichar}} = entity_file_ex(d, e)[1]
+
+# PORT: parser.c external_entity_allowed
+"""
+Whether we may access the file of an external entity: it was found through the catalog, the option `system_entities` is
+true, the entity was declared in a DTD rather than in the internal subset of a document, or it was declared in a document
+that is read from a file, not from a string or stream (parser.c).
+"""
+function external_entity_allowed(
+    p::dtd_parser, e::dtd_entity, file::Vector{ichar}, catalog::Bool
+)::Bool
+    (catalog || (p.dtd::dtd).system_entities || e.trusted || e.baseurl !== nothing) &&
+        return true
+
+    gripe(p, ERC_ET_SYSTEM, file)
+    return false
+end
+
+# PORT: parser.c external_entity_file
+"The file of the external entity `e` if we may access it (parser.c)."
+function external_entity_file(p::dtd_parser, e::dtd_entity)::Union{Nothing, Vector{ichar}}
+    file, catalog = entity_file_ex(p.dtd::dtd, e)
+
+    file !== nothing && !external_entity_allowed(p, e, file, catalog) && return nothing
+
+    return file
+end
+
+# `enter_entity` and `leave_entity` bracket the expansion of an entity value. They detect recursive entities and limit
+# the nesting depth. `entity_value` counts the characters of entities that are expanded inside other entities and raises
+# an error if this exceeds the `max_entity_expansion` limit.
+
+# PORT: parser.c enter_entity
+"Start the expansion of `e`: false for a recursive entity or one nested too deep (parser.c)."
+function enter_entity(p::dtd_parser, e::dtd_entity)::Bool
+    e.in_use &&
+        return gripe(p, ERC_SYNTAX_ERROR, "Recursive entity", (e.name::dtd_symbol).name)
+    p.entity_depth >= MAX_ENTITY_DEPTH &&
+        return gripe(p, ERC_REPRESENTATION, "entity nesting depth")
+
+    e.in_use = true
+    p.entity_depth += 1
+
+    return true
+end
+
+# PORT: parser.c leave_entity
+"End the expansion of `e` (parser.c)."
+function leave_entity(p::dtd_parser, e::dtd_entity)::Nothing
+    e.in_use = false
+    p.entity_depth -= 1
     return nothing
 end
 
@@ -279,7 +340,7 @@ function entity_value(
     p::dtd_parser, e::dtd_entity
 )::Tuple{Union{Nothing, Vector{ichar}}, Int}
     if e.value === nothing
-        file = entity_file(p.dtd::dtd, e)
+        file = external_entity_file(p, e)
         if file !== nothing
             normalise = e.content == EC_SGML || e.content == EC_CDATA
             r = load_sgml_file_to_charp(file, normalise)
@@ -289,6 +350,14 @@ function entity_value(
                 e.value = r[1]
                 e.length = r[2]
             end
+        end
+    end
+
+    if e.value !== nothing && p.entity_depth > 0
+        p.entity_chars += e.length
+        if p.max_entity_expansion != 0 && p.entity_chars > p.max_entity_expansion
+            gripe(p, ERC_RESOURCE, "entity expansion")
+            return (nothing, e.length)
         end
     end
 
@@ -325,7 +394,9 @@ function expand_pentities(
                 eval = entity_value(p, e)[1]
                 eval === nothing && return (false, out)
 
+                enter_entity(p, e) || return (false, out)
                 ok, sub = expand_pentities(p, eval, ZERO_TERM_LEN, len)
+                leave_entity(p, e)
                 ok || return (false, out)
                 l = istrlen(sub)                            # could be better
                 append!(out, @view sub[1:l])
@@ -383,7 +454,8 @@ function char_entity_value(decl::ichars)::Int
         end
 
         if whole
-            return Int(v % Cint)                    # (int)v
+            (v > 0x10ffff || (v >= 0xd800 && v <= 0xdfff)) && return 0             # illegal
+            return Int(v)
         elseif istreq(s, _sgml_codes("RS"))
             return Int('\n')
         elseif istreq(s, _sgml_codes("RE"))
@@ -434,9 +506,11 @@ function expand_entities(p::dtd_parser, in::ichars, len::Int, out::ocharbuf)::Bo
 
             s, chr = isee_character_entity(d, in)
             if s !== nothing
-                chr == 0 && gripe(p, ERC_SYNTAX_ERROR, "Illegal character entity", in)
-
-                add_ocharbuf(out, chr)
+                if chr == 0
+                    gripe(p, ERC_SYNTAX_ERROR, "Illegal character entity", in)
+                else
+                    add_ocharbuf(out, chr)
+                end
                 in = s
                 continue
             end
@@ -465,7 +539,10 @@ function expand_entities(p::dtd_parser, in::ichars, len::Int, out::ocharbuf)::Bo
                             in = estart                     # goto recover
                         else
                             if e.content == EC_SGML
-                                expand_entities(p, eval, istrlen(eval), out) || return false
+                                enter_entity(p, e) || return false
+                                rc = expand_entities(p, eval, istrlen(eval), out)
+                                leave_entity(p, e)
+                                rc || return false
                             else
                                 i = 1
                                 while sgml_at(eval, i) != 0
@@ -761,7 +838,7 @@ function itake_number(p::dtd_parser, in::ichars, at::dtd_attr)::Union{Nothing, i
 
         while HasClass(d, Int(sgml_at(in, 1)), sgml_CH_DIGIT)
             if length(buf) == MAXNMLEN - 1
-                gripe(p, ERC_REPRESENTATION, "NUMBER too long")
+                gripe(p, ERC_REPRESENTATION, "Number token too long")
                 return nothing
             end
             push!(buf, sgml_at(in, 1))
@@ -779,8 +856,9 @@ function itake_number(p::dtd_parser, in::ichars, at::dtd_attr)::Union{Nothing, i
         k = 0
         err = Cint(0)
         GC.@preserve w begin
+            Libc.errno(0)
             v = ccall(:wcstol, Clong, (Ptr{Cwchar_t}, Ptr{Ptr{Cwchar_t}}, Cint), w, e, 10)    # wcstol(in, &end, 10)
-            err = Libc.errno()                              # not cleared before, as in C
+            err = Libc.errno()
             k = Int(e[] - pointer(w)) ÷ sizeof(Cwchar_t)
         end
         at.att_def_number = Int(v)
@@ -848,9 +926,9 @@ function itake_nmtoken_chars(
         len -= 1
         if len <= 0
             gripe(p, ERC_REPRESENTATION, "Name token too long")
-        else
-            push!(out, d.case_sensitive ? sgml_at(in, 1) : _sgml_towlower(sgml_at(in, 1)))
+            return (nothing, nothing)
         end
+        push!(out, d.case_sensitive ? sgml_at(in, 1) : _sgml_towlower(sgml_at(in, 1)))
         in = _p1_adv(in, 1)
     end
 
@@ -1015,7 +1093,8 @@ function process_entity_value_declaration(
         if s !== nothing
             decl = s
 
-            _, val = expand_pentities(p, start::ichars, len, MAXSTRINGLEN)
+            ok, val = expand_pentities(p, start::ichars, len, MAXSTRINGLEN)
+            ok || return nothing
 
             if e.type == ET_PUBLIC
                 e.extid = istrdup(val)
@@ -1081,6 +1160,7 @@ function process_entity_declaration(p::dtd_parser, decl::ichars)::Bool
     e = dtd_entity()
     e.name = name
     e.catalog_location = (isparam ? CAT_PENTITY : CAT_ENTITY)
+    e.trusted = p.internal_subset == 0
 
     if (s = isee_identifier(d, decl, "system")) !== nothing
         e.type = ET_SYSTEM
@@ -1291,10 +1371,19 @@ function shortref_add_map(
     end
     rest_end = s
 
+    if len == 0
+        gripe(p, ERC_SYNTAX_ERROR, "empty map-string", decl)
+        return nothing
+    end
+
     # The C pointer walks as an index: re-slicing `decl` in this loop changes its type each time around, a
     # shape on which Julia 1.13.5's optimizer fails and drops the whole inference cycle.
     i = 1
     while len > 0
+        if length(from) >= MAXMAPLEN - 1
+            gripe(p, ERC_REPRESENTATION, "map-string too long")
+            return nothing
+        end
         if sgml_at(text, i) == UInt32('B')     # blank
             if sgml_at(text, i + 1) == UInt32('B')
                 push!(from, ichar(CHR_DBLANK))
@@ -1310,11 +1399,6 @@ function shortref_add_map(
             i += 1
             len -= 1
         end
-    end
-    # DIVERGES: a map string of MAXMAPLEN or more characters is refused; it does not fit the C buffer.
-    if length(from) >= MAXMAPLEN
-        gripe(p, ERC_LIMIT, "map-string length")
-        return nothing
     end
     push!(from, ichar(0))
 
@@ -1797,9 +1881,8 @@ function itake_namegroup(
         ngs = CF_NG
 
         while true
-            # DIVERGES: a group of more than MAXNAMEGROUP names is refused; it does not fit the C array.
             if length(names) >= MAXNAMEGROUP
-                gripe(p, ERC_LIMIT, "name-group size")
+                gripe(p, ERC_REPRESENTATION, "Too many names in name group")
                 return (nothing, names)
             end
             rest, name = itake_name(p, s)
@@ -1827,9 +1910,24 @@ function itake_namegroup(
     return (nothing, names)
 end
 
+# PORT: parser.c namelist
+# DIVERGES: `size` is the length of `list`.
+"The names `add_list_element` collects (parser.c)."
+mutable struct namelist
+    const list::Vector{dtd_symbol}
+    const max::Int
+    overflow::Bool
+end
+
 # PORT: parser.c add_list_element
-function add_list_element(e::dtd_element, closure::Vector{dtd_symbol})::Nothing
-    push!(closure, e.name::dtd_symbol)
+function add_list_element(e::dtd_element, closure::namelist)::Nothing
+    nl = closure
+
+    if length(nl.list) < nl.max
+        push!(nl.list, e.name::dtd_symbol)
+    else
+        nl.overflow = true
+    end
     return nothing
 end
 
@@ -1842,12 +1940,12 @@ function itake_el_or_model_element_list(p::dtd_parser,
     if isee_func(d, decl, CF_GRPO) !== nothing
         model, s = make_model(p, decl)
         if model !== nothing
-            for_elements_in_model(model, add_list_element, names)
+            nl = namelist(names, MAXATTELEM, false)
+            for_elements_in_model(model, add_list_element, nl)
             free_model(model)
 
-            # DIVERGES: a model naming more than MAXATTELEM elements is refused; it does not fit the C array.
-            if length(names) > MAXATTELEM
-                gripe(p, ERC_LIMIT, "element list size")
+            if nl.overflow
+                gripe(p, ERC_REPRESENTATION, "Too many elements in group")
                 return (nothing, names)
             end
             return (s, names)
@@ -2011,9 +2109,7 @@ function add_attribute(p::dtd_parser, e::dtd_element, a::dtd_attr)::Nothing
         attribute = l.attribute::dtd_attr
         if attribute.name === a.name
             gripe(p, ERC_REDEFINED, "attribute", a.name::dtd_symbol)
-            a.references += 1          # attempt to redefine attribute:
-            free_attribute(a)          # first wins according to standard
-            return nothing
+            return nothing             # first wins according to standard
         end
         last = l
         l = l.next
@@ -2216,7 +2312,7 @@ function process_attlist_declaraction(p::dtd_parser, decl::ichars)::Bool
                     return gripe(p, ERC_DOMAIN, "number", decl)
             elseif at.type == AT_NAMES || at.type == AT_ENTITIES || at.type == AT_IDREFS ||
                 at.type == AT_NMTOKENS || at.type == AT_NUMBERS || at.type == AT_NUTOKENS
-                # DIVERGES: the list default is copied from the parsed value `start` for a quoted and for an unquoted default alike.
+                # The list default is copied from the parsed value `start` for a quoted and for an unquoted default alike.
                 at.att_def_list = istrndup(value, len)
             else
                 free_attribute(at)
@@ -2227,12 +2323,13 @@ function process_attlist_declaraction(p::dtd_parser, decl::ichars)::Bool
         end
 
         # add to list
-        at.references = 0
+        at.references = 1                  # keep while adding
         for i in 1:en
             e = def_element(d, eid[i])
 
             add_attribute(p, e, at)
         end
+        free_attribute(at)                 # frees if no element uses it
     end
 
     return true
@@ -2302,6 +2399,9 @@ function push_element(
         outer = p.environments
         env.space_mode = outer !== nothing ? outer.space_mode : d.space_mode
         env.parent = outer
+        if outer !== nothing
+            env.ns_parent = outer.xmlns !== nothing ? outer : outer.ns_parent
+        end
         p.environments = env
 
         if d.shorttag
@@ -3187,7 +3287,15 @@ function process_doctype(p::dtd_parser{C}, decl::ichars, decl0::ichars)::Bool wh
             doctype = istrdup(id.name)  # Fill it
             d.doctype = doctype
             if et !== nothing
-                file = entity_file(d, et)
+                file, catalog = entity_file_ex(d, et)
+                if file !== nothing &&
+                    !(catalog || d.system_entities || baseurl(p) !== nothing)
+                    gripe(p, ERC_ET_SYSTEM, file)   # only for documents from files
+                    file = nothing
+                    free_entity_list(et)
+                    et = nothing
+                    to_local = true                 # goto local
+                end
             else
                 file = istrdup(
                     find_in_catalogue(CAT_DOCTYPE, doctype, nothing, nothing,
@@ -3195,7 +3303,9 @@ function process_doctype(p::dtd_parser{C}, decl::ichars, decl0::ichars)::Bool wh
                 )
             end
 
-            if file === nothing
+            if to_local
+                nothing
+            elseif file === nothing
                 gripe(p, ERC_EXISTENCE, "DTD", doctype)
             elseif !is_url(file)
                 clone = clone_dtd_parser(p)
@@ -3231,6 +3341,8 @@ function process_doctype(p::dtd_parser{C}, decl::ichars, decl0::ichars)::Bool wh
         p.state = S_PCDATA
         p.buffer = new_icharbuf(p.max_memory)
         p.utf8_decode = false
+        p.internal_subset += 1
+        d.internal_subset = true
 
         i = 1
         while sgml_at(s, i) != 0
@@ -3266,6 +3378,7 @@ function process_doctype(p::dtd_parser{C}, decl::ichars, decl0::ichars)::Bool wh
             i += 1
         end
         (p.dtd::dtd).implicit = false
+        p.internal_subset -= 1
 
         p.state = oldstate
         p.dmode = oldmode
@@ -3526,6 +3639,7 @@ function new_dtd_parser(::Type{C}, d::Union{Nothing, dtd})::dtd_parser{C} where 
 
     p.magic = Int(SGML_PARSER_MAGIC)
     p.dtd = d2
+    p.max_entity_expansion = MAX_ENTITY_EXPANSION
     p.state = S_PCDATA
     p.mark_state = MS_INCLUDE
     p.dmode = DM_DTD
@@ -3609,9 +3723,15 @@ function process_include(p::dtd_parser{C}, entity_name::ichars)::Bool where {C}
     if id !== nothing
         pe = find_pentity(d, id)
         if pe !== nothing
-            file = entity_file(d, pe)
+            file, catalog = entity_file_ex(d, pe)
             if file !== nothing
-                return sgml_process_file(p, file, SGML_SUB_DOCUMENT)
+                rc = true
+
+                if external_entity_allowed(p, pe, file, catalog)
+                    rc = sgml_process_file(p, file, SGML_SUB_DOCUMENT)
+                end
+
+                return rc
             else
                 text, _ = entity_value(p, pe)
 
@@ -3619,7 +3739,11 @@ function process_include(p::dtd_parser{C}, entity_name::ichars)::Bool where {C}
                     return gripe(p, ERC_NO_VALUE, (pe.name::dtd_symbol).name)
                 end
 
-                return process_chars(p, IN_ENTITY, entity_name, text)
+                enter_entity(p, pe) || return false
+                rc = process_chars(p, IN_ENTITY, entity_name, text)
+                leave_entity(p, pe)
+
+                return rc
             end
         end
     end
@@ -4042,6 +4166,7 @@ function process_entity(p::dtd_parser{C}, name::ichars)::Bool where {C}
                 oldloc = locbuf()
                 decode = p.utf8_decode
 
+                enter_entity(p, e) || return false
                 push_location(p, oldloc)
                 p.utf8_decode = false
                 set_src_dtd_parser(p, IN_ENTITY, (e.name::dtd_symbol).name)
@@ -4053,6 +4178,7 @@ function process_entity(p::dtd_parser{C}, name::ichars)::Bool where {C}
                 end
                 p.utf8_decode = decode
                 pop_location(p, oldloc)
+                leave_entity(p, e)
             elseif sgml_at(text, 1) != 0
                 if p.blank_cdata == true
                     p.cdata_must_be_empty = !open_element(p, CDATA_ELEMENT, false)
@@ -4150,6 +4276,7 @@ end
 # PORT: parser.c begin_document_dtd_parser
 function begin_document_dtd_parser(p::dtd_parser{C})::Bool where {C}
     init_decoding(p)
+    p.entity_chars = 0
 
     return true
 end
@@ -4203,6 +4330,7 @@ function process_utf8(p::dtd_parser, chr::Int)::Nothing
     p.state = S_UTF8
     p.utf8_char = chr & mask
     p.utf8_left = bytes
+    p.utf8_min = bytes == 1 ? 0x80 : 1 << (5 * bytes + 1)    # else overlong
     return nothing
 end
 
@@ -4248,6 +4376,17 @@ function add_cdata(p::dtd_parser{C}, chr::Int)::Nothing where {C}
                 buf.size -= 1
             end
         end
+    end
+    return nothing
+end
+
+# PORT: parser.c shrink_ocharbuf
+"Drop the last `n` characters of `buf` (parser.c)."
+function shrink_ocharbuf(buf::ocharbuf, n::Int)::Nothing
+    if buf.size >= n
+        buf.size -= n
+    else
+        buf.size = 0
     end
     return nothing
 end
@@ -4321,16 +4460,21 @@ function putchar_dtd_parser(p::dtd_parser{C}, chr::Int)::Bool where {C}
         return gripe(p, ERC_RESOURCE, "CDATA buffer")
     end
 
+    if p.state == S_UTF8 && (chr & 0xc0) != 0x80
+        gripe(p, ERC_SYNTAX_ERROR, "Bad UTF-8 sequence", "")   # drop sequence; process chr
+        p.state = p.utf8_saved_state
+    end
     if p.state == S_UTF8
-        if (chr & 0xc0) != 0x80         # TBD: recover
-            gripe(p, ERC_SYNTAX_ERROR, "Bad UTF-8 sequence", "")
-        end
         p.utf8_char <<= 6
         p.utf8_char |= (chr & ~0xc0)
         p.utf8_left -= 1
         if p.utf8_left == 0
             chr = p.utf8_char
             p.state = p.utf8_saved_state
+            if chr < p.utf8_min || chr > 0x10ffff || (chr >= 0xd800 && chr <= 0xdfff)
+                gripe(p, ERC_SYNTAX_ERROR, "Illegal UTF-8 code point", "")
+                chr = Int(0xfffd)
+            end
         else
             return true
         end
@@ -4397,7 +4541,7 @@ function putchar_dtd_parser(p::dtd_parser{C}, chr::Int)::Bool where {C}
         if _sgml_cf(f, CF_MDC) == chr && p.etaglen == buffer.size &&
             istrncaseeq(buffer.data, p.etag::Vector{ichar}, p.etaglen)
             cdata = p.cdata::ocharbuf
-            cdata.size -= p.etaglen + 2                         # 2 for </
+            shrink_ocharbuf(cdata, p.etaglen + 2)               # 2 for </
             terminate_ocharbuf(cdata)
             terminate_icharbuf(buffer)
             if p.mark_state == MS_INCLUDE
@@ -4473,7 +4617,8 @@ function putchar_dtd_parser(p::dtd_parser{C}, chr::Int)::Bool where {C}
     elseif p.state == S_EMSCDATA2
         add_verbatim_cdata(p, chr)
         if _sgml_cf(f, CF_MDC) == chr                           # ]]>
-            (p.cdata::ocharbuf).size -= 3                       # Delete chars for ]]
+            p.mark_state != MS_IGNORE &&
+                shrink_ocharbuf(p.cdata::ocharbuf, 3)           # Delete chars for ]]
             pop_marked_section(p)
             p.state = S_PCDATA
         elseif _sgml_cf(f, CF_DSC) != chr                       # if ]]], stay in this state

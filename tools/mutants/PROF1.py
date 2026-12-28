@@ -37,7 +37,7 @@ MUTANTS = [
     m("PROF1R-procedure-data-no-free (EQUIVALENT: nothing reads the local summary after the unifications)",
       "    free_relatives(sum.callers)\n    free_relatives(sum.callees)\n\n    return rc ? FTRUE : FFALSE\n",
       "    return rc ? FTRUE : FFALSE\n",
-      equivalent="`sum` is a local of pl_prof_procedure_data8_va and is not read after the unifications; the Vectors are the garbage collector's (src/pl-prof.jl, file-wide 5)"),
+      equivalent="`sum` is a local of pl_prof_procedure_data9_va and is not read after the unifications; the Vectors are the garbage collector's (src/pl-prof.jl, file-wide 5)"),
     m("PROF1R-release-def-nothing (KILL prof_release_def, freeProfileData)",
       "    releaseModule(gd, ld, gd.modules[def.module_])\n    return nothing\n", "    return nothing\n"),
     m("PROF1R-release-def-twice (KILL prof_release_def: 2 -> 1)",

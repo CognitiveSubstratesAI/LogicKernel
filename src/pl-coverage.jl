@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-coverage.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-coverage.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-coverage.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-coverage.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 # (src/pl-coverage.h, the second upstream file, carries Copyright (c)  2022, University of Amsterdam, VU University Amsterdam and SWI-Prolog Solutions b.v.)
@@ -16,18 +16,17 @@
 # the functions the VM's hooks call, `record_coverage`, `call_site`, `clref_site`, `bump`, `running_static_predicate` and
 # `Coverage`, are written here (piece A), `updateAlerted` sets `ALERT_COVERAGE`, and the run loop calls `Coverage` at
 # `i_enter_alerted`, `depart_alerted`, `i_exit_alerted` and `I_EXITFACT` (src/pl-wam.jl, piece B). `'$cov_start'/1` is the
-# port. The redo port is not counted by upstream either. STILL WITHOUT CODE (checked at
-# cdef44bd6): the child thread's copy of `coverage.active` (pl-thread.c; `start_thread` here
-# does not copy it). The pc offsets are the kernel's, 0-based indices into the clause's `codes`, not swipl's
+# port. The redo port is not counted by upstream either. A child thread shares the data and
+# copies `coverage.active` (`copy_local_data`, src/pl-thread.jl; S13THIN). The pc offsets are the kernel's, 0-based indices into the clause's `codes`, not swipl's
 # code layout (evidence/R2/cov1_design.md Q2): a test compares counts, never pcs.
 #
 # DIVERGES (file-wide):
 #   1. KEYS AND OBJECTS: see src/pl-incl.jl (the serial and offset key, the object vector the table's values index).
 #      An offset is read back as upstream's address arithmetic gives it (`_cov_pc_offset`, wrapping at 2^61); the
 #      offset that reaches upstream's clause record (-8) is a call site of its own here.
-#   2. MEMORY: no `malloc`/`PL_free` (the clause blob of a record is counted: `free_cov_symbol`), no atomic increments
-#      (one engine: a plain `+=`; `COMPARE_AND_SWAP_PTR` is a plain store).
-#   3. THREADS: `share_coverage_data` keeps the reference count; no thread copies it (src/pl-thread.jl has no thread start).
+#   2. MEMORY: no `malloc`/`PL_free` (the clause blob of a record is counted: `free_cov_symbol`). `COMPARE_AND_SWAP_PTR` on
+#      `LD->coverage.data` is a plain store: only the thread itself writes the field.
+#   3. THREADS: threads share a `coverage` as upstream; the vector of its objects has a lock (`_cov_add!`, `_cov_object`).
 #   4. TWO CASES where upstream runs on with an unset value are answered with a failure here (the error, if any, is
 #      pending): '$cov_add' after `PL_get_clref` raised (its `cl` is unset at the pin), and '$cov_data' called with a
 #      first argument that is neither unbound, `call_site/2` nor `clause/1` on a table that exists (its `state` is unset).
@@ -51,7 +50,8 @@ end
 function newCoverageData(::Type{T})::coverage{T} where {T}
     t = newHTable(1024, nothing, free_cov_symbol)        # t->free_symbol = free_cov_symbol
     return coverage{T}(
-        t, Dict{Tuple{Int, Int}, UInt64}(), cov_obj{T}[], 1, COV_TRACK_THREADS
+        t, Dict{Tuple{Int, Int}, UInt64}(), cov_obj{T}[], 1, COV_TRACK_THREADS,
+        ReentrantLock()
     )
 end
 
@@ -61,7 +61,7 @@ end
 # type built from it is a run-time `convert` for JET (the value returned is `cov` itself).
 "Count one more user of `cov` (a `nothing` is passed through); `cov` (pl-coverage.c)."
 function share_coverage_data(cov::Union{Nothing, coverage})::Union{Nothing, coverage}
-    cov === nothing || (cov.references += 1)           # ATOMIC_INC(&cov->references)
+    cov === nothing || (@atomic cov.references += 1)   # ATOMIC_INC(&cov->references)
     return cov
 end
 
@@ -69,8 +69,7 @@ end
 # DIVERGES: the atom table is an argument (`free_cov_symbol`).
 "Count one user less of `cov`; the last one destroys its table and releases its records (pl-coverage.c)."
 function unshare_coverage_data(atoms::atoms_t, cov::coverage{T})::Nothing where {T}
-    cov.references -= 1                                 # ATOMIC_DEC(&cov->references) == 0
-    if cov.references == 0
+    if (@atomic cov.references -= 1) == 0               # ATOMIC_DEC(&cov->references) == 0
         destroyHTable(cov.table)
         for obj in cov.objs                             # t->free_symbol on every entry
             free_cov_symbol(atoms, obj)
@@ -97,45 +96,59 @@ _cov_near(offset::Int)::Bool = 0 <= offset < COV_KEY_CLAUSE
 "The table key of the call site `offset` of the clause `serial`, for a lookup (nothing is numbered)."
 function _cov_site_key(cov::coverage, serial::Int, offset::Int)::UInt64
     _cov_near(offset) && return _cov_key(serial, offset)
-    return get(cov.far_keys, (serial, offset), UInt64(1) << 63)
+    return @lock cov.lock get(cov.far_keys, (serial, offset), UInt64(1) << 63)
 end
 
 # ORIGINAL: the key to add a call site under; an offset outside the low half is numbered in `cov.far_keys`.
 "The table key of the call site `offset` of the clause `serial`, numbered if it has none."
 function _cov_new_site_key(cov::coverage, serial::Int, offset::Int)::UInt64
     _cov_near(offset) && return _cov_key(serial, offset)
-    n = length(cov.far_keys) + 1
-    return get!(cov.far_keys, (serial, offset), (UInt64(1) << 63) | UInt64(n))
+    @lock cov.lock begin
+        n = length(cov.far_keys) + 1
+        return get!(cov.far_keys, (serial, offset), (UInt64(1) << 63) | UInt64(n))
+    end
 end
 
+# ORIGINAL (S13THIN): `addHTablePP(cov->table, key, obj)` and `obj2 != obj`. A value is an index into `cov.objs`, so the object goes into the
+# vector and its index into the table in one step under the data's lock; of two threads the second finds the first one's object.
+"Add `obj` under `key`: the value the table holds for `key` now, and whether it is `obj`'s."
+function _cov_add!(
+    cov::coverage{T}, key::UInt64, obj::cov_obj{T}
+)::Tuple{UInt64, Bool} where {T}
+    @lock cov.lock begin
+        mine = UInt64(length(cov.objs) + 1)
+        push!(cov.objs, obj)
+        v = addHTable(cov.table, key, mine)             # cov_obj *obj2 = addHTablePP(cov->table, pc, obj)
+        v == mine && return (mine, true)
+        pop!(cov.objs)                                  # PL_free(obj)
+        return (v, false)
+    end
+end
+
+# ORIGINAL (S13THIN): a value of `cov->table` is the object's address upstream; the vector may grow while another thread reads it.
+"The object a value `v` of the table of `cov` stands for."
+_cov_object(cov::coverage{T}, v::UInt64) where {T} =
+    (@lock cov.lock cov.objs[Int(v)])::cov_obj{T}
+
 # PORT: pl-coverage.c pc_call_site
-# DIVERGES: file-wide 1 and 2; the pc is an `offset` into `cl`'s code, the database `gd` an argument. Another engine
-# that adds the same key first (`obj2 != obj`) cannot exist here: the branch is kept, the object is dropped.
+# DIVERGES: file-wide 1 and 2; the pc is an `offset` into `cl`'s code, the database `gd` an argument.
 "The record of the call site at `offset` in `cl`, made if there is none (pl-coverage.c)."
 function pc_call_site(
     gd::PL_global_data{T}, cov::coverage{T}, cl::Clause{T}, offset::Int
 )::cov_obj{T} where {T}
-    cref = lookup_clref(gd, cl)                         # lookup_clref(cl): the clause gets its number here
+    cref = lookup_shared_clref(gd, cl)                  # lookup_clref(cl): the clause gets its number here
     serial = clause_serial(gd, cl)
     pc = _cov_pc_offset(offset)
     key = _cov_new_site_key(cov, serial, pc)
     v = lookupHTable(cov.table, key)                    # lookupHTablePP(cov->table, pc)
     if v == NULL_VALUE
-        push!(cov.objs, cov_obj{T}(COV_PC, cref, serial, pc, 0, 0))
-        mine = UInt64(length(cov.objs))
-        v2 = addHTable(cov.table, key, mine)            # cov_obj *obj2 = addHTablePP(cov->table, pc, obj)
-        if v2 != mine
-            PL_unregister_atom(gd.atoms, blob_handle(cref))  # PL_unregister_atom(obj->cref)
-            pop!(cov.objs)                              # PL_free(obj)
-            v = v2
-        else
-            v = mine
-        end
+        v, added = _cov_add!(cov, key, cov_obj{T}(COV_PC, cref, serial, pc, 0, 0))
+        added || PL_unregister_atom(gd.atoms, blob_handle(cref))    # obj2 != obj: PL_unregister_atom(obj->cref)
     else
         # upstream calls lookup_clref for a new record only: its reference is given back
         PL_unregister_atom(gd.atoms, blob_handle(cref))
     end
-    return cov.objs[Int(v)]
+    return _cov_object(cov, v)
 end
 
 # PORT: pl-coverage.c clause_site
@@ -145,26 +158,18 @@ function clause_site(
     gd::PL_global_data{T}, cov::Union{Nothing, coverage{T}}, cl::Clause{T}
 )::Union{Nothing, cov_obj{T}} where {T}
     cov === nothing && return nothing
-    cref = lookup_clref(gd, cl)
+    cref = lookup_shared_clref(gd, cl)
     serial = clause_serial(gd, cl)
     key = _cov_key(serial, COV_KEY_CLAUSE)
     v = lookupHTable(cov.table, key)                    # lookupHTablePP(cov->table, cl)
     if v == NULL_VALUE
-        push!(cov.objs, cov_obj{T}(COV_CLAUSE, cref, serial, -1, 0, 0))
-        mine = UInt64(length(cov.objs))
-        v2 = addHTable(cov.table, key, mine)
-        if v2 != mine
-            PL_unregister_atom(gd.atoms, blob_handle(cref))  # PL_unregister_atom(obj->cref)
-            pop!(cov.objs)
-            v = v2
-        else
-            v = mine
-        end
+        v, added = _cov_add!(cov, key, cov_obj{T}(COV_CLAUSE, cref, serial, -1, 0, 0))
+        added || PL_unregister_atom(gd.atoms, blob_handle(cref))    # obj2 != obj: PL_unregister_atom(obj->cref)
     else
         # upstream calls lookup_clref for a new record only: its reference is given back
         PL_unregister_atom(gd.atoms, blob_handle(cref))
     end
-    return cov.objs[Int(v)]
+    return _cov_object(cov, v)
 end
 
 # PORT: pl-coverage.c running_static_predicate
@@ -209,14 +214,14 @@ function clref_site(
 end
 
 # PORT: pl-coverage.c bump
-# DIVERGES: file-wide 2 (a plain `+=`); the argument is `Union{Nothing, cov_obj}` without a type parameter, as `share_coverage_data`'s.
+# DIVERGES: the argument is `Union{Nothing, cov_obj}` without a type parameter, as `share_coverage_data`'s.
 "Count one call (`CALL_PORT`) or one exit (`EXIT_PORT`) at `obj`; a `nothing` is no site (pl-coverage.c)."
 function bump(obj::Union{Nothing, cov_obj}, port::Int)::Nothing
     if obj !== nothing
         if port == CALL_PORT
-            obj.enter += 1                                      # ATOMIC_INC(&cov->enter)
+            @atomic obj.enter += 1                              # ATOMIC_INC(&cov->enter)
         elseif port == EXIT_PORT
-            obj.exits += 1                                      # ATOMIC_INC(&cov->exits)
+            @atomic obj.exits += 1                              # ATOMIC_INC(&cov->exits)
         else
             error("bump: port $port is neither the call nor the exit port")     # assert(0)
         end
@@ -310,8 +315,8 @@ function pl_cov_add3_va(
     end
 
     if obj !== nothing
-        obj.enter += enter                              # ATOMIC_ADD(&obj->enter, enter)
-        obj.exits += leave
+        @atomic obj.enter += enter                      # ATOMIC_ADD(&obj->enter, enter)
+        @atomic obj.exits += leave
     end
 
     return FTRUE
@@ -371,7 +376,7 @@ save_cov_state(idx::Int)::Int = idx
 function is_candidate(state::cov_data_state, obj::cov_obj)::Bool
     state.type != COV_ANY && obj.type != state.type && return false
     state.serial != 0 && obj.serial != state.serial && return false
-    obj.enter == 0 && obj.exits == 0 && return false
+    (@atomic obj.enter) == 0 && (@atomic obj.exits) == 0 && return false
     return true
 end
 
@@ -425,10 +430,11 @@ function pl_cov_data3_va(
                     cov.table, _cov_site_key(cov, clause_serial(gd, cl), pc_site)
                 )
                 v == NULL_VALUE && return FFALSE
-                obj = cov.objs[Int(v)]
+                obj = _cov_object(cov, v)
                 return if (
-                    unify_cov(gd, ld, A1, obj) && PL_unify_int64(ld, A2, obj.enter) &&
-                    PL_unify_int64(ld, A3, obj.exits)
+                    unify_cov(gd, ld, A1, obj) &&
+                    PL_unify_int64(ld, A2, @atomic(obj.enter)) &&
+                    PL_unify_int64(ld, A3, @atomic(obj.exits))
                 )
                     FTRUE
                 else
@@ -451,10 +457,10 @@ function pl_cov_data3_va(
                         _cov_key(clause_serial(gd, cl2::Clause{T}), COV_KEY_CLAUSE)
                     )
                     v == NULL_VALUE && return FFALSE
-                    obj = cov.objs[Int(v)]
+                    obj = _cov_object(cov, v)
                     return if (
-                        PL_unify_int64(ld, A2, obj.enter) &&
-                        PL_unify_int64(ld, A3, obj.exits)
+                        PL_unify_int64(ld, A2, @atomic(obj.enter)) &&
+                        PL_unify_int64(ld, A3, @atomic(obj.exits))
                     )
                         FTRUE
                     else
@@ -494,9 +500,10 @@ function pl_cov_data3_va(
     while st.e !== nothing
         found, _, value = advanceTableEnum(st.e::TableEnum)
         found || break
-        obj = (st.cov::coverage{T}).objs[Int(value)]
+        obj = _cov_object(st.cov::coverage{T}, value)
         if is_candidate(st, obj) && unify_cov(gd, ld, A1, obj) &&
-            PL_unify_int64(ld, A2, obj.enter) && PL_unify_int64(ld, A3, obj.exits)
+            PL_unify_int64(ld, A2, @atomic(obj.enter)) &&
+            PL_unify_int64(ld, A3, @atomic(obj.exits))
             PL_close_foreign_frame(ld, fid)
             return PL_retry_address(save_cov_state(idx))    # ForeignRedoPtr(save_state(state))
         elseif ld.exception_term != 0                   # PL_exception(0)

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/libstemmer/modules_utf8.h @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/libstemmer/modules_utf8.h @ b8570e776407
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/nlp/libstemmer_c/libstemmer/modules_utf8.h (licence: the package's)
 #
