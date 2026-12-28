@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/readutil.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/readutil.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2005-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -51,13 +51,17 @@ function read_line_to_codes3(
             break
         end
 
-        if length(buf) + 8 >= READUTIL_BUFSIZE && buf[end] != UInt8('\r')   # UTF-8 <= 6 bytes, may discard \r
+        if length(buf) + 8 >= READUTIL_BUFSIZE                    # UTF-8 <= 6 bytes
+            cr = buf[end] == UInt8('\r')                          # keep \r: may be discarded (SYNC: 10.1.21)
+
+            cr && pop!(buf)
             if !PL_unify_chars(
                 ld, diff, PL_DIFF_LIST | READUTIL_UCFLAGS, length(buf), buf
             ) || !PL_put_term(ld, cl, diff + 1)
                 break
             end
             empty!(buf)
+            cr && push!(buf, UInt8('\r'))
         end
 
         utf8_put_char(buf, c)

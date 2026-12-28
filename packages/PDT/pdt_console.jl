@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/PDT/pdt_console.c @ 3a22d42614d7
+# UPSTREAM: swipl-devel packages/PDT/pdt_console.c @ b85e1811220c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, VU University Amsterdam
 # AUTHOR: Jan Wielemaker
@@ -129,8 +129,8 @@ function free_console(
     Nothing, Tuple{IOFUNCTIONS, Union{Nothing, Base.RefValue{AbstractSfilter}}}
 } where {T}
     consoles = _query_gd(ld).pdt_consoles
-    for i in eachindex(consoles)
-        c = consoles[i]::pdt_console{T}
+    for r in consoles
+        c = r::pdt_console{T}
         cf::Union{
             Nothing, Tuple{IOFUNCTIONS, Union{Nothing, Base.RefValue{AbstractSfilter}}}
         } =
@@ -154,7 +154,7 @@ function free_console(
 
         if cf !== nothing
             if c.input_handle == 0 && c.output_handle == 0
-                deleteat!(consoles, i)
+                delete!(consoles, c)                        # *pc = c->next
             end
 
             return cf

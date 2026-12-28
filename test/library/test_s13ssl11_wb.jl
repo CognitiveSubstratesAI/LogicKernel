@@ -115,4 +115,49 @@ end
         @test formal !== nothing && startswith(formal, "ssl_error(")
         _ssl11_written(swrite, bufp, sizep)
     end
+
+    # ssl_ssl_bio (ssl4pl.c) keeps the first configuration at `ssl_orig_idx`: ssl_switch_config() drops the reference of
+    # the configuration it replaces only where that is not the first one. The handshake fails later (the server has no
+    # certificate), so the second configuration keeps the reference of the switch.
+    @testset "the sni_hook replaces the first configuration, which keeps its references" begin
+        mktempdir() do dir
+            prog = joinpath(dir, "sni.pl")
+            write(prog, "s13b_sni(C, _, _, C).\n")
+            @test LK.load_file!(gd, ld, prog) == (:ok, nothing)
+        end
+        conf = _ssl11_config(ld, "client", "[host('s13bodies.example')]")
+        sread = LK.Sopen_string(UInt8[0x00], 0, "r")
+        swrite, bufp, sizep = _ssl11_sink()
+        @test LK.ssl_ssl_bio(ld, conf, sread, swrite) === nothing
+        LK.PL_exception(ld, 0) == 0 || LK.PL_clear_exception(ld)
+        hello = _ssl11_written(swrite, bufp, sizep)
+
+        first_conf = _ssl11_config(ld, "server", "[]")
+        second = _ssl11_config(ld, "server", "[]")
+        hook = _ssl11_term(ld, "s13b_sni(_)")
+        blob = LK.PL_new_term_ref(ld)
+        @test LK.PL_put_atom_api(ld, blob, second.atom)
+        @test LK.PL_unify_arg(ld, 1, hook, blob)
+        first_conf.cb_sni = LK.PL_SSL_CALLBACK{_SSL11}(
+            LK.PL_record(ld, hook), LK.MODULE_user(gd)
+        )
+        LK.ssl_init_sni(first_conf)
+        function count(c)
+            p = LK.fetchAtomArray(ld.atoms, LK.indexAtom(c.atom))
+            return LK.ATOM_REF_COUNT(@atomic p.references)
+        end
+        before = (count(first_conf), count(second))
+        sread = LK.Sopen_string(hello, length(hello), "r")
+        swrite, bufp, sizep = _ssl11_sink()
+        old = LK.GLOBAL_LD()
+        LK.TLD_set_LD(ld)                                       # the callbacks of libssl run in this engine
+        try
+            @test LK.ssl_ssl_bio(ld, first_conf, sread, swrite) === nothing
+        finally
+            LK.TLD_set_LD(old)
+        end
+        LK.PL_exception(ld, 0) == 0 || LK.PL_clear_exception(ld)
+        _ssl11_written(swrite, bufp, sizep)
+        @test (count(first_conf), count(second)) == (before[1], before[2] + 1)
+    end
 end

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/websocket.c @ 0070431d9b4c
+# UPSTREAM: swipl-devel packages/http/websocket.c @ 445e5152c5f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2014-2017, VU University Amsterdam
 #
@@ -53,6 +53,9 @@ const WS_MAGIC = Int32(0x2da2f562)
 # PORT: websocket.c WS_MAX_HEADER_LEN
 "The most bytes a frame header takes."
 const WS_MAX_HEADER_LEN = 14
+# PORT: websocket.c WS_DEFAULT_MAX_MESSAGE_SIZE
+"The most bytes of a message, without the option `max_message_size`."
+const WS_DEFAULT_MAX_MESSAGE_SIZE = Int64(16 * 1024 * 1024)
 
 # PORT: websocket.c ws_context
 # DIVERGES: (1); `data == NULL` is `dataallocated == 0`.
@@ -74,6 +77,8 @@ mutable struct ws_context{T} <: AbstractSfilter
     payload_written::Int64                      # amount of payload written
     payload_read::Int64                         # amount of payload read
     payload_len::Int64                          # payload length (reading)
+    message_len::Int64                          # total length of message
+    max_message_size::Int64                     # 0: unlimited
     data::Vector{UInt8}                         # Buffered data
     datasize::Int                               # #bytes buffered
     dataallocated::Int                          # #bytes allocated
@@ -92,7 +97,7 @@ function alloc_ws_context(
 )::ws_context{T} where {T}
     return ws_context{T}(
         s, nothing, s.encoding, WS_CLIENT, WS_IDLE, subprotocol, false, false, false, false,
-        0, 0, Int32(0), 0, 0, 0, UInt8[], 0, 0, WS_MAGIC, gd, ld
+        0, 0, Int32(0), 0, 0, 0, 0, 0, UInt8[], 0, 0, WS_MAGIC, gd, ld
     )
 end
 
@@ -350,6 +355,13 @@ function ws_read_int(inp::IOSTREAM, bytes::Int)::Int64
     return rc
 end
 
+# PORT: websocket.c ws_header_error
+"Put the error `msg` on the websocket stream, unless the parent stream has one; false (websocket.c)."
+function ws_header_error(ctx::ws_context, msg::String)::Bool
+    Sferror(ctx.stream) == 0 && Sseterr(ctx.ws_stream::IOSTREAM, SIO_FERR, msg)
+    return false
+end
+
 # PORT: websocket.c ws_next_header
 "Read the rest of the frame header whose first byte is `c` into `ctx` (websocket.c)."
 function ws_next_header(ctx::ws_context, c::Int)::Bool
@@ -357,20 +369,47 @@ function ws_next_header(ctx::ws_context, c::Int)::Bool
     rsv = (c >> 4) & 0x7
     opcode = c & 0xf
 
+    if (opcode > WS_OP_BINARY && opcode < WS_OP_CLOSE) || opcode > WS_OP_PONG
+        return ws_header_error(ctx, "WebSocket: reserved opcode")
+    end
+
     c = Sgetc(ctx.stream)                       # second byte
-    c == EOF && return false
+    c == EOF && return ws_header_error(ctx, "WebSocket: unexpected end of file")
     masked = (c & (1 << 7)) != 0
     payload_len = Int64(c & 0x7f)
 
     if payload_len == 126
         payload_len = ws_read_int(ctx.stream, 2)
-        payload_len < 0 && return false
+        payload_len < 0 && return ws_header_error(ctx, "WebSocket: unexpected end of file")
     elseif payload_len == 127
+        c1 = Speekcode(ctx.stream)
+
+        c1 != EOF && (c1 & 0x80) != 0 &&
+            return ws_header_error(ctx, "WebSocket: invalid payload length")
         payload_len = ws_read_int(ctx.stream, 8)
-        payload_len < 0 && return false
+        payload_len < 0 && return ws_header_error(ctx, "WebSocket: unexpected end of file")
     end
 
-    mask = masked ? ws_read_int(ctx.stream, 4) % Int32 : Int32(0)
+    opcode >= WS_OP_CLOSE && (!fin || payload_len > 125) &&
+        return ws_header_error(ctx, "WebSocket: invalid control frame")
+
+    if opcode < WS_OP_CLOSE
+        if opcode == WS_OP_CONTINUE
+            ctx.message_len += payload_len
+        else
+            ctx.message_len = payload_len
+        end
+        ctx.max_message_size > 0 && ctx.message_len > ctx.max_message_size &&
+            return ws_header_error(ctx, "WebSocket: message too large")
+    end
+
+    if masked
+        m = ws_read_int(ctx.stream, 4)
+        m < 0 && return ws_header_error(ctx, "WebSocket: unexpected end of file")
+        mask = m % Int32
+    else
+        mask = Int32(0)
+    end
 
     ctx.state = WS_MSG_STARTED
     ctx.fin = fin
@@ -414,6 +453,7 @@ function ws_continuation_header(ctx::ws_context)::Bool
             ws_skip_payload(ctx) < 0 && return false
         elseif ctx.opcode == WS_OP_PING
             # TBD: Reply
+            ws_skip_payload(ctx) < 0 && return false
         else
             Sseterr(ws, SIO_FERR, "WebSocket: unexpected package")
             return false
@@ -421,9 +461,38 @@ function ws_continuation_header(ctx::ws_context)::Bool
     end
 end
 
+# PORT: websocket.c push_timeout
+# A timeout set on the websocket stream applies to reading from the parent stream.
+"Set the timeout of the parent stream; the old value, to be restored with `pop_timeout` (websocket.c)."
+function push_timeout(ctx::ws_context)::Int
+    old = ctx.stream.timeout
+    ws = ctx.ws_stream::IOSTREAM
+
+    ws.timeout >= 0 && (ctx.stream.timeout = ws.timeout)
+
+    return old
+end
+
+# PORT: websocket.c pop_timeout
+"Give the parent stream its timeout `old` again (websocket.c)."
+function pop_timeout(ctx::ws_context, old::Int)::Nothing
+    ctx.stream.timeout = old
+    return nothing
+end
+
 # PORT: websocket.c ws_read as Sfilter_read
-"Read payload bytes of the current message, unmasked; 0 at the end of the message (websocket.c)."
+"Read payload bytes under the timeout of the websocket stream (websocket.c)."
 function Sfilter_read(ctx::ws_context, mem::Vector{UInt8}, from::Int, bsize::Int)::Int
+    tmo = push_timeout(ctx)
+    rc = ws_read_(ctx, mem, from, bsize)
+
+    pop_timeout(ctx, tmo)
+    return rc
+end
+
+# PORT: websocket.c ws_read_
+"Read payload bytes of the current message, unmasked; 0 at the end of the message (websocket.c)."
+function ws_read_(ctx::ws_context, mem::Vector{UInt8}, from::Int, bsize::Int)::Int
     if ctx.state != WS_MSG_STARTED
         Sseterr(ctx.ws_stream::IOSTREAM, SIO_FERR, "please call ws_read_header/3 first")
         return -1
@@ -443,7 +512,11 @@ function Sfilter_read(ctx::ws_context, mem::Vector{UInt8}, from::Int, bsize::Int
 
     buf = Vector{UInt8}(undef, size)
     n = Sread_pending(ctx.stream, buf, size, SIO_RP_BLOCK)
-    if n >= 0
+    if n == 0
+        Sseterr(ctx.ws_stream::IOSTREAM, SIO_FERR, "WebSocket: unexpected end of file")
+        return -1
+    end
+    if n > 0
         ctx.masked && ws_apply_mask(buf, 1, n, ctx.payload_read, ctx.mask)
         ctx.payload_read += n
         copyto!(mem, from, buf, 1, n)
@@ -502,7 +575,8 @@ const ws_open_options = (
     PL_option_t(:mode, OPT_TERM),
     PL_option_t(:subprotocol, OPT_ATOM),
     PL_option_t(:close_parent, OPT_BOOL),
-    PL_option_t(:buffer_size, OPT_TERM)
+    PL_option_t(:buffer_size, OPT_TERM),
+    PL_option_t(:max_message_size, OPT_TERM)
 )
 
 # PORT: websocket.c ws_open as pl_ws_open3_va
@@ -523,6 +597,26 @@ function pl_ws_open3_va(
     bufsize = 0
     subprotocol::T = vals[2] === nothing ? mk_sym(T, :null) : vals[2]::T
     close_parent = vals[3] === nothing ? true : vals[3]::Bool
+    max_message_size = WS_DEFAULT_MAX_MESSAGE_SIZE
+    if vals[5] !== nothing
+        maxsize_opt = vals[5]::Int
+        if !PL_is_atom(ld, maxsize_opt)
+            n = PL_get_int64_ex(ld, maxsize_opt)
+            n === nothing && return FFALSE
+            max_message_size = n
+            if max_message_size <= 0
+                PL_domain_error(ld, "max_message_size", maxsize_opt)
+                return FFALSE
+            end
+        else
+            a = PL_get_atom(ld, maxsize_opt)
+            if a === nothing || !_sym_is(a, :infinite)
+                PL_domain_error(ld, "max_message_size", maxsize_opt)
+                return FFALSE
+            end
+            max_message_size = Int64(0)         # unlimited
+        end
+    end
     if vals[1] !== nothing
         mode_opt = vals[1]::Int
         a = PL_get_atom_ex(ld, mode_opt)
@@ -560,12 +654,14 @@ function pl_ws_open3_va(
     PL_register_atom(ld, subprotocol)
 
     ctx.mode = mode
+    ctx.max_message_size = max_message_size
     ctx.close_parent = close_parent
     ctx.parent_encoding = s.encoding
     Ssetenc(s, ENC_OCTET)
     s2 = Snew(ctx, (s.flags & WS_COPY_FLAGS) | SIO_FBUF, Sfilterfunctions)
 
     ctx.ws_stream = s2
+    s2.encoding_errors = true                   # RFC 6455: invalid UTF-8 in text fails the connection
     if bufsize > 0
         Ssetbuffer(s2, nothing, bufsize)
         ctx.fragmented = true
@@ -586,8 +682,7 @@ end
 
 # PORT: websocket.c ws_start_message as pl_ws_start_message3_va
 # (PL_register_foreign("ws_start_message", 3, ws_start_message, 0))
-# DIVERGES: (2) varargs. An `rsv` out of range does not stop the predicate: it succeeds, and the kernel drops the
-# pending exception.
+# DIVERGES: (2) varargs.
 "`ws_start_message(+WsStream, +OpCode, +RSV)`: start a message (websocket.c)."
 function pl_ws_start_message3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -595,7 +690,6 @@ function pl_ws_start_message3_va(
     ws_t = PL__t0
     OpCode = PL__t0 + 1
     RSV = PL__t0 + 2
-    rc = true
 
     opcode = PL_get_integer_ex(ld, OpCode)
     opcode === nothing && return FFALSE
@@ -605,32 +699,34 @@ function pl_ws_start_message3_va(
         PL_domain_error(ld, "opcode", OpCode)
         return FFALSE
     end
-    (rsv < 0 || rsv > 7) && PL_domain_error(ld, "rsv", RSV)
+    if rsv < 0 || rsv > 7
+        PL_domain_error(ld, "rsv", RSV)
+        return FFALSE
+    end
 
     r = get_ws_stream(ld, ws_t, SIO_OUTPUT)
     r === nothing && return FFALSE
     ws, ctx = r
 
     if ctx.state != WS_IDLE
+        PL_release_stream(ld, ws)
         PL_permission_error(ld, "start_message", "ws_stream", ws_t)
-        rc = false
+        return FFALSE
     end
 
-    if rc
-        ctx.opcode = opcode
-        ctx.rsv = rsv
-        ctx.state = WS_MSG_STARTED
-        ctx.payload_written = 0
-        if opcode == WS_OP_BINARY || opcode == WS_OP_PING || opcode == WS_OP_PONG ||
-            opcode == WS_OP_CLOSE                # first two bytes for the code
-            Ssetenc(ctx.ws_stream::IOSTREAM, ENC_OCTET)
-        else
-            Ssetenc(ctx.ws_stream::IOSTREAM, ENC_UTF8)
-        end
+    ctx.opcode = opcode
+    ctx.rsv = rsv
+    ctx.state = WS_MSG_STARTED
+    ctx.payload_written = 0
+    if opcode == WS_OP_BINARY || opcode == WS_OP_PING || opcode == WS_OP_PONG ||
+        opcode == WS_OP_CLOSE                    # first two bytes for the code
+        Ssetenc(ctx.ws_stream::IOSTREAM, ENC_OCTET)
+    else
+        Ssetenc(ctx.ws_stream::IOSTREAM, ENC_UTF8)
     end
 
     # stream not released; this is done in ws_send/1
-    return rc ? FTRUE : FFALSE
+    return FTRUE
 end
 
 # PORT: websocket.c ws_header
@@ -763,6 +859,8 @@ function pl_ws_read_header3_va(
     ws, ctx = r
 
     wss = ctx.ws_stream::IOSTREAM
+    tmo = push_timeout(ctx)
+
     if ctx.state == WS_MSG_STARTED
         while Sgetc(wss) != EOF                 # read remainder of data
         end
@@ -782,23 +880,25 @@ function pl_ws_read_header3_va(
     if rc
         c = Sgetc(ctx.stream)                   # first byte
         if c == EOF
+            pop_timeout(ctx, tmo)
             eof =
                 PL_unify_atom(ld, OpCode, mk_sym(T, :end_of_file)) &&
                 PL_release_stream(ld, ws)
             return eof ? FTRUE : FFALSE
         end
 
-        if ws_next_header(ctx, c)
-            if ctx.opcode == WS_OP_BINARY || ctx.opcode == WS_OP_PING ||
-                ctx.opcode == WS_OP_PONG || ctx.opcode == WS_OP_CLOSE
-                Ssetenc(wss, ENC_OCTET)
-            else
-                Ssetenc(wss, ENC_UTF8)
-            end
+        if !ws_next_header(ctx, c)
+            rc = false
+        elseif ctx.opcode == WS_OP_BINARY || ctx.opcode == WS_OP_PING ||
+            ctx.opcode == WS_OP_PONG || ctx.opcode == WS_OP_CLOSE
+            Ssetenc(wss, ENC_OCTET)
+        else
+            Ssetenc(wss, ENC_UTF8)
         end
     end
 
-    if rc                                       # out:
+    pop_timeout(ctx, tmo)                       # out:
+    if rc
         rc = PL_release_stream(ld, ws)
     else
         PL_release_stream(ld, ws)

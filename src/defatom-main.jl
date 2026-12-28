@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/defatom.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/defatom.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2018, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

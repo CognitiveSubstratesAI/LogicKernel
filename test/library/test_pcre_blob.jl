@@ -664,3 +664,18 @@ end
         @test proc !== nothing && LK.isDefinedProcedure(gd, proc)
     end
 end
+
+# No oracle: the C's blob is a copy of the struct, our regexes have numbers in a table all threads of a database share.
+@testset "s13thin10: two threads get two regex numbers" begin
+    ld = _pb_fresh()
+    regs = LK._query_gd(ld).pcre_regexes
+    a, b = LK.re_init_data("a"), LK.re_init_data("b")
+    lock(regs.lock)
+    t = Threads.@spawn LK.re_blob_bytes(ld, a)
+    @test timedwait(() -> istaskdone(t), 0.2) === :timed_out
+    bb = LK.re_blob_bytes(ld, b)                            # this task has the lock: the number before
+    unlock(regs.lock)
+    ab = fetch(t)
+    @test (b.serial, a.serial) == (1, 2)
+    @test regs[LK.re_blob_number(bb)] === b && regs[LK.re_blob_number(ab)] === a
+end

@@ -1,0 +1,11 @@
+read_true: ex(e(existence_error,source_sink,system:open/4,'Interrupted system call'))-early
+write_true: ex(e(existence_error,source_sink,system:open/4,'Interrupted system call'))-early
+append_true: ex(e(existence_error,source_sink,system:open/4,'Interrupted system call'))-early
+update_true: ex(e(existence_error,source_sink,system:open/4,'Interrupted system call'))-early
+silent_writer: early-a
+late_writer: a
+came_and_left: end_of_file
+late_reader: "hello"
+big_fifo: exception(stop)-(-)
+big_pipe: exception(stop)-(-)
+big_all: 300001

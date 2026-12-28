@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/odbc/odbc.c @ 8bc416c67403
+# UPSTREAM: swipl-devel packages/odbc/odbc.c @ 86c46b486439
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2025, University of Amsterdam,
 #            VU University Amsterdam, SWI-Prolog Solutions b.v.
@@ -22,6 +22,9 @@
 # (4) the `<Pointer>` of `$odbc_connection/1` is a number that the state maps to the connection.
 # (5) only the arms of a system with the Unix defaults exist (no Windows code page, no big-endian SQLWCHAR).
 # (6) memory is Julia's: `odbc_realloc` is the resizing of a vector.
+# (7) a call of the driver is `gc_safe`: a query may take long, and the other threads must not wait for it at a collection.
+# NOT PORTED: `timegm`, the C's stand-in for a system without it (`EMULATE_TIMEGM`), called under `USE_UTC` only, which nothing
+# defines.
 
 # No upstream twin: the types of sqltypes.h on a 64-bit unixODBC.
 const SQLHANDLE = Ptr{Cvoid}
@@ -36,6 +39,9 @@ const SQLCHAR = UInt8
 const SQLWCHAR = UInt16
 
 # ORIGINAL: the values of sql.h, sqlext.h and sqlucode.h that the ported part uses.
+# The compiler compared these and those of the other odbc*.jl files, the sizes and offsets of the types and structures with
+# unixODBC 2.3.12's headers (github.com/lurcher/unixODBC, tag 2.3.12 = c335dbf3fa25): all agree; the argument types of the
+# driver calls were read beside its prototypes (S13THIN16). `SQL_PL_*` and the two `MARS` numbers are odbc.c's own.
 const SQL_SUCCESS = SQLRETURN(0)
 const SQL_SUCCESS_WITH_INFO = SQLRETURN(1)
 const SQL_NO_DATA_FOUND = SQLRETURN(100)
@@ -285,7 +291,8 @@ function odbc_state{T}()::odbc_state{T} where {T}
 end
 
 # ORIGINAL: the file name the system linker would be given for libodbc (unixODBC).
-const ODBC_LIBRARY = "libodbc.so.2"
+# `odbc32`: CMake 3.31.0, Modules/FindODBC.cmake:100, which upstream's packages/odbc finds its library with.
+const ODBC_LIBRARY = Sys.iswindows() ? "odbc32" : os_library("libodbc.so.2", "odbc")
 
 # ORIGINAL: the lookup the dynamic linker does for the C: the address of `name` in libodbc, loading it first. Where
 # the library or the symbol is missing the load error of pl-load.c is raised and the result is `nothing`.
@@ -351,6 +358,20 @@ _odbc_null_atom(ld::PL_local_data) = _odbc_atom(ld, Symbol("\$null\$"))
 # ORIGINAL: the bytes of a NUL terminated C buffer.
 _odbc_cbytes(buf::Vector{UInt8})::Vector{UInt8} = buf[1:(_c_strlen(buf))]
 
+# PORT: odbc.c DEBUG as odbc_debugging
+# DIVERGES: the test only; the caller writes the message with `_odbc_sdprintf` when it holds.
+"Are the messages of `odbc_debug/1` for `level` wanted (odbc.c)?"
+odbc_debugging(st::odbc_state, level::Int)::Bool = st.odbc_debuglevel >= level
+
+# ORIGINAL: `Sdprintf` of a text that is already made.
+"Write `text` to the error stream."
+function _odbc_sdprintf(ld::PL_local_data, text::String)::Nothing
+    s = Serror(ld)
+    _fli_stream_text(s, text)
+    s === nothing || Sflush(s)
+    return nothing
+end
+
 # PORT: odbc.c odbc_report
 # DIVERGES: (1), (2). `SQL_MAX_MESSAGE_LENGTH` bytes of the message are kept, as in the C.
 "Turn the diagnostic of the last ODBC call into `odbc(State, Native, Message)`: print it or raise it (odbc.c)."
@@ -365,14 +386,11 @@ function odbc_report(
     message = zeros(SQLCHAR, SQL_MAX_MESSAGE_LENGTH + 1)
     msglen = Ref{SQLSMALLINT}(0)
     msg = PL_new_term_ref(ld)
-    rce = ccall(
-        fn, SQLRETURN,
-        (
-            SQLHANDLE, SQLHANDLE, SQLHANDLE, Ptr{SQLCHAR}, Ref{SQLINTEGER},
-            Ptr{SQLCHAR}, SQLSMALLINT, Ref{SQLSMALLINT}
-        ),
-        henv, hdbc, hstmt, state, native, message, SQLSMALLINT(length(message)), msglen
-    )
+    rce = @ccall gc_safe = true $fn(
+        henv::SQLHANDLE, hdbc::SQLHANDLE, hstmt::SQLHANDLE, state::Ptr{SQLCHAR},
+        native::Ref{SQLINTEGER}, message::Ptr{SQLCHAR},
+        (SQLSMALLINT(length(message)))::SQLSMALLINT, msglen::Ref{SQLSMALLINT}
+    )::SQLRETURN
     if rce == SQL_NO_DATA_FOUND || rce == SQL_SUCCESS_WITH_INFO || rce == SQL_SUCCESS
         if rce != SQL_SUCCESS && rc != SQL_ERROR
             return true
@@ -435,8 +453,8 @@ function report_status(
     elseif rc == SQL_NO_DATA_FOUND
         return true
     elseif rc == SQL_INVALID_HANDLE
-        address = string(UInt(ctxt.hstmt); base=16)
-        return PL_warning(_query_gd(ld), ld, "Invalid handle: 0x$address")
+        address = ctxt.hstmt == C_NULL ? "(nil)" : "0x" * string(UInt(ctxt.hstmt); base=16)
+        return PL_warning(_query_gd(ld), ld, "Invalid handle: $address")
     end
     return odbc_report(ld, st, ctxt.henv, ctxt.connection.hdbc, ctxt.hstmt, ctxt.rc)
 end
@@ -630,6 +648,68 @@ function get_odbc_version(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} 
     return nothing
 end
 
+# SQLWCHAR is UTF-16, while wchar_t is UCS-4. Characters above 0xFFFF are represented using a surrogate pair.
+
+# PORT: odbc.c utf16_units as odbc_utf16_units
+# SYNC: 10.1.21 0bf7917
+"The number of UTF-16 units of the characters `ws` (odbc.c)."
+function odbc_utf16_units(ws::AbstractVector{<:Integer})::Int
+    units = length(ws)
+    for w in ws
+        w > 0xffff && (units += 1)
+    end
+    return units
+end
+
+# PORT: odbc.c utf16_encode as odbc_utf16_encode
+# SYNC: 10.1.21 0bf7917
+# DIVERGES: (6): answers the units, where C fills a buffer of the caller.
+"The characters `ws` as UTF-16 with a 0 added (odbc.c)."
+function odbc_utf16_encode(ws::AbstractVector{<:Integer})::Vector{SQLWCHAR}
+    o = SQLWCHAR[]
+    sizehint!(o, length(ws) + 1)
+    for w in ws
+        c = Int(w)
+
+        if c > 0xffff
+            c -= 0x10000
+            push!(o, (0xd800 + (c >> 10)) % SQLWCHAR, (0xdc00 + (c & 0x3ff)) % SQLWCHAR)
+        else
+            push!(o, c % SQLWCHAR)
+        end
+    end
+    push!(o, SQLWCHAR(0))
+
+    return o
+end
+
+# PORT: odbc.c utf16_decode as odbc_utf16_decode
+# SYNC: 10.1.21 0bf7917
+# DIVERGES: (6): answers the characters, where C fills a buffer of the caller; no 0 is added.
+"The characters of the first `len` UTF-16 units of `s`; an unpaired surrogate is mapped to U+FFFD (odbc.c)."
+function odbc_utf16_decode(s::Vector{SQLWCHAR}, len::Int)::Vector{UInt32}
+    o = UInt32[]
+    i = 1
+    while i <= len
+        c = UInt32(s[i])
+        i += 1
+
+        if 0xd800 <= c <= 0xdbff
+            if i <= len && 0xdc00 <= s[i] <= 0xdfff
+                c = 0x00010000 + ((c - 0xd800) << 10) + (UInt32(s[i]) - 0xdc00)
+                i += 1
+            else
+                c = 0x0000fffd
+            end
+        elseif 0xdc00 <= c <= 0xdfff
+            c = 0x0000fffd
+        end
+        push!(o, c)
+    end
+
+    return o
+end
+
 # PORT: odbc.c formatted_string
 # DIVERGES: the text is copied from the memory stream's buffer into `sqltext_w` or `sqltext_a`, of which
 # `char_width` says which holds it.
@@ -683,6 +763,7 @@ end
 # specially and can deal with arbitrary representations.
 
 # PORT: odbc.c nulldef_spec
+# SYNC: 10.1.21 742b715
 "The representation of NULL that `t` describes; `nothing` for the default, the atom `null` (odbc.c)."
 function nulldef_spec(
     ld::PL_local_data{T}, t::term_t
@@ -1121,7 +1202,7 @@ function get_connection(
             odbc_type_error(ld, tcid, "odbc_connection")
             return nothing
         end
-        c = get(st.by_id, ptr, nothing)
+        c = @lock st.mutex get(st.by_id, ptr, nothing)      # (4): other threads connect too
         if c === nothing || c.magic != CON_MAGIC
             odbc_existence_error(ld, tcid, "odbc_connection")
             return nothing
@@ -1184,7 +1265,7 @@ function _odbc_free_connect(
     ld::PL_local_data{T}, st::odbc_state{T}, hdbc::SQLHANDLE
 )::Nothing where {T}
     fn = odbc_symbol(ld, st, "SQLFreeConnect")
-    fn === nothing || ccall(fn, SQLRETURN, (SQLHANDLE,), hdbc)
+    fn === nothing || @ccall gc_safe = true $fn(hdbc::SQLHANDLE)::SQLRETURN
     return nothing
 end
 
@@ -1195,15 +1276,15 @@ function _odbc_set_connect_attr(
 )::Union{Nothing, SQLRETURN} where {T}
     fn = odbc_symbol(ld, st, "SQLSetConnectAttr")
     fn === nothing && return nothing
-    return ccall(
-        fn, SQLRETURN, (SQLHANDLE, SQLINTEGER, Ptr{Cvoid}, SQLINTEGER),
-        hdbc, attribute, Ptr{Cvoid}(UInt(value)), stringlength
-    )
+    return @ccall gc_safe = true $fn(
+        hdbc::SQLHANDLE, attribute::SQLINTEGER, (Ptr{Cvoid}(UInt(value)))::Ptr{Cvoid},
+        stringlength::SQLINTEGER
+    )::SQLRETURN
 end
 
 # PORT: odbc.c odbc_set_connection
 # DIVERGES: (1), (2). The culprit of the `access_mode` and `cursor_type` domain errors is the option's atom in a new
-# term reference. The C's DEBUG print is not made.
+# term reference.
 "Apply one option of `odbc_set_connection/2` to the connection `cn` (odbc.c)."
 function odbc_set_connection(
     ld::PL_local_data{T}, st::odbc_state{T}, cn::odbc_connection{T}, option::term_t
@@ -1267,6 +1348,8 @@ function odbc_set_connection(
     elseif is_option(:wide_column_threshold)
         n = PL_get_typed_arg_ex(ld, 1, option, PL_get_integer, "integer")
         n === nothing && return false
+        odbc_debugging(st, 2) &&
+            _odbc_sdprintf(ld, "Using wide_column_threshold = $(n::Int)\n")
         cn.max_nogetdata = (n::Int) % SQLULEN
         return true
     else
@@ -1275,9 +1358,9 @@ function odbc_set_connection(
 
     fn = odbc_symbol(ld, st, "SQLSetConnectOption")
     fn === nothing && return false
-    rc = ccall(
-        fn, SQLRETURN, (SQLHANDLE, SQLUSMALLINT, SQLULEN), cn.hdbc, opt, optval
-    )
+    rc = @ccall gc_safe = true $fn(
+        cn.hdbc::SQLHANDLE, opt::SQLUSMALLINT, optval::SQLULEN
+    )::SQLRETURN
     rc == SQL_SUCCESS ||
         return odbc_report(ld, st, st.henv, cn.hdbc, SQLHANDLE(C_NULL), rc)
     return true
@@ -1294,16 +1377,16 @@ function _odbc_environment(
     lock(st.mutex)
     if st.henv == C_NULL
         henv = Ref{SQLHANDLE}(C_NULL)
-        rc = ccall(alloc, SQLRETURN, (Ref{SQLHANDLE},), henv)
+        rc = @ccall gc_safe = true $alloc(henv::Ref{SQLHANDLE})::SQLRETURN
         st.henv = henv[]
         if rc != SQL_SUCCESS
             unlock(st.mutex)
             return PL_warning(_query_gd(ld), ld, "Could not initialise SQL environment")
         end
-        rc = ccall(
-            setattr, SQLRETURN, (SQLHANDLE, SQLINTEGER, Ptr{Cvoid}, SQLINTEGER),
-            st.henv, SQL_ATTR_ODBC_VERSION, Ptr{Cvoid}(UInt(odbc_version)), 0
-        )
+        rc = @ccall gc_safe = true $setattr(
+            st.henv::SQLHANDLE, SQL_ATTR_ODBC_VERSION::SQLINTEGER,
+            (Ptr{Cvoid}(UInt(odbc_version)))::Ptr{Cvoid}, 0::SQLINTEGER
+        )::SQLRETURN
         if rc != SQL_SUCCESS
             unlock(st.mutex)
             return odbc_report(
@@ -1316,8 +1399,7 @@ function _odbc_environment(
 end
 
 # PORT: odbc.c pl_odbc_connect
-# DIVERGES: (1), (2), (3). The values of the options come from `PL_scan_options`' vector. The C's DEBUG print is not
-# made.
+# DIVERGES: (1), (2), (3). The values of the options come from `PL_scan_options`' vector.
 "`odbc_connect(+DSN, -Connection, +Options)`: create a new connection (odbc.c)."
 function pl_odbc_connect(
     ld::PL_local_data{T}, st::odbc_state{T}, tdsource::term_t, cid::term_t,
@@ -1452,7 +1534,7 @@ function pl_odbc_connect(
     fn = odbc_symbol(ld, st, "SQLAllocConnect")
     fn === nothing && return false
     hdbc_ref = Ref{SQLHANDLE}(C_NULL)
-    rc = ccall(fn, SQLRETURN, (SQLHANDLE, Ref{SQLHANDLE}), henv, hdbc_ref)
+    rc = @ccall gc_safe = true $fn(henv::SQLHANDLE, hdbc_ref::Ref{SQLHANDLE})::SQLRETURN
     rc == SQL_SUCCESS || return odbc_report(ld, st, henv, nohandle, nohandle, rc)
     hdbc = hdbc_ref[]
 
@@ -1504,30 +1586,25 @@ function pl_odbc_connect(
         connection_in = push!(copy(driver_string), 0x00)
         connection_out = zeros(SQLCHAR, 1025)   # completed driver string
         connection_out_len = Ref{SQLSMALLINT}(0)
-        rc = ccall(
-            fn, SQLRETURN,
-            (
-                SQLHANDLE, Ptr{Cvoid}, Ptr{SQLCHAR}, SQLSMALLINT, Ptr{SQLCHAR},
-                SQLSMALLINT, Ref{SQLSMALLINT}, SQLUSMALLINT
-            ),
-            hdbc, C_NULL, connection_in, SQL_NTS, connection_out, SQLSMALLINT(1024),
-            connection_out_len, SQL_DRIVER_NOPROMPT
-        )
+        rc = @ccall gc_safe = true $fn(
+            hdbc::SQLHANDLE, C_NULL::Ptr{Cvoid}, connection_in::Ptr{SQLCHAR},
+            SQL_NTS::SQLSMALLINT, connection_out::Ptr{SQLCHAR},
+            SQLSMALLINT(1024)::SQLSMALLINT, connection_out_len::Ref{SQLSMALLINT},
+            SQL_DRIVER_NOPROMPT::SQLUSMALLINT
+        )::SQLRETURN
     else
         fn = odbc_symbol(ld, st, "SQLConnect")
         fn === nothing && return false
         cuid = uid === nothing ? UInt8[] : push!(copy(uid), 0x00)
         cpwd = pwd === nothing ? UInt8[] : push!(copy(pwd), 0x00)
-        rc = GC.@preserve dsource cuid cpwd ccall(
-            fn, SQLRETURN,
-            (
-                SQLHANDLE, Ptr{SQLCHAR}, SQLSMALLINT, Ptr{SQLCHAR}, SQLSMALLINT,
-                Ptr{SQLCHAR}, SQLSMALLINT
-            ),
-            hdbc, pointer(dsource), SQL_NTS,
-            uid === nothing ? nullstr : pointer(cuid), SQL_NTS,
-            pwd === nothing ? nullstr : pointer(cpwd), SQL_NTS
-        )
+        rc = GC.@preserve dsource cuid cpwd @ccall gc_safe = true $fn(
+            hdbc::SQLHANDLE,
+            pointer(dsource)::Ptr{SQLCHAR},
+            SQL_NTS::SQLSMALLINT,
+            (uid === nothing ? nullstr : pointer(cuid))::Ptr{SQLCHAR},
+            SQL_NTS::SQLSMALLINT,
+            (pwd === nothing ? nullstr : pointer(cpwd))::Ptr{SQLCHAR}, SQL_NTS::SQLSMALLINT
+        )::SQLRETURN
     end
     if rc == SQL_ERROR
         odbc_report(ld, st, henv, hdbc, nohandle, rc)
@@ -1557,6 +1634,8 @@ function pl_odbc_connect(
         return false
     end
 
+    odbc_debugging(st, 3) &&
+        _odbc_sdprintf(ld, "Processing $nafter `after' options\n")
     for i in 0:(nafter - 1)
         if !odbc_set_connection(ld, st, cn, after_open + i)
             _odbc_free_connect(ld, st, hdbc)
@@ -1590,11 +1669,11 @@ function pl_odbc_disconnect(
 
     disconnect = odbc_symbol(ld, st, "SQLDisconnect")     # disconnect from the data source
     disconnect === nothing && return false
-    rc = ccall(disconnect, SQLRETURN, (SQLHANDLE,), cn.hdbc)
+    rc = @ccall gc_safe = true $disconnect(cn.hdbc::SQLHANDLE)::SQLRETURN
     rc == SQL_SUCCESS || return odbc_report(ld, st, st.henv, cn.hdbc, C_NULL, rc)
     free = odbc_symbol(ld, st, "SQLFreeConnect")          # free the connection handle
     free === nothing && return false
-    rc = ccall(free, SQLRETURN, (SQLHANDLE,), cn.hdbc)
+    rc = @ccall gc_safe = true $free(cn.hdbc::SQLHANDLE)::SQLRETURN
     rc == SQL_SUCCESS || return odbc_report(ld, st, st.henv, cn.hdbc, C_NULL, rc)
     free_connection(ld, st, cn)
 
@@ -1737,11 +1816,10 @@ function odbc_get_connection(
             fn === nothing && return FFALSE
             buf = zeros(UInt8, 256)
             len = Ref{SQLSMALLINT}(0)
-            rc = ccall(
-                fn, SQLRETURN,
-                (SQLHANDLE, SQLUSMALLINT, Ptr{UInt8}, SQLSMALLINT, Ref{SQLSMALLINT}),
-                cn.hdbc, opt.id, buf, length(buf), len
-            )
+            rc = @ccall gc_safe = true $fn(
+                cn.hdbc::SQLHANDLE, opt.id::SQLUSMALLINT, buf::Ptr{UInt8},
+                length(buf)::SQLSMALLINT, len::Ref{SQLSMALLINT}
+            )::SQLRETURN
             if rc != SQL_SUCCESS
                 f === nothing && continue
                 return odbc_report(ld, st, st.henv, cn.hdbc, C_NULL, rc) ? FTRUE : FFALSE
@@ -1791,9 +1869,9 @@ function odbc_end_transaction(
 
     fn = odbc_symbol(ld, st, "SQLTransact")
     fn === nothing && return false
-    rc = ccall(
-        fn, SQLRETURN, (SQLHANDLE, SQLHANDLE, SQLUSMALLINT), st.henv, cn.hdbc, opt
-    )
+    rc = @ccall gc_safe = true $fn(
+        st.henv::SQLHANDLE, cn.hdbc::SQLHANDLE, opt::SQLUSMALLINT
+    )::SQLRETURN
     rc == SQL_SUCCESS || return odbc_report(ld, st, st.henv, cn.hdbc, C_NULL, rc)
 
     return true
@@ -1816,6 +1894,11 @@ const SQL_C_TYPE_TIME = SQLSMALLINT(92)
 const SQL_C_SLONG = SQLSMALLINT(-16)
 const SQL_C_SBIGINT = SQLSMALLINT(-25)
 
+# ORIGINAL: the C's test `ctxt->result`. The functor of the row is set where the C allocates the columns, also for
+# `types([])`: a block of no columns, which is not NULL.
+"Were the columns of the result of `ctxt` allocated?"
+_odbc_has_result(ctxt::odbc_context)::Bool = ctxt.db_row != 0 || !isempty(ctxt.result)
+
 # PORT: odbc.c new_context
 "A statement on the connection `cn`; `nothing` when the driver refuses it (odbc.c)."
 function new_context(
@@ -1824,7 +1907,7 @@ function new_context(
     fn = odbc_symbol(ld, st, "SQLAllocStmt")
     fn === nothing && return nothing
     hstmt = Ref{SQLHANDLE}(C_NULL)
-    rc = ccall(fn, SQLRETURN, (SQLHANDLE, Ref{SQLHANDLE}), cn.hdbc, hstmt)
+    rc = @ccall gc_safe = true $fn(cn.hdbc::SQLHANDLE, hstmt::Ref{SQLHANDLE})::SQLRETURN
     if rc != SQL_SUCCESS
         odbc_report(ld, st, st.henv, cn.hdbc, C_NULL, rc)
         return nothing
@@ -1867,9 +1950,9 @@ function close_context(
         if ctxt.hstmt != C_NULL
             fn = odbc_symbol(ld, st, "SQLFreeStmt")
             fn === nothing && return nothing
-            ctxt.rc = ccall(
-                fn, SQLRETURN, (SQLHANDLE, SQLUSMALLINT), ctxt.hstmt, SQL_CLOSE
-            )
+            ctxt.rc = @ccall gc_safe = true $fn(
+                ctxt.hstmt::SQLHANDLE, SQL_CLOSE::SQLUSMALLINT
+            )::SQLRETURN
             ctxt.rc == SQL_ERROR && report_status(ld, st, ctxt)
         end
     else
@@ -1917,14 +2000,14 @@ function free_context(
     end
 
     ctx.magic = CTX_FREEMAGIC
-    delete!(st.statements, ctx.id)
+    @lock st.context_mutex delete!(st.statements, ctx.id)   # (4): other threads prepare too
 
     if ctx.hstmt != C_NULL
         fn = odbc_symbol(ld, st, "SQLFreeStmt")
         if fn !== nothing
-            ctx.rc = ccall(
-                fn, SQLRETURN, (SQLHANDLE, SQLUSMALLINT), ctx.hstmt, SQL_DROP
-            )
+            ctx.rc = @ccall gc_safe = true $fn(
+                ctx.hstmt::SQLHANDLE, SQL_DROP::SQLUSMALLINT
+            )::SQLRETURN
             ctx.rc == SQL_ERROR && report_status(ld, st, ctx)
         end
     end
@@ -1939,9 +2022,20 @@ function free_context(
 end
 
 # ORIGINAL: the `memcpy` of one `parameter` of `clone_context`: the copy has its own indicator and small buffer.
-function _odbc_copy_parameter(p::odbc_parameter{T})::odbc_parameter{T} where {T}
+# DIVERGES: the C (odbc.c 2162-2272) copies `ptr_value` and the two source atoms as they are. Here a copy has no value
+# buffer until `clone_context` gives it one, and holds its own reference to each atom, so that `free_parameters` of the
+# statement and of its clone, finished or not, each give back what they own, once. The answers of the predicates are the
+# same. The number of a parameter that goes by SQLPutData (it stands in `ptr_value`) is no buffer and is copied.
+function _odbc_copy_parameter(
+    ld::PL_local_data{T}, p::odbc_parameter{T}
+)::odbc_parameter{T} where {T}
+    table = p.source_table
+    table === nothing || PL_register_atom(ld, table)
+    column = p.source_column
+    column === nothing || PL_register_atom(ld, column)
+    ptr_value = p.len_value == SQL_LEN_DATA_AT_EXEC_0 ? p.ptr_value : Ptr{Cvoid}(C_NULL)
     return odbc_parameter{T}(
-        p.cTypeID, p.plTypeID, p.sqlTypeID, p.scale, p.ptr_value,
+        p.cTypeID, p.plTypeID, p.sqlTypeID, p.scale, ptr_value,
         Ref{SQLLEN}(p.length_ind[]), p.len_value, p.put_data, p.source_table,
         p.source_column, copy(p.buf)
     )
@@ -1965,17 +2059,15 @@ function clone_context(
     if new.char_width == 1
         prepare = odbc_symbol(ld, st, "SQLPrepareA")
         prepare === nothing && return nothing
-        new.rc = ccall(
-            prepare, SQLRETURN, (SQLHANDLE, Ptr{SQLCHAR}, SQLINTEGER),
-            new.hstmt, new.sqltext_a, new.sqllen
-        )
+        new.rc = @ccall gc_safe = true $prepare(
+            new.hstmt::SQLHANDLE, new.sqltext_a::Ptr{SQLCHAR}, new.sqllen::SQLINTEGER
+        )::SQLRETURN
     else
         prepare = odbc_symbol(ld, st, "SQLPrepareW")
         prepare === nothing && return nothing
-        new.rc = ccall(
-            prepare, SQLRETURN, (SQLHANDLE, Ptr{SQLWCHAR}, SQLINTEGER),
-            new.hstmt, new.sqltext_w, new.sqllen
-        )
+        new.rc = @ccall gc_safe = true $prepare(
+            new.hstmt::SQLHANDLE, new.sqltext_w::Ptr{SQLWCHAR}, new.sqllen::SQLINTEGER
+        )::SQLRETURN
     end
     if !report_status(ld, st, new)
         close_context(ld, st, new)
@@ -1986,7 +2078,7 @@ function clone_context(
     new.NumParams = in.NumParams
     if new.NumParams > 0
         new.params = odbc_parameter{T}[
-            _odbc_copy_parameter(in.params[i]) for i in 1:Int(new.NumParams)
+            _odbc_copy_parameter(ld, in.params[i]) for i in 1:Int(new.NumParams)
         ]
         bind = odbc_symbol(ld, st, "SQLBindParameter")
         bind === nothing && return nothing
@@ -2016,15 +2108,12 @@ function clone_context(
                 p.ptr_value = Ptr{Cvoid}(pointer(p.buf))
             end
 
-            new.rc = GC.@preserve p ccall(
-                bind, SQLRETURN,
-                (
-                    SQLHANDLE, SQLUSMALLINT, SQLSMALLINT, SQLSMALLINT, SQLSMALLINT,
-                    SQLULEN, SQLSMALLINT, Ptr{Cvoid}, SQLLEN, Ptr{SQLLEN}
-                ),
-                new.hstmt, pn, SQL_PARAM_INPUT, p.cTypeID, p.sqlTypeID,
-                p.length_ind[] % SQLULEN, p.scale, p.ptr_value, 0, vlenptr
-            )
+            new.rc = GC.@preserve p @ccall gc_safe = true $bind(
+                new.hstmt::SQLHANDLE, pn::SQLUSMALLINT, SQL_PARAM_INPUT::SQLSMALLINT,
+                p.cTypeID::SQLSMALLINT, p.sqlTypeID::SQLSMALLINT,
+                (p.length_ind[] % SQLULEN)::SQLULEN, p.scale::SQLSMALLINT,
+                p.ptr_value::Ptr{Cvoid}, 0::SQLLEN, vlenptr::Ptr{SQLLEN}
+            )::SQLRETURN
             if !report_status(ld, st, new)
                 close_context(ld, st, new)
                 return nothing
@@ -2035,10 +2124,10 @@ function clone_context(
     # Copy result columns
     new.db_row = in.db_row                                  # the row/N functor
 
-    if !isempty(in.result)
+    if _odbc_has_result(in)
         new.NumCols = in.NumCols
         new.result = odbc_parameter{T}[
-            _odbc_copy_parameter(in.result[i]) for i in 1:Int(in.NumCols)
+            _odbc_copy_parameter(ld, in.result[i]) for i in 1:Int(in.NumCols)
         ]
 
         if odbc_ison(in, CTX_BOUND)
@@ -2053,14 +2142,10 @@ function clone_context(
                     p.ptr_value = Ptr{Cvoid}(pointer(p.buf))
                 end
 
-                new.rc = ccall(
-                    bindcol, SQLRETURN,
-                    (
-                        SQLHANDLE, SQLUSMALLINT, SQLSMALLINT, Ptr{Cvoid}, SQLLEN,
-                        Ref{SQLLEN}
-                    ),
-                    new.hstmt, i, p.cTypeID, p.ptr_value, p.len_value, p.length_ind
-                )
+                new.rc = @ccall gc_safe = true $bindcol(
+                    new.hstmt::SQLHANDLE, i::SQLUSMALLINT, p.cTypeID::SQLSMALLINT,
+                    p.ptr_value::Ptr{Cvoid}, p.len_value::SQLLEN, p.length_ind::Ref{SQLLEN}
+                )::SQLRETURN
                 if !report_status(ld, st, new)
                     close_context(ld, st, new)
                     return nothing
@@ -2078,6 +2163,7 @@ function clone_context(
 end
 
 # PORT: odbc.c get_sql_text
+# SYNC: 10.1.21 0bf7917
 # DIVERGES: (3); the text is a vector that ends in a NUL, as the C's malloced string does.
 "Take the statement of `ctxt` from `tquery`, text or `Format-Args`; false with the error raised (odbc.c)."
 function get_sql_text(
@@ -2088,11 +2174,9 @@ function get_sql_text(
     elseif ctxt.connection.encoding == ENC_SQLWCHAR
         ws = PL_get_wchars(ld, tquery, UInt32(CVT_ATOM | CVT_STRING))
         ws === nothing && return odbc_type_error(ld, tquery, "atom_or_format")
-        q = SQLWCHAR[c % SQLWCHAR for c in ws]
-        push!(q, SQLWCHAR(0))
-        ctxt.sqltext_w = q
+        ctxt.sqltext_w = odbc_utf16_encode(ws)
         odbc_set(ctxt, CTX_SQLMALLOCED)
-        ctxt.sqllen = SQLINTEGER(length(ws))
+        ctxt.sqllen = SQLINTEGER(odbc_utf16_units(ws))
         ctxt.char_width = sizeof(SQLWCHAR)
     else
         rep = ctxt.connection.rep_flag
@@ -2120,11 +2204,11 @@ function max_qualifier_length(
         fn === nothing && return -1
         len = Ref{SQLUSMALLINT}(0)
         plen = Ref{SQLSMALLINT}(0)
-        rc = ccall(
-            fn, SQLRETURN,
-            (SQLHANDLE, SQLUSMALLINT, Ref{SQLUSMALLINT}, SQLSMALLINT, Ref{SQLSMALLINT}),
-            cn.hdbc, SQL_MAX_QUALIFIER_NAME_LEN, len, sizeof(SQLUSMALLINT), plen
-        )
+        rc = @ccall gc_safe = true $fn(
+            cn.hdbc::SQLHANDLE, SQL_MAX_QUALIFIER_NAME_LEN::SQLUSMALLINT,
+            len::Ref{SQLUSMALLINT}, sizeof(SQLUSMALLINT)::SQLSMALLINT,
+            plen::Ref{SQLSMALLINT}
+        )::SQLRETURN
         if rc == SQL_SUCCESS
             cn.max_qualifier_length = Int(len[])            # 0: unknown
         else

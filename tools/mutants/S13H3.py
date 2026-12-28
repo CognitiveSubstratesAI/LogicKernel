@@ -10,8 +10,8 @@ C = "packages/http/http_chunked.jl"
 
 MUTANTS = [
     dict(id="H3-G1 the data already buffered is not sent as the first chunk", file=G, targets=T,
-         old='    if ctx.datasize > ctx.data_offset\n        rc = chunked_write_chunk(',
-         new='    if false\n        rc = chunked_write_chunk('),
+         old='    if ctx.datasize > ctx.data_offset\n        rc = cgi_write_chunk(',
+         new='    if false\n        rc = cgi_write_chunk('),
     dict(id="H3-G2 the empty line of a CR LF header is not found", file=G, targets=T,
          old="            data[s + 3] == UInt8('\\r') && data[s + 4] == UInt8('\\n')\n",
          new="            data[s + 3] == UInt8('\\r') && data[s + 4] == UInt8('\\r')\n"),

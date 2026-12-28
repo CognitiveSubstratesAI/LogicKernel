@@ -179,6 +179,7 @@ end
     # the most recent functor (its index is the table's highest) is found, and a compound built over it is true
     h_a = _f5_atom(ld, "a")
     h_b = _f5_atom(ld, "b")
+    ld.functors.free = nothing      # else it takes the index of a functor the collector took at the start-up (create_functor)
     fd_new = _f5_fd(ld, "newest_f5", 2)
     h_new = LK.PL_new_term_refs(ld, 1)
     LK.PL_cons_functor(ld, h_new, fd_new, h_a, h_b)

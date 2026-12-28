@@ -138,20 +138,20 @@ end
     @test _ap_refs(ld, w) == refs + 1
     @test sink.locks == locks
     h = only(values(gd.yaml_emitters))
-    @test h.aref == w && h.stream === nothing
+    @test h.stream == w && h.fd === nothing
 
     e = LK.PL_new_term_refs(ld, 2)
     @test LK.PL_put_term(ld, e, t)
     @test LK.PL_put_atom(ld, e + 1, lk_sym(_AP, :stream_start))
     @test LK.pl_yaml_emit_event2_va(ld, e, 2, ctx) == LK.FTRUE
-    @test h.stream === nothing && sink.locks == locks
+    @test h.fd === nothing && sink.locks == locks
 
-    h.stream = sink                                 # as when a handler calls back
+    h.fd = sink                                 # as when a handler calls back
     @test LK.pl_yaml_emit_event2_va(ld, e, 2, ctx) == LK.FFALSE
     @test LK.PL_exception(ld, 0) != 0               # permission_error(emit, yaml_emitter, E)
     LK.PL_clear_exception(ld)
-    @test h.stream === sink
-    h.stream = nothing
+    @test h.fd === sink
+    h.fd = nothing
 
     @test LK.emitter_blob.release(ld, _ap_word(ld, t))
     @test _ap_refs(ld, w) == refs && isempty(gd.yaml_emitters)

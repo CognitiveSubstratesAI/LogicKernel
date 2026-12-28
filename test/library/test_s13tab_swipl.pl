@@ -1,5 +1,5 @@
 % The rows of test_s13tab_swipl.jl: the foreign library table (packages/table/order.c, error.c). ONE program for swipl
-% and the kernel; its expected lines are test_s13tab_swipl.out, made by swipl 10.1.20 with the foreign library built
+% and the kernel; its expected lines are test_s13tab_swipl.out, made by swipl 11.1.0 with the foreign library built
 % from packages/table at 7f46221b8b58 (swipl-ld -shared), one `NAME ANSWER` line per row:
 %   swipl -f none -F none -q -p foreign=DIR -g "consult(test_s13tab_swipl)" -g 'forall(t(N,A),(write(N),write(' '),write(A),nl))' -t halt
 :- use_foreign_library(foreign(table)).

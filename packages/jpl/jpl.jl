@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
 # S13JPL1 (packages/jpl/src/main/c/jpl.c, lines 115-457): the UTF-16 helper, the constants, the JNI function table by
-# slot, `jni_env` and the two version predicates. The records are in jpl_types.jl. Later pieces add the rest of jpl.c.
+# slot, `jni_env` and the two version predicates. The records are in jpl_types.jl. The rest of jpl.c is in the other jpl_*.jl files.
 #
 # The differences from upstream, cited by number below:
 # (1) jpl.c is not compiled: the JVM is reached by `ccall` through the function tables of its `JNIEnv` and `JavaVM`.

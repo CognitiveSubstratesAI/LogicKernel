@@ -357,11 +357,13 @@ const _MM_PINNED = [
     "t_c19 c[116,95,99,49,57]/1(c[91,124,93]/2(a[109,109,120,95,99,50],c[91,124,93]/2(a[109,109,120,95,102],c[91,124,93]/2(a[109,109,120,95,117],nil))))",
     "t_c20 c[116,95,99,50,48]/1(a[110,111])",
     "t_c21 c[116,95,99,50,49]/1(a[110,111])",
-    "t_d01 c[116,95,100,48,49]/1(a[110,111])",
+    "t_d01 c[116,95,100,48,49]/1(c[121,101,115]/1(nil))",
     "t_d03 c[116,95,100,48,51]/1(nil)",
-    "t_d04 c[116,95,100,48,52]/1(c[45]/2(c[91,124,93]/2(a[109,109,120,95,116],nil),a[117,115,101,114]))",
+    "t_d04 c[116,95,100,48,52]/1(c[45]/2(nil,a[116,101,109,112,111,114,97,114,121]))",
     "t_d05 c[116,95,100,48,53]/1(c[91,124,93]/2(c[91,124,93]/2(a[117,115,101,114],nil),c[91,124,93]/2(c[91,124,93]/2(a[117,115,101,114],nil),c[91,124,93]/2(nil,nil))))"
 ]
+# d01 and d04 (asked of 11.1.0, af9e2e7e): '$destroy_module'/1 resets the module, which stays, without a file, with the class
+# temporary (pl-modul.c:1258-1284; 534ec274c, 77c3148da), so it is found by name and hidden in an enumeration. swipl 10.1.20's lines:
 
 "The kernel's lines for `names` after consulting `path`, as the driver writes swipl's, and the pool's live count after each row."
 function _mm_kernel(path::String, names::Vector{String})
@@ -498,15 +500,21 @@ end
     @test length(ld.module_enums.states) == 1
 end
 
-@testset "the enumeration skips a destroyed module's record, not the new one of its name (H3)" begin
-    # kernel-side: the vector keeps the destroyed record (src/pl-incl.jl `module_table`), the walk (`advanceModuleEnum`) lists what the
-    # name index maps to. UNVERIFIED on the kernel: gate decides.
+@testset "the enumeration skips a collected module's record, not the new one of its name (H3)" begin
+    # kernel-side: the vector keeps the record of a collected module (src/pl-incl.jl `module_table`), the walk (`advanceModuleEnum`) lists what the
+    # name index maps to. The values are read from the C of af9e2e7e. UNVERIFIED on the kernel: gate decides.
     f, names = _mm_file()
     _, _, gd, ld = _mm_kernel(f, names)
     ms = [m for m in gd.modules if m.name == sym_key(_mms("mmx_t"))]
-    @test length(ms) == 2                         # d01 destroyed the first, d04 made a user module of the name
-    old, new = ms
-    @test (old.flags & LK.M_DESTROYED) != 0 && (new.flags & LK.M_DESTROYED) == 0
+    @test length(ms) == 1 && ms[1].file == 0      # d01 destroyed it: gc_code = clause resets it, and d04 used the same module
+    @atomic gd.modules.gc_sync.gc_level = LK.GC_CODE_MODULE     # unpinned modules from here on
+    old, ref = LK.lookupModuleRef(gd, ld, _mms("mmx_gc"))
+    @test ref === old && (@atomic old.gc_references) == 1
+    LK.releaseModuleRef(ref)
+    @test LK.collectVolatileModules(gd, ld) == 1
+    @test (@atomic old.gc_flags) & LK.MG_DESTROY != 0
+    new = LK.lookupModule(gd, _mms("mmx_gc"))
+    @test new !== old && new.index != old.index && gd.modules[old.index] === old
     en = LK.module_enum()
     seen = Int[]
     while (m = LK.advanceModuleEnum(gd, ld, en)) !== nothing
@@ -515,16 +523,17 @@ end
     @test old.index ∉ seen && new.index in seen
     @test allunique(seen)
     @test LK.MODULE_user(gd).index in seen && LK.MODULE_system(gd).index in seen
-    t3 = [m for m in gd.modules if m.name == sym_key(_mms("mmx_t3"))]     # d05: destroyed, then made again by import_module/2
-    @test length(t3) == 2 && (t3[1].flags & LK.M_DESTROYED) != 0 && t3[2].index ∈ seen
-    @test t3[1].index ∉ seen
-    # a temporary module is listed only with MENUM_TEMP, and then referenced, the reference released when the enumeration moves on
-    t4 = LK.lookupModule(gd, _mms("mmx_tt"))
+    t3 = only(m for m in gd.modules if m.name == sym_key(_mms("mmx_t3")))   # d05: destroyed, still of the class temporary
+    @test t3.index ∉ seen && sym_key(t3.class) == sym_key(_mms("temporary"))
+    # a temporary module is listed only with MENUM_TEMP; one that is not permanent is then referenced, the reference released when the
+    # enumeration moves on
+    t4, _ = LK.lookupModuleRef(gd, ld, _mms("mmx_tt"))
     t4.class = _mms("temporary")
-    r0 = t4.references
-    t5 = LK.lookupModule(gd, _mms("mmx_tt5"))     # created after t4: the walk moves from t4 to t5 and must release t4 there
+    r0 = @atomic t4.gc_references
+    t5, _ = LK.lookupModuleRef(gd, ld, _mms("mmx_tt5"))     # created after t4: the walk moves from t4 to t5 and must release t4 there
     t5.class = _mms("temporary")
-    r5 = t5.references
+    r5 = @atomic t5.gc_references
+    @test (r0, r5) == (1, 1)
     # the pooled state of newModuleEnum is the one walked and then freed (freeModuleEnum releases what it holds)
     k = LK.newModuleEnum(ld, Int(LK.MENUM_TEMP))
     @test ld.module_enums.live == 1 && ld.module_enums.states[k].flags == Int(LK.MENUM_TEMP)
@@ -534,21 +543,22 @@ end
     seen2 = Int[]
     while (m = LK.advanceModuleEnum(gd, ld, en2)) !== nothing
         push!(seen2, m.index)
-        @test (m.flags & LK.M_DESTROYED) == 0                     # a destroyed record is never returned, temporary or not
+        @test (@atomic m.gc_flags) & LK.MG_DESTROY == 0           # a collected record is never returned, temporary or not
         if m === t4
             found = true
-            @test t4.references == r0 + 1 && en2.current == t4.index
+            @test (@atomic t4.gc_references) == r0 + 1 && en2.gc_ref == t4.index
         elseif m === t5
             found5 = true
-            @test t5.references == r5 + 1 && t4.references == r0 && en2.current == t5.index
+            @test (@atomic t5.gc_references) == r5 + 1 && (@atomic t4.gc_references) == r0
+            @test en2.gc_ref == t5.index
         end
     end
     @test found && found5
     @test old.index ∉ seen2 && allunique(seen2)
-    @test t5.references == r5 + 1                 # still held by the enumeration (`current`), which is the last temporary one
-    @test t4.references == r0                     # released when the walk moved on to t5
+    @test (@atomic t5.gc_references) == r5 + 1    # still held by the enumeration (`gc_ref`), which is the last one it referenced
+    @test (@atomic t4.gc_references) == r0        # released when the walk moved on to t5
     LK.freeModuleEnum(gd, ld, k)
-    @test t5.references == r5                     # freeModuleEnum releases the temporary module the state holds
+    @test (@atomic t5.gc_references) == r5        # freeModuleEnum releases the temporary module the state holds
     @test ld.module_enums.live == 0
     @test sym_key(t5.class) == sym_key(_mms("temporary"))
     @test sym_key(t4.class) == sym_key(_mms("temporary"))

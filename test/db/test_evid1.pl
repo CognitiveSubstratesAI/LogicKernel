@@ -44,8 +44,12 @@ t21(R) :- ans(L, findall(P, ( member(P, [defined, foreign, system]), '$get_predi
 t22(R) :- ans(L, findall(P, ( member(P, [defined, foreign, system]), '$get_predicate_attribute'(system:reset_profiler, P, 1) ), L), R).
 t23(R) :- ans(L, findall(P, ( member(P, [defined, foreign, system, dynamic]), '$get_predicate_attribute'(user:d(_), P, 1) ), L), R).
 t24(R) :- ans(L, findall(P, ( member(P, [defined, foreign, system]), '$get_predicate_attribute'(system:erase(_), P, 1) ), L), R).
-t30(R) :- ans(L, ( reset_profiler, '$prof_statistics'(A, B, C, D, E, F, G, H), L = [A, B, C, D, E, F, G, H] ), R).
+t30(R) :- ans(L, ( reset_profiler, prof_statistics(A, B, C, D, E, F, G, H), L = [A, B, C, D, E, F, G, H] ), R).
 t31(R) :- ans(O, profiler(O, false), R).
 t32(R) :- ans(O1-O2, ( profiler(O1, false), reset_profiler, profiler(O2, false) ), R).
-t33(R) :- ans(L, ( reset_profiler, reset_profiler, '$prof_statistics'(A, B, C, _, E, _, _, H), L = [A, B, C, E, H] ), R).
+t33(R) :- ans(L, ( reset_profiler, reset_profiler, prof_statistics(A, B, C, _, E, _, _, H), L = [A, B, C, E, H] ), R).
 t34(R) :- ans(O, profiler(O, bogus), R).
+
+% '$prof_statistics' and '$prof_procedure_data' have 9 arguments since 11.1.0 (the last: the global stack), 8 in 10.1.20
+prof_statistics(A, B, C, D, E, F, G, H) :-
+    catch('$prof_statistics'(A, B, C, D, E, F, G, H, _), error(existence_error(_, _), _), '$prof_statistics'(A, B, C, D, E, F, G, H)).

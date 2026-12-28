@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/dtd.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/dtd.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2017, University of Amsterdam
 # COPYRIGHT: Vu University Amsterdam
@@ -258,10 +258,13 @@ mutable struct dtd_entity_of{S}
     extid::Union{Nothing, Vector{ichar}}        # external identifier
     exturl::Union{Nothing, Vector{ichar}}       # url to fetch from
     baseurl::Union{Nothing, Vector{ichar}}      # base url for exturl
+    in_use::Bool                                # being expanded
+    trusted::Bool                               # not from an internal subset
     next::Union{Nothing, dtd_entity_of{S}}      # list-link
     dtd_entity_of{S}() where {S} =
         new{S}(
-            nothing, ET_SYSTEM, EC_SGML, 0, 0, nothing, nothing, nothing, nothing, nothing
+            nothing, ET_SYSTEM, EC_SGML, 0, 0, nothing, nothing, nothing, nothing, false,
+            false, nothing
         )
 end
 
@@ -421,6 +424,7 @@ end
 mutable struct dtd
     magic::Int                                      # SGML_DTD_MAGIC
     implicit::Bool                                  # There is no DTD
+    internal_subset::Bool                           # Modified by a document
     dialect::Int                                    # DL_*
     case_sensitive::Bool                            # Tags are case-sensitive
     ent_case_sensitive::Bool                        # Entities are case-sensitive
@@ -443,9 +447,10 @@ mutable struct dtd
     system_entities::Bool                           # expand SYSTEM entities
     keep_prefix::Bool                               # keep namespace prefixes
     references::Int                                 # destruction reference count
-    dtd() = new(0, false, DL_SGML, false, false, false, false, nothing, nothing, nothing,
-        nothing, nothing,
-        nothing, nothing, nothing, nothing, nothing, SGML_ENC_ISO_LATIN1, SP_PRESERVE,
-        NU_TOKEN, false,
-        false, false, 0)
+    dtd() =
+        new(0, false, false, DL_SGML, false, false, false, false, nothing, nothing, nothing,
+            nothing, nothing,
+            nothing, nothing, nothing, nothing, nothing, SGML_ENC_ISO_LATIN1, SP_PRESERVE,
+            NU_TOKEN, false,
+            false, false, 0)
 end

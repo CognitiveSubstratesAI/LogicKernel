@@ -160,9 +160,8 @@ end
         @test LK.PL_destroy_engine(en)
         # the attributes
         e5 = LK.PL_create_engine(ld, LK.PL_thread_attr(alias="eng"))
-        @test e5.thread_info.alias !== nothing &&
-            LK.sym_key(e5.thread_info.alias) == _key(:eng)
-        @test ts.thread_table[_key(:eng)] == e5.thread_info.pl_tid
+        @test LK.sym_key(LK.info_alias(gd, e5.thread_info)) == _key(:eng)
+        @test ts.thread_table[_key(:eng)] == e5.thread_info.symbol != 0
         @test LK.GLOBAL_LD() === nothing
         # no engine can be made: nothing, and no record
         n = length(ts.infos)
@@ -241,6 +240,7 @@ end
         # suspend with no engine to go back to
         @test LK.suspend_interactor(nothing, h) === nothing
         @test LK.GLOBAL_LD() === nothing && !info.has_tid
+        @test info.tid == (Sys.islinux() ? -1 : 0)              # detach_engine: info->pid = -1
         # suspend with the engine the task had
         LK.activate_interactor(h)
         @test LK.suspend_interactor(ld, h) === ld
@@ -312,26 +312,22 @@ end
         h.flags |= LK.TH_INTERACTOR_DONE
         @test LK.get_interactor(gd, ld, t, true) === h
         @test LK.PL_exception(ld, 0) == 0
-        # by its alias, once its record is gone: the handle is found by the engine's id
+        # by its alias, once its record is gone: the table holds the handle's symbol
         ts.infos[info.pl_tid] = nothing                             # h.info stays nothing
-        h.alias = info.alias                                        # as `done_interactor!` leaves it
         @test LK.get_interactor(gd, ld, ta, true) === h
         @test LK.PL_exception(ld, 0) == 0
-        al = info.alias
-        @test LK._symbol_of_tid(gd, info.pl_tid, al) === h.symbol
-        @test LK._symbol_of_tid(gd, 1, _sym(:main)) === nothing     # the main thread: no handle
-        @test LK._symbol_of_tid(gd, 99, al) === nothing             # no such thread
+        @test ts.thread_table[LK.sym_key(h.alias)] == LK.blob_handle(h.symbol)
+        # the main thread's alias leads to a handle that is no engine's: type_error(engine, main)
+        @test LK.get_interactor(gd, ld, _ref_atom(ld, :main), true) === nothing
+        @test _formal(ld)[1:2] == ["type_error", "engine"]
         # another thread has the id now: the alias still names the engine that has ended
         other = LK.alloc_thread(gd)
         LK.create_thread_handle(gd, other)
         ts.infos[info.pl_tid] = other
-        @test LK._symbol_of_tid(gd, info.pl_tid, al) === h.symbol
         @test LK.get_interactor(gd, ld, ta, true) === h
         other.status = LK.PL_THREAD_RUNNING
         @test LK.get_thread(ld, ta, false) === nothing              # no thread: `er->info` is NULL
         ts.infos[info.pl_tid] = info
-        h.alias = nothing
-        @test LK._symbol_of_tid(gd, info.pl_tid, al) === h.symbol   # from its record
     end
 end
 
@@ -345,13 +341,13 @@ end
         @test info.open_count == 1 && LK.GLOBAL_LD() === e
         @test LK.done_interactor!(gd, h) === nothing
         @test h.flags & LK.TH_INTERACTOR_DONE != 0 && h.flags & LK.TH_IS_INTERACTOR != 0
-        @test h.alias !== nothing && LK.sym_key(h.alias) == _key(:eng)     # copied from the record
+        @test h.alias !== nothing && LK.sym_key(h.alias) == _key(:eng)     # the engine is gone, its alias stays
         @test h.info === nothing
         @test (@atomic ts.engines_finished) == 1
         @test ts.infos[tid] === nothing && info.status == LK.PL_THREAD_UNUSED
         @test LK.GLOBAL_LD() === nothing
         # the alias stays valid for the last engine_next/2
-        @test ts.thread_table[_key(:eng)] == tid
+        @test ts.thread_table[_key(:eng)] == LK.blob_handle(h.symbol)
         @test LK.get_interactor(gd, ld, _ref_atom(ld, :eng), true) === h
         @test lk_lock_free(gd, LK.L_THREAD)
         # an interactor that has no alias
@@ -418,24 +414,25 @@ end
     end
 end
 
-@testset "THR-A24 r08 _unalias_handle! (pl-thread.c unalias_thread, over the handle)" begin
+@testset "THR-A24 r08 unalias_thread! (pl-thread.c unalias_thread)" begin
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
         e, info, h = _interactor!(gd, ld, :eng)
         # a handle without an alias: nothing
-        @test LK._unalias_handle!(gd, h) === nothing
-        @test h.alias === nothing && haskey(ts.thread_table, _key(:eng))
+        _, _, h2 = _interactor!(gd, ld)
+        @test LK.unalias_thread!(gd, h2) === nothing
+        @test h2.alias === nothing && haskey(ts.thread_table, _key(:eng))
         # an alias in the table: removed from the table and from the handle
-        h.alias = _sym(:eng)
-        @test LK._unalias_handle!(gd, h) === nothing
+        @test LK.sym_key(h.alias) == _key(:eng)
+        @test LK.unalias_thread!(gd, h) === nothing
         @test !haskey(ts.thread_table, _key(:eng)) && h.alias === nothing
         # an alias that is not in the table is kept on the handle
         h.alias = _sym(:nowhere)
-        @test LK._unalias_handle!(gd, h) === nothing
+        @test LK.unalias_thread!(gd, h) === nothing
         @test h.alias !== nothing && LK.sym_key(h.alias) == _key(:nowhere)
         # the main thread's alias is not touched
-        @test ts.thread_table[_key(:main)] == 1
+        @test ts.thread_table[_key(:main)] == ts.infos[1].symbol != 0
     end
 end
 

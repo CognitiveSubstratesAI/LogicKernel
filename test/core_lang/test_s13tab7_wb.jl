@@ -122,7 +122,9 @@ end
         dead = [_t7b_leaf!(ct, k, UInt64(0)) for k in 2:12]
         q = [live, dead[1]]
         m = _T7BM(LK.IDG_MDEP_MAGIC, true, UInt32(0), nothing, cn, q, 0, nothing)
-        cn.mono = LK.idg_mono{_T7B, _T7BN}(IdDict{_T7BN, _T7BM}(pn => m), 0, nothing)
+        deps = LK.name_table{_T7BN, _T7BM}()
+        deps[pn] = m
+        cn.mono = LK.idg_mono{_T7B, _T7BN}(deps, 0, nothing)
         skel = LK.PL_new_term_ref(ld)
         margs = LK.PL_new_term_ref(ld)
         @test LK.update_subsuming_answers(ld, nothing, ct, 1, skel, margs, 0) == 0   # no secondary node: nothing is aggregated

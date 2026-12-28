@@ -423,13 +423,15 @@ end
 end
 
 # KD-1: the rows swipl and the kernel answer differently BY DESIGN. Each pins the kernel's exact current answer; swipl's is in the
-# comment beside it. CHECKLIST (the kernel's side moves with its owner): KD-1 the handle is an integer `(trie serial << 32) | node id` until the
-# kernel has PL_unify_pointer (a pointer handle); PL_get_pointer_ex is used (item 12).
+# comment beside it. KD-1 the handle is the pointer integer of `(trie serial << 32) | node id`, read by PL_get_pointer_ex.
 const _KD_PL = """
 :- dynamic hooked/1.
 attr_unify_hook(_, V) :- assertz(hooked(V)).
 fm(G, R) :- catch(( G -> R = true ; R = false ), error(E, _), R = E).
-fn(G, H, R) :- catch(( G -> R = true ; R = false ), error(existence_error(trie_node, X), _), ( X == H -> R = existence_error ; R = other(X) )).
+fn(G, H, R) :- catch(( G -> R = true ; R = false ), error(E, _), fe(E, H, R)).
+fe(existence_error(trie_node, X), H, R) :- X == H, !, R = existence_error.
+fe(type_error(address, X), H, R) :- X == H, !, R = type_error.
+fe(E, _, other(E)).
 kd0(R) :- fm(trie_term(foo, _), R).
 kd1(R) :- fm(trie_term("s", _), R).
 kd2(R) :- fm(trie_term(1.5, _), R).
@@ -440,6 +442,7 @@ kd6(R) :- trie_new(T), trie_insert(T, a, 1, H), H2 is H + 1000000, fn(trie_term(
 kd7(R) :- trie_new(T), trie_insert(T, a, 1, H), trie_destroy(T), fn(trie_term(H, _), H, R).
 kd8(R) :- fn(trie_term(0, _), 0, R).
 kd9(R) :- fn(trie_term(-1, _), -1, R).
+kd11(R) :- '\$fast_record'(f(x), P), fn(trie_term(P, _), P, R).
 kd10(R) :- trie_new(T), trie_insert(T, f(a), v, H), trie_insert(T, f(b), w), trie_gen(T, _, _), trie_destroy(T),
     fn(trie_term(H, X), H, R0), ( var(X) -> R1 = unbound ; R1 = bound ), R = [R0, R1], !.
 """
@@ -459,12 +462,14 @@ kd10(R) :- trie_new(T), trie_insert(T, f(a), v, H), trie_insert(T, f(b), w), tri
     @test row("kd3") == _er("kd3", _ec("type_error", _ea("address"), _ec("f", _ea("x"))))
     @test row("kd4") == _er("kd4", _ec("type_error", _ea("address"), _ea("a")))
     @test row("kd5") == _er("kd5", _ea("instantiation_error"))
-    # an integer that names no live node: swipl dereferences it (a fault on 0, a read of freed memory after trie_destroy/1): NO swipl
+    # a plain integer is no handle: type_error(address, I), swipl 11.1.0's answer (0bf03c7fb)
+    @test row("kd6") == _er("kd6", _ea("type_error"))
+    @test row("kd8") == _er("kd8", _ea("type_error"))
+    @test row("kd9") == _er("kd9", _ea("type_error"))
+    # a pointer integer that names no live node: swipl dereferences it (a read of freed memory after trie_destroy/1): NO swipl
     # answer. The kernel: existence_error(trie_node, <the handle>).
-    @test row("kd6") == _er("kd6", _ea("existence_error"))
     @test row("kd7") == _er("kd7", _ea("existence_error"))
-    @test row("kd8") == _er("kd8", _ea("existence_error"))
-    @test row("kd9") == _er("kd9", _ea("existence_error"))
+    @test row("kd11") == _er("kd11", _ea("existence_error"))
     # KNOWN DIFFERENCE (TR1-K3): the handle of a trie destroyed while a trie_gen choice point is OPEN (the trie holds a reference, so its arena is not
     # emptied: the node is still there). swipl 10.1.20 (debug build, real run) has NO answer: `unify_trie_term` ASSERTS `trie_ptr->magic == TRIE_MAGIC`
     # (pl-trie.c:2193) and the process is killed (a release build reads a destroyed trie). The kernel refuses by the magic test of pl_trie_term2_va

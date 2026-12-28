@@ -72,6 +72,13 @@ _e(xs::_TT...) = mk_expr(_TT, _TT[xs...])
         @test gnd_equal(gnd_term(BT, 5), gnd_term(BT, big(5)))     # one integer type
         @test compareStandard(gnd_term(BT, 5), gnd_term(BT, big(5))) == 0
         @test gnd_value_key(5) == gnd_value_key(big(5))
+        @test gnd_value_key(typemin(Int64)) == gnd_value_key(big(typemin(Int64)))
+        @test gnd_value_key(typemax(Int64)) == gnd_value_key(big(typemax(Int64)))
+        # the sign is part of the key, also where the low 64 bits agree: swipl 11.1.0 leaves no choice point (S13FIXD2)
+        @test gnd_value_key(typemin(Int64)) != gnd_value_key(big(2)^63)
+        @test gnd_value_key(-1) != gnd_value_key(big(2)^64 - 1)
+        @test gnd_value_key(5) != gnd_value_key(5 - big(2)^64)
+        @test gnd_value_key(big(2)^64 + 5) != gnd_value_key(5 - big(2)^65)
         @test gnd_value_key(1) != gnd_value_key(1.0)                # unify apart, key apart
         @test gnd_value_key(0.0) != gnd_value_key(-0.0)
         @test gnd_value_key(true) != gnd_value_key(1)

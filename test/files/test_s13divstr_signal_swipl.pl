@@ -1,6 +1,6 @@
 % ORIGINAL: the rows of test/files/test_s13divstr_signal_swipl.jl — no swipl-devel counterpart.
 % A stream call that waits is ended by thread_signal/2 when the signal's goal raises, and goes on waiting when it does not (pl-stream.c
-% S__wait, S__fillbuf, S__flushbuf, Sread_file: errno == EINTR). all(A): one line a row; the .out holds swipl 10.1.20's (18168e62).
+% S__wait, S__fillbuf, S__flushbuf, Sread_file: errno == EINTR). all(A): one line a row; the .out holds swipl 11.1.0's (af9e2e7e).
 o(pipe(C), S) :- open(pipe(C), read, S, [bom(false)]).
 o(fifo(W), S) :- tmp_file(ff, F), atom_concat('mkfifo ', F, C), shell(C),
     format(atom(X), '(~w) > ~w &', [W, F]), shell(X), open(F, read, S, [bom(false)]).

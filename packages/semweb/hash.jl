@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/hash.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/hash.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/hash.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/hash.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2012, University of Amsterdam
 #

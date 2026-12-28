@@ -1,11 +1,14 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
 # S13JANUS1, first piece: the types, the process state, the Python object blob, the delayed reference drop and the
 # conversion of a Python exception into a Prolog one (janus.c lines 35-416 and 529-608, and the type of hash.c's table, whose operations are in hash.jl).
-# py_gil_ensure, py_gil_release, py_unify and py_unify_constant, which this piece calls, are written by the later
-# pieces.
+# py_gil_ensure, py_gil_release, py_unify and py_unify_constant, which are called here, are in janus_init.jl and
+# janus_unify.jl.
+#
+# No code: `DllMain` (Windows: it makes and deletes the critical section `py_mutex`; the lock here is made with the module) and
+# `__sync_bool_compare_and_swap` (`_MSC_VER`: the compiler has no such builtin; Julia has its atomics on every system).
 #
 # The differences from upstream, cited by number below:
 # (1) libpython is opened when first needed (`py_load_api`) and called through the addresses `dlsym` returns, so
@@ -23,9 +26,19 @@
 const PyObjectPtr = Ptr{Cvoid}
 
 # ORIGINAL: the library names tried, in order (upstream links libpython when it is built).
-const PY_LIBRARIES = ("libpython3.12.so.1.0",)
+"The name of CPython 3.12's library (v3.12.8): on macOS configure.ac:1541-1542 (`LDLIBRARY` of a shared build); on Windows
+PCbuild/python.props:228 (`PyDllName`)."
+py_library(darwin::Bool=Sys.isapple(), win::Bool=Sys.iswindows())::String =
+    if win
+        "python312.dll"
+    elseif darwin
+        "libpython3.12.dylib"
+    else
+        "libpython3.12.so.1.0"
+    end
+const PY_LIBRARIES = (py_library(),)
 
-# ORIGINAL: the addresses of the functions of libpython that are called (difference 1). A later piece adds its own.
+# ORIGINAL: the addresses of the functions of libpython that are called (difference 1). janus_init.jl and janus_unify.jl hold those of their own.
 "The functions of libpython this library calls."
 struct py_api_t
     PyGILState_Check::Ptr{Cvoid}
@@ -62,6 +75,9 @@ struct py_api_t
     PyUnicode_AsWideCharString::Ptr{Cvoid}
     PyMem_Free::Ptr{Cvoid}
     PyErr_Clear::Ptr{Cvoid}
+    Py_EnterRecursiveCall::Ptr{Cvoid}
+    Py_LeaveRecursiveCall::Ptr{Cvoid}
+    PyErr_SetString::Ptr{Cvoid}
     PyType_GetFlags::Ptr{Cvoid}
     PyType_IsSubtype::Ptr{Cvoid}
     # janus_from_prolog.jl
@@ -85,6 +101,7 @@ struct py_api_t
     PyUnicode_Type::Ptr{Cvoid}
     PyTuple_Type::Ptr{Cvoid}
     PySet_Type::Ptr{Cvoid}
+    PyExc_RecursionError::Ptr{Cvoid}        # address of the `PyObject *` variable
 end
 
 # ORIGINAL: difference 1.
@@ -162,7 +179,7 @@ end
 #*******************************
 
 # PORT: janus.c delayed_decref
-"Drop the references that were queued by `MyPy_DECREF`; the caller holds the GIL."
+"Drop the references that were queued by `delay_decref`; the caller holds the GIL."
 function delayed_decref(py::py_api_t)::Int
     objects = lock(janus_statics.delayed_lock) do
         taken = janus_statics.delayed
@@ -175,15 +192,17 @@ function delayed_decref(py::py_api_t)::Int
     return 0
 end
 
-# PORT: janus.c MyPy_DECREF
-"Drop a reference to `o`, or queue it for the next `py_gil_ensure` when this thread does not hold the GIL."
-function MyPy_DECREF(py::py_api_t, o::PyObjectPtr)::Nothing
-    if ccall(py.PyGILState_Check, Cint, ()) != 0
-        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), o)
-    else
-        lock(janus_statics.delayed_lock) do
-            push!(janus_statics.delayed, o)
-        end
+# PORT: janus.c delay_decref
+# SYNC: 10.1.21 (packages-swipy 38347c1; it was MyPy_DECREF)
+"""
+Queue a `Py_DECREF` for `delayed_decref`, which `py_gil_ensure` calls. The release hook never drops the reference
+itself, also not when it holds the GIL: the hook runs in atom garbage collection, which may be the sweep of a thread that
+runs Prolog inside `py_with_gil/1`, and possibly with the atom table locked. `Py_DECREF` can run arbitrary Python code
+(`__del__`), which may call Prolog.
+"""
+function delay_decref(o::PyObjectPtr)::Nothing
+    lock(janus_statics.delayed_lock) do
+        push!(janus_statics.delayed, o)
     end
     return nothing
 end
@@ -200,8 +219,7 @@ end
 "The `release` hook of `PY_OBJECT`: the atom is reclaimed, drop its reference."
 function release_python_object(ld::PL_local_data, symbol::word)::Bool
     obj = _py_blob_object(ld.atoms, symbol)
-    py = janus_statics.api
-    obj != C_NULL && py !== nothing && MyPy_DECREF(py, obj)
+    obj != C_NULL && delay_decref(obj)
     return true
 end
 
@@ -273,8 +291,15 @@ function acquire_python_object(data::AbstractVector{UInt8}, symbol::word)::Nothi
 end
 
 # PORT: janus.c PY_OBJECT
+# SYNC: 10.1.21 (packages-swipy 38347c1)
+"""
+The blob type of a reference to a Python object. `PL_BLOB_LOCAL`: a reference starts as a local atom of the Prolog thread
+that creates it, which reclaims it in a sweep of its own as soon as it is unreachable, rather than at the next global atom
+garbage collection. It becomes an ordinary atom if it may be reachable from another thread, e.g., if it is recorded as
+part of a `janus.Term` or if another thread gets a reference to the same Python object.
+"""
 const PY_OBJECT = PL_blob_t(
-    PL_BLOB_UNIQUE | PL_BLOB_NOCOPY,
+    PL_BLOB_UNIQUE | PL_BLOB_NOCOPY | PL_BLOB_LOCAL,
     "py",
     release_python_object,
     compare_python_object,

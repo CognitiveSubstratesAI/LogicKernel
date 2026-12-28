@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

@@ -114,10 +114,7 @@ const _CASES = [
         "v11",
         raw"'$vm_assert'(pa11/0, [i_exitfact], Ref), clause(pa11, B, Ref2), ( Ref == Ref2 -> S = same ; S = diff ), R = B-S"
     ),
-    (
-        "v12",
-        raw"assertz(d(a), Ref), '$vm_assert'(Ref, [h_mpz(1r3), i_exitfact], _), R = ok"
-    ),
+    # v12 was h_mpz(1r3), accepted by 10.1.20; refused since 10.1.21 (45a758817): test_synchk_fixes.jl, sk1
     ("v13", raw"assertz(d(a), Ref), '$vm_assert'(Ref, [i_exitfact(a)], _), R = ok"),
     (
         "v14",
@@ -433,7 +430,7 @@ end
         te(f) = "c$(_codes("type_error"))/2(a$(_codes(f))"
         @test count(l -> occursin(te("vmi"), l), sw) == 2                      # x03, x16
         @test count(l -> occursin(te("atomic"), l), sw) == 7                   # x04-x06, x19, x31, x43, x46
-        @test count(l -> occursin(te("integer"), l), sw) == 8                  # x09, x10, x13, x17, x25, x34, x39, x44
+        @test count(l -> occursin(te("integer"), l), sw) == 7                  # x10, x13, x17, x25, x34, x39, x44
         @test count(l -> occursin(te("string"), l), sw) == 2                   # x07, x30
         @test count(l -> occursin(te("list"), l), sw) == 2                     # x02, x08
         @test count(l -> occursin(te("float"), l), sw) == 2                    # x11, x33
@@ -449,12 +446,9 @@ end
         ) == 6                                                                 # x23, x26-x28, x37, x38
         @test count(l -> occursin(_codes("not_less_than_zero"), l), sw) == 1   # x12
         @test count(l -> occursin(_codes("representation_error"), l), sw) == 1 # x18
-        @test count(l -> occursin(_codes("must be an mpz"), l), sw) == 2       # x09 (the bignum) and x10 carry the same message
-        # the context message of the mpz error is in swipl's own line of x09 and x10
-        @test all(
-            l -> occursin(_codes("must be an mpz"), l),
-            filter(l -> startswith(l, "t_x09 ") || startswith(l, "t_x10 "), sw)
-        )
+        # the context message of the mpz error is in swipl's own line of x10
+        mpz = filter(l -> occursin(_codes("must be an mpz"), l), sw)
+        @test first.(split.(mpz, ' ')) == ["t_x10"]
         @test any(l -> l == "t_x40", sw)                                       # a bound Ref: the unification fails, no answer
         @test any(l -> startswith(l, "t_x35 ") && occursin(_codes("true"), l), sw) # a plain atom is a predicate indicator foo/0
         # the instructions read back: the clause as clause/3 gives it, the call as it answers

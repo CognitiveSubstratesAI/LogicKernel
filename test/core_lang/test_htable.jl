@@ -27,26 +27,26 @@ end
 
 @testset "pl-table.c: put, get, add, delete, size" begin
     ht = LK.newHTable(16)
-    @test ht.size == 0
+    @test (@atomic ht.size) == 0
     @test LK.lookupHTable(ht, UInt64(3)) == LK.NULL_VALUE
     @test LK.updateHTable(ht, UInt64(3), UInt64(30)) == UInt64(30)          # a new name: the new value
     @test LK.lookupHTable(ht, UInt64(3)) == UInt64(30)
-    @test ht.size == 1
+    @test (@atomic ht.size) == 1
     @test LK.updateHTable(ht, UInt64(3), UInt64(31)) == UInt64(31)          # an old name: the new value (htable_put's `return value`, pl-table.c:415)
     @test LK.lookupHTable(ht, UInt64(3)) == UInt64(31)
-    @test ht.size == 1
+    @test (@atomic ht.size) == 1
     @test LK.addHTable(ht, UInt64(3), UInt64(99)) == UInt64(31)             # add keeps the existing association
     @test LK.lookupHTable(ht, UInt64(3)) == UInt64(31)
     @test LK.addHTable(ht, UInt64(4), UInt64(40)) == UInt64(40)
-    @test ht.size == 2
+    @test (@atomic ht.size) == 2
     @test LK.deleteHTable(ht, UInt64(3)) == UInt64(31)                      # the deleted value
     @test LK.lookupHTable(ht, UInt64(3)) == LK.NULL_VALUE
     @test LK.deleteHTable(ht, UInt64(3)) == LK.NULL_VALUE                   # nothing left to delete
     @test LK.deleteHTable(ht, UInt64(77)) == LK.NULL_VALUE                  # a name never there
-    @test ht.size == 1
+    @test (@atomic ht.size) == 1
     @test LK.addHTable(ht, UInt64(3), UInt64(32)) == UInt64(32)             # a tombstoned name takes a value again
-    @test ht.size == 2
-    @test LK.sizeofTable(LK.newHTable(16)) == 32 + 40 + 16 * 16
+    @test (@atomic ht.size) == 2
+    @test LK.sizeofTable(LK.newHTable(16)) == 32 + 48 + 16 * 16             # struct table, kvs (40 before 11.1.0), symbols
 end
 
 @testset "pl-table.c: the enumeration order is the bucket order, with reprobing" begin
@@ -68,23 +68,23 @@ end
     LK.deleteHTable(ht3, UInt64(15))
     @test _ht_entries(ht3) == Tuple{UInt64, UInt64}[]
     e = LK.newTableEnum(ht2)                         # an enumerator counts as an access of its map until it is freed
-    @test ht2.kvs.accesses == 1
+    @test (@atomic (@atomic ht2.kvs).accesses) == 1
     LK.freeTableEnum(e)
-    @test ht2.kvs.accesses == 0
+    @test (@atomic (@atomic ht2.kvs).accesses) == 0
     LK.freeTableEnum(nothing)                        # a NULL enumerator is ignored
     a1 = LK.htable_alloc_kvs(4)                      # forgetting a map unlinks the map after it
     b1 = LK.htable_alloc_kvs(4)
-    a1.next = b1
-    b1.prev = a1
+    @atomic a1.next = b1
+    @atomic b1.prev = a1
     LK.htable_free_kvs(a1)
-    @test b1.prev === nothing
+    @test (@atomic b1.prev) === nothing
     @test LK.htable_cas_name(b1, 0, UInt64(0), UInt64(7)) &&
         LK.htable_name(b1, 0) == UInt64(7)
     @test !LK.htable_cas_name(b1, 0, UInt64(0), UInt64(8)) &&
         LK.htable_name(b1, 0) == UInt64(7)
     c1 = LK.htable_alloc_kvs(4)
-    @test !LK.htable_cas_new_kvs(a1, c1) && a1.next === b1                       # a map that has a next one keeps it
-    @test LK.htable_cas_new_kvs(c1, a1) && c1.next === a1                        # one that has none takes the new one
+    @test !LK.htable_cas_new_kvs(a1, c1) && (@atomic a1.next) === b1                       # a map that has a next one keeps it
+    @test LK.htable_cas_new_kvs(c1, a1) && (@atomic c1.next) === a1                        # one that has none takes the new one
 end
 
 @testset "pl-table.h: pointerHashValue shifts by the literal PTR_HASH_SHIFT 7, not by LMASK_BITS (TAG1 C8)" begin
@@ -124,12 +124,12 @@ end
     for k in UInt64(1):UInt64(4)
         LK.updateHTable(ht, k, k * 10)
     end
-    @test ht.kvs.len == 4                            # four entries fit in four buckets
-    old = ht.kvs
+    @test (@atomic ht.kvs).len == 4                            # four entries fit in four buckets
+    old = @atomic ht.kvs
     LK.updateHTable(ht, UInt64(5), UInt64(50))       # reprobes 10 + (4 >> 2) = 11 times, then resizes: size 4 >= 4 >> 1: 4 << 2
-    @test ht.kvs.len == 16
-    @test ht.kvs.prev === old                        # the predecessor stays (htable_maybe_free_kvs keeps ht->kvs->prev)
-    @test ht.size == 5
+    @test (@atomic ht.kvs).len == 16
+    @test (@atomic (@atomic ht.kvs).prev) === old                        # the predecessor stays (htable_maybe_free_kvs keeps ht->kvs->prev)
+    @test (@atomic ht.size) == 5
     for k in UInt64(1):UInt64(5)
         @test LK.lookupHTable(ht, k) == k * 10
     end
@@ -139,7 +139,7 @@ end
     @test LK.htable_get(ht, old, UInt64(1)) == UInt64(10)     # asked of the OLD map: its dead entry sends the lookup to the next map
     e = LK.newTableEnum(ht)                                    # an enumerator holds the map it was made on (weakly consistent)
     LK.updateHTable(ht, UInt64(6), UInt64(60))
-    @test ht.kvs.len == 16 && e.kvs === ht.kvs
+    @test (@atomic ht.kvs).len == 16 && e.kvs === (@atomic ht.kvs)
     LK.freeTableEnum(e)
     ht4 = LK.newHTable(4)
     for k in UInt64(1):UInt64(4)
@@ -147,7 +147,7 @@ end
     end
     e4 = LK.newTableEnum(ht4)                                  # made on the 4-bucket map, then the table resizes under it
     LK.updateHTable(ht4, UInt64(5), UInt64(50))
-    @test e4.kvs.len == 4 && ht4.kvs.len == 16
+    @test e4.kvs.len == 4 && (@atomic ht4.kvs).len == 16
     got = Tuple{UInt64, UInt64}[]
     while true
         found, n, v = LK.advanceTableEnum(e4)
@@ -169,11 +169,11 @@ end
     cp = LK.copyHTable(ht)
     @test cp.free_symbol === ht.free_symbol && cp.copy_symbol === ht.copy_symbol
     @test _ht_entries(cp) == [(UInt64(1), UInt64(12)), (UInt64(3), UInt64(16))]   # copy_symbol rewrote each live value
-    @test cp.size == 2
+    @test (@atomic cp.size) == 2
     @test LK.lookupHTable(ht, UInt64(1)) == UInt64(6)                              # the source is as it was
     LK.PL_clear_hash_table(ht)
     @test sort(freed) == [(UInt64(1), UInt64(6)), (UInt64(3), UInt64(8))]          # the live entries, once each
-    @test ht.size == 0
+    @test (@atomic ht.size) == 0
     @test _ht_entries(ht) == Tuple{UInt64, UInt64}[]
     @test LK.lookupHTable(ht, UInt64(1)) == LK.NULL_VALUE
     LK.updateHTable(ht, UInt64(9), UInt64(90))
@@ -197,4 +197,111 @@ end
     @test LK.PL_add_hash_table(ld, ht, UInt64(5), UInt64(52), LK.PL_HT_UPDATE) == UInt64(52)
     @test LK.PL_add_hash_table(ld, ht, UInt64(5), UInt64(53), 0) == UInt64(52)               # no flag: add keeps the old value
     @test LK.lookupHTable(ht, UInt64(5)) == UInt64(52)
+end
+
+"A `free_symbol` hook that holds its own vector, as the hooks of the queue and the mutex table do."
+struct _HtFreed
+    freed::Vector{Tuple{UInt64, UInt64}}
+end
+(h::_HtFreed)(n::UInt64, v::UInt64) = (push!(h.freed, (n, v)); nothing)
+
+@testset "pl-table.c: several tasks use one table (S13PIN6)" begin
+    # The table's own promise (the header comment of pl-table.c): no entry is lost, none has the value of another, through every resize from 4 buckets on.
+    # Every row holds on one Julia thread too, where the tasks run one after the other; the races need more than one.
+    ntask, nkey = 8, 2000
+    val(k) = k * 3 + 1
+    ht = LK.newHTable(4)
+    gate = Base.Event()
+    adders = [
+        Threads.@spawn begin
+            wait(gate)
+            count(1:nkey) do i
+                k = UInt64((i - 1) * ntask + t)
+                LK.addHTable(ht, k, val(k)) != val(k)
+            end
+        end for t in 1:ntask
+    ]
+    readers = [
+        Threads.@spawn begin
+            wait(gate)
+            count(UInt64(1):UInt64(ntask * nkey)) do k      # absent, or its own value
+                v = LK.lookupHTable(ht, k)
+                v != LK.NULL_VALUE && v != val(k)
+            end
+        end for _ in 1:2
+    ]
+    walker = Threads.@spawn begin
+        wait(gate)
+        sum(1:5) do _
+            count(((n, v),) -> v != val(n), _ht_entries(ht))
+        end
+    end
+    notify(gate)
+    @test fetch.(adders) == zeros(Int, ntask)
+    @test fetch.(readers) == [0, 0]
+    @test fetch(walker) == 0
+    keys = UInt64(1):UInt64(ntask * nkey)
+    @test (@atomic ht.size) == ntask * nkey
+    @test count(k -> LK.lookupHTable(ht, k) != val(k), keys) == 0
+    @test sort(_ht_entries(ht)) == [(k, val(k)) for k in keys]
+
+    # one key, several tasks: one value wins and every task is told that value; it counts once
+    ht2 = LK.newHTable(4)
+    told = fetch.([
+        Threads.@spawn([
+            LK.addHTable(ht2, UInt64(k), UInt64(1000 * t + k)) for k in 1:500
+        ]) for t in 1:ntask
+    ])
+    @test all(==(told[1]), told)
+    @test [LK.lookupHTable(ht2, UInt64(k)) for k in 1:500] == told[1]
+    @test (@atomic ht2.size) == 500
+
+    # half of the tasks delete their keys while the others add new ones
+    del = [
+        Threads.@spawn(
+            count(1:nkey) do i
+                k = UInt64((i - 1) * ntask + t)
+                LK.deleteHTable(ht, k) != val(k)
+            end
+        ) for t in 1:4
+    ]
+    add = [
+        Threads.@spawn(
+            count(1:nkey) do i
+                k = UInt64((ntask + i) * ntask * nkey + t)
+                LK.addHTable(ht, k, val(k)) != val(k)
+            end
+        ) for t in 1:4
+    ]
+    @test fetch.(del) == zeros(Int, 4) && fetch.(add) == zeros(Int, 4)
+    @test (@atomic ht.size) == ntask * nkey
+    left = [k for k in keys if (k - 1) % ntask >= 4]
+    new = [UInt64((ntask + i) * ntask * nkey + t) for i in 1:nkey for t in 1:4]
+    @test sort(_ht_entries(ht)) == [(k, val(k)) for k in vcat(left, new)]
+end
+
+@testset "Table: a deepcopy shares no map and no hook state (S13PIN6)" begin
+    freed = Tuple{UInt64, UInt64}[]
+    ht = LK.newHTable(4, nothing, _HtFreed(freed))
+    for k in UInt64(1):UInt64(5)                    # one resize: a map with a predecessor
+        LK.updateHTable(ht, k, k * 10)
+    end
+    cp, cpfreed = deepcopy((ht, freed))
+    km, cm = (@atomic ht.kvs), (@atomic cp.kvs)
+    @test cm !== km && cm.entries !== km.entries && cm.len == km.len
+    kp, cprev = (@atomic km.prev), (@atomic cm.prev)
+    @test cprev !== nothing && cprev !== kp && (@atomic cprev.next) === cm
+    @test _ht_entries(cp) == _ht_entries(ht) && (@atomic cp.size) == 5
+    LK.updateHTable(cp, UInt64(1), UInt64(11))
+    LK.deleteHTable(cp, UInt64(2))
+    @test LK.lookupHTable(ht, UInt64(1)) == 10 && LK.lookupHTable(ht, UInt64(2)) == 20
+    @test (@atomic ht.size) == 5 && (@atomic cp.size) == 4
+    LK.clearHTable(cp)                              # the copy's hook has the copy's vector
+    @test cpfreed ==
+        [(UInt64(k), UInt64(v)) for (k, v) in ((1, 11), (3, 30), (4, 40), (5, 50))]
+    @test isempty(freed) && (@atomic ht.size) == 5
+    # an entry whose value is there and whose name is not (what a copy reads when the name is added between its two reads): it is empty in the copy
+    a = LK.htable_alloc_kvs(4)
+    @test LK.htable_cas_value(a, 1, LK.NULL_VALUE, UInt64(7))
+    @test LK.htable_value(deepcopy(a), 1) == LK.NULL_VALUE
 end

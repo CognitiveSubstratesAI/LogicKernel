@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/os/pl-table.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-table.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-table.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -14,14 +14,20 @@
 # (`pointerHashValue`, src/pl-funct.jl), and `current_op/3`, `current_module/1` and the like show it
 # (the DIVERGES of src/pl-op.jl and src/pl-modul.jl name this file as their re-check trigger).
 #
-# THE KERNEL HAS ONE ENGINE. Upstream's tables are lock-free: every store is a `COMPARE_AND_SWAP`, a table's
-# KVS in use by a thread is published in that thread's `access.kvs` (O_PLMT) and `pl_kvs_in_use` reads it. Here a CAS is
-# a compare and a store (`htable_cas_*`), the `#else` of `acquire_kvs`/`release_kvs` (no thread info) is the one
-# form ported, and no engine but the caller's holds a KVS (`_htable_kvs_in_use` is false). The state machine
-# and every branch of it stay, so a thread port (TH1) changes the four CAS helpers and `_htable_kvs_in_use`, nothing else.
+# THREADS. Upstream's tables are lock-free and so are these: every store is a compare and swap (`@atomicreplace`), a word of an entry
+# is read with `@atomic`. `acquire_kvs`/`release_kvs` publish the map a thread reads in its `access.kvs`, with a barrier
+# and a second read of `ht->kvs` (11.1.0), for one end: that no other thread frees it. Here a map
+# is memory of the garbage collector, `htable_free_kvs` only unlinks it, and the reader's own reference keeps it:
+# `acquire_kvs` is the read of `ht.kvs`, and `_htable_kvs_in_use` has nothing to refuse.
+# An entry never shows a value of another entry: a name goes from NULL to one name and stays, its value is set after it.
 #
 # NOT PORTED: the typed views `TableWW`/`TablePP`/`TableWP`/`TablePW` and their inline wrappers (pl-table.h: casts of
-# `Table`; Julia keys and values are `UInt64` here, the caller converts); `allocHeapOrHalt`/`freeHeap` (the memory is
+# `Table`; Julia keys and values are `UInt64` here, the caller converts). Each wrapper is one call of the function of its name without the
+# suffix: `newHTablePP`, `newHTablePW`, `newHTableWP`, `copyHTableWP`, `destroyHTablePP`, `destroyHTablePW`, `destroyHTableWP`, `clearHTablePP`,
+# `clearHTablePW`, `clearHTableWP`, `lookupHTablePP`, `lookupHTablePW`, `lookupHTableWP`, `addHTablePP`, `addHTablePW`, `addHTableWP`,
+# `addNewHTablePP`, `addNewHTablePW`, `addNewHTableWP`, `updateHTablePP`, `updateHTablePW`, `updateHTableWP`, `deleteHTablePP`, `deleteHTablePW`,
+# `deleteHTableWP`, `newTableEnumPP`, `newTableEnumPW`, `newTableEnumWP`. `htable_valid_kv`, the test for a key or value that is no NULL,
+# tombstone or sentinel, has no caller upstream. Also not ported: `allocHeapOrHalt`/`freeHeap` (the memory is
 # the garbage collector's); `FOR_TABLE` (pl-table.h: a macro over `TableEnum`; `advanceTableEnum` is its body).
 
 # PORT: pl-table.h NULL_KEY
@@ -43,85 +49,77 @@ const PL_HT_NEW = 1
 # PORT: SWI-Prolog.h PL_HT_UPDATE
 const PL_HT_UPDATE = 2
 
-# ORIGINAL: the four structs of pl-table.h (`symbol`, `KVS`, `Table`, `TableEnum`) are defined in src/pl-incl.jl (include order:
+# ORIGINAL: the three structs of pl-table.h (`KVS`, `Table`, `TableEnum`) are defined in src/pl-incl.jl (include order:
 # `ld_coverage`, a field of the local data, holds a `Table`, and src/pl-global.jl comes before this file); their
 # `# PORT: pl-table.h` markers and DIVERGES lines moved with them.
 
-# ORIGINAL: pl-thread.c `pl_kvs_in_use(kvs)`, true when a thread's `access.kvs` is `kvs`. The kernel has one
-# engine and no engine holds a map across a call (`acquire_kvs`'s `#else` form): false. TH1 replaces this body.
+# ORIGINAL: pl-thread.c `pl_kvs_in_use(kvs)`, true when a thread's `access.kvs` is `kvs`. A map
+# another thread still reads may be unlinked, not freed (see THREADS above): false.
 _htable_kvs_in_use(kvs::KVS)::Bool = false
 
 # PORT: pl-table.c htable_name
 "The name of entry `idx` (0-based) of `kvs`."
-htable_name(kvs::KVS, idx::Int)::UInt64 = kvs.entries[idx + 1].name
+htable_name(kvs::KVS, idx::Int)::UInt64 = @atomic kvs.entries[2 * idx + 1]
 
 # PORT: pl-table.c htable_value
 "The value of entry `idx` (0-based) of `kvs`."
-htable_value(kvs::KVS, idx::Int)::UInt64 = kvs.entries[idx + 1].value
+htable_value(kvs::KVS, idx::Int)::UInt64 = @atomic kvs.entries[2 * idx + 2]
 
 # PORT: pl-table.c htable_cas_name
-# DIVERGES: one engine: the compare and swap is a compare and a store.
 "Set the name of entry `idx` to `name` when it is `exp`; true when it was."
 function htable_cas_name(kvs::KVS, idx::Int, exp::UInt64, name::UInt64)::Bool
-    s = kvs.entries[idx + 1]
-    s.name == exp || return false
-    kvs.entries[idx + 1] = symbol(name, s.value)
-    return true
+    return (@atomicreplace kvs.entries[2 * idx + 1] exp => name).success
 end
 
 # PORT: pl-table.c htable_cas_value
-# DIVERGES: one engine: the compare and swap is a compare and a store.
 "Set the value of entry `idx` to `value` when it is `exp`; true when it was."
 function htable_cas_value(kvs::KVS, idx::Int, exp::UInt64, value::UInt64)::Bool
-    s = kvs.entries[idx + 1]
-    s.value == exp || return false
-    kvs.entries[idx + 1] = symbol(s.name, value)
-    return true
+    return (@atomicreplace kvs.entries[2 * idx + 2] exp => value).success
 end
 
 # PORT: pl-table.c htable_cas_new_kvs
-# DIVERGES: one engine: the compare and swap is a compare and a store.
 "Chain `new_kvs` after `kvs` when it has no next map; true when it was chained."
 function htable_cas_new_kvs(kvs::KVS, new_kvs::KVS)::Bool
-    kvs.next === nothing || return false
-    kvs.next = new_kvs
-    return true
+    return (@atomicreplace kvs.next nothing => new_kvs).success
 end
 
 # PORT: pl-table.c htable_cas_cleanup
-# DIVERGES: one engine: the compare and swap is a compare and a store.
 "Set the table's `cleanup` flag to `cleanup` when it is `exp`; true when it was."
 function htable_cas_cleanup(ht::Table, exp::Bool, cleanup::Bool)::Bool
-    ht.cleanup == exp || return false
-    ht.cleanup = cleanup
-    return true
+    return (@atomicreplace ht.cleanup exp => cleanup).success
 end
 
 # PORT: pl-table.c htable_alloc_kvs
 "A new, empty key-value map of `len` entries."
 function htable_alloc_kvs(len::Int)::KVS
-    return KVS(len, false, 0, nothing, nothing, fill(symbol(NULL_KEY, NULL_VALUE), len))
+    entries = AtomicMemory{UInt64}(undef, 2 * len)
+    for i in 1:(2 * len)
+        @atomic :monotonic entries[i] = NULL_KEY        # memset(entries, 0, ...): NULL_KEY and NULL_VALUE
+    end
+    return KVS(len, false, false, 0, nothing, nothing, entries)
 end
 
 # PORT: pl-table.c htable_free_kvs
 # DIVERGES: the entries are freed by the garbage collector; only the unlink of the next map is kept.
 "Forget `kvs`: its next map no longer points back at it."
 function htable_free_kvs(kvs::KVS)::Nothing
-    nxt = kvs.next
-    nxt === nothing || (nxt.prev = nothing)
+    nxt = @atomic kvs.next
+    nxt === nothing || (@atomic nxt.prev = nothing)
     return nothing
 end
 
 # PORT: pl-table.c htable_free_all_kvs
 "Forget every map of the table's chain, oldest first."
 function htable_free_all_kvs(ht::Table)::Nothing
-    kvs = ht.kvs
-    while kvs.prev !== nothing
-        kvs = kvs.prev::KVS
+    kvs = @atomic ht.kvs
+    while true
+        p = @atomic kvs.prev
+        p === nothing && break
+        kvs = p
     end
     cur = kvs
     while true
-        next = cur.next
+        next = @atomic cur.next
         htable_free_kvs(cur)
         next === nothing && break
         cur = next
@@ -133,14 +131,16 @@ end
 "Forget the old maps of the chain that nothing uses and that are neither the table's map nor its predecessor."
 function htable_maybe_free_kvs(ht::Table)::Nothing
     htable_cas_cleanup(ht, false, true) || return nothing
-    kvs = ht.kvs
-    while kvs.prev !== nothing
-        kvs = kvs.prev::KVS
+    kvs = @atomic ht.kvs
+    while true
+        p = @atomic kvs.prev
+        p === nothing && break
+        kvs = p
     end
     cur::Union{Nothing, KVS} = kvs
-    while cur !== nothing && cur.accesses == 0 && !_htable_kvs_in_use(cur) &&
-          cur !== ht.kvs && cur !== ht.kvs.prev
-        next = cur.next
+    while cur !== nothing && (@atomic cur.accesses) == 0 && !_htable_kvs_in_use(cur) &&
+          cur !== (@atomic ht.kvs) && cur !== (@atomic (@atomic ht.kvs).prev)
+        next = @atomic cur.next
         htable_free_kvs(cur)
         cur = next
     end
@@ -149,6 +149,8 @@ function htable_maybe_free_kvs(ht::Table)::Nothing
 end
 
 # PORT: pl-table.c htable_copy_kvs
+# DIVERGES: `GC.safepoint` while an entry has a name and no value yet: the thread that adds it may be in a Julia collection, which waits
+# for this one.
 "Move every live entry of `old_kvs` into `new_kvs`, marking the old entries dead (SENTINEL) as it goes."
 function htable_copy_kvs(ht::Table, old_kvs::KVS, new_kvs::KVS)::Nothing
     idx = 0
@@ -177,6 +179,7 @@ function htable_copy_kvs(ht::Table, old_kvs::KVS, new_kvs::KVS)::Nothing
             end
 
             v = htable_value(old_kvs, idx)
+            v == NULL_VALUE && GC.safepoint()
 
             if v == HTABLE_TOMBSTONE
                 htable_put(ht, new_kvs, n, v, HTABLE_RESIZE)
@@ -188,37 +191,54 @@ function htable_copy_kvs(ht::Table, old_kvs::KVS, new_kvs::KVS)::Nothing
     return nothing
 end
 
+# PORT: pl-table.c htable_advance_kvs
+# SYNC: 10.1.21
+"""
+Make `ht.kvs` the first map that is not completely copied to its successor (pl-table.c). Operations start at `ht.kvs` and only look
+forward, so it may not advance past a map from which entries are still being copied. Resizes may be nested or concurrent: a thread
+that is directed to the new map while it is being filled may resize the new map.
+"""
+function htable_advance_kvs(ht::Table)::Nothing
+    while true
+        kvs = @atomic ht.kvs
+        (@atomic kvs.copied) || return nothing
+        nxt = (@atomic kvs.next)::KVS
+        @atomicreplace ht.kvs kvs => nxt                # COMPARE_AND_SWAP_PTR(&ht->kvs, kvs, kvs->next)
+    end
+end
+
 # PORT: pl-table.c htable_resize
+# SYNC: 10.1.21
 "Resize the table whose map `kvs` is full or reprobed too often: the new map (`kvs.next` when one exists)."
 function htable_resize(ht::Table, kvs::KVS)::KVS
     new_len = kvs.len
 
-    if ht.size >= (kvs.len >> 2)
+    if (@atomic ht.size) >= (kvs.len >> 2)
         new_len = kvs.len << 1
-        if ht.size >= (kvs.len >> 1)
+        if (@atomic ht.size) >= (kvs.len >> 1)
             new_len = kvs.len << 2
         end
-    elseif kvs.resizing
+    elseif @atomic kvs.resizing
         new_len = kvs.len << 1
     end
 
-    nxt = kvs.next
+    nxt = @atomic kvs.next
     nxt === nothing || return nxt
 
     new_kvs = htable_alloc_kvs(new_len)
-    new_kvs.prev = kvs
+    @atomic new_kvs.prev = kvs
 
     if htable_cas_new_kvs(kvs, new_kvs)
-        new_kvs.resizing = true
+        @atomic new_kvs.resizing = true
         htable_copy_kvs(ht, kvs, new_kvs)
-        new_kvs.resizing = false
-
-        ht.kvs = new_kvs
+        @atomic new_kvs.resizing = false
+        @atomic kvs.copied = true
+        htable_advance_kvs(ht)
 
         htable_maybe_free_kvs(ht)
     else
         htable_free_kvs(new_kvs)
-        new_kvs = kvs.next::KVS
+        new_kvs = (@atomic kvs.next)::KVS
     end
 
     return new_kvs
@@ -243,7 +263,7 @@ function htable_get(ht::Table, kvs0::KVS, name::UInt64)::UInt64
             if v == HTABLE_TOMBSTONE
                 return NULL_VALUE
             elseif v == HTABLE_SENTINEL
-                kvs = kvs.next::KVS
+                kvs = (@atomic kvs.next)::KVS
                 @goto redo
             else
                 return v
@@ -252,7 +272,7 @@ function htable_get(ht::Table, kvs0::KVS, name::UInt64)::UInt64
 
         reprobe_count += 1
         if reprobe_count >= (10 + (kvs.len >> 2)) || n == HTABLE_SENTINEL
-            nxt = kvs.next
+            nxt = @atomic kvs.next
             if nxt !== nothing
                 kvs = nxt
                 @goto redo
@@ -308,7 +328,7 @@ function htable_put(ht::Table, kvs0::KVS, name::UInt64, value::UInt64, flags::In
 
     while true
         if v == HTABLE_SENTINEL
-            kvs = kvs.next::KVS
+            kvs = (@atomic kvs.next)::KVS
             @goto redo
         end
 
@@ -323,9 +343,9 @@ function htable_put(ht::Table, kvs0::KVS, name::UInt64, value::UInt64, flags::In
 
     if (flags & HTABLE_NORMAL) != 0
         if (v == NULL_VALUE || v == HTABLE_TOMBSTONE) && value != HTABLE_TOMBSTONE
-            ht.size += 1                                    # ATOMIC_INC(&ht->size)
+            @atomic ht.size += 1                            # ATOMIC_INC(&ht->size)
         elseif !(v == NULL_VALUE || v == HTABLE_TOMBSTONE) && value == HTABLE_TOMBSTONE
-            ht.size -= 1                                    # ATOMIC_DEC(&ht->size)
+            @atomic ht.size -= 1                            # ATOMIC_DEC(&ht->size)
         end
     end
 
@@ -353,7 +373,7 @@ function htable_iter(
         end
 
         if v == HTABLE_SENTINEL
-            v = htable_get(ht, kvs.next::KVS, n)
+            v = htable_get(ht, (@atomic kvs.next)::KVS, n)
         end
 
         if v != NULL_VALUE && v != HTABLE_TOMBSTONE
@@ -389,14 +409,14 @@ end
 # PORT: pl-table.c lookupHTable
 "The value of `name` in `ht`, or `NULL_VALUE`."
 function lookupHTable(ht::Table, name::UInt64)::UInt64
-    kvs = ht.kvs                                    # acquire_kvs(ht, kvs)
+    kvs = @atomic ht.kvs                            # acquire_kvs(ht, kvs)
     return htable_get(ht, kvs, name)
 end
 
 # PORT: pl-table.c addHTable
 "Add `name` -> `value` unless `name` has a value; the value of `name` after: `value`, or the existing one."
 function addHTable(ht::Table, name::UInt64, value::UInt64)::UInt64
-    kvs = ht.kvs                                    # acquire_kvs(ht, kvs)
+    kvs = @atomic ht.kvs                            # acquire_kvs(ht, kvs)
     return htable_put(ht, kvs, name, value, HTABLE_NORMAL | HTABLE_PRESERVE)
 end
 
@@ -426,14 +446,14 @@ end
 # PORT: pl-table.c updateHTable
 "Set `name` -> `value`; the value now there (`value`, as `htable_put` returns it, pl-table.c:415)."
 function updateHTable(ht::Table, name::UInt64, value::UInt64)::UInt64
-    kvs = ht.kvs                                    # acquire_kvs(ht, kvs)
+    kvs = @atomic ht.kvs                            # acquire_kvs(ht, kvs)
     return htable_put(ht, kvs, name, value, HTABLE_NORMAL)
 end
 
 # PORT: pl-table.c deleteHTable
 "Delete `name`; its value, or `NULL_VALUE` when it had none."
 function deleteHTable(ht::Table, name::UInt64)::UInt64
-    kvs = ht.kvs                                    # acquire_kvs(ht, kvs)
+    kvs = @atomic ht.kvs                            # acquire_kvs(ht, kvs)
     v = htable_put(ht, kvs, name, HTABLE_TOMBSTONE, HTABLE_NORMAL)
     return v == HTABLE_TOMBSTONE ? NULL_VALUE : v
 end
@@ -441,7 +461,7 @@ end
 # PORT: pl-table.c clearHTable
 "Delete every entry of `ht`, calling its `free_symbol` on each."
 function clearHTable(ht::Table)::Nothing
-    kvs = ht.kvs                                    # acquire_kvs(ht, kvs)
+    kvs = @atomic ht.kvs                            # acquire_kvs(ht, kvs)
     idx = 0
 
     while idx < kvs.len
@@ -454,16 +474,16 @@ function clearHTable(ht::Table)::Nothing
         end
 
         if v == HTABLE_SENTINEL
-            v = htable_get(ht, kvs.next::KVS, n)
+            v = htable_get(ht, (@atomic kvs.next)::KVS, n)
         end
 
         if v != NULL_VALUE && v != HTABLE_TOMBSTONE
-            kvs.entries[idx + 1] = symbol(kvs.entries[idx + 1].name, HTABLE_TOMBSTONE)
+            @atomic kvs.entries[2 * idx + 2] = HTABLE_TOMBSTONE
             fs = ht.free_symbol
             if fs !== nothing
                 fs(n, v)
             end
-            ht.size -= 1
+            @atomic ht.size -= 1
         end
 
         idx += 1
@@ -474,9 +494,9 @@ end
 # PORT: pl-table.c copyHTable
 "A copy of `src_ht`: the same hooks, `copy_symbol` applied to each value, a map of the source's size."
 function copyHTable(src_ht::Table)::Table
-    src_kvs = src_ht.kvs                            # acquire_kvs(src_ht, src_kvs)
+    src_kvs = @atomic src_ht.kvs                    # acquire_kvs(src_ht, src_kvs)
     dest_ht = newHTable(src_kvs.len, src_ht.copy_symbol, src_ht.free_symbol)   # the hooks, as `dest_ht->copy_symbol = ...`
-    dest_kvs = dest_ht.kvs
+    dest_kvs = @atomic dest_ht.kvs
 
     idx = 0
     while idx < src_kvs.len
@@ -489,7 +509,7 @@ function copyHTable(src_ht::Table)::Table
         end
 
         if v == HTABLE_SENTINEL
-            v = htable_get(src_ht, src_kvs.next::KVS, n)
+            v = htable_get(src_ht, (@atomic src_kvs.next)::KVS, n)
         end
 
         if v != NULL_VALUE && v != HTABLE_TOMBSTONE
@@ -508,8 +528,8 @@ end
 # PORT: pl-table.c newTableEnum
 "A new enumerator over the table's current map."
 function newTableEnum(ht::Table{CS, FS})::TableEnum{CS, FS} where {CS, FS}
-    kvs = ht.kvs
-    kvs.accesses += 1                               # ATOMIC_INC(&kvs->accesses)
+    kvs = @atomic ht.kvs
+    @atomic kvs.accesses += 1                       # ATOMIC_INC(&kvs->accesses)
     return TableEnum{CS, FS}(ht, kvs, 0)
 end
 
@@ -517,7 +537,8 @@ end
 "Release the enumerator `e` (a `nothing` is ignored, as a NULL is)."
 function freeTableEnum(e::Union{Nothing, TableEnum})::Nothing
     if e !== nothing
-        e.kvs.accesses -= 1                         # ATOMIC_DEC(&e->kvs->accesses)
+        kvs = e.kvs
+        @atomic kvs.accesses -= 1                   # ATOMIC_DEC(&e->kvs->accesses)
         htable_maybe_free_kvs(e.table)
     end
     return nothing
@@ -533,11 +554,12 @@ function advanceTableEnum(e::TableEnum)::Tuple{Bool, UInt64, UInt64}
 end
 
 # PORT: pl-table.c sizeofTable
-# DIVERGES: the sizes of upstream's structs on a 64-bit machine (`struct table` 32 bytes, `struct kvs` 40, `struct symbol` 16),
+# SYNC: 11.1.0 (`copied` is new in `struct kvs`)
+# DIVERGES: the sizes of upstream's structs on a 64-bit machine (`struct table` 32 bytes, `struct kvs` 48, `struct symbol` 16),
 # not Julia's.
 "The memory usage of `ht` in bytes, as upstream counts it."
 function sizeofTable(ht::Table)::Int
-    return 32 + 40 + ht.kvs.len * 16
+    return SIZEOF_TABLE + SIZEOF_KVS + (@atomic ht.kvs).len * SIZEOF_SYMBOL
 end
 
 # PORT: pl-table.c PL_new_hash_table
@@ -595,3 +617,38 @@ PL_free_hash_table_enum(e::Union{Nothing, TableEnum})::Nothing = freeTableEnum(e
 # DIVERGES: the key and value are returned: `(found, key, value)` (see `advanceTableEnum`).
 "`PL_advance_hash_table_enum(e)`: the next entry, `(found, key, value)`."
 PL_advance_hash_table_enum(e::TableEnum)::Tuple{Bool, UInt64, UInt64} = advanceTableEnum(e)
+
+# ORIGINAL: `deepcopy` has no method for an `AtomicMemory` (as for `atom_table`, src/pl-atom.jl); nobody else reads the copy.
+# An entry without a name when it is read stays empty: a value read after it may be of a name another thread has just added.
+function Base.deepcopy_internal(kvs::KVS, stay::IdDict)
+    haskey(stay, kvs) && return stay[kvs]::KVS
+    y = htable_alloc_kvs(kvs.len)
+    stay[kvs] = y
+    for i in 0:(kvs.len - 1)
+        n = htable_name(kvs, i)
+        n == NULL_KEY && continue
+        v = htable_value(kvs, i)
+        @atomic y.entries[2 * i + 1] = n
+        @atomic y.entries[2 * i + 2] = v
+    end
+    @atomic y.resizing = @atomic kvs.resizing
+    @atomic y.copied = @atomic kvs.copied
+    @atomic y.accesses = @atomic kvs.accesses
+    nxt = @atomic kvs.next
+    prv = @atomic kvs.prev
+    nxt === nothing || (@atomic y.next = Base.deepcopy_internal(nxt, stay)::KVS)
+    prv === nothing || (@atomic y.prev = Base.deepcopy_internal(prv, stay)::KVS)
+    return y
+end
+
+# ORIGINAL: for the table itself: `cleanup` is false in the copy, the thread that has it set in the original frees nothing here.
+# The hooks are copied too: the hook of the queue table and of the mutex table holds the vector of its database (`QueueFreeHook`, `MutexFreeHook`), so the copy's hook must free in the copy.
+function Base.deepcopy_internal(ht::Table{CS, FS}, stay::IdDict) where {CS, FS}
+    haskey(stay, ht) && return stay[ht]::Table{CS, FS}
+    kvs = Base.deepcopy_internal((@atomic ht.kvs), stay)::KVS
+    y = Table{CS, FS}((@atomic ht.size), false, ht.copy_symbol, ht.free_symbol, kvs)
+    stay[ht] = y
+    y.copy_symbol = Base.deepcopy_internal(ht.copy_symbol, stay)::CS
+    y.free_symbol = Base.deepcopy_internal(ht.free_symbol, stay)::FS
+    return y
+end

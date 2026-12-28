@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/turtle.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/turtle.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2024, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog solutions b.v.
@@ -1029,7 +1029,7 @@ function ttl_put_resource(
         if h === nothing
             name = r.name::Vector{UInt32}
             h = PL_new_atom_wchars(ld, length(name), name)
-            h === nothing && return false
+            h === nothing && return PL_representation_error(ld, "code_point")
             PL_register_atom(ld, h::T)                      # (PL_new_atom_wchars' reference)
             r.handle = h
         end
@@ -1258,14 +1258,14 @@ ttl_wcis_pn_chars(c::Int)::Bool = ttl_wcis_pn_chars_u(c) || wcis_pn_chars_extra(
 function ttl_read_hex(
     ld::PL_local_data{T}, ts::turtle_state{T}, count::Int, cp::Int
 )::Tuple{Bool, Int} where {T}
-    c = Int32(0)                                            # C's `int`
+    c = UInt32(0)                                           # C's `unsigned int`
 
     while count > 0
         count -= 1
         if ttl_next(ts)
             v = ttl_hexd(ts.current_char)
             if v >= 0
-                c = Int32(16) * c + v % Int32
+                c = UInt32(16) * c + v % UInt32
             else
                 return ttl_syntax_error(ld, ts, "Illegal UCHAR"), cp
             end
@@ -1273,6 +1273,8 @@ function ttl_read_hex(
             return false, cp
         end
     end
+
+    c > 0x10ffff && return ttl_syntax_error(ld, ts, "Illegal UCHAR"), cp
 
     return true, Int(c)
 end
@@ -2472,8 +2474,7 @@ function ttl_unify_turtle_parser(
     ld::PL_local_data{T}, parser::term_t, ts::turtle_state{T}
 )::Bool where {T}
     gd = _query_gd(ld)
-    push!(gd.turtle_parsers, ttl_parser_symbol{T}(ts, TTL_PARSER_MAGIC))
-    n = length(gd.turtle_parsers)
+    n = registry_add!(gd.turtle_parsers, ttl_parser_symbol{T}(ts, TTL_PARSER_MAGIC))    # its own number: other threads add too
     bytes = collect(reinterpret(UInt8, UInt64[hton(UInt64(n))]))
     return PL_unify_blob(ld, parser, bytes, length(bytes), turtle_blob)
 end
@@ -2508,7 +2509,7 @@ function pl_create_turtle_parser3_va(
     vals === nothing && return FFALSE
 
     if vals[1] !== nothing                                      # base_uri
-        b = PL_get_wchars(ld, vals[1]::Int, CVT_ATOM | CVT_EXCEPTION)
+        b = PL_get_wchars(ld, vals[1]::Int, CVT_ATOM | CVT_EXCEPTION, false)
         b === nothing && return FFALSE
         r = ttl_new_resource(ts, b)
         ttl_set_base_uri(ts, r) || return FFALSE
@@ -2519,7 +2520,7 @@ function pl_create_turtle_parser3_va(
         if PL_is_functor(ld, anon_prefix, mk_sym(T, :node), 1)
             ts.bnode_prefix = nothing
         else
-            prefix = PL_get_wchars(ld, anon_prefix, CVT_ATOM | CVT_EXCEPTION)
+            prefix = PL_get_wchars(ld, anon_prefix, CVT_ATOM | CVT_EXCEPTION, false)
             prefix === nothing && return FFALSE
             ts.bnode_prefix = ttl_wcsdup(prefix)
         end
@@ -3203,6 +3204,7 @@ const turtle_extension = (
 function install_turtle(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    PL_register_blob_type(gd.atoms, turtle_blob)
     for (k, e) in enumerate(turtle_extension)
         bindForeign!(
             gd, ld, m, e.predicate_name, e.arity, _EXT_TURTLE_FIRST + k, e.flags

@@ -59,7 +59,8 @@ end
     parent = LK.idg_new(ld, panswers)::LK.idg_node{_TT}
     LK.PL_open_foreign_frame(ld)
     mdep = LK.new_mdep(ld, _s4_dep(ld), src)
-    deps = IdDict{LK.idg_node{_TT}, LK.IdgMdep{_TT}}(parent => mdep)
+    deps = LK.name_table{LK.idg_node{_TT}, LK.IdgMdep{_TT}}()
+    deps[parent] = mdep
     src.mono = LK.idg_mono{_TT, LK.idg_node{_TT}}(deps, 0, nothing)
     @atomic ld.atoms_unregistering = LK.word(0)
     @test !LK.mono_index_build(ld, src)                 # mono_index_key: the dependency has no argument 1
@@ -123,7 +124,7 @@ function _s4_force(gd, ld, node::Int)
     proc = LK.PL_predicate(ld, "\$tbl_force_truth_value", 3, "system")
     LK.PL_open_foreign_frame(ld)
     h = LK.PL_new_term_refs(ld, 3)
-    @test LK.PL_put_integer(ld, h, node)
+    @test LK.PL_put_pointer(ld, h, node)
     @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_TT, Symbol("false")))
     @atomic ld.atoms_unregistering = LK.word(0)
     rc = LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)

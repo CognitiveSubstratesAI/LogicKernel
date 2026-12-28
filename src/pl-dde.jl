@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-dde.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-error.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-dde.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-error.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

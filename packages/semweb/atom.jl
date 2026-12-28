@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/atom.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/atom.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/atom.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/atom.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2016, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -11,7 +11,7 @@
 # (2) C ends a text by a zero character, which it reads. Here a read at or past the length answers 0.
 # (3) C's pointers into a text are offsets from 0.
 # (4) `lang_choice` and `lang_state` (atom.c) are local variables of atom_lang_matches.
-# (5) atom.h's COMPACT ids do not exist: `atom_id` is the word.
+# (5) atom.h's COMPACT ids do not exist: `atom_id` is the word, so `id_atom`, which makes the atom of an id, has no code (`ID_ATOM` is the word).
 
 # PORT: atom.h MAX_LIKE_CHOICES
 const MAX_LIKE_CHOICES = 100                # max *'s in like pattern
@@ -228,7 +228,7 @@ function first_atom(ld::PL_local_data{T}, a::word, match::UInt8)::word where {T}
     r = PL_new_atom_wchars(ld, len, out)
     r === nothing && return word(0)
     first = _atom_word!(ld, r)
-    PL_register_atom(ld.atoms, first)                           # PL_new_atom_wchars' reference; free_search_state gives it up
+    PL_register_atom(ld.atoms, first, ld)                       # PL_new_atom_wchars' reference; free_search_state gives it up
     return first
 end
 

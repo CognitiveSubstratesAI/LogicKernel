@@ -507,13 +507,20 @@ end
     _wg2_close(db, s)
 
     # an answer that is none of the four: a message `prolog:break_hook/7: invalid action`, then the default action.
-    # C: swipl 10.1.20 then starts the tracer (probe `bogus`/`42`/`unbound`: "Call: (34) t:marker(1) ?"): that is `PL_warning`'s debug_on_error, not
-    # default_action's (debugging is false); here PL_warningX prints only, so the action is BRK_CONTINUE (DIVERGES, handoff checklist).
-    for ans in (_rs("bogus"), _rg(42), _rf("call", _rg(1), _rg(2)), _rv(7))
+    # swipl then starts the tracer (probe `bogus`/`42`/`unbound`: "Call: (34) t:marker(1) ?"): `PL_warning` switches it on under the flag
+    # `debug_on_error` (pl-init.c vwarning), so default_action finds `debugging` set: BRK_TRACE. With the flag off it is BRK_CONTINUE.
+    for ans in (_rs("bogus"), _rg(42), _rf("call", _rg(1), _rg(2)), _rv(7)),
+        on in (true, false)
+
         db = _RDB()
+        if on
+            LK.setPrologFlagMask!(db.ld, LK.PLFLAG_DEBUG_ON_ERROR)
+        else
+            LK.clearPrologFlagMask!(db.ld, LK.PLFLAG_DEBUG_ON_ERROR)
+        end
         _wg2_hook!(db, _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), ans])
         s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
-        @test _wg2_hookcall(db, s, LK.I_VAR) == (LK.BRK_CONTINUE, 0)
+        @test _wg2_hookcall(db, s, LK.I_VAR) == (on ? LK.BRK_TRACE : LK.BRK_CONTINUE, 0)
         _wg2_close(db, s)
     end
 end

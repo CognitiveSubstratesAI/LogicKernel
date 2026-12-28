@@ -144,7 +144,7 @@ t(t61, L) :- r((env(h10, [], E), bdb:bdb_is_open_env(E), bdb_close_environment(E
 % d(Name, Line): the forced differences of packages/bdb/bdb4pl.jl (`# DIVERGES`). Not run by the oracle.
 % Our exact answers are in test_s13bdb_swipl.jl.
 :- discontiguous d/2.
-% bdb_getall/3 without duplicates unifies the value as the database's value type
+% bdb_getall/3 without duplicates unifies the value as the database's value type (upstream has this from 10.1.21 on)
 d(d01, L) :- r(with_db(g01, [value(atom)], D, (bdb_put(D, k, 'A b'), bdb_getall(D, k, Vs))), Vs, L).
 d(d02, L) :- r(with_db(g02, [value(c_long)], D, (bdb_put(D, k, 42), bdb_getall(D, k, Vs))), Vs, L).
 % a choice point of a database closed by now: cut, and redo
@@ -197,3 +197,42 @@ w(w16, L) :- r(with_db(j16, [], D, (bdb_put(D, a, 1), bdb_put(D, b, 2), bdb_put(
 % the database in the error of a failed open has no DB, and its blob is not closed yet: existence_error(db, D)
 w(w17, L) :- r((catch(bdb_open('no_directory/j17', read, _, []), error(E, _), true), arg(_, E, D), blob(D, bdb),
                 catch(bdb_close(D), error(X, _), true), X = existence_error(N, D1), (D1 == D -> R = same ; R = other)), N-R, L).
+% g(Name, Line): a second thread waits inside libdb for the page that a transaction of this thread holds. Answers of swipl
+% 11.1.0 with bdb4pl.c 4e7a3a012df5 and libdb 5.3.28.
+:- discontiguous g/2.
+waiting_put(Dir, File, Action, S-V) :-
+    env(Dir, [init_txn(true), init_lock(true), thread(true)], E),
+    bdb_open(File, update, D, [environment(E)]),
+    bdb_put(D, a, 1),
+    thread_self(Me),
+    ignore(bdb_transaction(E, ( bdb_put(D, a, 2),
+                                thread_create(( thread_send_message(Me, going), bdb_put(D, a, 3) ), _,
+                                              [alias(waiting_put)]),
+                                thread_get_message(going),
+                                sleep(0.5),
+                                Action ))),
+    thread_join(waiting_put, S),
+    bdb_get(D, a, V),
+    bdb_close(D),
+    bdb_close_environment(E).
+g(g01, L) :- r(waiting_put(m01, n01, true, P), P, L).
+g(g02, L) :- r(waiting_put(m02, n02, fail, P), P, L).
+% s(Name, Line): 10.1.21 (packages-bdb c4b1cf0, 840fcff); the installed swipl is 10.1.20 and does not give these answers.
+% Values from bdb4pl.c and upstream's test_bdb.pl (invalid_term). A value is written as one type and read as another.
+:- discontiguous s/2.
+read_as(File, Type0, Value0, Type, Goal, DB) :-
+    with_db(File, [value(Type0)], D, bdb_put(D, key, Value0)),
+    setup_call_cleanup(bdb_open(File, read, DB, [value(Type)]), Goal, bdb_close(DB)).
+
+s(s01, L) :- r(( atom_codes(J, [3,255,255,255,255,255,255,255,16,1,2,3]),
+                 read_as(k01, atom, J, term, bdb_get(D, key, _), D) ), x, L).
+s(s02, L) :- r(read_as(k02, atom, '', term, bdb_get(D, key, _), D), x, L).
+s(s03, L) :- r(read_as(k03, atom, abc, c_long, bdb_get(D, key, _), D), x, L).
+s(s04, L) :- r(read_as(k04, atom, abcdefghi, c_long, bdb_get(D, key, _), D), x, L).
+s(s05, L) :- r(read_as(k05, atom, abc, c_string, bdb_get(D, key, _), D), x, L).
+s(s06, L) :- r(read_as(k06, c_string, abc, atom, ( bdb_get(D, key, V), atom_length(V, N) ), D), N, L).
+s(s07, L) :- r(read_as(k07, atom, abc, c_long, bdb_getall(D, key, _), D), x, L).
+s(s08, L) :- r(read_as(k08, term, f(x), term, bdb_getall(D, key, Vs), D), Vs, L).
+s(s09, L) :- r(license:licensed(Id, 'BerkeleyDB (libdb, used by library(bdb))'), Id, L).
+s(s10, L) :- r(with_db(k10, [database('a\0\b')], _, true), x, L).
+s(s11, L) :- r(bdb_init(_, [config([set_data_dir('a\0\b')])]), x, L).

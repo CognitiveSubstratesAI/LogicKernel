@@ -11,7 +11,7 @@ MUTANTS = [
     dict(id="REDIS-2 the error code is not lowercased", file=R, targets=T,
          old="        s[q + 1] += UInt8('a') - UInt8('A')\n", new=''),
     dict(id="REDIS-3 a nil bulk is the empty string", file=R, targets=T,
-         old='            rc = Int(PL_unify_atom(ld, message, mk_sym(T, :nil)))\n',
+         old='        rc = read_bulk(ld, in, cb)\n        if rc == -1\n            rc = Int(PL_unify_atom(ld, message, mk_sym(T, :nil)))\n',
          new='            rc = Int(unify_bulk(ld, message, error_t, 0, cb, rt, ti))\n'),
     dict(id="REDIS-4 an array of length -1 is the empty list", file=R, targets=T,
          old='v == -1 && return PL_unify_atom(ld, array, mk_sym(T, :nil))', new=''),
@@ -42,5 +42,5 @@ MUTANTS = [
     dict(id="REDIS-16 the type array does not grow past its seven entries", file=R, targets=T,
          old="while length(rt) < i\n", new="while length(rt) < i && length(rt) < 7\n"),
     dict(id="REDIS-17 a short verbatim string is read as empty", file=R, targets=T,
-         old="if rc == -1 || length(cb) < 4", new="if rc == -1"),
+         old="length(cb) < 4 || cb[4] != UInt8(':')", new="false"),
 ]

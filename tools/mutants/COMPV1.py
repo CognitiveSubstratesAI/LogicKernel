@@ -18,7 +18,7 @@ V = "test/core_lang/test_comp4_vmassert_swipl.jl"
 C3 = "test/core_lang/test_comp3_swipl.jl"
 F1 = "test/db/test_clause_vm_swipl.jl"
 F2 = "test/compile/test_body_code_swipl.jl"
-TARGETS = [T, V, C3, F1, F2, B]
+TARGETS = [T, V, C3, F1, F2, B, "test/core_lang/test_synchk_fixes.jl"]
 P = "src/pl-comp.jl"
 MUTANTS = [
     # -- lookup_vmi --
@@ -78,19 +78,19 @@ MUTANTS = [
          new="            nothing                                             # ci->clause->variables = vn"),
     dict(id="COMPV1-M17 a small integer operand is not tagged (KILL T: pa24's `codes[2] == consInt(7)`, v02 and v24 read the integer back)",
          file=P, targets=[T, V],
-         old="                Output_a!(ci, consInt(Int64(val)))",
-         new="                Output_a!(ci, reinterpret(code, Int64(val)))"),
+         old='                w = _ptrint_operand(op) ? consPtrInt(Int64(val)) : consInt(Int64(val))',
+         new='                w = reinterpret(code, Int64(val))'),
     dict(id="COMPV1-M18 a float operand is stored altered (KILL T: v02 and v19 against swipl's 1.5)",
          file=P, targets=[T, V],
          old="            Output_a!(ci, addLiteral!(ci, mk_gnd(T, d)))        # Output_an(ci, p, WORDS_PER_DOUBLE)",
          new="            Output_a!(ci, addLiteral!(ci, mk_gnd(T, d + 1.0)))  # Output_an(ci, p, WORDS_PER_DOUBLE)"),
     dict(id="COMPV1-M19 h_mpz accepts any value (KILL T: x09 and x10 raise type_error(integer) with 'must be an mpz' in swipl)",
          file=P, targets=[T, V],
-         old="            if at == CA1_MPZ\n                if !(kind(v) === GND && number_kind(v) === NUM_RATIONAL)",
+         old="            if at == CA1_MPZ\n                # SYNC: 10.1.21 45a758817. A small integer has no big integer cell: refused, as upstream.\n                if !_is_mpz_gnd(v)",
          new="            if at == CA1_MPZ\n                if false"),
-    dict(id="COMPV1-M20 h_mpz rejects every value (KILL T: v12, h_mpz(1r3) succeeds in swipl)",
-         file=P, targets=[T, V],
-         old="            if at == CA1_MPZ\n                if !(kind(v) === GND && number_kind(v) === NUM_RATIONAL)",
+    dict(id="COMPV1-M20 h_mpz rejects every value (KILL sk1: h_mpz(1152921504606846976) succeeds in swipl 11.1.0)",
+         file=P, targets=[T, V, "test/core_lang/test_synchk_fixes.jl"],
+         old="            if at == CA1_MPZ\n                # SYNC: 10.1.21 45a758817. A small integer has no big integer cell: refused, as upstream.\n                if !_is_mpz_gnd(v)",
          new="            if at == CA1_MPZ\n                if true"),
     dict(id="COMPV1-M21 h_mpq accepts any value (KILL T: x20 and x21 raise type_error(rational))",
          file=P, targets=[T, V],
@@ -106,18 +106,16 @@ MUTANTS = [
          new="                if false                                                     # !isString(*ap)"),
     dict(id="COMPV1-M24 a data operand accepts any term (KILL T: x04, x05, x06, x19, x31, x43, x46 raise type_error(atomic))",
          file=P, targets=[T, V],
-         old="            if !(isatom || (kind(v) === GND && _gnd_code(v, A_HEAD) == H_SMALLINT))   # !isConst(val)",
+         old='            if !(\n                isatom ||\n                (kind(v) === GND && _gnd_code(v, A_HEAD) in (H_SMALLINT, H_PTRINT))\n            )   # !isConst(val)',
          new="            if false                                                    # !isConst(val)"),
     dict(id="COMPV1-M25 a data operand refuses a small integer (KILL T: v17, b_unify_vc(0, 5) assembles in swipl)",
          file=P, targets=[T, V],
-         old="            if !(isatom || (kind(v) === GND && _gnd_code(v, A_HEAD) == H_SMALLINT))   # !isConst(val)",
+         old='            if !(\n                isatom ||\n                (kind(v) === GND && _gnd_code(v, A_HEAD) in (H_SMALLINT, H_PTRINT))\n            )   # !isConst(val)',
          new="            if !(isatom)                                                # !isConst(val)"),
     dict(id="COMPV1-M26 an atom operand holds no atom word (KILL T: pw1's `atom_operand_word(codes[2]) != 0`)",
          file=P, targets=[T, V],
-         old="            w = if isatom                                       # isAtom(val): PL_register_atom(word2atom(val))\n"
-             "                _registered_atom_word!(gd.atoms, gd.atom_symbols, v)\n"
-             "            else\n                word(0)\n            end\n",
-         new="            w = word(0)\n"),
+         old="            w = isatom ? _ci_atom_word!(ci, v) : word(0) ",
+         new="            w = word(0) "),
     dict(id="COMPV1-M27 a functor operand holds the wrong arity (KILL T: pa3's `functor_arity(codes[2]) == 2`, v03 and v08)",
          file=P, targets=[T, V],
          old="Output_a!(ci, functor_operand(lit, far, f))",

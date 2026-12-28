@@ -1,0 +1,163 @@
+# ORIGINAL: S13NULTERM's mutant list: no swipl-devel counterpart.
+# tools/mutants/S13NULTERM.py: `nul_terminated_text` (pl-fli.c, 10.1.21), the getters that call it, their callers, and putQuoted's 0 code.
+# Run ONCE, in CI. Format: tools/mutate_drive.py's (`id`, `file`, `old` (EXACTLY once), `new`, `targets`). Written, not run.
+# The sites whose mutant was in another list already stay there: CT1A B2, DWIM1 E8, LOCALE C2, S13CZ 4, Y1 5, Y1b 5.
+# No mutant for these sites, as no test row reaches them with a 0 code: turtle, janus and ssl's ssl_add_certificate_key/3, test_ffi, odbc,
+# the Windows functions of src/pl-nt.jl, $activate_static_extension/1 (no static extension in the swipl asked).
+WB = "test/core_lang/test_s13nulterm_wb.jl"
+SW = "test/library/test_s13nulterm_swipl.jl"
+TARGETS = [
+    WB,
+    SW,
+    "test/core_lang/test_fli9_wb.jl",
+    "test/core_lang/test_fli_left8_wb.jl",
+    "test/core_lang/test_fli_api1_cells.jl",
+    "test/core_lang/test_s13divfli_wb.jl",
+    "test/core_lang/test_s13bufring.jl",
+    "test/core_lang/test_setlocale_swipl.jl",
+    "test/core_lang/test_sys_swipl.jl",
+    "test/core_lang/test_dwim_swipl.jl",
+    "test/core_lang/test_s13divprims_swipl.jl",
+    "test/core_text/test_locale_swipl.jl",
+    "test/db/test_s13cz_swipl.jl",
+    "test/library/test_s13dmeta_swipl.jl",
+    "test/library/test_s13sgml_swipl.jl",
+    "test/library/test_s13divsgml_swipl.jl",
+    "test/library/test_s13zlib_swipl.jl",
+    "test/library/test_s13yaml_swipl.jl",
+    "test/library/test_s13syncb_swipl.jl",
+    "test/library/test_s13bdb_swipl.jl",
+    "test/files/test_stream2f_functions.jl",
+    "test/core_text/test_write_family_swipl.jl",
+    "test/core_text/test_canonical_readatom_swipl.jl",
+    "test/core_text/test_atom_nul_swipl.jl",
+    "test/library/test_s13cproc_swipl.jl",
+    "test/core_lang/test_trace1a.jl",
+]
+TRACE = ["test/core_lang/test_trace1a.jl"]
+BDB = ["test/library/test_s13bdb_swipl.jl"]
+SGML = [SW, "test/library/test_s13sgml_swipl.jl", "test/library/test_s13divsgml_swipl.jl"]
+WRITE = [
+    "test/core_text/test_atom_nul_swipl.jl",
+    "test/core_text/test_canonical_readatom_swipl.jl",
+    "test/core_text/test_write_family_swipl.jl",
+    "test/files/test_stream2f_functions.jl",
+    "test/library/test_s13syncb_swipl.jl",
+    "test/library/test_s13yaml_swipl.jl",
+    "test/library/test_s13zlib_swipl.jl",
+    "test/library/test_s13dmeta_swipl.jl",
+    SW,
+]
+F = "src/pl-fli.jl"
+G = "packages/sgml/sgml2pl.jl"
+
+
+def m(i, file, old, new, targets=TARGETS):
+    return dict(id="S13NULTERM-" + i, file=file, targets=targets, old=old, new=new)
+
+
+MUTANTS = [
+    # nul_terminated_text
+    m("1 a wide text is searched by its bytes (KILL WB: 'a' and U+4E00 as ENC_WCHAR)", F,
+      "    nul = if text.encoding === ENC_WCHAR\n", "    nul = if false\n"),
+    m("2 a wide text has no 0 code (KILL WB: the wide rows with a 0)", F,
+      "        any(iszero, reinterpret(UInt32, text.text)) ", "        false "),
+    m("3 a narrow text has no 0 code (KILL WB: the narrow rows with a 0)", F,
+      "        any(iszero, text.text)                              # memchr(text", "        false # memchr(text"),
+    m("4 the last code is not looked at (KILL WB: 61 00)", F,
+      "        any(iszero, text.text)                              # memchr(text",
+      "        any(iszero, text.text[1:max(end - 1, 0)]) # memchr(text"),
+    m("5 the error is raised without CVT_EXCEPTION too (KILL WB: the pending rows :none)", F,
+      "    nul || return true\n    (flags & CVT_EXCEPTION) != 0 && return PL_error(",
+      "    nul || return true\n    return PL_error("),
+    m("6 no error is raised (KILL WB: the pending rows :refused)", F,
+      "    nul || return true\n    (flags & CVT_EXCEPTION) != 0 && return PL_error(",
+      "    nul || return true\n    false && return PL_error("),
+    # the getters
+    m("7 PL_get_nchars does not ask (KILL WB)", F,
+      "        (len || nul_terminated_text(ld, l, txt, flags)) &&\n", ""),
+    m("8 PL_get_nchars asks with a length too (KILL WB: the rows with a length)", F,
+      "        (len || nul_terminated_text(ld, l, txt, flags)) &&\n",
+      "        nul_terminated_text(ld, l, txt, flags) &&\n"),
+    m("9 PL_get_wchars does not ask (KILL WB)", F,
+      "        (len || nul_terminated_text(ld, l, text, flags)) &&\n", ""),
+    m("10 PL_get_wchars asks with a length too (KILL WB: the rows with a length)", F,
+      "        (len || nul_terminated_text(ld, l, text, flags)) &&\n",
+      "        nul_terminated_text(ld, l, text, flags) &&\n"),
+    m("11 PL_get_list_nchars does not ask (KILL WB)", F,
+      "    nul = !len && any(iszero, b) ", "    nul = false "),
+    m("12 PL_get_list_nchars asks with a length too (KILL WB)", F,
+      "    nul = !len && any(iszero, b) ", "    nul = any(iszero, b) "),
+    m("13 PL_get_list_nchars keeps the entry of a refused list (KILL WB: stack.top)", F,
+      "    if nul || (flags & BUF_MALLOC) != 0 ", "    if (flags & BUF_MALLOC) != 0 "),
+    m("14 PL_get_list_nchars raises nothing (KILL WB)", F,
+      "        (flags & CVT_EXCEPTION) != 0 && PL_error(\n            ld, ERR_REPRESENTATION_CULPRIT",
+      "        false && PL_error(\n            ld, ERR_REPRESENTATION_CULPRIT"),
+    m("15 PL_get_chars asks for a length (KILL WB, SW)", F,
+      "    r = PL_get_nchars(ld, t, flags, false) ", "    r = PL_get_nchars(ld, t, flags, true) "),
+    m("16 PL_get_list_chars asks for a length (KILL WB)", F,
+      "    return PL_get_list_nchars(ld, l, flags, false) ", "    return PL_get_list_nchars(ld, l, flags, true) "),
+    # the kernel's callers
+    m("17 OPT_STRING takes a text with a 0 code (KILL SW t08 t09)", "src/os/pl-option.jl",
+      "        nul_terminated_text(ld, val, txt, CVT_ALL | CVT_EXCEPTION) ||\n            return (false, nothing)\n", ""),
+    m("18 locale_create/3 takes a name with a 0 code (KILL SW t05 t06)", "src/os/pl-locale.jl",
+      "        if txt !== nothing && nul_terminated_text(ld, A2, txt, flags)\n", "        if txt !== nothing\n"),
+    m("19 tmp_dir takes a name with a 0 code (KILL SW t11)", "src/os/pl-os.jl",
+      "    return '\\0' in s ? SWIPL_TMP_DIR : s\n", "    return s\n"),
+    m("20 a signal name with a 0 code is a domain error (KILL SW t01)", "src/pl-setup.jl",
+      "        s = PL_get_chars(ld, sig, CVT_ATOM)\n",
+      "        r = PL_get_nchars(ld, sig, CVT_ATOM)\n        s = r === nothing ? nothing : r[2]\n"),
+    m("21 messageToString takes a text with a 0 code (KILL TRACE1A messageToString)", "src/pl-trace.jl",
+      "                PL_mb_text(txt, REP_UTF8) &&\n                nul_terminated_text(ld, av + 1, txt, CVT_ALL)\n",
+      "                PL_mb_text(txt, REP_UTF8)\n", TRACE),
+    # library(bdb)
+    m("22 the option database/1 takes a 0 code (KILL s10)", "packages/bdb/bdb4pl.jl",
+      "            s = PL_get_chars(\n                ld, a0, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION | REP_UTF8)\n            )\n            s === nothing",
+      "            s = PL_get_nchars(\n                ld, a0, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION | REP_UTF8)\n            )\n            s = s === nothing ? s : s[2]\n            s === nothing", BDB),
+    m("23 config/1 takes a 0 code (KILL s11)", "packages/bdb/bdb4pl.jl",
+      "        v = PL_get_chars(ld, a2, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))\n",
+      "        v = PL_get_nchars(ld, a2, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))\n", BDB),
+    # library(process), since 11.1.0 the kernel's error
+    m("24 the directory of process_create/3 (KILL t61)", "packages/clib/process.jl",
+      "        cwd === nothing && return false\n        info.cwd",
+      "        cwd === nothing && (PL_clear_exception(ld); cwd = UInt8[0x2f])\n        info.cwd", ["test/library/test_s13cproc_swipl.jl"]),
+    # library(sgml)
+    m("25 new_dtd/2 (KILL SW t15)", G,
+      "    dt = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "    dt = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("26 the property file (KILL SW t16)", G,
+      "        file = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "        file = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("27 the property doctype (KILL SW t17)", G,
+      "            s = PL_get_wchars(ld, a, UInt32(CVT_ATOM), false)",
+      "            s = PL_get_wchars(ld, a, UInt32(CVT_ATOM))", SGML),
+    m("28 the property xmlns/1 (KILL SW t18)", G,
+      "        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)\n        uri === nothing && return false\n\n        xmlns_push(p, ns, uri)\n    elseif _sgml_is(ld, option, :xmlns, 2)",
+      "        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))\n        uri === nothing && return false\n\n        xmlns_push(p, ns, uri)\n    elseif _sgml_is(ld, option, :xmlns, 2)", SGML),
+    m("29 the property xmlns/2, the prefix (KILL SW t19)", G,
+      "        ns = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "        ns = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("30 the property xmlns/2, the URI (KILL SW t20)", G,
+      "        _PL_get_arg(ld, 2, option, a)\n        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "        _PL_get_arg(ld, 2, option, a)\n        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("31 the name of an element (KILL SW t22 t23)", G,
+      "    s = PL_get_wchars(ld, name, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "    s = PL_get_wchars(ld, name, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("32 the name of an attribute (KILL SW t24)", G,
+      "    achars = PL_get_wchars(ld, aname, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "    achars = PL_get_wchars(ld, aname, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("33 the name of an entity (KILL SW t26)", G,
+      "    s = PL_get_wchars(ld, ename, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "    s = PL_get_wchars(ld, ename, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    m("34 the name of a notation (KILL SW t28)", G,
+      "    s = PL_get_wchars(ld, nname, UInt32(CVT_ATOM), false)",
+      "    s = PL_get_wchars(ld, nname, UInt32(CVT_ATOM))", SGML),
+    m("35 the name of a catalog file (KILL SW t30)", G,
+      "    fn = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION), false)",
+      "    fn = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION))", SGML),
+    # putQuoted
+    m("36 a 0 code in quoted text is written as it is (KILL atom_nul t12 t13 t14)", "src/pl-write.jl",
+      "        if c != 0 && !unicode_quoted_escape(c)", "        if !unicode_quoted_escape(c)", WRITE),
+    m("37 a 0 code is written `\\x0\\` (KILL atom_nul t12 t13 t14)", "src/pl-write.jl",
+      "            elseif c == 0\n                \"0\\\\\"\n", "            elseif c == 0\n                \"x0\\\\\"\n", WRITE),
+]

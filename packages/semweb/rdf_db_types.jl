@@ -1,14 +1,14 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/deferfree.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/memory.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/error.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/query.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/buffer.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/atom.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/resource.h @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/resource.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/deferfree.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/memory.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/error.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/query.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/buffer.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/atom.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/resource.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/resource.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -16,8 +16,6 @@
 # Also (query.h): Copyright (c)  2011-2015, VU University Amsterdam
 #
 # S13RDF4: the records of the RDF database.
-# NOT PORTED yet (the step that ports what fills them adds them): the rdf_db field `literals` (the literal
-# table); search_state, agenda and the `state` union of a query.
 # S13RDF14: the records of query.h. A query does not hold its database (the record would need the database type
 # before it exists): the functions of query.jl take it as an argument.
 # memory.h: its barriers, CAS and prefetch macros are Julia's atomics where they are used; only MSB and BLOCKLEN
@@ -573,7 +571,7 @@ end
 "The hash atom --> resource: blocks of buckets (resource.h)."
 mutable struct resource_hash
     const blocks::Vector{Union{Nothing, Vector{Union{Nothing, resource}}}}   # MAX_RBLOCKS
-    bucket_count::Int                             # allocated #buckets
+    @atomic bucket_count::Int                     # (read without a lock) allocated #buckets
     bucket_count_epoch::Int                       # initial bucket count
     count::Int                                    # total #resources
 end
@@ -588,6 +586,57 @@ mutable struct res_enum
 end
 res_enum() = res_enum(nothing, -1)
 
+# ORIGINAL (S13THIN9): C allocates a state (`rdf_malloc`) or keeps it in the query of the thread, so no two threads have one
+# state. The pools here belong to the database, which all threads share: a state is taken, given back and looked up under
+# the lock of its pool (the lookup too: another thread's new state may move the Vector). The state itself has one owner.
+"A `foreign_state_pool` that the threads of a database share."
+struct rdf_state_pool{S}
+    pool::foreign_state_pool{S}
+    lock::ReentrantLock
+end
+rdf_state_pool{S}() where {S} = rdf_state_pool{S}(foreign_state_pool{S}(), ReentrantLock())
+
+"A state record of the shared `p` for a new enumeration: its index, which no other thread gets."
+function alloc_foreign_state!(p::rdf_state_pool)::Int
+    lock(p.lock)
+    try
+        return alloc_foreign_state!(p.pool)
+    finally
+        unlock(p.lock)
+    end
+end
+
+"Give the state at index `i` back to the shared `p`."
+function free_foreign_state!(p::rdf_state_pool, i::Int)::Nothing
+    lock(p.lock)
+    try
+        return free_foreign_state!(p.pool, i)
+    finally
+        unlock(p.lock)
+    end
+end
+
+"The state at index `i` of the shared `p`."
+function rdf_state(p::rdf_state_pool{S}, i::Int)::S where {S}
+    lock(p.lock)
+    try
+        return p.pool.states[i]
+    finally
+        unlock(p.lock)
+    end
+end
+
+"Put `s` at index `i` of the shared `p`."
+function rdf_set_state!(p::rdf_state_pool{S}, i::Int, s::S)::Nothing where {S}
+    lock(p.lock)
+    try
+        p.pool.states[i] = s
+        return nothing
+    finally
+        unlock(p.lock)
+    end
+end
+
 # PORT: resource.h resource_db
 # DIVERGES: holds the `misc` lock of its database, where C holds the database itself (`db`), which is only used
 # for that lock and for allocating. `enums` is the pool of rdf_resource/1's states.
@@ -595,7 +644,7 @@ res_enum() = res_enum(nothing, -1)
 mutable struct resource_db
     const hash::resource_hash                     # hash atom --> resource
     const lock_misc::ReentrantLock                # db->locks.misc
-    const enums::foreign_state_pool{res_enum}
+    const enums::rdf_state_pool{res_enum}
 end
 
 # PORT: snapshot.h snapshot
@@ -730,7 +779,7 @@ function cl_state()
 end
 
 # PORT: rdf_db.h rdf_db
-# DIVERGES: fields not ported yet are named in the file header. JOINED_DEFER: one defer_all for triples, clouds and
+# DIVERGES: JOINED_DEFER: one defer_all for triples, clouds and
 # literals, as the pinned build has it (defer_triples, defer_clouds and defer_literals are defines of defer_all).
 # `prefix_caches` is error.c's cache, one per database.
 "A database of triples (rdf_db.h)."
@@ -773,14 +822,14 @@ mutable struct rdf_db <: AbstractSfilter           # (held by PL_global_data.rdf
     const lock_duplicates::ReentrantLock          # locks.duplicates
     const lock_erase::ReentrantLock               # locks.erase
     const lock_prefixes::ReentrantLock            # locks.prefixes
-    const graph_enums::foreign_state_pool{enum_graph}
-    const pred_enums::foreign_state_pool{enum_pred}
-    const predprops::foreign_state_pool{predprop_state}
-    const agendas::foreign_state_pool{agenda}
-    const cl_states::foreign_state_pool{cl_state}
+    const graph_enums::rdf_state_pool{enum_graph}
+    const pred_enums::rdf_state_pool{enum_pred}
+    const predprops::rdf_state_pool{predprop_state}
+    const agendas::rdf_state_pool{agenda}
+    const cl_states::rdf_state_pool{cl_state}
     # DIVERGES: C's search_state is in the query. Here rdf() keeps the records in a pool; its element type holds the
     # database, so it cannot be named here and `_search_states` asserts it.
-    const search_states::foreign_state_pool
+    const search_states::rdf_state_pool
     const literals::skiplist{literal, Nothing, typeof(sl_compare_literals), Nothing}
     joined_mask::Int                              # rdf_db.c joined_mask
     callback_list::Union{Nothing, broadcast_callback}

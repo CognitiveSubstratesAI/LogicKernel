@@ -9,7 +9,7 @@
 # EQUIVALENT (not listed, with the code reason):
 #   * setStringP!: dropping the early return `s !== nothing && val !== nothing && s == val && return nothing` stores an equal String over an equal String:
 #     the field holds an equal value either way, nothing observable differs (pl-init.c:919-927 only avoids a malloc/free pair).
-#   * abort_sig(gd, 14) in set_cleanup_timeout: the signal number is unused (`(void)sig`), so 14 -> 13 is not observable. `sleep(sec)` 1 -> 0 is not observable
+#   * abort_sig(gd, 14) in set_cleanup_timeout: the signal number is unused (`(void)sig`), so 14 -> 13 is not observable. The waiting time 1 -> 0 is not observable
 #     either: the test waits for the task, and only the delay alters.
 #   * Sflush(s) in version/arch: the test closes the memory stream, which flushes; no observable difference.
 #   * findRelHome's too-long check: `AbsoluteFile` answers `nothing` for the same name (PrologPath), and that branch raises the same error: the two sites
@@ -69,11 +69,11 @@ MUTANTS = [
       "    o.on_warning = setStringP(o.on_warning, nothing)\n", "    o.on_warning = setStringP(o.on_warning, nothing)\n    o.config = setStringP(o.config, nothing)\n"),
     # ---- initDefaults! ----
     m("INIT1-C1 the build's architecture is spelled with `_` (KILL 'initDefaults!': sd.arch == string(Sys.ARCH, -, ...) and the flag arch)",
-      "const PLARCH = string(Sys.ARCH, \"-\", lowercase(string(Sys.KERNEL)))", "const PLARCH = string(Sys.ARCH, \"_\", lowercase(string(Sys.KERNEL)))", file=PF, targets=[LB7T, PFT, I12T]),
+      "string(cpu, \"-\", lowercase(string(kernel)))", "string(cpu, \"_\", lowercase(string(kernel)))", file=PF, targets=[LB7T, PFT, I12T]),
     m("INIT1-C2 the default stack limit is 1 MiB (KILL 'initDefaults!': sd.stack_limit == 1 << 30)",
-      "arch=PLARCH, stack_limit=1 << 30,", "arch=PLARCH, stack_limit=1 << 20,"),
+      "(stack_limit=1 << 30, table_space", "(stack_limit=1 << 20, table_space"),
     m("INIT1-C3 the default table space is 1 MiB (KILL 'initDefaults!')",
-      ", table_space=1 << 30,", ", table_space=1 << 20,"),
+      ", table_space=1 << 30)", ", table_space=1 << 20)"),
     m("INIT1-C4 the default shared table space is 1 MiB (KILL 'initDefaults!')",
       "shared_table_space=1 << 30,", "shared_table_space=1 << 20,"),
     m("INIT1-C5 the default toplevel is not `default` (KILL 'initDefaults!': sd.toplevel == default)",
@@ -117,10 +117,8 @@ MUTANTS = [
       "const PLVERSION_TAG = \"\"", "const PLVERSION_TAG = \"rc1\""),
     m("INIT1-E2 the major version is PLVERSION / 1000 (KILL 'version, arch': text)",
       "PLVERSION ÷ 10000", "PLVERSION ÷ 1000"),
-    m("INIT1-E3 the minor version is mod 10",
-      "(PLVERSION ÷ 100) % 100", "(PLVERSION ÷ 100) % 10",
-      equivalent="src/os/pl-prologflag.jl:2590 `const PLVERSION = 100120`: 1001 % 100 == 1001 % 10 == 1, and nothing sets the constant. "
-                 "The two differ from minor version 10 on: a sync to such an upstream version must drop this line."),
+    m("INIT1-E3 the minor version is mod 1000 (KILL 'version, arch': text: 110100 gives 101 there)",
+      "(PLVERSION ÷ 100) % 100", "(PLVERSION ÷ 100) % 1000"),
     m("INIT1-E5 an empty tag still gets a `-` (KILL 'version, arch': text)",
       "isempty(tag) ? \"\" : \"-\"", "\"-\""),
     m("INIT1-E6 the text has no ` for ` (KILL 'version, arch': text)",

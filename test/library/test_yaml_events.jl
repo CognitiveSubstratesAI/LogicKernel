@@ -49,3 +49,29 @@ end
     @test _ye_exc(ld) == ("yaml_error", ["0", ""])
     LK.PL_discard_foreign_frame(ld, fid)
 end
+
+# `t` waits for a lock this task holds.
+_ye_waits(t::Task) = timedwait(() -> istaskdone(t), 0.2) === :timed_out
+
+# No oracle: the C's blob is the pointer itself, our emitters are found in a table all threads of a database share.
+@testset "s13thin10: one thread at a time in the table of the emitters" begin
+    gd = LK._query_gd(_YE_LD)
+    tab = gd.yaml_emitters
+    @test isempty(tab)
+    # the lock is the database's: another database's writer does not wait for it
+    other = LK.PL_global_data{_YE_T}()
+    @test other.yaml_emitters_lock !== gd.yaml_emitters_lock
+    ref = LK.emitter_ref(zeros(UInt8, 4), LK.word(0), nothing, Exception[])
+    steps = (
+        () -> LK.yaml_emitter_add!(gd, ref) === nothing && haskey(tab, ref.emitter),
+        () -> LK.yaml_emitter_at(gd, ref.emitter) === ref,
+        () -> LK.yaml_emitter_drop!(gd, ref.emitter) === nothing && isempty(tab)
+    )
+    for f in steps
+        lock(gd.yaml_emitters_lock)
+        t = Threads.@spawn f()
+        @test _ye_waits(t)
+        unlock(gd.yaml_emitters_lock)
+        @test fetch(t)
+    end
+end

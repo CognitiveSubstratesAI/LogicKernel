@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/ntriples.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/ntriples.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2022, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -265,7 +265,7 @@ const NT_ESCAPED_CODE = -1
 function read_hex(
     ld::PL_local_data{T}, in::IOSTREAM, cp::Int, len::Int
 )::Tuple{Int, Int} where {T}
-    c = Int32(0)                                            # C's `int`
+    c = UInt32(0)                                           # C's `unsigned int`
 
     while len > 0
         len -= 1
@@ -274,11 +274,13 @@ function read_hex(
         v0 = nt_hexd(c2)
         if v0 >= 0
             c <<= 4
-            c += v0 % Int32
+            c += v0 % UInt32
         else
             return Int(nt_syntax_error(ld, in, "illegal unicode escape")), cp
         end
     end
+
+    c > 0x10ffff && return Int(nt_syntax_error(ld, in, "illegal unicode escape")), cp
 
     return NT_ESCAPED_CODE, Int(c)
 end

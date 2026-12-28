@@ -56,6 +56,15 @@ function _rb_clause(
     return cl
 end
 
+"`assertProcedureSource` as `assert_term` calls it: `proc` is the procedure being loaded (pl-comp.c; the C asserts it during a reload)."
+function _rb_source!(
+    gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}, sf::LK.SourceFile{T},
+    proc::LK.Procedure{T}, clause::LK.Clause{T}
+) where {T}
+    sf.current_procedure = proc
+    return LK.assertProcedureSource(gd, ld, sf, proc, clause)
+end
+
 "Add the clauses with the heads `heads` to `proc` for the file `sf` in the first-load way (`assertProcedureSource` with no reload); the clauses, in order."
 function _rb_old!(
     db::IxDB{T}, sf::LK.SourceFile{T}, proc::LK.Procedure{T}, heads::Vector{T};
@@ -488,7 +497,7 @@ end
     new1 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 1); line=77)
     refs1 = (@atomic sf.references)
     @test refs1 == refs0 + 1                                                           # the new clause holds a reference
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, new1)
+    cref = _rb_source!(gd, ld, sf, proc, new1)
     reload = sf.reload.procedures[proc]
     @test cref !== nothing && cref.clause === olds[1]                                  # the OLD clause object is in the list
     @test olds[1].generation_erased == LK.GEN_MAX                                      # live again (A11)
@@ -504,7 +513,7 @@ end
         olds[3].generation_erased == _RB_RELOAD   # the rest still waits
     # r09: p(9) differs from the current clause (p(2)) and from every later one: inserted BEFORE p(2)
     new2 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 9))
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, new2)
+    cref = _rb_source!(gd, ld, sf, proc, new2)
     @test cref !== nothing && cref.clause === new2
     @test _rb_same(_rb_list(def), [olds[1], new2, olds[2], olds[3]])
     @test new2.generation_created == _RB_RELOAD && new2.generation_erased == LK.GEN_MAX      # A14
@@ -512,7 +521,7 @@ end
     @test reload.current_clause.clause === olds[2]
     # r10: p(3) differs from the current clause but equals a later one: the clause between stays marked, p(3) is kept
     new3 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 3))
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, new3)
+    cref = _rb_source!(gd, ld, sf, proc, new3)
     @test cref !== nothing && cref.clause === olds[3]
     @test olds[3].generation_erased == LK.GEN_MAX
     @test olds[2].generation_erased == _RB_RELOAD                                   # skipped: endReconsult (LB6b) deletes it
@@ -527,11 +536,11 @@ end
     db, sf, proc, def, olds = s.db, s.sf, s.proc, s.def, s.olds
     gd, ld = db.gd, db.ld
     c1 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 1))
-    @test LK.assertProcedureSource(gd, ld, sf, proc, c1).clause === olds[1]
+    @test _rb_source!(gd, ld, sf, proc, c1).clause === olds[1]
     reload = sf.reload.procedures[proc]
     @test reload.current_clause === nothing && (reload.flags & LK.P_MODIFIED) == 0     # the precondition: exhausted, unmodified
     c2 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 2))
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, c2)
+    cref = _rb_source!(gd, ld, sf, proc, c2)
     @test cref !== nothing && cref.clause === c2
     @test _rb_same(_rb_list(def), [olds[1], c2])                                       # at the end
     @test c2.generation_created == _RB_RELOAD && c2.generation_erased == LK.GEN_MAX
@@ -545,7 +554,7 @@ end
     nw = _rb_proc(db, :nw, 1)
     @test !LK.isRedefinedProcedure(nw, LK.global_generation(gd))
     cl = _rb_clause(db, sf, nw, _rb_p(_RB, :nw, 1))
-    cref = LK.assertProcedureSource(gd, ld, sf, nw, cl)
+    cref = _rb_source!(gd, ld, sf, nw, cl)
     reload = sf.reload.procedures[nw]
     @test cref !== nothing && cref.clause === cl
     @test (reload.flags & LK.P_NEW) != 0 && (reload.flags & LK.P_NO_CLAUSES) == 0 &&
@@ -555,7 +564,7 @@ end
     @test LK.isRedefinedProcedure(nw, LK.global_generation(gd))                          # now it has a clause
     # the redefined one is not new (the other side of A16)
     cl2 = _rb_clause(db, sf, s.proc, _rb_p(_RB, :p, 1))
-    LK.assertProcedureSource(gd, ld, sf, s.proc, cl2)
+    _rb_source!(gd, ld, sf, s.proc, cl2)
     @test (sf.reload.procedures[s.proc].flags & LK.P_NEW) == 0
     _rb_end!(db)
 end
@@ -592,18 +601,18 @@ end
     proc.definition.flags |= LK.P_MULTIFILE
     LK.addProcedureSourceFile(sf, proc)
     m1 = _rb_clause(db, sf, proc, _rb_p(_RB, :m, 1))
-    LK.assertProcedureSource(gd, ld, sf, proc, m1)
+    _rb_source!(gd, ld, sf, proc, m1)
     m5 = _rb_clause(db, sfO, proc, _rb_p(_RB, :m, 5))
-    LK.assertProcedureSource(gd, ld, sfO, proc, m5)
+    _rb_source!(gd, ld, sfO, proc, m5)
     m2 = _rb_clause(db, sf, proc, _rb_p(_RB, :m, 2))
-    LK.assertProcedureSource(gd, ld, sf, proc, m2)
+    _rb_source!(gd, ld, sf, proc, m2)
     @test _rb_same(_rb_list(proc.definition), [m1, m5, m2]) && m1.owner_no == sf.index &&
         m5.owner_no == sfO.index
     LK.startReconsultFile(gd, ld, sf)
     @test m1.generation_erased == _RB_RELOAD && m5.generation_erased == LK.GEN_MAX &&
         m2.generation_erased == _RB_RELOAD
     new5 = _rb_clause(db, sf, proc, _rb_p(_RB, :m, 5))
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, new5)
+    cref = _rb_source!(gd, ld, sf, proc, new5)
     @test cref !== nothing && cref.clause === new5                                       # NOT the other file's m(5)
     @test m5.generation_erased == LK.GEN_MAX && m5.owner_no == sfO.index
     @test _rb_same(_rb_list(proc.definition), [new5, m1, m5, m2])
@@ -847,13 +856,17 @@ end
     s = _rb_scene(_RB, :p, 1)
     db, sf, gd, ld = s.db, s.sf, s.db.gd, s.db.ld
     mp = _rb_proc(db, :mp, 2)
-    before = _rb_metas(mp.definition.impl_clauses.args::Vector{LK.arg_info})
+    before = _rb_metas(
+        (@atomic :acquire mp.definition.impl_clauses.args)::Vector{LK.arg_info}
+    )
     @test LK.setMetapredicateSource(gd, ld, sf, mp, _rb_args(LK.MA_META, LK.MA_ANY))
     reload = sf.reload.procedures[mp]
     @test _rb_metas(reload.args::Vector{LK.arg_info}) == UInt8[LK.MA_META, LK.MA_ANY]
     @test (reload.flags & LK.P_META) != 0 && (reload.flags & LK.P_TRANSPARENT) != 0         # A25
     @test (mp.definition.flags & (LK.P_META | LK.P_TRANSPARENT)) == 0                       # not applied
-    @test _rb_metas(mp.definition.impl_clauses.args::Vector{LK.arg_info}) == before
+    @test _rb_metas(
+        (@atomic :acquire mp.definition.impl_clauses.args)::Vector{LK.arg_info}
+    ) == before
     @test mp in sf.procedures                                                               # associateSource
     @test LK.setMetapredicateSource(gd, ld, sf, mp, _rb_args(LK.MA_ANY, LK.MA_NONVAR))
     @test _rb_metas(reload.args::Vector{LK.arg_info}) == UInt8[LK.MA_ANY, LK.MA_NONVAR]
@@ -865,7 +878,9 @@ end
     @test LK.setMetapredicateSource(gd, ld, sf2, m2, _rb_args(LK.MA_META, LK.MA_ANY))
     @test (m2.definition.flags & LK.P_META) != 0 &&
         (m2.definition.flags & LK.P_TRANSPARENT) != 0
-    @test _rb_metas(m2.definition.impl_clauses.args::Vector{LK.arg_info}) ==
+    @test _rb_metas(
+        (@atomic :acquire m2.definition.impl_clauses.args)::Vector{LK.arg_info}
+    ) ==
         UInt8[LK.MA_META, LK.MA_ANY]
     _rb_end!(db)
 end
@@ -875,7 +890,7 @@ end
     gd = db.gd
     mkr(def, flags, args) =
         LK.p_reload{_RB}(def, LK.gen_t(0), nothing, args, UInt64(flags), UInt32(0))
-    defargs(def) = _rb_metas(def.impl_clauses.args::Vector{LK.arg_info})
+    defargs(def) = _rb_metas((@atomic :acquire def.impl_clauses.args)::Vector{LK.arg_info})
     # equal_meta
     e = _rb_proc(db, :em, 2).definition
     LK.setMetapredicateMask(e, _rb_args(LK.MA_META, LK.MA_ANY))
@@ -931,7 +946,7 @@ end
     sf2 = _rb_sf(db, "/lb6a/other_owner.pl")
     nw = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 1); owner=sf2, line=5)                # source = sf, owner = sf2
     a0, b0 = (@atomic sf.references), (@atomic sf2.references)
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, nw)
+    cref = _rb_source!(gd, ld, sf, proc, nw)
     @test cref !== nothing && cref.clause === olds[1]
     @test olds[1].owner_no == sf2.index && olds[1].source_no == sf.index &&
         olds[1].line_no == 5      # A12, A12b
@@ -949,7 +964,7 @@ end
         (olds[2].flags & LK.CL_ERASED) == 0
     new1 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 1))
     @test LK.equal_clause(old1, new1)                # the precondition: only the flag differs
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, new1)
+    cref = _rb_source!(gd, ld, sf, proc, new1)
     @test cref !== nothing && cref.clause === new1   # NOT the erased old clause (A20)
     @test _rb_same(_rb_list(def), [new1, old1, olds[2]])
     @test new1.generation_created == _RB_RELOAD &&
@@ -958,7 +973,7 @@ end
     @test (reload.flags & LK.P_MODIFIED) != 0 && reload.current_clause.clause === old1
     # the other side: p(2) equals the live old clause behind it and that one is kept
     new2 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 2))
-    cref = LK.assertProcedureSource(gd, ld, sf, proc, new2)
+    cref = _rb_source!(gd, ld, sf, proc, new2)
     @test cref !== nothing && cref.clause === olds[2] &&
         olds[2].generation_erased == LK.GEN_MAX
     @test _rb_same(_rb_list(def), [new1, old1, olds[2]])

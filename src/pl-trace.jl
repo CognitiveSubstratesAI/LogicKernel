@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-trace.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-trace.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-trace.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trace.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-thread.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -66,7 +66,7 @@ end
 # argument) is `_cell_link_lower!`'s (S13LV3); its other branch, `Trail(&argp[i], makeRefG(a))`, binds a cell of the new
 # compound — above `mark_bar`, which `Trail` does not record — so it is the store `_cell_link!` makes (`linkValI`: an
 # unbound or attributed cell its reference, any other term its word). No `ensureTrailSpace` (the
-# trail is a vector).
+# trail is a vector). For the same reason no `gen_assign` (V10.1.21): the goal's cells are new, no collection runs between making and filling them.
 # Its tracer callers are pl-trace.c:1282, :1334, :2583; SSU's error is the first and `writeFrameGoal` (:1165, since LB7) the second.
 """
     put_frame_goal(ld, goal, fr) -> Bool
@@ -188,8 +188,8 @@ end
 
 # PORT: pl-trace.c isDebugFrame
 # (pl-trace.c:242 at the pin 18168e62; af9e2e7e changes only the callers' neighbourhood)
-# DIVERGES: the frame is an index; the `DEBUG(MSG_TRACE_FRAME, ...)` diagnostics are not ported (no debug-message channel keyed by
-# topic); `ison(parent, FR_HIDE_CHILDS)` is the parent FRAME's flag, as upstream. `queryOfFrame(FR)` of a top frame is the
+# DIVERGES: the frame is an index; the `DEBUG(MSG_TRACE_FRAME, ...)` diagnostics are left out (void without
+# O_DEBUG); `ison(parent, FR_HIDE_CHILDS)` is the parent FRAME's flag, as upstream. `queryOfFrame(FR)` of a top frame is the
 # query's record. `port` is not read (as upstream).
 "Whether the call of frame `FR` must be visible in the tracer: user code, user hooks of system code, real meta-calls (pl-trace.c)."
 function isDebugFrame(ld::PL_local_data{T}, FR::Int, port::Int)::Bool where {T}
@@ -378,9 +378,9 @@ end
 # and every helper it calls are unchanged at af9e2e7e)
 # DIVERGES: frames are indices of the frame pool (`PL_get_frame`); the module is an index into `gd`'s table (`PL_strip_module`).
 # `fref` (upstream saves and restores `fr` as a term reference over possible stack shifts) is not needed: a pool index is stable.
-# `PL_get_arg_ex(1, what, arg)` is `_PL_get_arg`: the compound check is made already (`what` has arity 1 there). The
-# `ensureGlobalSpace(0, ALLOW_GC)` retry before `PL_unify` in `argument(N)` has no counterpart (docs/g1gc_safe_points.md, row
-# pl-trace.c:2534, NO-COUNTERPART): the global stack is a vector. `O_DEBUGLOCAL`'s assert and `checkData` are not ported.
+# `PL_get_arg_ex(1, what, arg)` is `_PL_get_arg`: the compound check is made already (`what` has arity 1 there). In
+# `argument(N)` the room for the binding is asked as upstream asks it; a frame is an index, so it is not read again after a collection.
+# `O_DEBUGLOCAL`'s assert and `checkData` are under a build option that is off.
 # `unknown_key:` (a `goto`) is `_frame_attribute_unknown`. A frame whose `ClauseRef` holds no clause (upstream would read a NULL)
 # counts as having none: `argument(N)` is then bounded by the predicate's arity, and `clause` fails. `pc`: upstream's
 # `fr->programPointer - clause->codes` is the 0-BASED offset in code words; the kernel's `Code.pc` is a 1-based index into the
@@ -433,6 +433,7 @@ function prolog_frame_attribute(
             argn > cl.prolog_vars && return false
         end
 
+        ensureGlobalSpace(ld, 0, ALLOW_GC, :prolog_frame_attribute) || return false   # if ( !hasGlobalSpace(0) ) ..   # G1-GC safe point: prolog_frame_attribute
         return PL_unify(ld, value, argFrameP(f.base, argn - 1)) # PL_unify(value, consTermRef(argFrameP(fr, argn-1)))
     end
 
@@ -671,17 +672,19 @@ end
 
 # PORT: pl-trace.c choice_type_atom
 # DIVERGES: a CHP_JUMP outside its clause is a non-deterministic foreign predicate's (`I_FOPENNDET` ... `I_FREDO`, src/pl-supervisor.jl): its
-# `value_pc` indexes the definition's `codes` at the `I_FREDO`, and the answer is `foreign`. Upstream's `pc == SUPERVISOR(next_clause)`
-# arm (`clause`) has no counterpart: a clause choice is `CHP_CLAUSE` here. Upstream's `assert(0)` is `@assert false`.
+# `value_pc` indexes the foreign supervisor at the `I_FREDO`, and the answer is `foreign`. That supervisor is the innermost one of a
+# wrapped predicate, as for the redo (`innermost_supervisor`, src/pl-wrap.jl). The `pc == SUPERVISOR(next_clause)` arm (`clause`) has no
+# counterpart: nothing makes such a choice point, neither here nor in the C. Upstream's `assert(0)` is `@assert false`.
 "The atom naming what choice point `ch` resumes: `jump`, `clause`, `top`, `catch`, `debug` or `foreign` (pl-trace.c)."
 function choice_type_atom(ld::PL_local_data{T}, ch::Int)::T where {T}
     c = ld.choices[ch]
     if c.type == CHP_JUMP && in_clause_jump(ld, ch) == -1
         def = ld.frames[c.frame].predicate
-        if def !== nothing && (def.flags & P_FOREIGN) != 0 &&
-            1 <= c.value_pc <= length(def.codes) &&
-            def.codes[c.value_pc] == I_FREDO            # decode(ch->value.pc[0]) == I_FREDO
-            return mk_sym(T, :foreign)
+        if def !== nothing && (def.flags & P_FOREIGN) != 0
+            codes = innermost_supervisor(_query_gd(ld), def)[1]
+            if 1 <= c.value_pc <= length(codes) && codes[c.value_pc] == I_FREDO    # decode(ch->value.pc[0]) == I_FREDO
+                return mk_sym(T, :foreign)
+            end
         end
         @assert false "choice_type_atom(): a jump outside a clause that is no foreign redo"
         return mk_sym(T, :jump)
@@ -861,7 +864,7 @@ function pl_spy(ld::PL_local_data{T}, p::term_t)::foreign_t where {T}
     gd = _query_gd(ld)
     proc = get_procedure(gd, ld, p, GP_FIND)
     if proc !== nothing
-        def = proc.definition                           # getProcDefinition(proc)
+        def = getProcDefinition(gd, ld, proc)           # a spy point on a thread-local predicate is this thread's
         if (def.flags & SPY_ME) == 0
             set(def, SPY_ME)
             if !printMessage(ld, :informational, _message_term(ld, :spy, p))
@@ -882,7 +885,7 @@ function pl_nospy(ld::PL_local_data{T}, p::term_t)::foreign_t where {T}
     gd = _query_gd(ld)
     proc = get_procedure(gd, ld, p, GP_FIND | GP_EXISTENCE_ERROR)
     if proc !== nothing
-        def = proc.definition                           # getProcDefinition(proc)
+        def = getProcDefinition(gd, ld, proc)           # a spy point on a thread-local predicate is this thread's
         if (def.flags & SPY_ME) != 0
             clear(def, SPY_ME)
             return if printMessage(ld, :informational, _message_term(ld, :nospy, p))
@@ -1045,7 +1048,8 @@ end
 # PORT: pl-trace.c pl_debuglevel
 # (FRG("$debuglevel", 2, pl_debuglevel, 0), pl-ext.c:147)
 # DIVERGES: `GD->debug_level` is the field of the database of the running query, through a `Ref` as in `pl_leash`. No
-# message of the kernel reads the level (upstream's `DEBUG()` output is left to the debug-message step).
+# message of the kernel reads the level (upstream's `DEBUG()` output is left to the debug-message step); the tracer does: above 0 it
+# asks no `prolog_trace_interception/4` and writes the goal line itself.
 "`'\$debuglevel'(-Old, +New)` (pl-trace.c): unify `old` with the debug level of the database and set it to `new`."
 function pl_debuglevel(ld::PL_local_data{T}, old::term_t, new::term_t)::foreign_t where {T}
     gd = _query_gd(ld)
@@ -1104,7 +1108,7 @@ end
 
 # PORT: pl-trace.c prolog_skip_level as pl_prolog_skip_level2_va
 # (PRED_IMPL("prolog_skip_level", 2, prolog_skip_level, PL_FA_NOTRACE), pl-trace.c:2305-2339 at the pin 18168e62)
-# DIVERGES: `debugstatus` is the local data's `debugstatus_*` fields (one engine). `PL_unify_integer(old, size_t)` takes an `intptr_t` in C, so
+# DIVERGES: `debugstatus` is the local data's `debugstatus_*` fields. `PL_unify_integer(old, size_t)` takes an `intptr_t` in C, so
 # a level above `INT64_MAX` (other than the two sentinels) wraps there; here it is the same two's-complement reinterpretation.
 """
     prolog_skip_level(-Old, +New)
@@ -1372,9 +1376,10 @@ end
 
 # PORT: pl-trace.c interruptHandler
 # DIVERGES: the engine is the argument (`GET_LD`); the `__unix__` arm decides `safe`. The kernel installs no OS handler (`enable_debug_on_interrupt`).
-# `!GD->initialised` is not tested (the database exists with its engine), and
+# `GD->initialised` is `_system_initialised(gd)` (src/pl-init.jl); where `PL_halt` returns (the halt seam) so does the handler.
 # `!LD` (a thread with no engine) has no case. `Sdout` is `Suser_error`, `Sdin` is `Suser_input`; text goes through `PutString`. `unblockSignal(sig)`
-# (the OS signal mask) has no body: the kernel blocks none. `ResetTty` is src/os/pl-os.jl's, and `Sreset` takes the process's streams as arguments. `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
+# is not called: it takes back the block the OS puts on a signal while its handler runs, and this handler runs at a call port, in no OS handler (S13SIGOS; row in test_trace1d.jl); without
+# `initOSSignals!` the unblocked signal would have the OS's default action, the end of the process. `ResetTty` is src/os/pl-os.jl's, and `Sreset` takes the process's streams as arguments. `PL_rethrow()` (a `longjmp` to `LD->exception.throw_environment`)
 # is not made: the exception of the unwinding call stays pending and the handler returns, as the `PL_throw` family of this kernel does. `getpid()` is `Libc.getpid()`.
 # `pl_break()` is `pl_break(gd, ld)` and `pl_trace()` is `pl_trace(ld)`. `save_backtrace`/`print_backtrace_named` are the fallbacks of src/os/pl-cstack.jl.
 # `#ifdef O_DEBUGGER` (the `g` and `t` keys) holds: the kernel has the debugger.
@@ -1388,6 +1393,13 @@ and runs at the next safe point; when it is pending already the interrupt is for
 """
 function interruptHandler(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     gd = _query_gd(ld)
+
+    if !_system_initialised(gd)                         # if ( !GD->initialised )
+        _fli_stream_text(Serror(ld), "Interrupt during startup. Cannot continue\n")
+        PL_halt(gd, ld, 1)
+        return nothing
+    end
+
     out = Suser_error(ld)::IOSTREAM                     # Sdout
     firsttime = true                                    # int first = true
 
@@ -1451,7 +1463,7 @@ function interruptHandler(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
         elseif c == Int('b')
             PutString("break\n", out)
             if safe
-                pl_break(gd, ld)                        # unblockSignal(sig) first: the kernel blocks none
+                pl_break(gd, ld)                        # (unblockSignal(sig) first: see the DIVERGES above)
             else
                 PutString("Cannot break from forced interrupt\n", out)
             end
@@ -1759,7 +1771,9 @@ function messageToString(
         PL_put_term(ld, av, msg)
         if PL_call_predicate(gd, ld, MODULE_system(gd), PL_Q_NODEBUG, pred, av)
             txt = PL_get_text(ld, av + 1, CVT_ALL)
-            if txt !== nothing && PL_mb_text(txt, REP_UTF8)
+            if txt !== nothing &&
+                PL_mb_text(txt, REP_UTF8) &&
+                nul_terminated_text(ld, av + 1, txt, CVT_ALL)
                 s = String(copy(txt.text))
             end
         end
@@ -2336,7 +2350,7 @@ function process_trace_action(
         elseif _trace_atom_is(ld, a, :halt)
             return PL_TRACE_ACTION_HALT
         else
-            PL_warningX(gd, ld, string("Unknown trace action: ", sym_text(a)))
+            PL_warningX(gd, ld, string("Unknown trace action: ", _message_text(a)))
             return PL_TRACE_ACTION_CONTINUE
         end
     elseif (na = PL_get_name_arity(ld, action)) !== nothing && na[2] == 1
@@ -2374,8 +2388,8 @@ end
 # (swipl-devel af9e2e7e, src/pl-trace.c:1604-1685; the same text at the pin 18168e629eab)
 # DIVERGES: the engine is the argument; `frame` and `bfr` are pool indices (`bfr` 0 = `none`), `PC` a `Code` or `nothing`;
 # `_PL_predicate("prolog_trace_interception", 4, "user", &GD->procedures.prolog_trace_interception4)` is `lookupProcedure` in `user`
-# at each call (no cached field; it makes the procedure as `_PL_predicate` does); `getProcDefinition(proc)->impl.any.defined` is
-# `_impl_any_defined`; `GD->debug_level == 0` is always so (the `O_DEBUG` level is 0 in this build); the stacks never shift, so
+# at each call (no cached field; it makes the procedure as `_PL_predicate` does); `impl.any.defined` is
+# `_impl_any_defined`; the stacks never shift, so
 # `SAVE_PTRS()`/`RESTORE_PTRS()` are not needed; `goto out` is the nesting; the result is -1 for "use the built-in tracer".
 """
     traceInterception(ld, frame, bfr, port, PC) -> Int
@@ -2391,9 +2405,9 @@ function traceInterception(
     nodebug = Ref(false)
 
     proc = lookupProcedure(mk_sym(T, :prolog_trace_interception), 4, MODULE_user(gd))
-    _impl_any_defined(proc.definition) || return -1
+    _impl_any_defined(getProcDefinition(gd, ld, proc)) || return -1
 
-    if !gd.bootsession
+    if !gd.bootsession && gd.debug_level == 0
         qid = 0
         cid = PL_open_foreign_frame(ld)
         if cid != 0
@@ -2690,8 +2704,8 @@ end
 # PORT: pl-trace.c writeFrameGoal
 # DIVERGES: the frame, the choice point (0 = NULL) and the PC are the pool's indices and a `Code`: nothing shifts, so upstream's
 # `SAVE_PTRS3()`/`RESTORE_PTRS3()` (term references to the frame and the choice point, re-read after every call that may shift the
-# stacks) are not needed. `GD->initialised` is not stored (see `trapUndefined`, src/pl-init.jl) and `GD->debug_level` is the
-# `O_DEBUG` diagnostic level, 0 in this build: the message branch is `!gd.bootsession`. A failed `saveWakeup` returns false at once
+# stacks) are not needed. `GD->initialised` has no test of its own (outside the boot session `_system_initialised` holds,
+# src/pl-init.jl). A failed `saveWakeup` returns false at once
 # (it returns `nothing` and there is no state to restore, where upstream's `out:` restores one). `Suser_error = out` is the slot of
 # the engine's stream table. The `Sfprintf`s write their text through `PutString`.
 """
@@ -2720,7 +2734,7 @@ function writeFrameGoal(
             ),
             out
         )
-    elseif !gd.bootsession
+    elseif !gd.bootsession && gd.debug_level == 0
         msg = PL_new_term_ref(ld)
         if put_frame_message(ld, msg, frame, bfr, PC, flags)
             old = ld.IO_streams[SNO_USER_ERROR + 1]
@@ -2747,7 +2761,9 @@ function writeFrameGoal(
         PutString(string(c0, c1, pp, "(", Int(levelFrame(f)), ") "), out)
         if ld.debugstatus_showContext
             PutString(
-                string("[", sym_text(gd.modules[contextModule(gd, ld, frame)].atom), "] "),
+                string(
+                    "[", _message_text(gd.modules[contextModule(gd, ld, frame)].atom), "] "
+                ),
                 out
             )
         end

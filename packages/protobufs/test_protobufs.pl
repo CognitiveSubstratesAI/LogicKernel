@@ -32,6 +32,14 @@
     POSSIBILITY OF SUCH DAMAGE.
 */
 
+% TODO: many of the tests throw representation_error when domain_error
+%       is probably more appropriate (and provides the value that
+%       triggered the error) ... there is a discussion about this,
+%       which will probably go to the ISO Prolog committee. In the
+%       meantime, the questionable errors are marked with commented
+%       "fixme". See also
+%       https://swi-prolog.discourse.group/t/representation-error-domain-error-type-error/9881
+
 :- module(test_protobufs,
         [ test_protobufs/0
         ]).
@@ -39,9 +47,17 @@
 :- use_module(library(plunit)).
 
 :- use_module(library(protobufs)).
+:- use_module(library(protobufs/gen_pb/google/protobuf/descriptor_pb)).
+:- use_module(library(lists)).
+:- use_module(library(apply)).
 
 gmp :-
     current_prolog_flag(bounded, false).
+
+
+check_exception(Goal, ExpectedError) :-
+    catch(Goal, E, true),
+    assertion(subsumes_term(ExpectedError, E)).
 
 protobufs:nested_enum(Key, Value) :-
     nested_enum(Key, Value).
@@ -74,6 +90,7 @@ sorted_findall(Template, Goal, Bag) :-
     findall(Template, Goal, Bag0),
     msort(Bag0, Bag).
 
+:- det(test_numbers/1).
 test_numbers(Numbers) :-
     Numbers =
     numbers{
@@ -139,6 +156,10 @@ test_numbers(Numbers) :-
                      min_unsigned64_minus1: -1
                     }).
 
+:- det(test_value/2).
+test_value(Key, Value) :-
+    test_numbers(Numbers),
+    get_dict(Key, Numbers, Value).
 
 golden_message(Proto) :-
     % This corresponds to protobuf_unittest.TestAllTypes
@@ -829,25 +850,31 @@ round_trip_int32_float32(Float0) :-
     assertion(Codes2 == Codes3).
 
 test(uint32_codes, condition(gmp)) :-
-    test_numbers(Numbers),
-    round_trip_uint32(Numbers.max_unsigned32, [0xff,0xff,0xff,0xff], Numbers.max_unsigned32),
+    test_value(max_unsigned32, V),
+    round_trip_uint32(V, [0xff,0xff,0xff,0xff], V),
     round_trip_uint32(2147483648, [0,0,0,0x80], 2147483648).
 
 test(uint32_codes_e1, [error(instantiation_error,context(protobufs:uint32_codes/2,_))]) :-
     protobufs:uint32_codes(_, _).
 
 test(uint32_codes_e2,
-     [ condition(gmp),
-       error(representation_error(uint),context(protobufs:uint32_codes/2,_))
+     [ condition(gmp)
+       % , fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint32_codes(Numbers.max_unsigned32_plus1, _).
+    test_value(max_unsigned32_plus1, V),
+    check_exception(protobufs:uint32_codes(V, _),
+                    % error(domain_error(uint,V), context(protobufs:uint32_codes/2,_))).
+                    error(representation_error(uint(V)), context(protobufs:uint32_codes/2,_))).
 
 test(uint32_codes_e3, [error(type_error(list,[1,2,3,4,5]),context(protobufs:uint32_codes/2,_))]) :-
     protobufs:uint32_codes(_, [1,2,3,4,5]).
 
-test(uint32_codes_e4, [error(representation_error(uint),context(protobufs:uint32_codes/2,_))]) :-
-    protobufs:uint32_codes(-1, _).
+test(uint32_codes_e4,
+     [ % , fixme('gets representation_error')
+       ]) :-
+    check_exception(protobufs:uint32_codes(-1, _),
+                    % error(domain_error(uint,-1),context(protobufs:uint32_codes/2,_))).
+                    error(domain_error(not_less_than_zero,-1),context(protobufs:uint32_codes/2,_))).
 
 test(uint64_codes, condition(gmp)) :-
     test_numbers(Numbers),
@@ -864,26 +891,28 @@ test(uint32_int32, condition(gmp)) :-
     round_trip_uint32_int32(0xffffffff, -1),
     round_trip_uint32_int32(0xfffffffe, -2).
 
-test(uint32_int32_e1,
-     [ condition(gmp),
-       error(domain_error('32_bit_integer',4294967296),context(protobufs:uint32_int32/2,_))
-     ]) :-
-    test_numbers(Numbers),
-    protobufs:uint32_int32(Numbers.max_unsigned32_plus1, _).
+test(uint32_int32_e1, condition(gmp)) :-
+    test_value(max_unsigned32_plus1, V),
+    check_exception(protobufs:uint32_int32(V, _),
+                    error(domain_error('32_bit_integer',V),context(protobufs:uint32_int32/2,_))).
 
 test(uint32_int32_e2,
-     [ condition(gmp),
-       error(representation_error(int),context(protobufs:uint32_int32/2,_))
+     [ condition(gmp)
+       % , fixme('gets representation_error(int)')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint32_int32(_, Numbers.max_signed32_plus1).
+    test_value(max_signed32_plus1, V),
+    check_exception(protobufs:uint32_int32(_, V),
+                    % error(domain_error(int,V),context(protobufs:uint32_int32/2,_))).
+                    error(representation_error(int(V)),context(protobufs:uint32_int32/2,_))).
 
 test(uint32_int32_e3,
-     [ condition(gmp),
-       error(representation_error(int),context(protobufs:uint32_int32/2,_))
+     [ condition(gmp)
+       % , fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint32_int32(_, Numbers.min_signed32_minus1).
+    test_value(min_signed32_minus1, V),
+    check_exception(protobufs:uint32_int32(_, V),
+                    % error(domain_error(int,V),context(protobufs:uint32_int32/2,_)))
+                    error(representation_error(int(V)),context(protobufs:uint32_int32/2,_))).
 
 test(int64_float64, condition(gmp)) :-
     % Not all bit patterns are normalized floating point, so we can't test, e.g. 0xffffffffffffffff;
@@ -950,19 +979,22 @@ test(zigzag, condition(gmp)) :-
 test(zigzag_e1, [error(instantiation_error,context(protobufs:int64_zigzag/2,_))]) :-
     protobufs:int64_zigzag(_, _).
 
-test(zigzag_e2,
-     [ condition(gmp),
-       error(representation_error(int64_t),context(protobufs:int64_zigzag/2,_))
+test(zigzag_e2, [ condition(gmp)
+                  % , fixme('gets representation_error'),
      ]) :-
-    test_numbers(Numbers),
-    protobufs:int64_zigzag(Numbers.max_signed64_plus1, _).
+    test_value(max_signed64_plus1, V),
+    check_exception(protobufs:int64_zigzag(V, _),
+                    % error(domain_error(int64_t,V),context(protobufs:int64_zigzag/2,_))).
+                    error(representation_error(int64_t(V)),context(protobufs:int64_zigzag/2,_))).
 
 test(zigzag_e3,
-     [ condition(gmp),
-       error(representation_error(uint64_t),context(protobufs:int64_zigzag/2,_))
+     [ condition(gmp)
+       % fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:int64_zigzag(_, Numbers.max_unsigned64_plus1).
+    test_value(max_unsigned64_plus1, V),
+    check_exception(protobufs:int64_zigzag(_, V),
+                    % domain_error(uint64_t,V),context(protobufs:int64_zigzag/2,_)))
+                    error(representation_error(uint64_t(V)),context(protobufs:int64_zigzag/2,_))).
 
 test(zigzag_e4, [error(type_error(integer,'123'),context(protobufs:int64_zigzag/2,_))]) :-
     protobufs:int64_zigzag('123', _).
@@ -996,36 +1028,44 @@ test(coerce_e2,
      [ condition(gmp),
        error(domain_error(not_less_than_zero,-1),context(protobufs:uint64_int64/2,_))
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint64_int64(Numbers.min_unsigned64_minus1, _).
+    test_value(min_unsigned64_minus1, V),
+    protobufs:uint64_int64(V, _).
 
 test(coerce_e3,
-     [ condition(gmp),
-       error(representation_error(uint64_t),context(protobufs:uint64_int64/2,_))
+     [ condition(gmp)
+       % ,fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint64_int64(Numbers.max_unsigned64_plus1, _).
+    test_value(max_unsigned64_plus1, V),
+    check_exception(protobufs:uint64_int64(V, _),
+                    % error(type_error(uint64_t,V),context(protobufs:uint64_int64/2,_))).
+                    error(representation_error(uint64_t(V)),context(protobufs:uint64_int64/2,_))).
 
 test(coerce_e4,
-     [ condition(gmp),
-       error(representation_error(int64_t),context(protobufs:uint64_int64/2,_))
+     [ condition(gmp)
+       % , fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint64_int64(_, Numbers.max_signed64_plus1).
+    test_value(max_signed64_plus1, V),
+    check_exception(protobufs:uint64_int64(_, V),
+                    % error(type_error(int64_t,V),context(protobufs:uint64_int64/2,_))).
+                    error(representation_error(int64_t(V)),context(protobufs:uint64_int64/2,_))).
 
 test(coerce_e5,
-     [ condition(gmp),
-       error(representation_error(int64_t),context(protobufs:uint64_int64/2,_))
+     [ condition(gmp)
+       % , fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint64_int64(_, Numbers.min_signed64_minus1).
+    test_value(min_signed64_minus1, V),
+    check_exception(protobufs:uint64_int64(_, V),
+                    % error(type_error(int64_t,V),context(protobufs:uint64_int64/2,_))).
+                    error(representation_error(int64_t(V)),context(protobufs:uint64_int64/2,_))).
 
 test(coerce_e6,
-     [ condition(gmp),
-       error(representation_error(int64_t),context(protobufs:uint64_int64/2,_))
+     [ condition(gmp)
+       % , fixme('gets representation_error')
      ]) :-
-    test_numbers(Numbers),
-    protobufs:uint64_int64(_, Numbers.max_signed64_plus1).
+    test_value(max_signed64_plus1, V),
+    check_exception(protobufs:uint64_int64(_, V),
+                    % error(type_error(int64_t,V),context(protobufs:uint64_int64/2,_))).
+                    error(representation_error(int64_t(V)),context(protobufs:uint64_int64/2,_))).
 
 test(coerce_e7, [error(type_error(integer,'666'),context(protobufs:uint64_int64/2,_))]) :-
     protobufs:uint64_int64('666', _).
@@ -1034,5 +1074,234 @@ test(coerce_e8, [error(type_error(integer,'999'),context(protobufs:uint64_int64/
     protobufs:uint64_int64(_, '999').
 
 :- end_tests(coerce).
+
+:- begin_tests(malformed).
+
+fds_parse(Codes, Term) :-
+    protobuf_parse_from_codes(Codes, '.google.protobuf.FileDescriptorSet', Term).
+
+%   empty_fields(+N, -Codes)
+%
+%   N empty length delimited fields with tag 1.  Each empty field has
+%   many interpretations.
+
+empty_fields(N, Codes) :-
+    length(L, N),
+    maplist(=([10,0]), L),
+    append(L, Codes).
+
+%   nested(+N, +Tag, +Inner, -Codes)
+%
+%   Wrap Inner N times in a length delimited field with Tag.
+
+nested(0, _, Codes, Codes) :- !.
+nested(N, Tag, Inner, Codes) :-
+    N1 is N-1,
+    nested(N1, Tag, Inner, Codes1),
+    length(Codes1, Len),
+    phrase(protobufs:protobuf_var_int(Len), LenCodes),
+    append([Tag|LenCodes], Codes1, Codes).
+
+%   deep_fds(+N, -Codes)
+%
+%   A FileDescriptorSet with a FileDescriptorProto with a DescriptorProto
+%   with N nested DescriptorProto messages (nested_type, tag 3).
+
+deep_fds(N, Codes) :-
+    nested(N, 26, [], C0),
+    nested(1, 34, C0, C1),
+    nested(1, 10, C1, Codes).
+
+test(bad_tail, fail) :-
+    empty_fields(40, Codes0),
+    append(Codes0, [7], Codes),         % 7: invalid wire type
+    fds_parse(Codes, _).
+test(huge_length, fail) :-
+    fds_parse([10,255,255,255,255,255,255,255,255,1], _).
+test(long_varint, fail) :-
+    length(L, 1000),
+    maplist(=(255), L),
+    append([8|L], [1], Codes),
+    fds_parse(Codes, _).
+test(varint_10, X == 0xffffffffffffffff) :-
+    phrase(protobufs:protobuf_var_int(X), [255,255,255,255,255,255,255,255,255,1]).
+test(varint_11, fail) :-
+    phrase(protobufs:protobuf_var_int(_), [255,255,255,255,255,255,255,255,255,255,1]).
+test(varint_10_overflow, fail) :-       % 10th byte may only be 0 or 1
+    phrase(protobufs:protobuf_var_int(_), [255,255,255,255,255,255,255,255,255,2]).
+test(varint_10_zero, X == 0x7fffffffffffffff) :-
+    phrase(protobufs:protobuf_var_int(X), [255,255,255,255,255,255,255,255,255,0]).
+
+% two tests from the protobufs.pl comments.
+test(varint_encode_300, S == [172,2]) :-
+    phrase(protobufs:protobuf_var_int(300), S).
+test(varint_decode_300, A == 300) :-
+    phrase(protobufs:protobuf_var_int(A), [172,2]).
+
+test(nested_ok) :-
+    deep_fds(98, Codes),
+    fds_parse(Codes, _).
+test(nested_deep, error(resource_error(protobuf_max_depth(100)))) :-
+    deep_fds(99, Codes),
+    fds_parse(Codes, _).
+test(many_repeated, Len == 20000) :-
+    empty_fields(20000, Codes),
+    fds_parse(Codes, Term),
+    length(Term.file, Len).
+test(interleaved_repeated, Deps == ["a","b","c"]) :-
+    % FileDescriptorProto: name = 1, dependency = 3 (repeated)
+    Codes = [26,1,0'a, 10,1,0'x, 26,1,0'b, 10,1,0'y, 26,1,0'c],
+    protobuf_parse_from_codes(Codes, '.google.protobuf.FileDescriptorProto', Term),
+    Deps = Term.dependency,
+    assertion(Term.name == "y").
+
+:- end_tests(malformed).
+
+:- begin_tests(varint_range).
+
+uo_serialize(Value, Codes) :-
+    T = '.google.protobuf.UninterpretedOption',
+    protobuf_serialize_to_codes(T{positive_int_value:Value}, T, Codes).
+
+fd_number(Number, Codes) :-
+    T = '.google.protobuf.FieldDescriptorProto',
+    (   nonvar(Number)
+    ->  protobuf_serialize_to_codes(T{number:Number}, T, Codes)
+    ;   protobuf_parse_from_codes(Codes, T, Term),
+        Number = Term.number
+    ).
+
+test(uint64_negative, error(type_error(nonneg, -5))) :-
+    uo_serialize(-5, _).
+test(uint64_max, Codes == [32,255,255,255,255,255,255,255,255,255,1]) :-
+    uo_serialize(0xffffffffffffffff, Codes).
+test(uint64_overflow, error(representation_error(uint64_t(_)))) :-
+    uo_serialize(0x10000000000000000, _).
+test(template_negative, error(type_error(nonneg, -3))) :-
+    protobuf_message(protobuf([unsigned(1,-3)]), _).
+test(int32_negative, Codes == [24,255,255,255,255,255,255,255,255,255,1]) :-
+    fd_number(-1, Codes).
+test(int32_negative_read, N == -1) :-
+    fd_number(N, [24,255,255,255,255,255,255,255,255,255,1]).
+test(int32_negative_read_32, N == -1) :-
+    fd_number(N, [24,255,255,255,255,15]).
+test(int32_overflow, error(representation_error(int(_)))) :-
+    fd_number(0x80000000, _).
+
+:- end_tests(varint_range).
+
+:- begin_tests(utf8).
+
+fdp_name(Bytes, Name) :-
+    length(Bytes, Len),
+    protobuf_parse_from_codes([10,Len|Bytes],
+                              '.google.protobuf.FileDescriptorProto', Term),
+    Name = Term.name.
+
+invalid_utf8([0xff]).                   % never valid
+invalid_utf8([0x80]).                   % stray continuation byte
+invalid_utf8([0xc0,0x80]).              % overlong NUL
+invalid_utf8([0xe0,0x9f,0xbf]).         % overlong 3-byte
+invalid_utf8([0xed,0xa0,0x80]).         % surrogate
+invalid_utf8([0xf4,0x90,0x80,0x80]).    % > 0x10ffff
+invalid_utf8([0xe2,0x82]).              % truncated
+invalid_utf8([0x41,0xc3]).              % truncated at end
+
+test(invalid, [forall(invalid_utf8(Bytes)), error(syntax_error(illegal_utf8_sequence))]) :-
+    fdp_name(Bytes, _).
+test(valid, Name == "A\u00E9\u20AC\U0001F600\uFFFF") :-
+    fdp_name([0x41, 0xc3,0xa9, 0xe2,0x82,0xac, 0xf0,0x9f,0x98,0x80,
+              0xef,0xbf,0xbf], Name).
+test(roundtrip, Name == "A\u00E9\U0001F600") :-
+    T = '.google.protobuf.FileDescriptorProto',
+    protobuf_serialize_to_codes(T{name:"A\u00E9\U0001F600"}, T, Codes),
+    assertion(Codes == [10,7,0x41,0xc3,0xa9,0xf0,0x9f,0x98,0x80]),
+    protobuf_parse_from_codes(Codes, T, Term),
+    Name = Term.name.
+test(template_invalid, fail) :-
+    protobuf_message(protobuf([utf8_codes(1, _)]), [10,2,0xc0,0x80]).
+test(template_surrogate, error(type_error(character_code, 0xd800))) :-
+    protobuf_message(protobuf([utf8_codes(1, [0xd800])]), _).
+
+:- end_tests(utf8).
+
+%%% Varint encoding vectors (originally generated by Gemini) %%%
+%   There may be some duplication with other tests above.
+
+:- begin_tests(protobuf_varint).
+
+varint(N, Codes) :-
+    phrase(protobufs:protobuf_var_int(N), Codes).
+
+% --- 1. Unsigned Boundary Vectors ---
+
+uvarint_vector(0,                    [0x00]).
+uvarint_vector(1,                    [0x01]).
+uvarint_vector(127,                  [0x7F]).
+uvarint_vector(128,                  [0x80, 0x01]).
+uvarint_vector(150,                  [0x96, 0x01]).
+uvarint_vector(16383,                [0xFF, 0x7F]).
+uvarint_vector(16384,                [0x80, 0x80, 0x01]).
+uvarint_vector(2147483647,           [0xFF, 0xFF, 0xFF, 0xFF, 0x07]).
+uvarint_vector(4294967295,           [0xFF, 0xFF, 0xFF, 0xFF, 0x0F]).
+uvarint_vector(9223372036854775807,  [0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                      0xFF, 0xFF, 0xFF, 0x7F]).
+uvarint_vector(18446744073709551615, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                      0xFF, 0xFF, 0xFF, 0xFF, 0x01]).
+
+test(uvarint_encode, [forall(uvarint_vector(N, Expected)), Codes == Expected]) :-
+    varint(N, Codes).
+test(uvarint_decode, [forall(uvarint_vector(Expected, Codes)), N == Expected]) :-
+    varint(N, Codes).
+
+% --- 2. Stream Remainder Handling ---
+
+test(uvarint_trailing_bytes_preserved, [N, Rest] == [150, [0xAA, 0xBB]]) :-
+    phrase(protobufs:protobuf_var_int(N), [0x96, 0x01, 0xAA, 0xBB], Rest).
+
+% --- 3. Signed Two's Complement & ZigZag Vectors ---
+
+svarint_vector(-1,          [0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                             0xFF, 0xFF, 0xFF, 0xFF, 0x01]).
+svarint_vector(-2147483648, [0x80, 0x80, 0x80, 0x80, 0xF8,
+                             0xFF, 0xFF, 0xFF, 0xFF, 0x01]).
+
+test(svarint_encode, [forall(svarint_vector(N, Expected)),
+                      Codes == [0x08|Expected]]) :-
+    protobuf_message(protobuf([signed64(1, N)]), Codes).
+test(svarint_decode, [forall(svarint_vector(Expected, Codes)), N == Expected]) :-
+    protobuf_message(protobuf([signed64(1, N)]), [0x08|Codes]).
+
+zigzag_vector(0, 0).
+zigzag_vector(-1, 1).
+zigzag_vector(1, 2).
+zigzag_vector(-2, 3).
+zigzag_vector(-2147483648, 4294967295).
+
+test(zigzag_encode, [forall(zigzag_vector(N, Expected)), Z == Expected]) :-
+    protobufs:int64_zigzag(N, Z).
+test(zigzag_decode, [forall(zigzag_vector(Expected, Z)), N == Expected]) :-
+    protobufs:int64_zigzag(N, Z).
+
+% --- 4. Malformed Inputs & Edge Cases ---
+
+test(error_empty_input, fail) :-
+    varint(_, []).
+test(error_truncated_continuation, fail) :-
+    varint(_, [0x80, 0x80]).
+test(error_exceeds_10_bytes, fail) :-
+    varint(_, [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]).
+test(error_10th_byte_upper_bits_set, fail) :-
+    varint(_, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02]).
+test(non_canonical_overlong_zero, N == 0) :-
+    % Standard Protobuf accepts overlong encodings unless strict mode is enforced
+    varint(N, [0x80, 0x00]).
+test(error_encode_negative, error(type_error(nonneg, -1))) :-
+    varint(-1, _).
+test(error_encode_too_large, error(representation_error(uint64_t(N)))) :-
+    N is 1<<64,
+    varint(N, _).
+
+:- end_tests(protobuf_varint).
 
 end_of_file.

@@ -233,7 +233,7 @@ end
         (false, _pg_expect(), ("domain_error", ["not_less_than_zero", "-1"]))
     @test _pg_run("[start(a)]") == (false, _pg_expect(), ("type_error", ["integer", "a"]))
     @test _pg_run("[start(18446744073709551616)]") ==
-        (false, _pg_expect(), ("representation_error", ["uint64_t"]))
+        (false, _pg_expect(), ("representation_error", ["uint64_t/1"]))   # uint64_t(Culprit) since 10.1.21 (pl-error.c 1195)
     @test _pg_run("[start]") == (false, _pg_expect(), ("type_error", ["integer", "start"]))   # DIVERGES 11
 end
 

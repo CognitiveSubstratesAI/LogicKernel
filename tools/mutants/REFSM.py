@@ -25,7 +25,7 @@ MUTANTS = [
     m("REFSM-D1 debug_on_interrupt installs no handler (KILL 'debug_on_interrupt': handler == SIGH_INTERRUPT)", "src/pl-trace.jl",
       "_signal_install!(gd.signals_handlers, 2, SIGH_INTERRUPT, 0)", "nothing", [SF]),
     m("REFSM-P1 PushTty raw changes the output modes (KILL 'PushTty and PopTty': c_oflag)", "src/os/pl-os.jl",
-      "r.c_iflag, saved[].c_oflag, r.c_cflag", "r.c_iflag, r.c_oflag, r.c_cflag", [TTY]),
+      "termios_raw(r, saved[].c_oflag,", "termios_raw(r, r.c_oflag,", [TTY]),
     m("REFSM-P2 PopTty does not restore the settings (KILL 'PushTty and PopTty': attr == before)", "src/os/pl-os.jl",
       "fd >= 0 && (rc = SetTtyState(gd, ld, gd.os_tty, fd, state))", "fd >= 0 && (rc = true)", [TTY]),
     m("REFSM-G1 getSingleChar does not set raw mode (KILL 'with_tty_raw/1 and get_single_char/1': r_single prompts)", FL,

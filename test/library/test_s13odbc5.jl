@@ -88,6 +88,7 @@ end
 
 @testset "odbc bind_parameters [$(nameof(_R))]" begin
     ld = _O5_LD
+    st = LK.odbc_state{_R}()
     ibuf = zeros(UInt8, 8)
     cbuf = zeros(UInt8, 8)
     GC.@preserve ibuf cbuf begin
@@ -98,16 +99,36 @@ end
         LK.PL_put_integer(ld, n, 7)
         a = LK.PL_new_term_ref(ld)
         LK.PL_put_atom(ld, a, LK.mk_sym(_R, :abc))
-        @test LK.bind_parameters(ld, ctxt, _o5_list(n, a))
+        @test LK.bind_parameters(ld, st, ctxt, _o5_list(n, a))
         @test reinterpret(Int32, ibuf[1:4])[1] == 7 && pi.len_value == 4
         @test cbuf[1:4] == [UInt8('a'), UInt8('b'), UInt8('c'), 0x00] && pc.len_value == 3
         long = LK.PL_new_term_ref(ld)
         LK.PL_put_atom(ld, long, LK.mk_sym(_R, :abcd))
-        @test !LK.bind_parameters(ld, ctxt, _o5_list(n, long))
+        @test !LK.bind_parameters(ld, st, ctxt, _o5_list(n, long))
         @test _o5_error()[1] == "representation_error"
-        # DIVERGES (pinned): the C does not count the elements of the list
-        @test !LK.bind_parameters(ld, ctxt, _o5_list(n, a, n))
-        @test _o5_error() == ("domain_error", "parameter_list")
+        # 10.1.21: the list must have as many elements as the statement has parameters
+        for bad in (_o5_list(n, a, n), _o5_list(n), _o5_list())
+            @test !LK.bind_parameters(ld, st, ctxt, bad)
+            @test _o5_error() == ("domain_error", "odbc_parameter_count")
+        end
+        @test !LK.bind_parameters(ld, st, ctxt, a)
+        @test _o5_error() == ("type_error", "list")
+        open = LK.PL_new_term_ref(ld)
+        @test LK.PL_cons_list(ld, open, n, LK.PL_new_term_ref(ld))
+        @test !LK.bind_parameters(ld, st, ctxt, open)
+        @test _o5_error() == ("type_error", "list")
+    end
+    wbuf = zeros(UInt8, 16)
+    GC.@preserve wbuf begin
+        w = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, w, LK.mk_sym(_R, Symbol("a\U1f600")))
+        pw = _o5_param(LK.SQL_C_WCHAR, LK.SQL_PL_DEFAULT, wbuf, 6)
+        @test LK.bind_parameters(ld, st, _o5_context([pw], typeof(pw)[]), _o5_list(w))
+        @test reinterpret(UInt16, wbuf[1:8]) == [0x0061, 0xd83d, 0xde00, 0x0000]
+        @test pw.len_value == 6
+        pw.length_ind[] = 4                                     # two units: the pair does not fit
+        @test !LK.bind_parameters(ld, st, _o5_context([pw], typeof(pw)[]), _o5_list(w))
+        @test _o5_error()[1] == "representation_error"
     end
 end
 
@@ -134,6 +155,7 @@ end
     GC.@preserve dbuf cbuf begin
         d = _o5_param(LK.SQL_C_TYPE_DATE, LK.SQL_PL_DATE, dbuf, 6)
         c = _o5_param(LK.SQL_C_CHAR, LK.SQL_PL_ATOM, cbuf, 2)
+        c.len_value = 3                                         # the size of the bound buffer
         ctxt = _o5_context(typeof(d)[], [d, c])
         v = LK.PL_new_term_ref(ld)
         @test LK.pl_put_column(ld, st, ctxt, 0, v)

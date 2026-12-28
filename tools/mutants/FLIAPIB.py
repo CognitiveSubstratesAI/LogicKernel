@@ -469,7 +469,7 @@ MUTANTS = [
     dict(id="FLIAPI-K188 PL_query MIN_TAGGED_INT answers the maximum (aimed by the PL_query MIN_TAGGED_INT row: -72057594037927936)", file=F, targets=TS,
          old="elseif query == PL_QUERY_MIN_TAGGED_INT\n        return PLMINTAGGEDINT",
          new="elseif query == PL_QUERY_MIN_TAGGED_INT\n        return PLMAXTAGGEDINT"),
-    dict(id="FLIAPI-K189 PL_query VERSION answers PLVERSION + 1 (aimed by the PL_query VERSION row: 100120)", file=F, targets=TS,
+    dict(id="FLIAPI-K189 PL_query VERSION answers PLVERSION + 1 (aimed by the PL_query VERSION row: 110100)", file=F, targets=TS,
          old="elseif query == PL_QUERY_VERSION\n        return PLVERSION",
          new="elseif query == PL_QUERY_VERSION\n        return PLVERSION + 1"),
 ]

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/sgmldefs.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/sgmldefs.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2013, University of Amsterdam
 #
@@ -33,6 +33,10 @@ const MAXDECL = 10240
 const MAXATTELEM = 256
 # PORT: sgmldefs.h MAXNAMEGROUP
 const MAXNAMEGROUP = 256
+# PORT: sgmldefs.h MAX_ENTITY_DEPTH
+const MAX_ENTITY_DEPTH = 64                     # max nesting of entities
+# PORT: sgmldefs.h MAX_ENTITY_EXPANSION
+const MAX_ENTITY_EXPANSION = 10000000           # default max nested expansion
 # PORT: sgmldefs.h MAXMAPLEN
 const MAXMAPLEN = 32
 # PORT: sgmldefs.h SHORTENTITYFILE

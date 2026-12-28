@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/table/order.c @ 7f46221b8b58
-# UPSTREAM: swipl-devel packages/table/order.h @ 7f46221b8b58
-# UPSTREAM: swipl-devel packages/table/table.h @ 7f46221b8b58
+# UPSTREAM: swipl-devel packages/table/order.c @ 377d072b7790
+# UPSTREAM: swipl-devel packages/table/order.h @ 377d072b7790
+# UPSTREAM: swipl-devel packages/table/table.h @ 377d072b7790
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2015, University of Amsterdam
 #
@@ -60,6 +60,8 @@ mutable struct tabletag{T}
     buffer::Ptr{UInt8}                              # buffer for the file: its mapping
     size::Int                                       # size of the file (-1: not opened)
     fd::Int                                         # file descriptor
+    hfile::Ptr{Cvoid}                               # Windows: the handle of the file
+    hmap::Ptr{Cvoid}                                # Windows: the handle of its mapping
 end
 
 # PORT: table.h fieldquerytag

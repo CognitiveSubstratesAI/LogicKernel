@@ -340,8 +340,8 @@ MUTANTS = [
          new='PL_extension("zdebug", 2,',
          targets=TO),
     dict(id='ZY-GZINIT', file=Z,
-         old='    rc = zlib_inflate_get_header!(zs, ctx.zhead)\n',
-         new='    rc = Z_OK\n',
+         old='zlib_inflate_get_header!(zs, ctx.zhead) != Z_OK',
+         new='Z_OK != Z_OK',
          targets=TO),
     # S13CLIBC3: zlib's own input pointer, the debug lines
     dict(id='ZY-IN1 zlib reads on from the position of the parent', file=Z,

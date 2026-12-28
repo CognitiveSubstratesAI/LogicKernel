@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of the foreign library double_metaphone (packages/nlp/double_metaphone.c) against swipl
 # 10.1.20 with this C file built by swipl-ld.
 # test/library/test_s13dmeta_swipl.jl — one program (test_s13dmeta_swipl.pl: rows t(Name, Line)), the kernel's lines
-# compared with test_s13dmeta_swipl.out. The .out is written by that swipl; the swipl on PATH has no nlp package, so
+# compared with test_s13dmeta_swipl.out. The .out is written by that swipl, and is swipl 11.1.0's with the same C file too (t32
+# and t33, a text with a 0 code, are its answers only: 10.1.21 refuses the text); the swipl on PATH has no nlp package, so
 # no live run.
 # NOT RUN when written (edit-only, S13NLP3): every expectation on the kernel is UNVERIFIED: gate decides.
 
@@ -14,7 +15,7 @@ const _DMETA = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _DMETA_PL = joinpath(@__DIR__, "test_s13dmeta_swipl.pl")
 const _DMETA_OUT = joinpath(@__DIR__, "test_s13dmeta_swipl.out")
-const _DMETA_NROWS = 31
+const _DMETA_NROWS = 33
 
 "Load the program into a fresh database: its engine."
 function _dmeta_load(::Type{T}) where {T}

@@ -612,6 +612,31 @@ end
     @test c1.predicate === c2.predicate
     @test c1.predicate.impl_clauses.first_clause.clause === c2
     @test c1.predicate.impl_clauses.last_clause.clause === c1
+    # 10.1.21 (values from the C; the installed swipl is 10.1.20): the order of two references is their payload's, and a clause of a
+    # thread-local predicate whose definition is not this thread's gives a permission error
+    w1, w2 = blob_handle(r1), blob_handle(r2)
+    @test LK.compare_dbref(ld, w1, w2) == -1 && LK.compare_dbref(ld, w2, w1) == 1 &&
+        LK.compare_dbref(ld, w1, w1) == 0
+    @test LK.clause_blob.compare === LK.compare_dbref &&
+        LK.record_blob.compare === LK.compare_dbref
+    let d = c1.predicate, t = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t, r1)
+        @test !LK.foreignLocalClause(gd, ld, c1)
+        @test LK.PL_get_dbref(gd, ld, t) == (LK.DB_REF_CLAUSE, c1) &&
+            LK.PL_get_clref(gd, ld, t) == (1, c1)
+        d.flags |= LK.P_LOCALISED
+        @test LK.foreignLocalClause(gd, ld, c1)                # no definition of this thread
+        @test LK.PL_get_dbref(gd, ld, t) === nothing && LK.PL_exception(ld, 0) != 0
+        LK.PL_clear_exception(ld)
+        @test LK.PL_get_clref(gd, ld, t) == (0, nothing) && LK.PL_exception(ld, 0) != 0
+        # swipl 11.1.0, clause/3, instance/2, erase/1 and nth_clause/3 of another thread's clause: permission_error(access, thread_local_clause, Ref)
+        formal = child(lk_answer(ld, LK.PL_exception(ld, 0)), 2)
+        @test [sym_text(child(formal, i)) for i in 1:3] ==
+            ["permission_error", "access", "thread_local_clause"]
+        @test sym_key(child(formal, 4)) == sym_key(r1)
+        LK.PL_clear_exception(ld)
+        d.flags &= ~LK.P_LOCALISED
+    end
     # the mark: set by the first reference (`acquire_clause_blob`), cleared by `release_clause_blob`
     @test (c1.flags & LK.DBREF_CLAUSE) != 0 && (c2.flags & LK.DBREF_CLAUSE) != 0
     @test LK.release_clause_blob(gd, c1) === true

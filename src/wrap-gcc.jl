@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/wrap-gcc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/wrap-gcc.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Author:        Danielle Church
 # COPYRIGHT: Copyright (c)  2021, SWI-Prolog Solutions b.v.

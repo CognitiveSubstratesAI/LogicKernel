@@ -24,7 +24,7 @@ MUTANTS = [
     dict(id="CR-M4 the long password is not repeated", file=P, targets=T,
          old='        pl -= 16\n', new='        break\n'),
     dict(id="CR-C1 any $1$ password verifies", file=C, targets=T,
-         old='return md5_crypt(pw, e[4:(p - 1)]) == e ? FTRUE : FFALSE', new='return FTRUE'),
+         old='return s2 == e ? FTRUE : FFALSE', new='return FTRUE'),
     dict(id="CR-C2 any crypt(3) password verifies", file=C, targets=T,
          old='return s2 !== nothing && s2 == e ? FTRUE : FFALSE', new='return FTRUE'),
     dict(id="CR-C3 a character list gives codes", file=C, targets=T,

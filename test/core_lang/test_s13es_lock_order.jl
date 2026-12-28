@@ -69,7 +69,7 @@ function _lo_shared()
     gd = LK.PL_global_data{_LO}()
     ld = LK.PL_local_data{_LO}(gd)
     @test LK.shared_variant_table_create(gd, ld) !== nothing     # makes gd.tabling_node_pool, with its own lock
-    pool = gd.tabling_node_pool.lock::ReentrantLock
+    pool = (@atomic :acquire gd.tabling_node_pool).lock::ReentrantLock
     _, p1 = _lo_node(ld, true)
     _, p2 = _lo_node(ld, true)
     _, c = _lo_node(ld, true)
@@ -140,7 +140,8 @@ end
     ld = LK.PL_local_data{_LO}(gd)
     @test LK.shared_variant_table_create(gd, ld) !== nothing
     held = ReentrantLock[
-        gd.tabling_cvar.lock; collect(gd.tries_stripes.locks); gd.tabling_node_pool.lock
+        gd.tabling_cvar.lock; collect(gd.tries_stripes.locks);
+        (@atomic :acquire gd.tabling_node_pool).lock
     ]
     tr = LK.trie_create(_LO)
     r, early, _ = _lo_hold(held, () -> false, 30.0, () -> nothing) do

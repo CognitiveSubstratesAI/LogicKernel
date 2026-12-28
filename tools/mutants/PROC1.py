@@ -38,27 +38,25 @@ def m(i, file, old, new, targets=TARGETS, equivalent=None):
 
 # the first lines of reconsultFinalizePredicate's clause walk (src/pl-proc.jl, inside `if (r.flags & P_MODIFIED) != 0`), shared by several mutants
 ERASE_TEST = (
-    "                if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n"
+    "                    if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n"
 )
 ERASE_BODY = ERASE_TEST + (
-    "                    cl.flags |= CL_ERASED\n"
-    "                    cl.generation_erased = update\n"
-    "                    deleted += 1\n"
-    "                    memory += 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)\n"
-    "                    def.impl_clauses.number_of_clauses -= 0x00000001\n"
-    "                    def.impl_clauses.erased_clauses += 1\n"
-    "                    if (cl.flags & UNIT_CLAUSE) == 0\n"
-    "                        def.impl_clauses.number_of_rules -= 0x00000001\n"
+    "                        ATOMIC_OR(cl, Val(:flags), CL_ERASED)\n"
+    "                        cl.generation_erased = update\n"
+    "                        setLastErased(def, update)\n"
+    "                        deleted += 1\n"
+    "                        memory += 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)\n"
+    "                        def.impl_clauses.erased_clauses += 1\n"
+    "                        MEMORY_RELEASE()                    # see setLastErased()\n"
+    "                        def.impl_clauses.number_of_clauses -= 0x00000001\n"
+    "                        if (cl.flags & UNIT_CLAUSE) == 0\n"
+    "                            def.impl_clauses.number_of_rules -= 0x00000001\n"
 )
-# the dirty registration closing reconsultFinalizePredicate's walk (removeClausesPredicate! has a similar line, `deleted > 0`, one level out)
+# the dirty registration after reconsultFinalizePredicate's walk, of a predicate with new clauses too since 11.1.0
 DIRTY = (
-    "        if deleted != 0\n"
-    "            ATOMIC_SUB(gd.modules[def.module_], Val(:code_size), memory)    # ATOMIC_SUB(&def->module->code_size, memory)\n"
-    "            ATOMIC_ADD(gd, Val(:clauses_erased_size), memory)\n"
-    "            (def.flags & P_DIRTYREG) != 0 && ATOMIC_SUB(gd, Val(:clauses_dirty), deleted)\n"
-    "            registerDirtyDefinition!(gd, ld, def)\n"
-    "        end\n"
-    "        clear(def, P_MODIFIED)\n"
+    "            if added != 0 || deleted != 0                   # see maybeUnregisterDirtyDefinition!\n"
+    "                def.last_modified = update\n"
+    "                registerDirtyDefinition!(gd, ld, def)\n"
 )
 # the foreign-flag line of $check_procedure (returns false) and of $check_definition (returns true)
 CHKP_FOREIGN = (
@@ -103,7 +101,7 @@ MUTANTS = [
       "                shareDefinition(def)\n                nproc =",
       "                nproc ="),
     m("PROC1-import-new-flags-dropped (KILL importDefinitionModule: p1.flags == PROC_WEAK)", P,
-      "Procedure{T}(def, UInt32(flags), UInt32(0))", "Procedure{T}(def, UInt32(0), UInt32(0))"),
+      "Procedure{T}(def, UInt32(flags) | PROC_PINNED, UInt32(0))", "Procedure{T}(def, PROC_PINNED, UInt32(0))"),
     m("PROC1-import-key-arity (KILL importDefinitionModule: the procedure is found under its arity)", P,
       "    key = (def.functor_name, def.arity)\n", "    key = (def.functor_name, 0)\n"),
     # ── $require/1 ──
@@ -150,11 +148,11 @@ MUTANTS = [
     m("PROC1-reconsult-no-modified-guard (KILL reconsultFinalizePredicate: a record without P_MODIFIED)", P,
       "    if (r.flags & P_MODIFIED) != 0\n        deleted = 0\n", "    if true\n        deleted = 0\n"),
     m("PROC1-reconsult-erased-test (KILL reconsultFinalizePredicate: c5 stays erased at G)", P,
-      ERASE_TEST, "                if cl.generation_erased == rl.reload_gen\n"),
+      ERASE_TEST, "                    if cl.generation_erased == rl.reload_gen\n"),
     m("PROC1-reconsult-erased-generation (KILL reconsultFinalizePredicate: c1, c2 erased at update)", P,
       ERASE_BODY, ERASE_BODY.replace("cl.generation_erased = update", "cl.generation_erased = rl.reload_gen")),
     m("PROC1-reconsult-no-erased-flag (KILL reconsultFinalizePredicate: CL_ERASED set on c1, c2)", P,
-      ERASE_BODY, ERASE_BODY.replace("                    cl.flags |= CL_ERASED\n", "")),
+      ERASE_BODY, ERASE_BODY.replace("                        ATOMIC_OR(cl, Val(:flags), CL_ERASED)\n", "")),
     m("PROC1-reconsult-clauses-up (KILL reconsultFinalizePredicate: number_of_clauses == 2)", P,
       ERASE_BODY, ERASE_BODY.replace("number_of_clauses -= 0x00000001", "number_of_clauses += 0x00000001")),
     m("PROC1-reconsult-erased-count (KILL reconsultFinalizePredicate: erased_clauses == 3)", P,
@@ -162,19 +160,19 @@ MUTANTS = [
     m("PROC1-reconsult-rules-up (KILL reconsultFinalizePredicate: number_of_rules == 0)", P,
       ERASE_BODY, ERASE_BODY.replace("number_of_rules -= 0x00000001", "number_of_rules += 0x00000001")),
     m("PROC1-reconsult-created-generation (KILL reconsultFinalizePredicate: c3, cB created at update)", P,
-      "                    cl.generation_created = update\n                    added += 1\n",
-      "                    added += 1\n"),
+      "                        cl.generation_created = update\n                        added += 1",
+      "                        added += 1"),
     m("PROC1-reconsult-no-generation-bump (KILL reconsultFinalizePredicate: global_generation == update)", P,
-      "            @atomic :release gd._generation = update\n        finally\n",
-      "            nothing\n        finally\n"),
+      "                @atomic :release gd._generation = update    # MEM",
+      "                nothing    # MEM"),
     m("PROC1-reconsult-no-last-modified (KILL reconsultFinalizePredicate: the module's last_modified)", P,
       "        if added != 0 || deleted != 0\n            flags = UInt32(0)\n",
       "        if false\n            flags = UInt32(0)\n"),
-    m("PROC1-reconsult-dirty-always (KILL reconsultFinalizePredicate: a creation only is not dirty)", P,
+    m("PROC1-reconsult-dirty-deleted-only (KILL reconsultFinalizePredicate: a creation alone registers the predicate too)", P,
       DIRTY,
-      DIRTY.replace("if deleted != 0\n", "if deleted != 0 || added != 0\n")),
+      DIRTY.replace("if added != 0 || deleted != 0  ", "if deleted != 0  ")),
     m("PROC1-reconsult-never-dirty (KILL reconsultFinalizePredicate: P_DIRTYREG after the erasure)", P,
-      DIRTY, DIRTY.replace("            registerDirtyDefinition!(gd, ld, def)\n", "")),
+      DIRTY, DIRTY.replace("                registerDirtyDefinition!(gd, ld, def)\n", "")),
     m("PROC1-reconsult-modified-kept (KILL reconsultFinalizePredicate: P_MODIFIED is cleared)", P,
       "        clear(def, P_MODIFIED)\n    end\n    return nothing\nend\n\n# PORT: pl-proc.c abolishProcedure",
       "    end\n    return nothing\nend\n\n# PORT: pl-proc.c abolishProcedure"),

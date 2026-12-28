@@ -472,3 +472,23 @@ t441(R) :- fm(to_nearest, float(1 rdiv (3*2**1100)), R).
 t442(R) :- fm(to_nearest, float((2**1100) rdiv 3), R).
 t443(R) :- fm(to_positive, float((2**1100) rdiv 3), R).
 t444(R) :- fm(to_zero, float(1 rdiv (3*2**1100)), R).
+% S13RULE1J: outside an evaluation: the reader's strtod (pl-read.c) and the snprintf of ~Ne, ~Nf, ~Ng (pl-fmt.c) run in the flag's mode too
+rd_texts(['0.1', '0.2', '0.3', '0.7', '-0.3', '-0.7', '1.0e-5', '1.0e23', '-1.0e23', '123456789.123456789e-40', '0.1234567890123456789012345',
+          '9007199254740993.0', '3.14159265358979323846', '2.2250738585072011e-308', '6.02214076e23', '1.5', '4.35', '1.0e-300']).
+rd(M, R) :- rd_texts(As), set_prolog_flag(float_rounding, M), findall(X, ( member(A, As), atom_number(A, X) ), R0), rst, R = R0.
+rt0(M, R) :- set_prolog_flag(float_rounding, M), term_to_atom(T, 'f(0.3, -0.7, "0.3")'), number_codes(X, "0.7"), rst, R = T-X.
+ft(M, R) :- set_prolog_flag(float_rounding, M),
+    findall(A, ( member(X, [0.1, -0.1, 2.5, -2.5, 123456.789, 1.0e10, 9007199254740993]), member(F, ['~15e', '~20f', '~g', '~0f', '~3G', '~1e']),
+                 format(atom(A), F, [X]) ), R0), rst, R = R0.
+t445(R) :- rd(to_nearest, R).
+t446(R) :- rt0(to_nearest, R).
+t447(R) :- ft(to_nearest, R).
+t448(R) :- rd(to_positive, R).
+t449(R) :- rt0(to_positive, R).
+t450(R) :- ft(to_positive, R).
+t451(R) :- rd(to_negative, R).
+t452(R) :- rt0(to_negative, R).
+t453(R) :- ft(to_negative, R).
+t454(R) :- rd(to_zero, R).
+t455(R) :- rt0(to_zero, R).
+t456(R) :- ft(to_zero, R).

@@ -1,6 +1,6 @@
 % ORIGINAL: the rows of test/files/test_s13divstr_alias_swipl.jl — no swipl-devel counterpart.
 % The aliases a stream is known by (pl-file.c aliasStream, unaliasStream), the source location after a close (freeStream) and a standard
-% stream that another thread closed (get_stream_handle). all(A): one line a row; the .out holds swipl 10.1.20's (18168e62).
+% stream that another thread closed (get_stream_handle). all(A): one line a row; the .out holds swipl 11.1.0's (af9e2e7e).
 al(S, L) :- findall(A, stream_property(S, alias(A)), L).
 has(S, As, L) :- findall(A, (member(A, As), stream_property(S, alias(A))), L).
 two(S, T) :- open_null_stream(S), open_null_stream(T), set_stream(S, alias(a1)), set_stream(S, alias(b1)).

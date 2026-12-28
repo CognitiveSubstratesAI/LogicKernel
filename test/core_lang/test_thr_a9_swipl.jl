@@ -238,7 +238,7 @@ end
         @test ld.debugstatus_skiplevel == UInt(3)
     end
     @test !_psl(ld, _v(), _i(BigInt(2)^64))[1]
-    @test _formal(ld) == ["representation_error", "size_t"]
+    @test _formal(ld) == ["representation_error", "<other>"]          # size_t(18446744073709551616), 10.1.21
     # (X, Y): two variables are no unification of a level: instantiation_error (swipl: the same)
     ld.debugstatus_skiplevel = LK.SKIP_VERY_DEEP
     @test !_psl(ld, _v(), _v())[1]

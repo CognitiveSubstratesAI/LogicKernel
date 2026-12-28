@@ -163,7 +163,7 @@ end
 # The counter in a temporary name is one per database here (upstream: one per process), so another database of this process may have made
 # a file at a name this registry holds and nobody made: only files made since `since` count.
 _tmp_existing(gd, since::Float64=0.0) =
-    sort!(filter(n -> _tmp_isfile(n) && ctime(n) >= since, collect(gd.os_tmp_files)))
+    sort!(filter(n -> _tmp_isfile(n) && ctime(n) >= since, collect(keys(gd.os_tmp_files))))
 
 @testset "tmp files: the rows == swipl's answers (the .out), through a program; the halt removes what is left" begin
     names = _tmp_names()
@@ -200,7 +200,7 @@ _tmp_existing(gd, since::Float64=0.0) =
                 count(n -> endswith(n, ".left"), left) == 1
             @test length(gd.os_tmp_files) > length(left)                  # the names of files nobody made stay in the registry
             # delete_file/1 forgot the names of t12 and t13 (Id lk_del): the registry is tried first, not only the file
-            @test !any(n -> occursin("swipl_lk_del_", n), gd.os_tmp_files)
+            @test !any(n -> occursin("swipl_lk_del_", n), keys(gd.os_tmp_files))
             @test LK.PL_cleanup(gd, ld, 0 | LK.PL_CLEANUP_NO_CANCEL) ==
                 LK.PL_CLEANUP_SUCCESS
             @test all(!ispath, left)
@@ -247,7 +247,7 @@ end
     # a name only: no file, the registry holds it, the counter went up
     n1, f1 = LK.TemporaryFile(ld, "wb", "", false)
     @test n1 == string(dir, "/swipl_wb_", pid, "_1") && f1 === nothing
-    @test !ispath(n1) && n1 in gd.os_tmp_files && (@atomic gd.os_temp_counter) == 1
+    @test !ispath(n1) && haskey(gd.os_tmp_files, n1) && (@atomic gd.os_temp_counter) == 1
     # an empty id and an extension: no `_` for the id, a `.` for the extension
     n2, _ = LK.TemporaryFile(ld, "", "txt", false)
     @test n2 == string(dir, "/swipl_", pid, "_2.txt")
@@ -267,14 +267,14 @@ end
     try
         n5, f5 = LK.TemporaryFile(ld, "x", "", true)
         @test n5 == string(dir, "/swipl_x_", pid, "_6") && isfile(n5)
-        @test read(taken, String) == "keep" && !(taken in gd.os_tmp_files)
+        @test read(taken, String) == "keep" && !haskey(gd.os_tmp_files, taken)
         close(f5)
         @test LK.DeleteTemporaryFile(gd, n5)
     finally
         rm(taken; force=true)
     end
     # DeleteTemporaryFile: a registered file is removed and forgotten; a name never registered, or one whose file is gone, answers false
-    @test LK.DeleteTemporaryFile(gd, n4) && !ispath(n4) && !(n4 in gd.os_tmp_files)
+    @test LK.DeleteTemporaryFile(gd, n4) && !ispath(n4) && !haskey(gd.os_tmp_files, n4)
     @test !LK.DeleteTemporaryFile(gd, n4)                                 # no longer registered
     @test !LK.DeleteTemporaryFile(gd, "/nonexistent_lk_dir/x")
     # a file that exists but was never registered is left alone
@@ -285,7 +285,7 @@ end
     finally
         rm(unregistered; force=true)
     end
-    @test !LK.DeleteTemporaryFile(gd, n1) && !(n1 in gd.os_tmp_files)      # registered, but nobody made the file: forgotten, false
+    @test !LK.DeleteTemporaryFile(gd, n1) && !haskey(gd.os_tmp_files, n1)      # registered, but nobody made the file: forgotten, false
     # a name of PATH_MAX bytes or more: ENAMETOOLONG, nothing registered
     before = length(gd.os_tmp_files)
     @test LK.TemporaryFile(ld, "a"^5000, "", false) === LK.ENAMETOOLONG
@@ -320,7 +320,7 @@ end
     ld1 = LK.PL_local_data{_TL}(gd1)
     gd2 = LK.PL_global_data{_TL}()
     a, _ = LK.TemporaryFile(ld1, "d", "", false)
-    @test a in gd1.os_tmp_files && isempty(gd2.os_tmp_files)
+    @test haskey(gd1.os_tmp_files, a) && isempty(gd2.os_tmp_files)
     @test (@atomic gd1.os_temp_counter) == 1 && (@atomic gd2.os_temp_counter) == 0
 end
 

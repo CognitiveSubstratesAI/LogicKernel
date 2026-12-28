@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-cont.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-cont.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2016-2025, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -8,8 +8,8 @@
 # `'$cont$'(Module, Clause, PC, Slot...)` terms (`put_continuation`, `put_environment`), unifies the
 # list with the continuation of `reset/3`, and returns from `reset/3` (`shift`); `push_continuation`
 # makes the frame of one such environment again, for `call_continuation/1`. The VMI bodies `I_SHIFT`,
-# `I_SHIFTCP` and `I_CALLCONT` are in src/pl-wam.jl. The tabling branches (`'$tbl_reset'/6` and its
-# worklists) were refused by name, owner TAB1, until TB2c: `push_continuation_list` (tabling only) is at the end of this file.
+# `I_SHIFTCP` and `I_CALLCONT` are in src/pl-wam.jl. Of the tabling branches (`'$tbl_reset'/6` and its
+# worklists) `push_continuation_list` is at the end of this file.
 
 # PORT: pl-cont.c FRESET_NO_FRAME
 "`findReset`: no `reset/3` frame matches the ball (pl-cont.c)."
@@ -100,9 +100,9 @@ function _cont_predicate_name(gd::PL_global_data{T}, def::Definition{T})::String
         usersys =
             (def.flags & P_LOCKED) != 0 &&
             isCurrentProcedure(sym_key(def.name), def.arity, user) !== nothing
-        usersys || (prefix = string(sym_text(gd.modules[def.module_].atom), ":"))
+        usersys || (prefix = string(_message_text(gd.modules[def.module_].atom), ":"))
     end
-    return string(prefix, sym_text(def.name), "/", def.arity)
+    return string(prefix, _message_text(def.name), "/", def.arity)
 end
 
 # PORT: pl-cont.c put_environment
@@ -114,9 +114,9 @@ end
 # the 0-based offset `pc - cl->codes`: the index minus 1. A
 # choice-point slot already holds `consInt` of the choice's position (C_IFTHENELSE, C_SOFTIF, …), so
 # `consInt(argFrame(fr, i))` is that word. The clause blob's lookup reference is dropped at the end;
-# `ensureGlobalSpace` is a call to the stack's growth. `Sdprintf` is `_qlf_Sdprintf!` (the text is
-# collected on `ld.messages`); since DBG1 the `shift_check` text names the clause number (`clauseNo(ld, cl, gen_t(0))`, upstream's
-# `clauseNo(cl, 0)`) and `PL_backtrace(10,1)` is `PL_backtrace_string(ld, 10, PL_BT_SAFE)`, its text collected after the line.
+# `ensureGlobalSpace` is a call to the stack's growth. `Sdprintf` is `_qlf_Sdprintf!` (the error
+# stream, kept on `ld.messages` too); since DBG1 the `shift_check` text names the clause number (`clauseNo(ld, cl, gen_t(0))`, upstream's
+# `clauseNo(cl, 0)`) and `PL_backtrace(10,1)` is `PL_backtrace_string(ld, 10, PL_BT_SAFE)`, its text after the line.
 """
     put_environment(gd, ld, env, fr, pc, for_copy) -> Bool
 
@@ -138,7 +138,7 @@ function put_environment(
         return false
     end
 
-    cref = lookup_clref(gd, cl)
+    cref = lookup_clref(gd, cl, ld)
     tp = _alloc_compound!(ld, env_functor(ld, slots), slots + 3)    # *p++ = env_functor(slots)
     p = tp + 1
     if (f.predicate::Definition{T}).flags & P_TRANSPARENT == 0  # isoff(fr->predicate, P_TRANSPARENT)
@@ -393,16 +393,17 @@ function shift(
 end
 
 # PORT: pl-cont.c push_continuation
+# SYNC: 10.1.21 0fa79d80f 3c1272267
 # DIVERGES: `continuation` is a term reference, `pfr` a frame index and the result a `Code`, or
-# `nothing` with the exception raised. The new frame is the record pushed at `lTop` (`pushFrame!`),
-# upstream's cast of `top`. The words of the term are read dereferenced; a context that is not an
+# `nothing` with the exception raised. The new frame is the record pushed behind the room of the clause reference at `lTop`
+# (`pushFrame!`), so that the positions of the frame and of what is above it are upstream's. The words of the term are read dereferenced; a context that is not an
 # atom, a clause that is not a blob, a PC that is not an integer or an arity below 3 raise the
 # `type_error(continuation, _)` of a non-matching arity. `clause_clref` gives the `Clause` for any
 # serial of the append-only table, erased or not, as upstream's blob keeps the clause. Left out: the
-# blob word upstream stores below the frame (it only protects the blob from atom GC; there is none)
-# and the `DEBUG(MSG_CONTINUE)` output. The room asked for is the frame, its slots and `LOCAL_MARGIN`
+# `DEBUG(MSG_CONTINUE)` output. The room asked for is the frame, its slots and `LOCAL_MARGIN`
 # (upstream's margin is the stack's own spare); growing the local stack moves nothing, so there is no
-# `retry`. A slot is linked from its global cell (`_slot_from_cell!`, `linkValI`); a choice-point slot
+# `retry`. The frame's clause reference is a record of its own whose key is the blob, as the `clause_ref` upstream builds in that room below the
+# frame since 10.1.21 (0fa79d80f, 3c1272267). A slot is linked from its global cell (`_slot_from_cell!`, `linkValI`); a choice-point slot
 # keeps the word `consInt(position)` that `put_environment` copied, when that position is still a
 # choice point of the chain (upstream's `chp > ch` walk compares addresses; positions here), else it
 # names the newest choice point. The PC of the term is the 0-based offset: the index is offset + 1.
@@ -430,20 +431,28 @@ function push_continuation(
     cl = nothing
     if mk == DU_WORD && isAtomW(mw) && bk == DU_WORD && isAtomW(bw) && pk == DU_VALUE &&
         isTaggedIntW(pw)
-        cl = clause_clref(gd, _atom_value(ld, bw))
+        cl = clause_dbref(gd, _atom_value(ld, bw))
     end
     if cl === nothing || arity != Int(cl.variables) + 3
         PL_type_error(ld, "continuation", continuation)
         return nothing
     end
     cl = cl::Clause{T}
+    if foreignLocalClause(gd, ld, cl)
+        PL_error(
+            ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :call),
+            mk_sym(T, :thread_local_clause), continuation
+        )                                                       # PL_permission_error("call", "thread_local_clause", continuation)
+        return nothing
+    end
     mname = _atom_value(ld, mw)                                 # atom_t mname = word2atom(*ep++)
     pcoffset = Int(valInt(pw))                                  # pcoffset = (size_t)valInt(*ep++)
 
-    ensureLocalSpace(ld, SIZEOF_LOCALFRAME + Int(cl.variables) + LOCAL_MARGIN) ||
-        return nothing
+    ensureLocalSpace(
+        ld, SIZEOF_CREF_CLAUSE + SIZEOF_LOCALFRAME + Int(cl.variables) + LOCAL_MARGIN
+    ) || return nothing
 
-    nfr = pushFrame!(ld, ld.lTop)                               # fr = (LocalFrame)top
+    nfr = pushFrame!(ld, ld.lTop + SIZEOF_CREF_CLAUSE)          # fr = addPointer(top, SIZEOF_CREF_CLAUSE)
     f = ld.frames[nfr]
     ap = argFrameP(f.base, 0)
     ep = cp + 4                                                 # the first slot of the term
@@ -470,7 +479,7 @@ function push_continuation(
     f.programPointer = pcret                                    # fr->programPointer = pcret
     f.parent = pfr                                              # fr->parent = pfr
     setNextFrameFlags(f, ld.frames[pfr])
-    f.clause = ClauseRef{T}(nothing, word(0), cl, nothing)      # fr->clause = cref
+    f.clause = ClauseRef{T}(nothing, bw, cl, nothing)           # cref->next = NULL; d.key = blob; value.clause = cl; fr->clause = cref
     f.fctx = UInt(0)
     setFramePredicate(f, cl.predicate)
     if _is_nil(_query_gd(ld), mname)                            # mname == ATOM_nil
@@ -478,6 +487,7 @@ function push_continuation(
     else
         setContextModule!(f, lookupModule(gd, mname).index)     # fr->context = lookupModule(mname); set(fr, FR_CONTEXT)
     end
+    f.prof_node = 0                                             # fr->prof_node = NULL (O_PROFILE): the record is a reused one
     setGenerationFrame(gd, ld, nfr)
     ld.environment_frame = nfr
     return Code{T}(cl.codes, cl.literals, pcoffset + 1)         # cl->codes + pcoffset

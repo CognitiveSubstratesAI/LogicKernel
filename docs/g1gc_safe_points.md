@@ -63,6 +63,7 @@ SITE setarg src/pl-prims.jl pl-prims.c:2854
 SITE put_dict3 src/pl-dict.jl pl-dict.c:1697
 SITE select_dict3 src/pl-dict.jl pl-dict.c:1877
 SITE del_dict4 src/pl-dict.jl pl-dict.c:1836
+SITE btree_avl_put src/pl-btree.jl pl-btree.c:151
 SITE copy_keys_dict src/pl-dict.jl pl-dict.c:1629
 SITE get_dict5 src/pl-dict.jl pl-dict.c:1521
 SITE put_dict4 src/pl-dict.jl pl-dict.c:1733
@@ -99,6 +100,7 @@ SITE build_attvar src/pl-read.jl pl-read.c:4350
 SITE build_dict src/pl-read.jl pl-read.c:4485
 SITE read_list_resume_elem src/pl-read.jl pl-read.c:5673
 SITE unify_position src/pl-read.jl pl-fli.c:3469
+SITE new_position src/pl-read.jl pl-fli.c:3469
 SITE position_list src/pl-read.jl pl-fli.c:3911
 SITE read_dict_key src/pl-read.jl pl-fli.c:3469
 SITE INIT_SEQ_STRING src/os/pl-codelist.jl pl-codelist.h:58
@@ -110,6 +112,8 @@ SITE unify_dependency src/pl-tabling.jl pl-tabling.c:5485
 SITE answer_update_delay_list src/pl-tabling.jl pl-tabling.c:7236
 SITE set_idg_current src/pl-tabling.jl pl-tabling.c:8331
 SITE put_supervisor_goal src/pl-tabling.jl pl-tabling.c:12246
+SITE undo1 src/pl-undo.jl pl-undo.c:141
+SITE prolog_frame_attribute src/pl-trace.jl pl-trace.c:2534
 ```
 
 ## Table A: every upstream site that can collect (pin 18168e62), its kernel place and verdict
@@ -160,7 +164,7 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 | pl-fli.c:1559 | PL_cons_list | `if ( !ensureGlobalSpace(3, ALLOW_GC) )` | src/pl-fli.jl PL_cons_list asks for the room with flags 0 (no collection) | foreign API: term_t only by contract; the kernel's own callers of the API (builtins) hold what they hold | **NO-COUNTERPART** | left to G1-3: an ALLOW_GC site here is reached from every builtin; add it only once every caller is audited. The predicates that pre-check the room at entry (functor/3, compound_name_arity/3, =../2, compound_name_arguments/3) are the audited stand-ins |
 | pl-fli.c:1593 | PL_cons_list_v | `if ( !ensureGlobalSpace(3*count, ALLOW_GC) )` | src/pl-fli.jl PL_cons_list_v asks for the room with flags 0 (no collection) | foreign API: term_t only by contract; the kernel's own callers of the API (builtins) hold what they hold | **NO-COUNTERPART** | left to G1-3: an ALLOW_GC site here is reached from every builtin; add it only once every caller is audited. The predicates that pre-check the room at entry (functor/3, compound_name_arity/3, =../2, compound_name_arguments/3) are the audited stand-ins |
 | pl-fli.c:3435 | PL_unify_compound | `{ if ( !ensureGlobalSpace(needed, ALLOW_GC) )` | src/pl-prims.jl compound_name_arity/3 pre-check, functor/4 pre-check | term_t A1-A4 and Int/atom values | **SAFE** | sites `compound_name_arity3`, `functor4`: ALLOW_GC passed |
-| pl-fli.c:3469 | PL_unify_functor | `{ if ( !ensureGlobalSpace(needed, ALLOW_GC) )` | src/pl-prims.jl:3098 functor/3 pre-check; :3267 =../2; :3342 compound_name_arguments/3 | term_t only (A1-A3, head, tail) and Int/atom values | **SAFE** | sites `functor3`, `univ2`, `compound_name_arguments3`: ALLOW_GC passed (the kernel's stand-in for PL_unify_functor's check); `unify_position`, `read_dict_key` (S13READ4): the reader's position terms, src/pl-read.jl _unify_position! and read_dict_key; held: term references and integers, cells are laid out after the call |
+| pl-fli.c:3469 | PL_unify_functor | `{ if ( !ensureGlobalSpace(needed, ALLOW_GC) )` | src/pl-prims.jl:3098 functor/3 pre-check; :3267 =../2; :3342 compound_name_arguments/3 | term_t only (A1-A3, head, tail) and Int/atom values | **SAFE** | sites `functor3`, `univ2`, `compound_name_arguments3`: ALLOW_GC passed (the kernel's stand-in for PL_unify_functor's check); `new_position` (11.1.0: the reader's position terms, src/pl-read.jl; held: term references and integers, the cell is read after the call); `unify_position`, `read_dict_key` (S13READ4): the reader's position terms, src/pl-read.jl _unify_position! and read_dict_key; held: term references and integers, cells are laid out after the call |
 | pl-fli.c:3911 | PL_unify_list | `{ if ( !ensureGlobalSpace(3, ALLOW_GC) )` | src/pl-fli.jl PL_unify_list asks for the room with flags 0 (no collection) | foreign API: term_t only by contract; the kernel's own callers of the API (builtins) hold what they hold | **NO-COUNTERPART** | left to G1-3: an ALLOW_GC site here is reached from every builtin; add it only once every caller is audited. The predicates that pre-check the room at entry (functor/3, compound_name_arity/3, =../2, compound_name_arguments/3) are the audited stand-ins; `position_list` (S13READ4): the reader's lists of positions, src/pl-read.jl _position_list; held: term references only |
 | pl-fli.c:4298 | _PL_unify_xpce_reference | `if ( !ensureGlobalSpace(2, ALLOW_GC) )` | src/pl-fli.jl _PL_unify_xpce_reference asks for the room with flags 0 (no collection) | foreign API: term_t only by contract; the kernel's own callers of the API (builtins) hold what they hold | **NO-COUNTERPART** | left to G1-3: an ALLOW_GC site here is reached from every builtin; add it only once every caller is audited. The predicates that pre-check the room at entry (functor/3, compound_name_arity/3, =../2, compound_name_arguments/3) are the audited stand-ins |
 | pl-gmp.c:495 | globalMPZ | `if ( !ensureGlobalSpace(wsz+MPZ_STACK_EXTRA+2, ALLOW_GC) )` | no kernel counterpart (big numbers are value-table words, D1) | (n/a) | **NO-COUNTERPART** | no cells are laid out on the global stack for an indirect: nothing to ensure |
@@ -173,6 +177,7 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 | pl-list.c:483 | prolog_list_to_sort_list | `{ if ( !ensureGlobalSpace(len*3, ALLOW_GC) )` | src/pl-list.jl prolog_list_to_sort_list_cells | term_t `t` and Int `len`; the list is dereferenced after the call | **SAFE** | site `sort_list`: ALLOW_GC passed |
 | pl-prims.c:1465 | PL_factorize_term | `if ( !makeMoreStackSpace(rc, ALLOW_GC\|ALLOW_SHIFT) )` | src/pl-prims.jl PL_factorize_term | term refs `term`, `template`, `factors`; the scan marks are undone and the frame discarded first | **SAFE** | wired S13DIVPRIMS3; no SITE line: `makeMoreStackSpace` has no hook; the retry loop is upstream's |
 | pl-prims.c:2255 | partial_compare/3 | `!ensureStackSpace(2, 2) )	/* run before we take Word pointer` | no kernel ensureStackSpace in partial_compare/3 | (n/a) | **NO-COUNTERPART** | left to G1-3 (upstream runs it before taking Word pointers) |
+| pl-undo.c:141 | $undo/1 | `if ( (p=allocGlobal(3)) )` | src/pl-undo.jl pl_undo1_va pre-check | term_t A1 and the blob's atom word, which counts a reference; the undo list is a fixed cell read after the call | **SAFE** | site `undo1`: ALLOW_GC passed |
 | pl-prims.c:2634 | $filled_array/4 | `if ( !(p = allocGlobal(arity+1)) )` | src/pl-prims.jl pl_filled_array4_va pre-check | term_t A1-A4, `compound` and Int/atom values | **SAFE** | site `filled_array4`: ALLOW_GC passed |
 | pl-prims.c:2854 | setarg | `{ if ( !ensureGlobalSpace(0, ALLOW_GC) )` | src/pl-prims.jl:4548 setarg | `apos` (the argument's position) derived BEFORE the call, used after; upstream re-derives it from term_t (pl-prims.c:2859-2861) | **SAFE** | site `setarg` (G1-B): `apos` re-derived from `term` after the call, ALLOW_GC passed (`setarg_t` is reached only from the four predicates, term_t arguments) |
 | pl-prims.c:3428 | numberVars | `if ( !makeMoreStackSpace(rc, ALLOW_GC\|ALLOW_SHIFT) )` | src/pl-prims.jl numberVars | term_t `t`; the mark is undone and discarded first | **SAFE** | no SITE line: `makeMoreStackSpace` has no hook; the retry loop is upstream's |
@@ -193,7 +198,7 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 | pl-tabling.c:12246 | put_supervisor_goal | `if ( !ensureStackSpace(cells, arity) ) /* trail for LTrail()` | src/pl-tabling.jl put_supervisor_goal | term ref `t`, the frame by index (entry). Callers read (S13TAB8): complete_answer_clause_term from S_TABLED, incr_dynamic_call from S_INCR_DYNAMIC, both between SAVE_REGISTERS and LOAD_REGISTERS with lTop above the arguments | **SAFE** | site `put_supervisor_goal`: ALLOW_GC passed (S13TAB8) |
 | pl-tabling.c:12614 | complete_answer_clause_term | `if ( makeMoreStackSpace(rc, ALLOW_GC) )` | src/pl-tabling.jl complete_answer_clause_term | term refs `variant`, `skel`, the frame by index; `vars` is emptied and the variant looked up again. Caller read (S13TAB7): tbl_complete_answer_clause, from S_TABLED between SAVE_REGISTERS and LOAD_REGISTERS | **SAFE** | no SITE line: `makeMoreStackSpace` has no hook; the retry loop is upstream's (S13TAB7) |
 | pl-trace.c:979 | put_frame_goal | `if ( !ensureTrailSpace(argc) )` | no ensure call in the kernel's put_frame_goal | (n/a) | **NO-COUNTERPART** | left to the debugger owner (prolog_frame_attribute holds frame references) |
-| pl-trace.c:2534 | prolog_frame_attribute | `{ if ( !ensureGlobalSpace(0, ALLOW_GC) )` | no ensure call in the kernel's prolog_frame_attribute | (n/a) | **NO-COUNTERPART** | left to the debugger owner (prolog_frame_attribute holds frame references) |
+| pl-trace.c:2534 | prolog_frame_attribute | `{ if ( !ensureGlobalSpace(0, ALLOW_GC) )` | src/pl-trace.jl prolog_frame_attribute | term refs `value`, `what`; the frame is an index and its argument's location is taken after the call | **SAFE** | site `prolog_frame_attribute`: ALLOW_GC passed (S13RULE1R) |
 | pl-trie.c:2217 | unify_trie_term | `if ( (rc=makeMoreStackSpace(rcu, ALLOW_GC)) )` | src/pl-trie.jl unify_trie_term | term ref `term`; the keys are collected again, no mutex is held. Callers read (S13TAB7): all in src/pl-tabling.jl, trie_term/2 and `_vmh_trie_gen_single!` (registers saved): term refs, node ids and frame indices; $tbl_wkl_work/6 held a mark of its own over the call and now uses its foreign frame's | **SAFE** | no SITE line: `makeMoreStackSpace` has no hook; the retry loop is upstream's (S13TAB7) |
 | pl-trie.c:4138 | trie_gen_raw | `if ( makeMoreStackSpace(rc, ALLOW_GC\|ALLOW_SHIFT) )` | src/pl-trie.jl trie_gen_raw | term refs only: the key is unified again after the call; the cursors of the state are made again after a collection (`check_epoch!` compares `ld.gc.stats.totals.collections`) | **SAFE** | no SITE line: `makeMoreStackSpace` has no hook; the retry loop is upstream's |
 | pl-vmi.c:220 | wakeup | `#define ENSURE_GLOBAL_SPACE(cells, onchange) \` | src/pl-wam.jl:2016 `@ENSURE_GLOBAL_SPACE(n, site, onchange...)` | (the macro) | **MACRO** | G1-C4 (eadce8f8): the macro passes `ALLOW_GC` (`ensureGlobalSpace(ld, n, ALLOW_GC, site)` between `@SAVE_REGISTERS`/`@LOAD_REGISTERS`, then `onchange`), as `ensureStackSpace(g, t)` = `ensureStackSpace_ex(g, t, ALLOW_GC)` (pl-gc.h:95); the macro itself is not a `SITE` line: each call's VMI name is one (G1-C6) |
@@ -268,6 +273,7 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 | src/pl-gc.jl:79 makeMoreStackSpace | pl-gc.c:4622-4672 since G1-C4 (eadce8f8): the spare while an exception is processed, then `garbageCollect(GC_GLOBAL_OVERFLOW)` (GLOBAL_OVERFLOW, `flags & ALLOW_GC`, an inference since the last collection), then growth, else the overflow is raised | whatever its caller holds: its one ALLOW_GC caller is copy_term_refs (Table A pl-copyterm.c:847), term refs only | SAFE | the collection runs only for a caller that passes ALLOW_GC; a new caller with ALLOW_GC needs its own row here first |
 | src/pl-wam.jl:572, :2666, src/pl-fli.jl:36,75,132, src/pl-comp.jl:3460,3490, src/pl-cont.jl:424 ensureLocalSpace | the local stack | (n/a) | NOT-A-SAFE-POINT | upstream's `ensureLocalSpace` is `growLocalSpace(.., ALLOW_SHIFT)`: no `ALLOW_GC`, never collects |
 | src/pl-wam.jl:4582 depart_or_retry_continue (call-port catch-all) | `_stacks_in_use(ld,0) > stacks_limit` after the fact | registers only (between instructions) | SAFE-REGISTERS | kernel-only (no upstream twin): the natural place for the `FAKE_GC`/SIG_GC check of G1-6, with the registers saved as the macro does |
+| src/pl-btree.jl pl_btree_avl_put4_va | `ensureStackSpace(need, 3)` of pl-btree.c:151 at af9e2e7e (11.1.0; the pin has no such call) | term references only: the path is walked again after the call | SAFE | site `btree_avl_put` |
 
 ## Table C: signals, exceptions, GC_USER (no `ensure*Space`)
 
@@ -295,6 +301,6 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 `growLocalSpace(.., ALLOW_SHIFT)` everywhere (pl-vmi.c:145, 296, 1911, 2712, 5568, pl-wam.c:388); `makeMoreStackSpace(.., ALLOW_SHIFT)` without ALLOW_GC
 (pl-prims.c:3689, 3917, 4080); `allocGlobalNoShift` (pl-alloc.c; kernel pl-alloc.jl:607); `ensureTrailSpace`/`grow_trail_ptr` (the kernel's trail grows on demand: BY DESIGN no safe point).
 
-## Counts (Table A, 129 rows at this commit)
+## Counts (Table A, 131 rows at this commit)
 
 Verdicts by the generator of this table; the test re-counts the table's rows (every row has one of the verdict words above).

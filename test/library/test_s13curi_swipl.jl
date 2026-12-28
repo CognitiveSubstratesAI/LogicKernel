@@ -13,15 +13,17 @@ const _UR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _UR_PL = joinpath(@__DIR__, "test_s13curi_swipl.pl")
 const _UR_OUT = joinpath(@__DIR__, "test_s13curi_swipl.out")
-const _UR_NROWS = 54
+const _UR_NROWS = 70
+# the rows 10.1.20 answers in the same way; the .out is written with the clib C of 10.1.21 (packages-clib 5ff56f1)
+const _UR_PINNED = setdiff(1:_UR_NROWS, (50, 55, 57, 59, 60, 61, 62, 63, 66, 68))
 const _UR_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
 
 # what swipl runs over the same program
 const _UR_DRIVER = raw"""
-main :- current_prolog_flag(argv, [P]), consult(P),
-    forall(( between(1, 54, I), format(atom(N), "t~|~`0t~d~2+", [I]) ),
+main :- current_prolog_flag(argv, [P|As]), consult(P),
+    forall(( member(A, As), atom_number(A, I), format(atom(N), "t~|~`0t~d~2+", [I]) ),
            ( findall(L, t(N, L), Ls), Ls \== []
            -> forall(member(L, Ls), format("~w ~w~n", [N, L]))
            ;  format("~w NOROW~n", [N]) )).
@@ -85,10 +87,10 @@ end
     else
         drv = joinpath(mktempdir(), "drv.pl")
         write(drv, _UR_DRIVER)
-        cmd = `$(_UR_SWIPL) -f none -q -g main -t halt $drv -- $(_UR_PL)`
+        cmd = `$(_UR_SWIPL) -f none -q -g main -t halt $drv -- $(_UR_PL) $(_UR_PINNED)`
         live = String.(
             split(chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n')
         )
-        _ur_same(live, readlines(_UR_OUT))
+        _ur_same(live, readlines(_UR_OUT)[_UR_PINNED])
     end
 end

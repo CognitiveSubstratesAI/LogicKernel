@@ -8,7 +8,8 @@
 #     `S_DYNAMIC`), and `S_VIRGIN` again after a clause is added to a static predicate;
 #   * POSITIONS: the query frame at `lTop`, its CHP_TOP choice at +21, top frame at +31, frame at +39;
 #     the first term reference after an answer at +63 (non-deterministic) or +45 (deterministic); after
-#     a failing call of f/1 at +61 and of h/2 at +69 (`S_STATIC`'s quirk); a nested query at +63;
+#     a failing call of f/1 at +54 and of h/2 at +55 (`lTop` is `argFrameP(FR, arity)`, below; it was +61 and +69 before
+#     11.1.0); a nested query at +63;
 #   * nested queries: only the innermost may be advanced, cut or closed (`PL_S_NOT_INNER`);
 #   * `PL_cut_query` keeps the answer's bindings, `PL_close_query` undoes them; after a deterministic
 #     last answer the next call undoes them and fails, and no term reference can be made through the
@@ -152,7 +153,9 @@ end
     @test _ynext(p[:f], qid) == 2 && tref(p) == 45              # deterministic: lTop to the frame
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)
-    for (pr, args, want) in ((:f, (_ys(:z),), 61), (:h, (_ys(:q), X), 69))   # S_STATIC's quirk
+    # No clause: S_STATIC sets lTop to argFrameP(FR, arity) (pl-vmi.c af9e2e7e:3497). HAND-WRITTEN from the C text, the frame positions being
+    # those above: the frame at 39, its 8 positions, `arity` arguments, the foreign frame's 6.
+    for (pr, args, want) in ((:f, (_ys(:z),), 54), (:h, (_ys(:q), X), 55))
         qid, _, fid = _yopen(p[pr], args...)
         @test _ynext(p[pr], qid) == 0 && tref(p) == want
         LK.PL_close_query(ld, qid)
@@ -411,8 +414,8 @@ end
     qid, a, fid = _yopen(p[:d], X)
     @test _ynext(p[:d], qid) == 1 && lk_eq(_yval(p[:d], a), _yg(1))
     @test length(ix_retract!(p[:d], _yf(:d, _yg(2)); after=_ -> false)) == 1
-    # A clause erased in the CURRENT generation is never garbage (`ddi_is_garbage`: erased >= start),
-    # so the generation is moved past d(2)'s erasure first — after that only a frame can keep it.
+    # The generation is moved past d(2)'s erasure first (10.1.20 kept a clause erased in the current one; 10.1.21 does
+    # not): only a frame can keep it.
     e = ix_pred(_Y, :e, 1; dynamic=true, db=db)
     ix_assertz!(e, _yf(:e, _ys(:a)))
     @test p[:d].def.impl_clauses.first_clause.next.clause.generation_erased <

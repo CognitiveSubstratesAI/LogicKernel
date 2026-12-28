@@ -376,20 +376,21 @@ end
 
 @testset "THR-B1 b17: exitPrologThreads! marks the finished threads and ends the running one (pl-thread.c:1161-)" begin
     gd, ld = _gd_ld()
-    me = LK.PL_thread_self(ld)
     # a thread that waits: its status is RUNNING
     ok, t0 = _call(
         ld, _CREATE3, _rf("thread_get_message", _rs("go")), _ref_var(ld),
         _rlist(_rf("alias", _rs("b17w")))
     )
     @test ok
-    info = gd.thread.infos[gd.thread.thread_table[LK.sym_key(_rs("b17w"))]]
+    info = LK.symbol_thread_handle(gd, gd.thread.thread_table[LK.sym_key(_rs("b17w"))]).info
     @test timedwait(() -> info.status == LK.PL_THREAD_RUNNING, 60.0) === :ok
-    # the thread's goal ended abnormally (the status set by hand, its local data still there): the arm takes the join
+    # the thread's goal ended abnormally (the status set by hand, its local data still there): a detached thread
+    # is not joined (the C of 10.1.21; the joined one: test_sync10121_queue.jl qu08)
     info.status = LK.PL_THREAD_EXCEPTION
+    info.detached = true
     @test LK.exitPrologThreads!(gd, ld)
-    @test info.joining_by == me && lk_lock_free(gd, LK.L_THREAD)
-    info.joining_by = 0
+    @test info.joining_by == 0 && lk_lock_free(gd, LK.L_THREAD)
+    info.detached = false
     info.status = LK.PL_THREAD_RUNNING
     # RUNNING: exit_requested is set, SIG_PLHALT ends the wait, and the thread is gone within the grace time (:1190-1222)
     @test LK.exitPrologThreads!(gd, ld)

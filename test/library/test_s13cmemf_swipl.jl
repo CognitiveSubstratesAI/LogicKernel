@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of library(memory_file)'s foreign predicates (packages/clib/memfile.c) against swipl at the pin
 # test/library/test_s13cmemf_swipl.jl — creation, the four stream modes, insert/delete, atom files, substring,
 # line_position, utf8_position, seek and the errors, through ONE program (test_s13cmemf_swipl.pl: rows t(Name, Line),
-# each row printing its own answer), the kernel's lines compared with test_s13cmemf_swipl.out, written from swipl 10.1.20.
+# each row printing its own answer), the kernel's lines compared with test_s13cmemf_swipl.out, written from swipl 10.1.20;
+# rows t38, t39, t44 and t47..t62 by the memfile.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20.
 # NOT RUN when written (edit-only, S13CMEMF): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -13,7 +14,8 @@ const _MF = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _MF_PL = joinpath(@__DIR__, "test_s13cmemf_swipl.pl")
 const _MF_OUT = joinpath(@__DIR__, "test_s13cmemf_swipl.out")
-const _MF_NROWS = 46
+const _MF_NROWS = 62
+const _MF_PINNED = setdiff(1:46, (38, 39, 44))   # the rows 10.1.20 answers in the same way
 const _MF_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
@@ -73,8 +75,8 @@ end
     want = readlines(_MF_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _MF_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" yes("), want) == 29 && count(endswith(" no"), want) == 0
-    @test count(contains(" ex("), want) == 17
+    @test count(contains(" yes("), want) == 41 && count(endswith(" no"), want) == 0
+    @test count(contains(" ex("), want) == 21
     _mf_same(_mf_kernel(_MF), want)
 end
 
@@ -90,7 +92,7 @@ end
         live = String.(
             split(chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n')
         )
-        _mf_same(live, readlines(_MF_OUT))
+        _mf_same(live[_MF_PINNED], readlines(_MF_OUT)[_MF_PINNED])
     end
 end
 

@@ -135,13 +135,15 @@ end
         b = LK.PL_get_atom(ld, t0 + 1)
         h = LK.symbol_thread_handle(gd, b)
         @test h.info === info && LK.create_thread_handle(gd, info) === h
+        @test _refs(ld, w) == 1                         # the caller's (current_thread_handle, pl-thread.c:2759): given back
+        LK.PL_unregister_atom(gd.atoms, w)
         wait(info.task)
         _collect!(gd, ld)
         @test _alive(ld, w) && _slot(gd, h) === h
 
         @test LK.pl_thread_detach1_va(ld, t0 + 1, 1, _CTX) == LK.FTRUE
-        @test info.detached && _refs(ld, w) == 1        # PL_register_atom(info->symbol)
-        LK.free_thread_info(gd, info)
+        # exited without being detached: its record goes now (pl-thread.c:3197, :3211 at af9e2e7e), no reference is taken
+        @test !info.detached && info.status == LK.PL_THREAD_UNUSED
         @test h.info === nothing && _refs(ld, w) == 0
         # the thread is gone: its blob names none
         @test LK.get_thread(ld, t0 + 1, false) === nothing
@@ -162,6 +164,25 @@ end
         @test w != 0 && _refs(ld, w) == 1
         # a message goes to the thread its blob names
         @test LK.get_message_queue_unlocked(ld, t0 + 1) === info.thread_data.thread_messages
+        ok, _ = _call(
+            ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t0 + 1), _rs("go")
+        )
+        @test ok
+        wait(info.task)
+        @test info.status == LK.PL_THREAD_UNUSED && _refs(ld, w) == 0
+    end
+end
+
+@testset "a running thread that is detached has a reference of its handle until it ends (thread_detach/1; free_thread_info)" begin
+    _with() do gd, ld
+        ok, t0 = _call(ld, LK.pl_thread_create3_va,
+            _rf("thread_get_message", _rs("go")), _rv(1), _rnil())
+        @test ok
+        info = gd.thread.infos[gd.thread.highest_id]
+        w = info.symbol
+        @test w != 0 && _refs(ld, w) == 0
+        @test LK.pl_thread_detach1_va(ld, t0 + 1, 1, _CTX) == LK.FTRUE
+        @test info.detached && _refs(ld, w) == 1        # registerAtomIfLive(info->symbol)
         ok, _ = _call(
             ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t0 + 1), _rs("go")
         )

@@ -43,12 +43,13 @@ end
                 (push!(seen, (transcode(String, d), transcode(String, i))); answer))
     tmp(w, id, ext) = LK.TemporaryFile_xos_name(xs, w, "c:\\tmp", id, ext, 7)
     # the name of _wtempnam(), which gets the directory without the \\?\ prefix, in Prolog's form
-    @test tmp(named(_wf_u16("c:\\tmp\\id2")), "id", "txt") == "C:/tmp/id2"
-    @test seen == [("c:\\tmp", "id")]
+    @test tmp(named(_wf_u16("c:\\tmp\\id2")), "id", "") == "C:/tmp/id2"
+    @test tmp(named(_wf_u16("c:\\tmp\\id2")), "id", "txt") == "C:/tmp/id2.txt"     # _wtempnam() has no extension (pl-os.c, 11.1.0)
+    @test seen == [("c:\\tmp", "id"), ("c:\\tmp", "id")]
     # _wtempnam() gives none: "%s/swipl_%s%s%d%s%s", the separators only beside a text
     @test tmp(named(nothing), "id", "txt") == "c:\\tmp/swipl_id_7.txt"
     @test tmp(named(nothing), "", "") == "c:\\tmp/swipl_7"
-    @test length(seen) == 3
+    @test length(seen) == 4
 end
 
 "A stream whose control function answers `value` for the action `op` and -1 for every other one; `seen` keeps the actions."

@@ -539,7 +539,7 @@ end
     @test st.currentPred === nothing && st.currentSource === nothing
     @test st.savedXRTableId == 0
     @test st.savedXRTable isa LK.Table{Nothing, Nothing}
-    @test st.savedXRTable.size == 0
+    @test (@atomic st.savedXRTable.size) == 0
     # an entry, and an identifier map with the free hook of the state
     LK.addHTable(st.savedXRTable, UInt64(5), UInt64(6))
     st.idMap = LK.newHTable(16, nothing, LK.freeMapping)
@@ -554,7 +554,7 @@ end
     @test st.savedXRTable === nothing && st.idMap === nothing
     # a new table after a destroy
     LK.initXR(st)
-    @test st.savedXRTable isa LK.Table && st.savedXRTable.size == 0
+    @test st.savedXRTable isa LK.Table && (@atomic st.savedXRTable.size) == 0
 end
 
 @testset "initSourceMarks (pl-qlf.c:3276): marks on, none recorded yet" begin

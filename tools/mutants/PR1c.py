@@ -47,8 +47,8 @@ MUTANTS = [
     # ── pl-index.c deleteIndexes (e832a96) ──
     dict(id="PR1-A1 deleteIndexes! drops the indexes at once when they are NOT new (KILL: the white-box testset of test_pr1_swipl.jl, a static predicate's index array stays with every slot dead)",
          file=I, targets=TIX,
-         old="        if isnew\n            deleteIndexes!(nothing, clist, true, gd)\n        else\n            for i in eachindex(cip)",
-         new="        if !isnew\n            deleteIndexes!(nothing, clist, true, gd)\n        else\n            for i in eachindex(cip)"),
+         old="        if isnew\n            deleteIndexes!(nothing, clist, true, gd, ld)\n        else\n            for i in eachindex(cip)",
+         new="        if !isnew\n            deleteIndexes!(nothing, clist, true, gd, ld)\n        else\n            for i in eachindex(cip)"),
     dict(id="PR1-A2 deleteIndexes! also visits a dead index (EQUIVALENT, audit D-0373 item 2)",
          file=I, targets=TIX,
          old="                ISDEADCI(cip[i]) && continue\n                deleteIndexP!(def, clist, cip, i, gd)",
@@ -57,15 +57,15 @@ MUTANTS = [
     # ── resetProcedure!, removeClausesPredicate!, abolishProcedure! (69f0b07) ──
     dict(id="PR1-B1 removeClausesPredicate! counts a clause that is already erased (KILL: the white-box testset, erased_clauses is 2 and clause 1 keeps its own generation_erased; number_of_clauses is reset to 0 by resetProcedure!)",
          file=P, targets=TAB,
-         old="                (cl.flags & CL_ERASED) == 0\n                cl.flags |= CL_ERASED",
-         new="                true\n                cl.flags |= CL_ERASED"),
+         old="                (cl.flags & CL_ERASED) == 0\n                ATOMIC_OR(cl, Val(:flags), CL_ERASED)",
+         new="                true\n                ATOMIC_OR(cl, Val(:flags), CL_ERASED)"),
     dict(id="PR1-B2 removeClausesPredicate! takes a rule's count off for a fact (KILL pr127: a rule and two facts, abolish, assertz of a fact then of a rule: the stored count wraps below zero in the mutant, so the rule added after the abolish is counted 0 or raises, swipl's pins are [0, 1])", file=P, targets=TAB,
          old="                if (cl.flags & UNIT_CLAUSE) == 0\n                    def.impl_clauses.number_of_rules -= 0x00000001",
          new="                if (cl.flags & UNIT_CLAUSE) != 0\n                    def.impl_clauses.number_of_rules -= 0x00000001"),
     dict(id="PR1-B3 removeClausesPredicate! leaves the global generation: the erased clauses stay visible (KILL pr06, pr106)",
          file=P, targets=TAB,
-         old="        @atomic :release gd._generation = update\n    finally\n",
-         new="        nothing\n    finally\n"),
+         old="        @atomic :release gd._generation = update        # MEM",
+         new="        nothing        # MEM"),
     dict(id="PR1-B4 resetProcedure! keeps META (KILL pr108)", file=P, targets=TAB,
          old="        flags = flags0 ⊻ (flags0 & ~(SPY_ME | P_DIRTYREG))\n",
          new="        flags = flags0 ⊻ (flags0 & ~(SPY_ME | P_DIRTYREG | P_META))\n"),
@@ -87,24 +87,35 @@ MUTANTS = [
          old="    if maxarity >= 0 && a > maxarity",
          new="    if maxarity < 0 && a > maxarity"),
     dict(id="PR1-C3 do_abolish fails on a predicate that does not exist (KILL pr09, pr10)", file=P, targets=TAB,
-         old="    proc === nothing && return FTRUE\n\n    if truePrologFlag(ld, PLFLAG_ISO)",
-         new="    proc === nothing && return FFALSE\n\n    if truePrologFlag(ld, PLFLAG_ISO)"),
+         old="    proc === nothing && return FTRUE\n\n    rc = try\n        if truePrologFlag(ld, PLFLAG_ISO)",
+         new="    proc === nothing && return FFALSE\n\n    rc = try\n        if truePrologFlag(ld, PLFLAG_ISO)"),
     dict(id="PR1-C4 do_abolish refuses a dynamic predicate under the iso flag, not a static one (KILL pr26, pr27)",
          file=P, targets=TAB,
-         old="(proc.definition.flags & P_DYNAMIC) == 0\n        PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)",
-         new="(proc.definition.flags & P_DYNAMIC) != 0\n        PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)"),
+         old="(proc.definition.flags & P_DYNAMIC) == 0\n            PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)",
+         new="(proc.definition.flags & P_DYNAMIC) != 0\n            PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)"),
     dict(id="PR1-C5 do_abolish does not ask checkModifySystemProc (KILL pr11, pr12)", file=P, targets=TAB,
-         old="    checkModifySystemProc(gd, ld, sym_key(name), a) || return FFALSE\n    proc = isCurrentProcedure(sym_key(name), a, m)",
-         new="    proc = isCurrentProcedure(sym_key(name), a, m)"),
+         old=(
+             "    checkModifySystemProc(gd, ld, sym_key(name), a) || return FFALSE\n"
+             "    proc = isCurrentProcedureRef(ld, sym_key(name), a, m)"
+         ),
+         new="    proc = isCurrentProcedureRef(ld, sym_key(name), a, m)"),
     dict(id="PR1-C6 abolish/1 takes anything but Name/Arity for a predicate indicator (KILL pr01, pr16)", file=P, targets=TAB,
          old="    if !PL_is_functor(ld, plain, mk_sym(T, :/), 2)\n        PL_error(ld, ERR_TYPE, mk_sym(T, :predicate_indicator), plain)",
          new="    if PL_is_functor(ld, plain, mk_sym(T, :/), 2)\n        PL_error(ld, ERR_TYPE, mk_sym(T, :predicate_indicator), plain)"),
     dict(id="PR1-C7 abolish/1 swaps the name and the arity (KILL pr01, pr21)", file=P, targets=TAB,
-         old="    _PL_get_arg(ld, 1, plain, name)\n    _PL_get_arg(ld, 2, plain, arity)\n\n    return do_abolish",
-         new="    _PL_get_arg(ld, 2, plain, name)\n    _PL_get_arg(ld, 1, plain, arity)\n\n    return do_abolish"),
+         old=(
+             "        _PL_get_arg(ld, 1, plain, name)\n"
+             "        _PL_get_arg(ld, 2, plain, arity)\n"
+             "        rc = try"
+         ),
+         new=(
+             "        _PL_get_arg(ld, 2, plain, name)\n"
+             "        _PL_get_arg(ld, 1, plain, arity)\n"
+             "        rc = try"
+         )),
     dict(id="PR1-C8 abolish/2 works in user, not in the module it is qualified with (KILL pr14)", file=P, targets=TAB,
-         old="    return do_abolish(gd, ld, gd.modules[m], plain, arity)",
-         new="    return do_abolish(gd, ld, gd.modules[MODULE_user(gd).index], plain, arity)"),
+         old="        do_abolish(gd, ld, gd.modules[m], plain, arity)",
+         new="        do_abolish(gd, ld, MODULE_user(gd), plain, arity)"),
     dict(id="PR1-C9 garbage_collect_clauses/0 is registered under another name (KILL pr32, pr33)", file=E, targets=TS,
          old="PL_extension(\"garbage_collect_clauses\", 0,",
          new="PL_extension(\"garbage_collect_clauses_\", 0,"),
@@ -117,8 +128,13 @@ MUTANTS = [
          new="                cm === nothing && return (true, rc, MODULE_user(gd).index)"),
     dict(id="PR1-D2 `$c_current_predicate`/2 of a given functor succeeds when the procedure does NOT exist (KILL pr63, pr66)",
          file=P, targets=TCP,
-         old="            isCurrentProcedure(sym_key(f[1]), f[2], m) === nothing && return FFALSE",
-         new="            isCurrentProcedure(sym_key(f[1]), f[2], m) !== nothing && return FFALSE"),
+         old=(
+             "            (\n"
+             "                proc !== nothing &&\n"
+             "                (!isVolatileProcedure(proc) || (@atomic proc.references) > 0)\n"
+             "            ) || return FFALSE\n"
+         ),
+         new="            proc === nothing || return FFALSE\n"),
     dict(id="PR1-D3 `$c_current_predicate`/2 skips its own name test", file=P, targets=TCP,
          equivalent="src/pl-proc.jl:2244 with src/pl-proc.jl:2245 — read, not run: the next line, `PL_unify_atom(ld, name, fname) || continue`, fails for a procedure whose name differs from a bound `name` exactly as the removed test does",
          old="        (n !== nothing && sym_key(n) != sym_key(fname)) && continue\n",
@@ -146,8 +162,8 @@ MUTANTS = [
          old="            isempty(supers) && break                        # finished all modules",
          new="            isempty(supers) || break                        # finished all modules"),
     dict(id="PR1-E7 current_predicate/1 enumerates an undefined procedure (KILL pr112)", file=P, targets=TCP,
-         old="                    fdarity >= aextra &&\n                    isDefinedProcedure(gd, proc)",
-         new="                    fdarity >= aextra &&\n                    true"),
+         old="                    defined = isDefinedProcedure(gd, proc)\n",
+         new="                    defined = true\n"),
     dict(id="PR1-E8 an unbound arity of `//` is unified with the full arity (KILL pr54)", file=P, targets=TCP,
          old="e.arity < 0 && PL_unify_integer(ld, at, fdarity - aextra)",
          new="e.arity < 0 && PL_unify_integer(ld, at, fdarity)"),
@@ -156,8 +172,8 @@ MUTANTS = [
          new="                    e.name === nothing"),
     dict(id="PR1-E10 current_predicate/1 of a given functor answers the modules where it is NOT visible (KILL pr45, pr62)",
          file=P, targets=TCP,
-         old="            if visibleProcedure(gd, e.name::T, e.arity, mod) !== nothing\n                PL_unify_atom(ld, mt, mod.atom)",
-         new="            if visibleProcedure(gd, e.name::T, e.arity, mod) === nothing\n                PL_unify_atom(ld, mt, mod.atom)"),
+         old="            if hasVisibleProcedure(gd, ld, e.name::T, e.arity, mod)\n",
+         new="            if !hasVisibleProcedure(gd, ld, e.name::T, e.arity, mod)\n"),
     dict(id="PR1-E11 current_predicate/1 is not transparent: it asks in system (KILL pr34)", file=P, targets=TCP,
          old="        \"current_predicate\", 1, pl_current_predicate1_va,\n        PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC",
          new="        \"current_predicate\", 1, pl_current_predicate1_va,\n        PL_FA_NONDETERMINISTIC"),
@@ -205,8 +221,33 @@ MUTANTS = [
          old="    if key === nothing\n        PL_error(ld, ERR_TYPE, mk_sym(T, :atom), what)\n        return FFALSE",
          new="    if key === nothing\n        return FFALSE"),
     dict(id="PR1-F15 an abolished (undefined) predicate has no attributes (KILL pr07, pr08)", file=P, targets=TATT,
-         old="    ok, mi = PL_strip_module(gd, ld, pred, 0, head)\n    ok || return FFALSE\n    module_ = gd.modules[mi]\n    fd = _cp_get_functor(ld, head)\n    fd === nothing && return FFALSE\n    proc = visibleProcedure(gd, fd[1], fd[2], module_)\n    if proc === nothing\n        proc = isCurrentProcedure(sym_key(fd[1]), fd[2], module_)\n        proc === nothing && return FFALSE",
-         new="    ok, mi = PL_strip_module(gd, ld, pred, 0, head)\n    ok || return FFALSE\n    module_ = gd.modules[mi]\n    fd = _cp_get_functor(ld, head)\n    fd === nothing && return FFALSE\n    proc = visibleProcedure(gd, fd[1], fd[2], module_)\n    if proc === nothing\n        return FFALSE"),
+         old=(
+             "    if ref === nothing                                  # pinned module: avoid refs\n"
+             "        proc = visibleProcedure(gd, fd[1], fd[2], module_)\n"
+             "        if proc === nothing\n"
+             "            proc = isCurrentProcedure(sym_key(fd[1]), fd[2], module_)\n"
+             "            proc === nothing && return FFALSE\n"
+             "        end\n"
+             "        return get_predicate_attribute(gd, ld, module_, proc, what, value)\n"
+             "    end\n"
+             "\n"
+             "    proc = visibleProcedureRef(gd, ld, fd[1], fd[2], module_)\n"
+             "    if proc === nothing\n"
+             "        proc = isCurrentProcedureRef(ld, sym_key(fd[1]), fd[2], module_)\n"
+         ),
+         new=(
+             "    if ref === nothing                                  # pinned module: avoid refs\n"
+             "        proc = visibleProcedure(gd, fd[1], fd[2], module_)\n"
+             "        if proc === nothing\n"
+             "            return FFALSE\n"
+             "        end\n"
+             "        return get_predicate_attribute(gd, ld, module_, proc, what, value)\n"
+             "    end\n"
+             "\n"
+             "    proc = visibleProcedureRef(gd, ld, fd[1], fd[2], module_)\n"
+             "    if proc === nothing\n"
+             "        nothing\n"
+         )),
     dict(id="PR1-F16 size does not count the clauses (KILL pr115)", file=P, targets=TATT,
          old="            cl = c.clause::Clause{T}\n            size += 8 * (sizeofClause(length(cl.codes)) + SIZEOF_CREF_CLAUSE)",
          new="            cl = c.clause::Clause{T}\n            size += 0"),
@@ -226,8 +267,8 @@ MUTANTS = [
          new="        return true\n    end"),
     dict(id="PR1-R2 overruleImportedProcedure: a weak import is refused like a strong one (KILL pr123, pr124)",
          file=P, targets=TAB,
-         old="    elseif (proc.flags & PROC_WEAK) != 0\n        if truePrologFlag",
-         new="    elseif false\n        if truePrologFlag"),
+         old="    elseif (@atomic proc.flags) & PROC_WEAK != 0\n",
+         new="    elseif false\n"),
     dict(id="PR1-R3 redefineProcedure: the definition of another file is not abolished (KILL t_rd1, t_rd2, t_rd4)",
          file=P, targets=TAB + ["test/db/test_reload_blocks_swipl.jl"],
          old="`abolishProcedure!`'s.\n            return abolishProcedure!(gd, ld, proc, gd.modules[def.module_])",

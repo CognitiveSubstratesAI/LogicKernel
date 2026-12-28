@@ -55,7 +55,7 @@ _sg_step(s, e) = LK.make_dtd_transition(s, e)
 
 function _sg_allowed(s)
     allow = LK.dtd_element_ref[]
-    n = LK.state_allows_for(s, allow)
+    n = LK.state_allows_for(s, allow, 256)
     @test n == length(allow)
     return allow
 end
@@ -246,6 +246,7 @@ end
         parent, child = LK.sgml_environment(), LK.sgml_environment()
         child.parent = parent
         parent.xmlns = outer
+        child.ns_parent = parent                                # push_element: the nearest ancestor with xmlns
         p.environments = child
         @test LK.xmlns_find(p, s1) === outer
         child.xmlns = inner

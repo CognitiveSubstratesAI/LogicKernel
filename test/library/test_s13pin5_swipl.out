@@ -1,0 +1,9 @@
+local [1,local(1)]
+copy [1,r("abc",100000000000000000000,1.5,7,7,7)]
+twice [1,2,3]
+node yes
+clause yes
+wrong [f(x),1.5,"abc",foo]
+unbound yes
+lazy [[1],0,1,1]
+lazy_wrong [[1],0,1,1]

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/db/test_jit.pl @ 18168e629eab
+# UPSTREAM: swipl-devel tests/db/test_jit.pl @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -286,7 +286,7 @@ end
     ix_assertz!(a, _je(:a, _jv(), _jv(), _jv(), _jv(), nil))
     ix_assertz!(a, _je(:a, _jv(), _jv(), _jv(), _jv(), cons(_jv(), _jv())))
     m = ix_pred(_J, :m, 5)                          # :- mode(m(?,?,?,?,-)).
-    m.def.impl_clauses.args[5].meta = LK.MA_VAR
+    (@atomic :acquire m.def.impl_clauses.args)[5].meta = LK.MA_VAR
     ix_assertz!(m, _je(:m, _jv(), _jv(), _jv(), _jv(), nil))
     ix_assertz!(m, _je(:m, _jv(), _jv(), _jv(), _jv(), cons(_jv(), _jv())))
     b = ix_pred(_J, :b, 5)

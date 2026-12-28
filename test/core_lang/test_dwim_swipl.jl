@@ -207,6 +207,6 @@ _dw_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     if swipl === nothing
         @info "DWIM DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
-        @test swipl_lines(_DW_PL, names) == expected                          # the .out is swipl's, still
+        @test swipl_lines(_DW_PL, names) == expected    # the .out is swipl's, still
     end
 end

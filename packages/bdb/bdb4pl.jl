@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/bdb/bdb4pl.c @ 94ebd05997e4
+# UPSTREAM: swipl-devel packages/bdb/bdb4pl.c @ 4e7a3a012df5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2015-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -10,14 +10,19 @@
 # The differences from upstream, cited by number below:
 # (1) libdb is called with `ccall`; the methods of DB, DBC, DB_ENV and DB_TXN are read at the offsets of db.h 5.3.28
 #     (x86_64); the constants are that header's. A system without libdb-5.3.so gets a named refusal.
-# (2) the C statics (atoms, functors) do not exist: they are made where used, so the engine is an argument.
+# (2) the C statics (atoms, functors) and `initConstants`, which fills them, do not exist: they are made where used, so the
+#     engine is an argument.
 # (3) the predicates are registered as varargs.
 # (4) a blob's payload is the number of the object in the database's `bdb_state`; the blob types are unique, so one object
 #     has one atom.
 # (5) `bdb4pl.c` is built against 5.3, which has no RPC server: `get_server` is not compiled, as here.
-# (6) the callback `pl_bdb_error` writes to the process's stderr.
+# (6) the callback `pl_bdb_error` writes to the process's stderr: libdb gives it no engine whose `Serror` it could take.
+# (7) a call that may read the disk or wait for a lock of another transaction is `gc_safe`: the C has no collector that
+#     stops all threads, and here the holder of the lock could never reach its commit while a collection waits.
 
-const _BDB_LIB = "libdb-5.3.so"
+# The macOS name: Berkeley DB 5.3.28 dist/Makefile.in:79 (`libso`, `libdb-5.3` and libtool's suffix), the version of Homebrew's formula
+# berkeley-db@5. Windows has no name: see `_bdb_library`.
+const _BDB_LIB = Sys.isapple() ? "libdb-5.3.dylib" : "libdb-5.3.so"
 
 # db.h 5.3.28, x86_64: offsets of the methods in their handles
 const _DB_SET_FLAGS = 1160
@@ -94,16 +99,20 @@ _bdb_fn(handle::Ptr{Cvoid}, offset::Int)::Ptr{Cvoid} =
 
 # ORIGINAL: `db_strerror` as a String.
 _bdb_strerror(rc::Integer)::String =
-    unsafe_string(@ccall "libdb-5.3.so".db_strerror(rc::Cint)::Cstring)
+    unsafe_string(@ccall _BDB_LIB.db_strerror(rc::Cint)::Cstring)
 
-# ORIGINAL: (1) the named refusal where the library cannot be opened.
-function _bdb_library(ld::PL_local_data{T}, what::String)::Nothing where {T}
-    if Base.Libc.Libdl.dlopen(_BDB_LIB; throw_error=false) === nothing
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :bdb), what, "S13BDB: libdb-5.3.so cannot be opened"
-            )
-        )
+# ORIGINAL: (1) the named refusal where the library cannot be opened. On Windows always: no public file list names a DLL of Berkeley DB
+# 5.3 (MSYS2's package is 6.2, vcpkg's 4.8), and the method offsets above are those of x86_64 Linux's db.h.
+function _bdb_library(
+    ld::PL_local_data{T}, what::String, win::Bool=Sys.iswindows()
+)::Nothing where {T}
+    if win || Base.Libc.Libdl.dlopen(_BDB_LIB; throw_error=false) === nothing
+        why = if win
+            "S13BDB: Berkeley DB is not ported on Windows"
+        else
+            "S13BDB: $_BDB_LIB cannot be opened"
+        end
+        throw(NotPortedError{T}(mk_sym(T, :bdb), what, why))
     end
     return nothing
 end
@@ -169,9 +178,12 @@ function release_dbenv(ld::PL_local_data{T}, aref::word)::Bool where {T}
     env = db_env.env
     if env != C_NULL
         db_env.env = C_NULL
-        rc = ccall(_bdb_fn(env, _ENV_CLOSE), Cint, (Ptr{Cvoid}, UInt32), env, 0)
-        rc == 0 || Core.println(
-            Core.stderr, "Warning: BDB: DB_ENV close failed: ", _bdb_strerror(rc)
+        rc = @ccall gc_safe = true $(_bdb_fn(env, _ENV_CLOSE))(
+            env::Ptr{Cvoid}, 0::UInt32
+        )::Cint
+        rc == 0 || Sdprintf(
+            Serror(ld)::IOSTREAM, "Warning: BDB: DB_ENV close failed: %s\n",
+            _bdb_strerror(rc)
         )
         _bdb_drop_dbs(st, db_env, env)
     end
@@ -194,19 +206,17 @@ function write_dbenv(
 end
 
 # PORT: bdb4pl.c acquire_dbenv
-# DIVERGES: takes the record, not the blob atom, and `symbol` is a Bool: the handle has a
-# blob.
-"Record that the handle is a blob (bdb4pl.c `acquire_dbenv`)."
-function acquire_dbenv(p::dbenvh)::Nothing
-    p.symbol = true
+"The `acquire` hook of `bdb_env`: note the atom of the blob (bdb4pl.c `acquire_dbenv`)."
+function acquire_dbenv(db_env::dbenvh, symbol::word)::Nothing
+    db_env.symbol = symbol
     return nothing
 end
 
 # PORT: bdb4pl.c dbenv_blob
-# DIVERGES: (4); no `acquire` hook: `acquire_dbenv` is called where the blob is made.
+# DIVERGES: (4).
 "The blob type of a database environment (bdb4pl.c `dbenv_blob`)."
 const dbenv_blob = PL_blob_t(
-    PL_BLOB_UNIQUE, "bdb_env", release_dbenv, compare_dbenvs, write_dbenv, nothing,
+    PL_BLOB_UNIQUE, "bdb_env", release_dbenv, compare_dbenvs, write_dbenv, acquire_dbenv,
     nothing, nothing
 )
 
@@ -218,7 +228,7 @@ function get_dbenv(ld::PL_local_data{T}, t::term_t)::Union{Nothing, dbenvh} wher
     r = PL_get_blob(ld, t)
     if r !== nothing && r[3] === dbenv_blob
         p = st.envs[_bdb_number(r[1])]
-        p !== nothing && p.symbol && return p
+        p !== nothing && p.symbol != 0 && return p
         PL_permission_error(ld, "access", "closed_bdb_env", t)
         return nothing
     end
@@ -234,12 +244,10 @@ function unify_dbenv(ld::PL_local_data{T}, t::term_t, db_env::dbenvh)::Bool wher
     st = _query_gd(ld).bdb
     db_env === st.default_env && return PL_unify_atom(ld, t, mk_sym(T, :default))
     if db_env.serial == 0
-        push!(st.envs, db_env)
-        db_env.serial = length(st.envs)
+        db_env.serial = registry_add!(st.envs, db_env)
     end
-    acquire_dbenv(db_env)
     b = _bdb_blob_bytes(db_env.serial)
-    return PL_unify_blob(ld, t, b, length(b), dbenv_blob)
+    return PL_unify_blob(ld, t, b, length(b), dbenv_blob, db_env)
 end
 
 # PORT: bdb4pl.c release_db
@@ -252,7 +260,7 @@ function release_db(ld::PL_local_data{T}, aref::word)::Bool where {T}
     d = p.db
     if d != C_NULL
         p.db = C_NULL
-        ccall(_bdb_fn(d, _DB_CLOSE), Cint, (Ptr{Cvoid}, UInt32), d, 0)
+        @ccall gc_safe = true $(_bdb_fn(d, _DB_CLOSE))(d::Ptr{Cvoid}, 0::UInt32)::Cint
     end
     st.dbs[n] = nothing
     return true
@@ -271,19 +279,17 @@ function write_db(ld::PL_local_data{T}, s::IOSTREAM, aref::word, flags::Int)::Bo
 end
 
 # PORT: bdb4pl.c acquire_db
-# DIVERGES: takes the record, not the blob atom, and `symbol` is a Bool: the handle has a
-# blob.
-"Record that the handle is a blob (bdb4pl.c `acquire_db`)."
-function acquire_db(p::dbh)::Nothing
-    p.symbol = true
+"The `acquire` hook of `bdb`: note the atom of the blob (bdb4pl.c `acquire_db`)."
+function acquire_db(db::dbh, symbol::word)::Nothing
+    db.symbol = symbol
     return nothing
 end
 
 # PORT: bdb4pl.c db_blob
-# DIVERGES: (4); no `acquire` hook: `acquire_db` is called where the blob is made.
+# DIVERGES: (4).
 "The blob type of a database (bdb4pl.c `db_blob`)."
 const db_blob = PL_blob_t(
-    PL_BLOB_UNIQUE, "bdb", release_db, compare_dbs, write_db, nothing, nothing, nothing
+    PL_BLOB_UNIQUE, "bdb", release_db, compare_dbs, write_db, acquire_db, nothing, nothing
 )
 
 # PORT: bdb4pl.c get_db
@@ -296,7 +302,7 @@ function get_db(
     r = PL_get_blob(ld, t)
     if r !== nothing && r[3] === db_blob
         p = _query_gd(ld).bdb.dbs[_bdb_number(r[1])]
-        p !== nothing && p.symbol && (!need_db || p.db != C_NULL) && return p
+        p !== nothing && p.symbol != 0 && (!need_db || p.db != C_NULL) && return p
         PL_permission_error(ld, "access", "closed_bdb", t)
         return nothing
     end
@@ -309,25 +315,31 @@ end
 function unify_db(ld::PL_local_data{T}, t::term_t, db::dbh)::Bool where {T}
     st = _query_gd(ld).bdb
     if db.serial == 0
-        push!(st.dbs, db)
-        db.serial = length(st.dbs)
+        db.serial = registry_add!(st.dbs, db)
     end
-    acquire_db(db)
     b = _bdb_blob_bytes(db.serial)
-    return PL_unify_blob(ld, t, b, length(b), db_blob)
+    return PL_unify_blob(ld, t, b, length(b), db_blob, db)
 end
 
 #                    ******************************
 #                    *        DATA EXCHANGE       *
 #                    ******************************
 
+# The database is an external source. Do not trust its content.
+
+# PORT: bdb4pl.c illegal_dbt
+# SYNC: 10.1.21 c4b1cf0
+"Raise `syntax_error(bdb_illegal_data)` (bdb4pl.c `illegal_dbt`)."
+illegal_dbt(ld::PL_local_data)::Bool = PL_syntax_error(ld, "bdb_illegal_data", nothing)
+
 # PORT: bdb4pl.c unify_dbt
+# SYNC: 10.1.21 c4b1cf0
 "Unify `t` with the data of `dbt` as a value of `type` (bdb4pl.c `unify_dbt`)."
 function unify_dbt(ld::PL_local_data{T}, t::term_t, type::Int, dbt::DBT)::Bool where {T}
-    r = dbt.raw[]
     if type == D_TERM
         rec = PL_new_term_ref(ld)
-        PL_recorded_external(ld, _bdb_bytes(dbt), rec)
+        b = _bdb_bytes(dbt)
+        PL_recorded_external_len(ld, b, length(b), rec) || return illegal_dbt(ld)
         return PL_unify(ld, t, rec)
     elseif type == D_ATOM
         b = _bdb_bytes(dbt)
@@ -336,13 +348,14 @@ function unify_dbt(ld::PL_local_data{T}, t::term_t, type::Int, dbt::DBT)::Bool w
         b = _bdb_bytes(dbt)
         return PL_unify_chars(ld, t, Int(PL_STRING) | Int(REP_ISO_LATIN_1), length(b), b)
     elseif type == D_CSTRING
-        s = GC.@preserve dbt unsafe_string(Ptr{UInt8}(r.data))
-        b = Vector{UInt8}(codeunits(s))
-        return PL_unify_chars(ld, t, Int(PL_ATOM) | Int(REP_UTF8), length(b), b)
+        b = _bdb_bytes(dbt)
+        e = findfirst(iszero, b)                                    # memchr(s, 0, dbt->size)
+        e === nothing && return illegal_dbt(ld)
+        return PL_unify_chars(ld, t, Int(PL_ATOM) | Int(REP_UTF8), e - 1, b)
     end
-    b = _bdb_bytes(dbt)                                             # D_CLONG: *(long *)data
-    length(b) < 8 && append!(b, zeros(UInt8, 8 - length(b)))
-    return PL_unify_integer(ld, t, Int(reinterpret(Int64, b[1:8])[1]))
+    b = _bdb_bytes(dbt)                                             # D_CLONG
+    length(b) == sizeof(Int64) || return illegal_dbt(ld)
+    return PL_unify_integer(ld, t, Int(reinterpret(Int64, b)[1]))
 end
 
 # PORT: bdb4pl.c get_dbt
@@ -543,11 +556,11 @@ function db_options(
         a0 = PL_new_term_ref(ld)
         PL_get_arg(ld, 1, head, a0)
         if _sym_is(name, :database)
-            r = PL_get_nchars(
+            s = PL_get_chars(
                 ld, a0, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION | REP_UTF8)
             )
-            r === nothing && return (false, nothing)
-            subdb = push!(r[2][1:r[1]], 0x00)
+            s === nothing && return (false, nothing)
+            subdb = vcat(s, 0x00)
         elseif _sym_is(name, :key) || _sym_is(name, :value)
             dt = get_dtype(ld, a0)
             dt === nothing && return (false, nothing)
@@ -615,9 +628,9 @@ function pl_bdb_open(
     pre === nothing && return FFALSE
     env, type = pre
     check_same_thread(ld, env) || return FFALSE
-    db = dbh(C_NULL, false, 0, UInt32(0), D_TERM, D_TERM, env, env.env)
+    db = dbh(C_NULL, word(0), 0, UInt32(0), D_TERM, D_TERM, env, env.env)
     ref = Ref{Ptr{Cvoid}}(C_NULL)
-    rval = @ccall "libdb-5.3.so".db_create(
+    rval = @ccall _BDB_LIB.db_create(
         ref::Ref{Ptr{Cvoid}}, env.env::Ptr{Cvoid}, UInt32(0)::UInt32
     )::Cint
     rval == 0 || return db_status(ld, rval, file) ? FTRUE : FFALSE
@@ -632,12 +645,11 @@ function pl_bdb_open(
     cname = push!(Vector{UInt8}(codeunits(fname)), 0x00)
     fp = _bdb_fn(db.db, _DB_OPEN)
     handle_ = db.db
-    rval = GC.@preserve cname subdb ccall(
-        fp, Cint,
-        (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}, Cint, UInt32, Cint),
-        handle_, txn, pointer(cname),
-        subdb === nothing ? Ptr{UInt8}(C_NULL) : pointer(subdb), type, flags, 0o666
-    )
+    subdb_ = subdb === nothing ? Ptr{UInt8}(C_NULL) : pointer(subdb)
+    rval = GC.@preserve cname subdb @ccall gc_safe = true $fp(
+        handle_::Ptr{Cvoid}, txn::Ptr{Cvoid}, pointer(cname)::Ptr{UInt8},
+        subdb_::Ptr{UInt8}, type::Cint, flags::UInt32, 0o666::Cint
+    )::Cint
     if rval != 0
         bdb_close(db)
         return db_status_db(ld, rval, db) ? FTRUE : FFALSE
@@ -649,9 +661,11 @@ end
 "Close `db`; the code of libdb (bdb4pl.c `bdb_close`)."
 function bdb_close(db::dbh)::Cint
     d = db.db
-    rval = ccall(_bdb_fn(d, _DB_CLOSE), Cint, (Ptr{Cvoid}, UInt32), d, 0)
+    rval = @ccall gc_safe = true $(_bdb_fn(d, _DB_CLOSE))(
+        d::Ptr{Cvoid}, 0::UInt32
+    )::Cint
     db.db = C_NULL
-    db.symbol = false
+    db.symbol = word(0)
     return rval
 end
 
@@ -660,7 +674,7 @@ end
 function pl_bdb_close(ld::PL_local_data{T}, handle::term_t)::foreign_t where {T}
     db = get_db(ld, handle, false)
     db === nothing && return FFALSE
-    if db.db == C_NULL || !db.symbol
+    if db.db == C_NULL || db.symbol == 0
         PL_existence_error(ld, "db", handle)
         return FFALSE
     end
@@ -673,7 +687,7 @@ function pl_bdb_is_open(ld::PL_local_data{T}, t::term_t)::foreign_t where {T}
     r = PL_get_blob(ld, t)
     if r !== nothing && r[3] === db_blob
         p = _query_gd(ld).bdb.dbs[_bdb_number(r[1])]
-        return p !== nothing && p.db != C_NULL && p.symbol ? FTRUE : FFALSE
+        return p !== nothing && p.db != C_NULL && p.symbol != 0 ? FTRUE : FFALSE
     end
     PL_type_error(ld, "db", t)
     return FFALSE
@@ -686,9 +700,30 @@ end
 # PORT: bdb4pl.c my_tr_stack
 "The transaction stack of this thread (bdb4pl.c `my_tr_stack`)."
 function my_tr_stack(ld::PL_local_data{T})::Vector{bdb_transaction_rec} where {T}
-    return get!(
-        Vector{bdb_transaction_rec}, _query_gd(ld).bdb.transactions, PL_thread_self(ld)
-    )
+    st = _query_gd(ld).bdb
+    lock(st.lock)                                                   # other threads add their stacks
+    try
+        return get!(Vector{bdb_transaction_rec}, st.transactions, PL_thread_self(ld))
+    finally
+        unlock(st.lock)
+    end
+end
+
+# PORT: bdb4pl.c free_transaction_stack
+# DIVERGES: the destructor of the C's thread key is a hook at the exit of a thread (`install_bdb4pl`), so the database, the
+# engine and the hook's closure are arguments. C's `assert(stack->top == NULL)` is left out (NDEBUG).
+"Drop the transaction stack of the thread of `ld`, which ends (bdb4pl.c `free_transaction_stack`)."
+function free_transaction_stack(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, buf::Nothing
+)::Nothing where {T}
+    st = gd.bdb
+    lock(st.lock)
+    try
+        delete!(st.transactions, PL_thread_self(ld))
+    finally
+        unlock(st.lock)
+    end
+    return nothing
 end
 
 # PORT: bdb4pl.c begin_transaction
@@ -699,10 +734,9 @@ function begin_transaction(ld::PL_local_data{T}, env::dbenvh)::Bool where {T}
         pid = isempty(stack) ? C_NULL : last(stack).tid
         tid = Ref{Ptr{Cvoid}}(C_NULL)
         e = env.env
-        rval = ccall(
-            _bdb_fn(e, _ENV_TXN_BEGIN), Cint,
-            (Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, UInt32), e, pid, tid, 0
-        )
+        rval = @ccall gc_safe = true $(_bdb_fn(e, _ENV_TXN_BEGIN))(
+            e::Ptr{Cvoid}, pid::Ptr{Cvoid}, tid::Ref{Ptr{Cvoid}}, 0::UInt32
+        )::Cint
         rval == 0 || return db_status_env(ld, rval, env)
         push!(stack, bdb_transaction_rec(tid[], env))
         return true
@@ -716,7 +750,10 @@ end
 "Commit the newest transaction (bdb4pl.c `commit_transaction`)."
 function commit_transaction(ld::PL_local_data{T})::Bool where {T}
     t = pop!(my_tr_stack(ld))
-    rval = ccall(_bdb_fn(t.tid, _TXN_COMMIT), Cint, (Ptr{Cvoid}, UInt32), t.tid, 0)
+    tid = t.tid
+    rval = @ccall gc_safe = true $(_bdb_fn(tid, _TXN_COMMIT))(
+        tid::Ptr{Cvoid}, 0::UInt32
+    )::Cint
     rval == 0 || return db_status_env(ld, rval, t.env)
     return true
 end
@@ -725,7 +762,8 @@ end
 "Roll back the newest transaction (bdb4pl.c `abort_transaction`)."
 function abort_transaction(ld::PL_local_data{T})::Bool where {T}
     t = pop!(my_tr_stack(ld))
-    rval = ccall(_bdb_fn(t.tid, _TXN_ROLLBACK), Cint, (Ptr{Cvoid},), t.tid)
+    tid = t.tid
+    rval = @ccall gc_safe = true $(_bdb_fn(tid, _TXN_ROLLBACK))(tid::Ptr{Cvoid})::Cint
     rval == 0 || return db_status_env(ld, rval, t.env)
     return true
 end
@@ -733,7 +771,13 @@ end
 # PORT: bdb4pl.c current_transaction
 "The `DB_TXN *` of this thread's newest transaction, or NULL (bdb4pl.c `current_transaction`)."
 function current_transaction(ld::PL_local_data{T})::Ptr{Cvoid} where {T}
-    stack = get(_query_gd(ld).bdb.transactions, PL_thread_self(ld), nothing)
+    st = _query_gd(ld).bdb
+    lock(st.lock)
+    stack = try
+        get(st.transactions, PL_thread_self(ld), nothing)
+    finally
+        unlock(st.lock)
+    end
     stack === nothing && return C_NULL
     return isempty(stack) ? C_NULL : last(stack).tid
 end
@@ -783,44 +827,40 @@ function _bdb_kv(
     db::dbh, offset::Int, txn::Ptr{Cvoid}, k::DBT, v::DBT, flags::UInt32
 )::Cint
     d = db.db
-    return GC.@preserve k v ccall(
-        _bdb_fn(d, offset), Cint,
-        (Ptr{Cvoid}, Ptr{Cvoid}, Ref{BdbDBT}, Ref{BdbDBT}, UInt32),
-        d, txn, k.raw, v.raw, flags
-    )
+    return GC.@preserve k v @ccall gc_safe = true $(_bdb_fn(d, offset))(
+        d::Ptr{Cvoid}, txn::Ptr{Cvoid}, k.raw::Ref{BdbDBT}, v.raw::Ref{BdbDBT},
+        flags::UInt32
+    )::Cint
 end
 
 # ORIGINAL: `db->db->del(db->db, TheTXN, &k, 0)`.
 function _bdb_del(db::dbh, txn::Ptr{Cvoid}, k::DBT)::Cint
     d = db.db
-    return GC.@preserve k ccall(
-        _bdb_fn(d, _DB_DEL), Cint, (Ptr{Cvoid}, Ptr{Cvoid}, Ref{BdbDBT}, UInt32),
-        d, txn, k.raw, 0
-    )
+    return GC.@preserve k @ccall gc_safe = true $(_bdb_fn(d, _DB_DEL))(
+        d::Ptr{Cvoid}, txn::Ptr{Cvoid}, k.raw::Ref{BdbDBT}, 0::UInt32
+    )::Cint
 end
 
 # ORIGINAL: `db->db->cursor(db->db, TheTXN, &cursor, 0)`: the code and the cursor.
 function _bdb_cursor(db::dbh, txn::Ptr{Cvoid})::Tuple{Cint, Ptr{Cvoid}}
     d = db.db
     ref = Ref{Ptr{Cvoid}}(C_NULL)
-    rval = ccall(
-        _bdb_fn(d, _DB_CURSOR), Cint,
-        (Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, UInt32), d, txn, ref, 0
-    )
+    rval = @ccall gc_safe = true $(_bdb_fn(d, _DB_CURSOR))(
+        d::Ptr{Cvoid}, txn::Ptr{Cvoid}, ref::Ref{Ptr{Cvoid}}, 0::UInt32
+    )::Cint
     return (rval, ref[])
 end
 
 # ORIGINAL: `cursor->c_get(cursor, &k, &v, flags)`.
 function _bdb_c_get(cursor::Ptr{Cvoid}, k::DBT, v::DBT, flags::UInt32)::Cint
-    return GC.@preserve k v ccall(
-        _bdb_fn(cursor, _DBC_GET), Cint,
-        (Ptr{Cvoid}, Ref{BdbDBT}, Ref{BdbDBT}, UInt32), cursor, k.raw, v.raw, flags
-    )
+    return GC.@preserve k v @ccall gc_safe = true $(_bdb_fn(cursor, _DBC_GET))(
+        cursor::Ptr{Cvoid}, k.raw::Ref{BdbDBT}, v.raw::Ref{BdbDBT}, flags::UInt32
+    )::Cint
 end
 
 # ORIGINAL: `cursor->c_close(cursor)`.
 _bdb_c_close(cursor::Ptr{Cvoid})::Cint =
-    ccall(_bdb_fn(cursor, _DBC_CLOSE), Cint, (Ptr{Cvoid},), cursor)
+    @ccall gc_safe = true $(_bdb_fn(cursor, _DBC_CLOSE))(cursor::Ptr{Cvoid})::Cint
 
 # PORT: bdb4pl.c pl_bdb_put
 "`bdb_put(+DB, +Key, +Value)` (bdb4pl.c `pl_bdb_put`)."
@@ -862,8 +902,7 @@ function equal_dbt(a::DBT, b::DBT)::Bool
 end
 
 # PORT: bdb4pl.c pl_bdb_getall
-# DIVERGES: the value found in a database without duplicates is unified as the database's value type, as in the
-# duplicate path (bdb4pl.c reads it with `PL_recorded_external`).
+# SYNC: 10.1.21 c4b1cf0: without duplicates the value is unified as the database's value type.
 "`bdb_getall(+DB, +Key, -Values)`: fails where the key is absent (bdb4pl.c `pl_bdb_getall`)."
 function pl_bdb_getall(
     ld::PL_local_data{T}, handle::term_t, key::term_t, value::term_t
@@ -920,7 +959,11 @@ function pl_bdb_getall(
     tail = PL_copy_term_ref(ld, value)
     head = PL_new_term_ref(ld)
     free_dbt(k, db.key_type)
-    unify_dbt(ld, t, db.value_type, v)
+    if !unify_dbt(ld, t, db.value_type, v)
+        free_result_dbt(v)
+        return FFALSE
+    end
+    free_result_dbt(v)
     return if PL_unify_list(ld, tail, head, tail) && PL_unify(ld, head, t) &&
         PL_unify_nil(ld, tail)
         FTRUE
@@ -931,25 +974,52 @@ end
 
 # ORIGINAL: C's `PL_retry_address(c)`: `c` gets a slot of `ctxs`, whose index is the address.
 function _bdb_ctx_index(ld::PL_local_data{T}, c::dbget_ctx)::Int where {T}
-    ctxs = _query_gd(ld).bdb.ctxs
-    i = findfirst(x -> x === c, ctxs)
-    i === nothing || return i
-    i = findfirst(isnothing, ctxs)
-    if i === nothing
-        push!(ctxs, c)
-        return length(ctxs)
+    c.index == 0 || return c.index
+    st = _query_gd(ld).bdb
+    lock(st.lock)
+    try
+        i = findfirst(isnothing, st.ctxs)
+        if i === nothing
+            push!(st.ctxs, c)
+            i = length(st.ctxs)
+        else
+            st.ctxs[i] = c
+        end
+        c.index = i
+        return i
+    finally
+        unlock(st.lock)
     end
-    ctxs[i] = c
-    return i
+end
+
+# ORIGINAL: C's `free(c)`: its slot is free again.
+function _bdb_ctx_free(ld::PL_local_data{T}, c::dbget_ctx)::Nothing where {T}
+    c.index == 0 && return nothing
+    st = _query_gd(ld).bdb
+    lock(st.lock)
+    try
+        st.ctxs[c.index] = nothing
+        c.index = 0
+    finally
+        unlock(st.lock)
+    end
+    return nothing
 end
 
 # ORIGINAL: the context of a `FRG_REDO` or `FRG_CUTTED` call.
 function _bdb_ctx(ld::PL_local_data{T}, h::control_t{T})::dbget_ctx where {T}
-    return _query_gd(ld).bdb.ctxs[PL_foreign_context_address(h)]::dbget_ctx
+    st = _query_gd(ld).bdb
+    lock(st.lock)
+    try
+        return st.ctxs[PL_foreign_context_address(h)]::dbget_ctx
+    finally
+        unlock(st.lock)
+    end
 end
 
 # ORIGINAL: the label `out` of `pl_bdb_enum` and `pl_bdb_getdel`: close the cursor, free the context, report `rval`.
-# DIVERGES: the cursor of a database that is closed by now is not touched (libdb freed it with the database).
+# DIVERGES: the cursor of a database that is closed by now is not touched (libdb freed it with the database); a cut (`report`
+# false) has no `handle` to name in the error, so the code of `c_close` is dropped.
 function _bdb_out(
     ld::PL_local_data{T}, handle::term_t, c::Union{Nothing, dbget_ctx}, fid::Int,
     rval::Cint, report::Bool
@@ -959,9 +1029,7 @@ function _bdb_out(
             rc = _bdb_c_close(c.cursor)
             rval == 0 && (rval = rc)
         end
-        ctxs = _query_gd(ld).bdb.ctxs
-        i = findfirst(x -> x === c, ctxs)
-        i === nothing || (ctxs[i] = nothing)
+        _bdb_ctx_free(ld, c)
     end
     fid != 0 && PL_close_foreign_frame(ld, fid)
     report && db_status(ld, rval, handle)
@@ -1004,7 +1072,7 @@ function pl_bdb_enum(
         db === nothing && return FFALSE
         rval, cursor = _bdb_cursor(db, current_transaction(ld))
         rval == 0 || return db_status(ld, rval, handle) ? FTRUE : FFALSE
-        c = dbget_ctx(db, cursor, _bdb_dbt(), _bdb_dbt(), _bdb_dbt())
+        c = dbget_ctx(db, cursor, _bdb_dbt(), _bdb_dbt(), _bdb_dbt(), 0)
         rval = _bdb_c_get(c.cursor, c.key, c.value, DB_FIRST)
         rval == 0 || return _bdb_out(ld, handle, c, 0, rval, true)
         fid = PL_open_foreign_frame(ld)
@@ -1036,16 +1104,16 @@ end
 function _bdb_do_del(c::dbget_ctx, del::Bool)::Cint
     del || return Cint(0)
     cursor = c.cursor
-    return ccall(_bdb_fn(cursor, _DBC_DEL), Cint, (Ptr{Cvoid}, UInt32), cursor, 0)
+    return @ccall gc_safe = true $(_bdb_fn(cursor, _DBC_DEL))(
+        cursor::Ptr{Cvoid}, 0::UInt32
+    )::Cint
 end
 
 # ORIGINAL: `return db_status(rval, handle)` inside `DO_DEL`: the context is dropped, the cursor stays as in the C.
 function _bdb_del_failed(
     ld::PL_local_data{T}, handle::term_t, c::dbget_ctx, fid::Int, rval::Cint
 )::foreign_t where {T}
-    ctxs = _query_gd(ld).bdb.ctxs
-    i = findfirst(x -> x === c, ctxs)
-    i === nothing || (ctxs[i] = nothing)
+    _bdb_ctx_free(ld, c)
     ok = db_status(ld, rval, handle)
     fid != 0 && PL_close_foreign_frame(ld, fid)
     return ok ? FTRUE : FFALSE
@@ -1089,7 +1157,7 @@ function pl_bdb_getdel(
             rval == 0 || return db_status(ld, rval, handle) ? FTRUE : FFALSE
             k = get_dbt(ld, key, db.key_type)
             k === nothing && return FFALSE
-            c = dbget_ctx(db, cursor, k, _bdb_dbt(), _bdb_dbt())
+            c = dbget_ctx(db, cursor, k, _bdb_dbt(), _bdb_dbt(), 0)
             rval = _bdb_c_get(c.cursor, c.key, c.value, DB_SET)
             rval == 0 || return _bdb_out(ld, handle, c, 0, rval, true)
             fid = PL_open_foreign_frame(ld)
@@ -1156,10 +1224,13 @@ function bdb_close_env(ld::PL_local_data{T}, db_env::dbenvh, silent::Bool)::Bool
     rc = true
     env = db_env.env
     if env != C_NULL
-        rval = ccall(_bdb_fn(env, _ENV_CLOSE), Cint, (Ptr{Cvoid}, UInt32), env, 0)
+        rval = @ccall gc_safe = true $(_bdb_fn(env, _ENV_CLOSE))(
+            env::Ptr{Cvoid}, 0::UInt32
+        )::Cint
         if silent                                                   # do not throw exceptions
-            rval == 0 || Core.println(
-                Core.stderr, "DB: ENV close failed: ", _bdb_strerror(Cint(rc))
+            rval == 0 || Sdprintf(
+                Serror(ld)::IOSTREAM, "DB: ENV close failed: %s\n",
+                _bdb_strerror(Cint(rc))                              # rc, as the C, not rval
             )
             rc = rval == 0
         else
@@ -1247,7 +1318,7 @@ function _bdb_init_config(ld::PL_local_data{T}, a::term_t)::Bool where {T}
             return false
         end
         PL_get_arg(ld, 1, h, a2)
-        v = PL_get_nchars(ld, a2, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))
+        v = PL_get_chars(ld, a2, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))
         v === nothing && return false
     end
     return PL_get_nil_ex(ld, a)
@@ -1268,7 +1339,7 @@ function bdb_init(
     home = nothing
 
     env = if newenv != 0
-        dbenvh(C_NULL, false, 0, UInt32(0), 0, nothing)
+        dbenvh(C_NULL, word(0), 0, UInt32(0), 0, nothing)
     else
         _query_gd(ld).bdb.default_env
     end
@@ -1281,7 +1352,7 @@ function bdb_init(
     end
 
     ref = Ref{Ptr{Cvoid}}(C_NULL)
-    rval = @ccall "libdb-5.3.so".db_env_create(
+    rval = @ccall _BDB_LIB.db_env_create(
         ref::Ref{Ptr{Cvoid}}, UInt32(0)::UInt32
     )::Cint
     env.env = ref[]
@@ -1355,10 +1426,10 @@ function bdb_init(
     PL_get_nil_ex(ld, options) || return _bdb_init_pl_error(ld, env)
 
     chome = home === nothing ? UInt8[] : push!(Vector{UInt8}(codeunits(home)), 0x00)
-    rval = GC.@preserve chome ccall(
-        _bdb_fn(dbenv, _ENV_OPEN), Cint, (Ptr{Cvoid}, Ptr{UInt8}, UInt32, Cint), dbenv,
-        home === nothing ? Ptr{UInt8}(C_NULL) : pointer(chome), flags, 0o666
-    )
+    phome = home === nothing ? Ptr{UInt8}(C_NULL) : pointer(chome)
+    rval = GC.@preserve chome @ccall gc_safe = true $(_bdb_fn(dbenv, _ENV_OPEN))(
+        dbenv::Ptr{Cvoid}, phome::Ptr{UInt8}, flags::UInt32, 0o666::Cint
+    )::Cint
     rval == 0 || return _bdb_init_db_error(ld, rval, env)
     newenv != 0 && !unify_dbenv(ld, newenv, env) && return _bdb_init_pl_error(ld, env)
 
@@ -1394,7 +1465,7 @@ function pl_bdb_is_open_env(ld::PL_local_data{T}, t::term_t)::foreign_t where {T
     r = PL_get_blob(ld, t)
     if r !== nothing && r[3] === dbenv_blob
         p = _query_gd(ld).bdb.envs[_bdb_number(r[1])]
-        return p !== nothing && p.symbol ? FTRUE : FFALSE
+        return p !== nothing && p.symbol != 0 ? FTRUE : FFALSE
     end
     a = PL_get_atom(ld, t)
     a !== nothing && _sym_is(a, :default) && return FTRUE
@@ -1580,24 +1651,27 @@ const bdb4pl_extension = (
 )
 
 # PORT: bdb4pl.c install_bdb4pl
-# DIVERGES: binds each predicate into `m` at `_EXT_BDB4PL_FIRST + k` (src/pl-ext.jl); the transaction stacks need no
-# thread key.
+# SYNC: 10.1.21 840fcff: DB_VERSION_MAJOR is 5 here, whose license is Sleepycat's.
+# DIVERGES: binds each predicate into `m` at `_EXT_BDB4PL_FIRST + k` (src/pl-ext.jl); the thread key of the transaction
+# stacks is the hook that drops a stack.
 "Register the predicates of bdb4pl.c in the module `m` (bdb4pl.c `install_bdb4pl`)."
 function install_bdb4pl(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
-    PL_license(gd, ld, "agpl", "BerkeleyDB (libdb, used by library(bdb))")
+    PL_license(gd, ld, "sleepycat", "BerkeleyDB (libdb, used by library(bdb))")
     for (k, e) in enumerate(bdb4pl_extension)
         bindForeign!(
             gd, ld, m, e.predicate_name, e.arity, _EXT_BDB4PL_FIRST + k, e.flags
         )
     end
-    gd.bdb.default_env.symbol = true
+    PL_thread_at_exit(gd, ld, free_transaction_stack, nothing, true)   # pthread_key_create(&transaction_key, ...)
+    gd.bdb.default_env.symbol = _atom_word!(ld, mk_sym(T, :default))  # ATOM_default
     return nothing
 end
 
 # PORT: bdb4pl.c uninstall as uninstall_bdb4pl
-# DIVERGES: the database and the engine are arguments; there is no thread key to delete.
+# DIVERGES: the database and the engine are arguments; there is no thread key to delete: the hook of `install_bdb4pl`
+# stays and finds no stack.
 "Close the default environment (bdb4pl.c)."
 function uninstall_bdb4pl(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
     bdb_close_env(ld, gd.bdb.default_env, true)

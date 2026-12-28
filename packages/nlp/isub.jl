@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/isub.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/isub.c @ b8570e776407
 # CLASS: code
 # COPYRIGHT: Copyright 2004-2011 by the National and Technical University of Athens
 #
@@ -65,12 +65,17 @@ function common_prefix_length(s1::Vector{UInt32}, s2::Vector{UInt32})::Int
     return i
 end
 
+# isub_score_inplace() takes O(N^3) time for strings of length N. If interrupted is not `nothing` (upstream: NULL) it is
+# called regularly and the computation is aborted, returning 0.0, if it returns true.
+
 # PORT: isub.c isub_score_inplace
 # (`i`, `j`, `k` and the `start`/`end` indexes are upstream's 0-based offsets; `s[x + 1]` is `s[x]`)
-"The isub similarity of the NUL-terminated `s1` and `s2`, which it modifies (isub.c)."
+# SYNC: 10.1.21 f162d40
+"The isub similarity of the NUL-terminated `s1` and `s2`, which it modifies; 0.0 when `interrupted` says so (isub.c)."
 function isub_score_inplace(
-    s1::Vector{UInt32}, s2::Vector{UInt32}, options::Int, substring_threshold::Int
-)::Float64
+    s1::Vector{UInt32}, s2::Vector{UInt32}, options::Int, substring_threshold::Int,
+    interrupted::F
+)::Float64 where {F}
     common = 0.0
     best = 2
 
@@ -108,6 +113,8 @@ function isub_score_inplace(
 
         while i < l1 && l1 - i > best
             j = 0                                           # iterates through s2
+
+            interrupted !== nothing && i % 64 == 0 && interrupted() && return 0.0
 
             while l2 - j > best
                 k = i
@@ -179,11 +186,12 @@ function isub_score_inplace(
 end
 
 # PORT: isub.c isub_score
+# SYNC: 10.1.21 f162d40
 "`isub_score_inplace` over copies of `st1` and `st2` (isub.c)."
 function isub_score(
     st1::Vector{UInt32}, st2::Vector{UInt32}, options::Int, substring_threshold::Int
 )::Float64
     s1 = copy(st1)
     s2 = copy(st2)
-    return isub_score_inplace(s1, s2, options, substring_threshold)
+    return isub_score_inplace(s1, s2, options, substring_threshold, nothing)
 end

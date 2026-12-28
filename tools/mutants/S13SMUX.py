@@ -17,7 +17,7 @@ MUTANTS = [
     dict(id="S13SMUX-4 Sunlock keeps the mutex", file=S, targets=TARGETS,
          old="    SUNLOCK(s)\n    unalloc && unallocStream(s)\n", new="    unalloc && unallocStream(s)\n"),
     dict(id="S13SMUX-5 Sunlock keeps the reference", file=S, targets=TARGETS,
-         old="    unalloc = Sunreference(s) == 0 && s.erased\n", new="    unalloc = s.references[] == 0 && s.erased\n"),
+         old="    unalloc = Sunreference_free(s)\n", new="    unalloc = SIO_REF_COUNT(s.references[]) == 0 && s.erased\n"),
     dict(id="S13SMUX-6 releaseStream unlocks", file=F, targets=TARGETS,
          old="    s.magic == SIO_MAGIC && return Sunlock(s) == 0\n",
          new="    s.magic == SIO_MAGIC && return S__writeout(s) == 0\n"),

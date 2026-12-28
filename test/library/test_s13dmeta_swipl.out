@@ -17,7 +17,7 @@ t16 yes(['NXN'-'NXN','KX'-'KX','MX'-'MX','TMS'-'TMS','TMS'-'TMS','0NK'-'TNK','FN
 t17 yes(['FFT'-'FFT','SF'-'SF','RNK'-'RNK','ASRM'-'FSRM','ASK'-'ASK','AM'-'AM','ARN'-'ARNF','FLPT'-'FLPF','HRTS'-'HRFX','KLSK'-'KLSK','T'-'T'])
 t18 yes(['PR'-'PR','PKS'-'PKS','AKSN'-'AKSN','J'-'J','PS'-'PTS','S'-'TS','MSR'-'MSR','TS'-'TS','SR'-'XR','RS'-'RTS'])
 t19 yes(['SN'-'SN',''-'','MLR'-'MLR'])
-t20 yes(['SPRK'-'SPRK','AP'-'AP','S'-'S','PPPK'-'PPPK'])
+t20 yes(['SPRK'-'SPRK','PPPK'-'PPPK'])
 t21 yes(['PTR'-'PTR','PT'-'PT','AP'-'AP'])
 t22 yes('SM0')
 t23 ex(instantiation_error)
@@ -29,3 +29,5 @@ t28 no
 t29 yes('XMT')
 t30 no
 t31 no
+t32 ex(representation_error(nul_terminated_string('ab\0\CD')))
+t33 ex(representation_error(nul_terminated_string('x\0\')))

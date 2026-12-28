@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of library(unicode_security) (packages/utf8proc/unicode_security.pl over unicode_security4pl.c)
-# against swipl 10.1.20, ~/.local/bin/swipl, which was built without this package: unicode_security4pl.c and uts39_data.c @
+# against swipl 11.1.0, ~/.local/bin/swipl, which was built without this package: unicode_security4pl.c and uts39_data.c @
 # 670634305216 were built with `swipl-ld -shared` against the libutf8proc 2.11.3 of Julia 1.13.4 (the library the port
 # calls). test_s13usec_swipl.jl runs one program (test_s13usec_swipl.pl: rows t(Name, Line), each row printing its own
 # answer) and compares the kernel's lines with test_s13usec_swipl.out. The second testset checks the vendored tables.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

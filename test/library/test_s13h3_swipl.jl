@@ -4,6 +4,7 @@
 # with test_s13h3_swipl.out. The .out is written by that swipl; the swipl on PATH has no http package, so no live run.
 # The rows write their files in the working directory: a temporary one.
 # NOT RUN when written (edit-only, S13H3B): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -70,9 +71,7 @@ end
     end
 end
 
-# DIVERGES (packages/http/multipart.jl, multipart_parser_execute): a stream opened without boundary/1 has no lookbehind
-# buffer; upstream gives no answer to compare with, so the kernel's answer is pinned.
-@testset "S13H3B: multipart_open/3 without boundary: a CR in the data is refused" begin
+@testset "S13H3B: multipart_open/3 without boundary is an existence error (upstream 10.1.21)" begin
     cd(mktempdir()) do
         ld = _h3_load(_H3)
         g = LK.mk_expr(
@@ -82,6 +81,6 @@ end
             LK.sym_text(LK.child(LK.child(a, 3), 2)) for
             a in LK.query_answers(ld, _h3_qualified(_H3, :user, g))
         ]
-        @test got == ["io(read)"]
+        @test got == ["ex(existence_error(option,boundary))"]
     end
 end

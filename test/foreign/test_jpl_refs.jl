@@ -13,6 +13,8 @@ const _jr_hash = Ref{Dict{UInt, Int32}}(Dict{UInt, Int32}())    # id -> identity
 const _jr_local_deleted = UInt[]
 const _jr_global_deleted = UInt[]
 const _jr_exception = Ref(false)
+const _jr_cleared = Ref(0)
+const _jr_hashed = Ref(0)
 const _jr_units = UInt16[]                                       # the text of the one Java String
 const _jr_released = Ref(0)
 
@@ -21,9 +23,11 @@ function _jr_call_int(
     env::Ptr{Cvoid}, class::Ptr{Cvoid}, m::Ptr{Cvoid}, args::Ptr{UInt64}
 )::Int32
     id = UInt(unsafe_load(args)) & 0xffff
+    _jr_hashed[] += 1
     return get(_jr_hash[], id, Int32(id))
 end
 _jr_occurred(env::Ptr{Cvoid})::Ptr{Cvoid} = Ptr{Cvoid}(UInt(_jr_exception[]))
+_jr_clear(env::Ptr{Cvoid})::Cvoid = (_jr_exception[]=false; _jr_cleared[] += 1; nothing)
 _jr_same(env::Ptr{Cvoid}, a::Ptr{Cvoid}, b::Ptr{Cvoid})::UInt8 =
     UInt8(_jr_id(a) == _jr_id(b))
 _jr_new_global(env::Ptr{Cvoid}, p::Ptr{Cvoid})::Ptr{Cvoid} = p + 0x10000
@@ -53,6 +57,7 @@ function _jr_table()::Vector{Ptr{Cvoid}}
         _jr_call_int, Int32, (P, P, P, Ptr{UInt64})
     )
     table[s.ExceptionOccurred + 1] = @cfunction(_jr_occurred, P, (P,))
+    table[s.ExceptionClear + 1] = @cfunction(_jr_clear, Cvoid, (P,))
     table[s.IsSameObject + 1] = @cfunction(_jr_same, UInt8, (P, P, P))
     table[s.NewGlobalRef + 1] = @cfunction(_jr_new_global, P, (P, P))
     table[s.DeleteGlobalRef + 1] = @cfunction(_jr_del_global, Cvoid, (P, P))
@@ -146,7 +151,40 @@ end
     end
 end
 
+# 10.1.21 (packages-jpl 04a58cf): the entry is looked up by the hash of its object; every slot only when that fails.
+@testset "jni_hr_del_unlocked and jni_hr_unlink: one slot, or all without a hash" begin
+    _jr_with_env() do env
+        jpl = LK.jpl_statics()
+        LK.jni_hr_create(jpl, 10)
+        for id in 1:4
+            LK.jni_hr_add(jpl, env, _jr_ref(id))
+        end
+        hashed, cleared = _jr_hashed[], _jr_cleared[]
+        @test !LK.jni_hr_del(jpl, env, 0)                            # iref == 0: no JNI call
+        @test _jr_hashed[] == hashed
+        @test LK.jni_hr_del(jpl, env, _jr_glob(1))
+        @test (_jr_hashed[], _jr_cleared[]) == (hashed + 1, cleared)
+
+        _jr_hash[][UInt(2)] = Int32(7)                               # its entry is in the slot of 2: not found
+        @test !LK.jni_hr_del(jpl, env, _jr_glob(2))
+        @test jpl.hr_table.count == 3
+
+        _jr_exception[] = true                                       # no hash: the exception is cleared, all slots
+        @test LK.jni_hr_del(jpl, env, _jr_glob(2))
+        @test (_jr_exception[], _jr_cleared[]) == (false, cleared + 1)
+        @test jpl.hr_table.count == 2
+        _jr_exception[] = true
+        @test !LK.jni_hr_del(jpl, env, _jr_glob(9))
+        @test _jr_cleared[] == cleared + 2
+
+        @test !LK.jni_hr_unlink(env, jpl.hr_table, 4, _jr_glob(4))   # the slot of 3
+        @test LK.jni_hr_unlink(env, jpl.hr_table, 5, _jr_glob(4))
+        @test _jr_global_deleted == UInt[_jr_glob(1), _jr_glob(2), _jr_glob(4)]
+    end
+end
+
 @testset "the jref blob (jpl.c:474-547)" begin
+    @test LK.jref_blob.flags == LK.PL_BLOB_UNIQUE | LK.PL_BLOB_LOCAL
     ld, t = _jr_engine(4)
     jpl = LK._query_gd(ld).jpl
     iref = 0x1234
@@ -209,6 +247,17 @@ end
             LK.jni_String_to_atom(jpl, ld, env, Ptr{Cvoid}(UInt(0x99))), _rs("\U0001f600a")
         )
         @test _jr_released[] == released + 1
+
+        # 10.1.21 (packages-jpl 1c86cd0): jni_unify_String
+        @test !LK.jni_unify_String(jpl, ld, env, C_NULL, t)
+        @test LK.PL_is_variable(ld, t)
+        @test LK.jni_unify_String(jpl, ld, env, Ptr{Cvoid}(UInt(0x99)), t)
+        @test lk_eq(LK.PL_get_atom(ld, t), _rs("\U0001f600a"))
+        @test LK.jni_unify_String(jpl, ld, env, Ptr{Cvoid}(UInt(0x99)), t)     # the same atom
+        @test LK.PL_put_atom_chars(ld, t, codeunits("xy"))
+        @test !LK.jni_unify_String(jpl, ld, env, Ptr{Cvoid}(UInt(0x99)), t)
+        @test _jr_released[] == released + 4
+        @test LK.jni_String_to_text(jpl, ld, env, C_NULL, 0) == (false, nothing)
 
         @test LK.jni_atom_to_String(jpl, ld, env, _rs("abc")) == Ptr{Cvoid}(UInt(0x99))
         @test _jr_units == UInt16[0x61, 0x62, 0x63]

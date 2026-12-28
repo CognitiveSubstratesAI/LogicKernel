@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/sgml.c @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/sgml.c @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2017, University of Amsterdam
 #

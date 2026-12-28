@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-setup.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-setup.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -105,6 +105,7 @@ function freeStacks!(ld::PL_local_data{T})::Nothing where {T}
         empty!(ld.trail)                                    # stack_free(tBase); tTop = NULL; tBase = NULL
         ld.trail_size = 0
     end
+    ld.gc.remembered = gc_remembered()                      # free(LD->gc.remembered.addrs): see gen_remember() (11.1.0 e7955051e)
     if !isempty(ld.astack) || ld.aTop != 0                  # if ( aBase )
         empty!(ld.astack)                                   # stack_free(aBase); aTop = NULL; aBase = NULL
         ld.aTop = 0
@@ -119,8 +120,8 @@ function trim_stack!(ld::PL_local_data{T})::Nothing where {T}
     if ld.local_spare < ld.local_def_spare
         reduce = ld.local_def_spare - ld.local_spare
         room = ld.lMax - ld.lTop                # roomStackP(s)
-        if room > 0 && room < reduce
-            reduce = room
+        if room < reduce
+            reduce = max(room, 0)               # SYNC: 10.1.21: never below the top
         end
         ld.lMax -= reduce                       # s->max = addPointer(s->max, -reduce)
         ld.local_spare += reduce
@@ -132,15 +133,15 @@ end
 # (pl-setup.c:1665-1681 at 18168e62)
 # DIVERGES (since L1f f1b; G1-E): the global stack's, in positions. `roomStackP(s)` is the room under the modelled size,
 # `_globalMax(ld) - gTop` (src/pl-gc.jl: upstream's `gMax - gTop`); `_globalMax` counts the spare out, so `global_spare +=
-# reduce` is `s->max -= reduce; s->spare += reduce`. As upstream, a room smaller than the reserve (`room > 0 && room <
-# reduce`) caps it, and a room of 0 or less reserves it whole.
+# reduce` is `s->max -= reduce; s->spare += reduce`. As upstream, a room smaller than the reserve caps it, and
+# with no room nothing is reserved.
 "Reserve the global stack's spare again, as far as its room allows (pl-setup.c)."
 function trim_stack_global!(ld::PL_local_data)::Nothing
     if ld.global_spare < ld.global_def_spare
         reduce = ld.global_def_spare - ld.global_spare
         room = _globalMax(ld) - ld.gTop                     # roomStackP(s)
-        if room > 0 && room < reduce
-            reduce = room
+        if room < reduce
+            reduce = max(room, 0)               # SYNC: 10.1.21: never below the top
         end
         ld.global_spare += reduce                           # s->max -= reduce; s->spare += reduce
     end
@@ -155,8 +156,8 @@ function trim_stack_trail!(ld::PL_local_data)::Nothing
     if ld.trail_spare < ld.trail_def_spare
         reduce = ld.trail_def_spare - ld.trail_spare
         room = _trailMax(ld) - length(ld.trail)             # roomStackP(s)
-        if room > 0 && room < reduce
-            reduce = room
+        if room < reduce
+            reduce = max(room, 0)               # SYNC: 10.1.21: never below the top
         end
         ld.trail_spare += reduce                            # s->max -= reduce; s->spare += reduce
     end
@@ -226,15 +227,14 @@ end
 
 # PORT: pl-setup.c emptyStacks as emptyStacks!
 # DIVERGES: the argument stack is emptied.
-# `BFR` and `LD->query` are cleared with the stack they point into; there is no `mark_bar`, and no
-# `lTop && gTop` guard (the stacks always exist). Of the
+# `BFR` and `LD->query` are cleared with the stack they point into; there is no `lTop && gTop` guard (the stacks always exist). Of the
 # engine's permanent term references upstream allocates in the base foreign frame, the exception's
 # four are (`exception_bin`, `exception_printed`, `exception.tmp`, `exception.pending`, in
 # upstream's order), then since AV1 `attvar.head` and `attvar.tail`, each with a PERMANENT global cell
 # (audit D-0122 Q1 (a), a representation-only divergence: upstream assigns the two local-stack cells
 # themselves, pl-attvar.c:127 "on local stack!", and its own TBD, pl-wam.c:1565, names the global
-# stack); the others belong to subsystems not ported (`trim.dummy`; nor
-# `destroyGlobalVars`); `attvar.gc_attvars`, the collector's reference to the newest attvar link, is not made here: `save_grefs`
+# stack); `trim.dummy` is not made: its one use is a loop of `growStacks` that has no work here (src/pl-gc.jl);
+# `attvar.gc_attvars`, the collector's reference to the newest attvar link, is not made here: `save_grefs`
 # (src/pl-gcmark.jl) makes it for the length of a collection, in a foreign frame of its own, and `restore_grefs` reads it back; since TAB1 TB4 `tabling.delay_list` (`init_delay_list`, after the
 # attvar pair as upstream), since TB6 `tabling.idg_current` (one more reference and permanent cell, right after it as upstream).
 # Since TX1e the undo list's cell is the FIRST global cell (`init_undo_list`, pl-setup.c:1557
@@ -262,6 +262,7 @@ function emptyStacks!(ld::PL_local_data{T})::Nothing where {T}
     emptyStack(ld.gc.trail_policy)
     emptyStack(ld.gc.argument_policy)
     ld.mark_bar = ld.gTop                       # LD->mark_bar = gTop;
+    ld.gen_bar = ld.gTop                        # LD->gen_bar = gTop; (10.1.21 25ebf765d)
 
     PL_open_foreign_frame(ld)                   # (its Mark sets mark_bar = gTop, still 0: the undo cell comes after, as in pl-setup.c:1540-1557)
     ld.undo_list = init_undo_list(ld)           # LD->undo.undo_list = init_undo_list(): FIRST global cell, see __do_undo() (TX1e)
@@ -291,6 +292,7 @@ function emptyStacks!(ld::PL_local_data{T})::Nothing where {T}
     # TB6: the current IDG node (pl-setup.c:1559 `LD->tabling.idg_current = PL_new_term_ref()`, right after the delay list): its slot
     # references a PERMANENT global cell, as the wakeup list's head, so `set_idg_current` trails a global cell (src/pl-tabling.jl).
     ld.tabling.idg_current = _new_permanent_ref!(ld)
+    destroyGlobalVars!(ld)                                     # destroyGlobalVars(): their values were on the stack that is empty now
     ld.tmp_h = PL_new_term_refs(ld, TMP_PTR_SIZE)              # for(i…) LD->tmp.h[i] = PL_new_term_ref()
     for i in 1:TMP_PTR_SIZE
         _slot_new_var!(ld, ld.tmp_h + i)                       # (each its PERMANENT cell, `tmp_cells`)
@@ -328,6 +330,19 @@ function gc_tune_handler(ld::PL_local_data, sig::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-setup.c gc_trace_handler
+# SYNC: 10.1.21
+"""
+The handler of `SIG_TRACE_GC` (pl-setup.c `gc_trace_handler`). The signal is synchronous: if printing a message raises an exception,
+`print_gc_trace` returns false with the exception pending and `handleSignals` propagates it.
+"""
+function gc_trace_handler(ld::PL_local_data, sig::Int)::Nothing
+    if !print_gc_trace(ld)
+        @assert ld.exception_term != 0              # assert(exception_term)
+    end
+    return nothing
+end
+
 # ----- INIT5: the other signal handlers of pl-setup.c, `is_fatal_signal`, the termination signals, `cleanupSignals`, `resetSignals` -----
 # (The kernel records the handlers as tokens (`SIGH_*`); `dispatch_signal` below runs them. `agc_handler` and `initAltSignalStack` follow below; neither is
 # installed (nothing raises the atom-GC signal, no collection starts by itself; and Julia's signal stack stays).
@@ -337,15 +352,15 @@ end
 
 # PORT: pl-setup.c is_fatal_signal
 # (swipl-devel 18168e629eab, src/pl-setup.c:460-483)
-# DIVERGES (representation only): the signal numbers are Linux's, as `SIGNAMES`: SIGFPE 8, the invalid memory reference 11 (`SIG_MEMFAULT`), SIGBUS 7 (a different number from 11
-# on Linux, so the `SIGBUS != SIGSEGV` test holds), SIGILL 4 and SIGSYS 31.
+# DIVERGES (representation only): SIGFPE 8, the invalid memory reference 11 (`SIG_MEMFAULT`) and SIGILL 4 are numbers, the same on
+# Linux and macOS; SIGBUS has another number than 11 on both, so upstream's test that the two differ holds.
 "Whether `sig` is a signal the program cannot continue after (`SIGFPE`, `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGSYS`) (pl-setup.c)."
 function is_fatal_signal(sig::Int)::Bool
     sig == 8 && return true                             # SIGFPE
     sig == 11 && return true                            # SIGSEGV
-    sig == 7 && return true                             # SIGBUS
+    sig == SIGBUS && return true
     sig == 4 && return true                             # SIGILL
-    sig == 31 && return true                            # SIGSYS
+    sig == SIGSYS && return true
     return false
 end
 
@@ -408,9 +423,23 @@ function terminate_handler(
     run_on_halt!(ld, gd.os_exit_hooks, 128 + sig)
     os = gd.signals_handlers[SIGNAL_INDEX(sig)].os
     if os !== nothing && gd.halt_exit && set_sighandler(os, sig, OSIG_DFL)  # signal(sig, SIG_DFL)
-        ccall(:kill, Cint, (Cint, Cint), Libc.getpid(), sig)            # does not return on thread 1
+        @static if !Sys.iswindows()                     # HAVE_KILL
+            ccall(:kill, Cint, (Cint, Cint), Libc.getpid(), sig)        # does not return on thread 1
+        end
     end
-    _halt_exit!(gd, 128 + sig)                          # kill(getpid(), sig)
+    _halt_exit!(gd, 128 + sig)                          # kill(getpid(), sig); Windows: exit(128+SIGTERM)
+    return nothing
+end
+
+# ORIGINAL (S13RULE1M): the last lines of `sigCrashHandler` (os/pl-cstack.c): `signal(sig, SIG_DFL)` and `kill(pid, sig)`. The signals that handler
+# is for are Julia's own (`OS_SIGNALS_LEFT`), which `set_sighandler` leaves alone, so the default action is set here, right before the kill.
+"End the process by the default action of `sig`; nothing on Windows (no `kill`)."
+function _os_kill_default(sig::Int)::Nothing
+    @static if !Sys.iswindows()
+        ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), sig, C_NULL)     # SIG_DFL
+        _os_sigmask(1, sig)                                             # unblocked: the kill does not return
+        ccall(:kill, Cint, (Cint, Cint), _signal_pid(), sig)
+    end
     return nothing
 end
 
@@ -418,11 +447,20 @@ end
 # (swipl-devel 18168e629eab, src/pl-setup.c:843-848; registered by `initSignals` with `PL_signal(SIG_CLAUSE_GC|PL_SIGSYNC, cgc_handler)`)
 # DIVERGES: the database and the local data are arguments; the answer of `pl_garbage_collect_clauses!` is ignored, as the C's handler
 # has no answer.
-"The handler of `SIG_CLAUSE_GC`: run the clause garbage collector (pl-setup.c `cgc_handler`)."
+# SYNC: 10.1.21, 11.1.0 77c3148da
+"""
+The handler of `SIG_CLAUSE_GC` (pl-setup.c `cgc_handler`). The signal reaches a thread that is not the gc thread to run the global clause GC if
+there is no gc thread, or to run the local clause GC for its thread-local predicates (see `localClauseGC`).
+"""
 function cgc_handler(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
 )::Nothing where {T}
-    pl_garbage_collect_clauses!(gd, ld)                 # pl_garbage_collect_clauses();
+    if gcByGCThread(ld)
+        localClauseGCDue(ld) && gcCodeLevel(gd.modules.gc_sync) != GC_CODE_FALSE &&
+            localClauseGC(gd, ld)
+    else
+        pl_garbage_collect_clauses!(gd, ld)             # also does the local clause GC
+    end
     return nothing
 end
 
@@ -439,12 +477,13 @@ end
 
 # PORT: pl-setup.c initTerminationSignals
 # (swipl-devel 18168e629eab, src/pl-setup.c:766-778)
-# DIVERGES: the handler table is an argument; SIGTERM 15, SIGABRT 6 and SIGQUIT 3 are Linux's numbers, as `SIGNAMES`.
+# DIVERGES: the handler table is an argument; SIGTERM 15, SIGABRT 6 and SIGQUIT 3 are the numbers of Linux and macOS; on Windows
+# SIGABRT is 22 and there is no SIGQUIT.
 "Install `terminate_handler` for `SIGTERM`, `SIGABRT` and `SIGQUIT` (pl-setup.c `initTerminationSignals`)."
 function initTerminationSignals!(handlers::Vector{sig_handler{T}})::Nothing where {T}
     terminate_on_signal!(handlers, 15)                  # SIGTERM
-    terminate_on_signal!(handlers, 6)                   # SIGABRT
-    terminate_on_signal!(handlers, 3)                   # SIGQUIT
+    terminate_on_signal!(handlers, Sys.iswindows() ? 22 : 6)            # SIGABRT
+    Sys.iswindows() || terminate_on_signal!(handlers, 3)                # SIGQUIT
     return nothing
 end
 
@@ -476,15 +515,25 @@ function initAltSignalStack(st::alt_signal_stack)::Bool
     return false
 end
 
+# PORT: pl-setup.c localSweepWanted
+# SYNC: 10.1.21
+"The local atoms of `ld` reached the threshold or a `gc_margin` (pl-setup.c)."
+localSweepWanted(ld::PL_local_data)::Bool =
+    ld.atoms_local.live >= ld.atoms_local.threshold || ld.atoms_local.units_due
+
 # PORT: pl-setup.c agc_handler
+# SYNC: 10.1.21
 # DIVERGES: `AGC_wanted()` is an argument (the answer of pl-atom.c `AGC_wanted`, whose budget is the atom table's: this file has no
 # atom table) and the handler answers whether `pl_garbage_collect_atoms` was called (upstream: void). `considerAGC` and
 # `considerAGCType` (src/pl-atom.jl) raise the signal; while the margin is 0 (`do_init_atoms!`) they do not.
 "The handler of `SIG_ATOM_GC`: collect atoms when one is wanted and the collector is not blocked (pl-setup.c `agc_handler`)."
 function agc_handler(ld::PL_local_data{T}, sig::Int, agc_wanted::Bool)::Bool where {T}
-    if agc_wanted && ld.gc.status.blocked == 0          # if ( AGC_wanted() && !gc_status.blocked )
-        pl_garbage_collect_atoms(_query_gd(ld), ld)
+    if agc_wanted && !gcByGCThread(ld) && ld.gc.status.blocked == 0     # if ( AGC_wanted() && !gcByGCThread() )
+        _clear_unread_words!(ld)                        # ORIGINAL: see there (src/pl-gcdriver.jl)
+        pl_garbage_collect_atoms(_query_gd(ld), ld)     # also does the local sweep
         return true
+    elseif ld.gc.status.blocked == 0 && localSweepWanted(ld)
+        considerLocalSweep(ld)
     end
     return false
 end
@@ -494,7 +543,9 @@ end
 # DIVERGES: the engine is the argument (`GET_LD`), so the `!LD` branch (a signal on a thread without an engine) has no twin; the database is
 # the engine's. `(*sh->handler)(sig)` is `_run_signal_handler` on the handler's token. `exit(4)` is the seam `_halt_exit!`, and
 # `sysError`/`fatalError` end the process through the same seam: where it is off (`gd.halt_exit` false) `ProcessEnded` leaves the function.
-# `PL_open_query` answering 0 (no room) is tested. `O_THROW` is not defined upstream either (`PL_rethrow`).
+# `PL_open_query` answering 0 (no room) is tested. `PL_rethrow()` (`O_THROW`, pl-incl.h:266) jumps to the running `PL_next_solution`: here the exception stays
+# pending and the return delivers it, as `PL_throw`'s; whether one runs is `LD->query` (upstream: `LD->exception.throw_environment`). `unblockSignal(sig)` before
+# that jump has no call: it takes back the block the OS puts on a signal while its handler runs, and no handler of ours runs in one (S13SIGOS).
 "Handle signal `sig`, `sync` when at a safe point: run its Prolog handler, raise it as an error, or run its handler function, in a frame of its own (pl-setup.c)."
 function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing where {T}
     gd = _query_gd(ld)
@@ -559,7 +610,7 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
         arity = 0
         if ld.environment_frame != 0
             def = ld.frames[ld.environment_frame].predicate::Definition{T}
-            predname = String(sym_text(def.name))           # stringAtom(environment_frame->predicate->functor->name)
+            predname = _message_text(def.name)             # stringAtom(environment_frame->predicate->functor->name)
             arity = Int(def.arity)
         end
 
@@ -593,6 +644,7 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
     # we cannot return
     if is_fatal_signal(sig)
         if ld.exception_term != 0
+            ld.query != 0 && return nothing         # PL_rethrow()
             sigCrashHandler(gd, ld, sig)            # should not return
             return nothing
         end
@@ -617,6 +669,8 @@ function _run_signal_handler(
         gc_handler(ld, sig)
     elseif handler == SIGH_TUNE_GC
         gc_tune_handler(ld, sig)
+    elseif handler == SIGH_TRACE_GC
+        gc_trace_handler(ld, sig)
     elseif handler == SIGH_THREAD_SIGNAL
         executeThreadSignals(ld, sig)
     elseif handler == SIGH_ALARM
@@ -644,18 +698,70 @@ function _run_signal_handler(
     return nothing
 end
 
+# PORT: pl-setup.c criticalAtomGC
+# SYNC: 10.1.21
+"""
+`SIG_ATOM_GC` in a critical section such as `sig_atomic/1` (pl-setup.c): the local sweep calls no Prolog, so it is done now. A collection of
+all atoms may print messages, so it must wait: then the signal stays pending until the section ends.
+"""
+function criticalAtomGC(ld::PL_local_data)::Nothing
+    AGC_wanted(ld.atoms) && !gcByGCThread(ld) && return nothing
+
+    @atomic ld.gc.sig_pending &= ~SIGMASK_MASK(SIG_ATOM_GC)     # WSIGMASK_CLEAR(LD->signal.pending, SIG_ATOM_GC)
+    if ld.gc.status.blocked == 0 && localSweepWanted(ld)
+        considerLocalSweep(ld)
+    end
+    updateAlerted(ld)
+    return nothing
+end
+
+# PORT: pl-setup.c criticalClauseGC
+# SYNC: 10.1.21
+# DIVERGES: the size of `GD->procedures.dirty` is read under L_TABLE, as in `pl_garbage_collect_clauses!`.
+"""
+`SIG_CLAUSE_GC` in a critical section (pl-setup.c). The local clause GC calls no Prolog unless there is an event hook for erased clauses. If it
+cannot run, we postpone it. The global clause GC must wait, so without a gc thread the signal remains pending if there are dirty predicates.
+"""
+function criticalClauseGC(ld::PL_local_data{T})::Nothing where {T}
+    gd = _query_gd(ld)
+    if localClauseGCDue(ld)
+        if event_list_at(gd, ld, event_location{T}(PLEV_ERASED_CLAUSE, nothing)) !== nothing
+            postponeLocalClauseGC(ld)
+        else
+            # (inference barrier, docs/architecture.md "The recursive group")
+            Base.invokelatest(localClauseGC, gd, ld)::Int
+        end
+    end
+    PL_LOCK(gd, L_TABLE)
+    ndirty = length(gd.procedures_dirty)
+    PL_UNLOCK(gd, L_TABLE)
+    if gcByGCThread(ld) || ndirty == 0
+        @atomic ld.gc.sig_pending &= ~SIGMASK_MASK(SIG_CLAUSE_GC)   # WSIGMASK_CLEAR(LD->signal.pending, SIG_CLAUSE_GC)
+        updateAlerted(ld)
+    end
+    return nothing
+end
+
 # PORT: pl-setup.c handleSignals
 # (pl-setup.c:1225-1270 at the pin)
 # DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (`SIGMASK_MASK`: one word,
 # `SIGMASK_WORDS` 1, the first signal `MINSIGNAL`), dispatched by `dispatch_signal`. `HAS_LD` always holds; `handleSigInt` is not
-# Unix's. `LD->critical` is read (THR-T1); its writers `startCritical`/`endCritical` exist below, but sig_atomic/1 (src/pl-pro.jl) and the
-# cleanup handler (src/pl-wam.jl) do not call them yet (left to R6), so a pending collection is served inside such a region until then.
-"Run the handlers of the pending signals; the number handled, or -1 when an exception is pending (pl-setup.c `handleSignals`)."
+# Unix's. `LD->critical` is read (THR-T1); its writers are `startCritical`/`endCritical` below.
+"Run the handlers of the pending signals; the number handled, 0 while an exception is pending, -1 when a handler raised one (pl-setup.c `handleSignals`)."
 function handleSignals(ld::PL_local_data)::Int
     done = 0
     is_signalled(ld) || return 0                    # if ( !is_signalled() ) return 0;
-    ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;
-    ld.critical != 0 && return 0                    # if ( LD->critical ) return 0;
+    ld.exception_term != 0 && return 0              # signals are not handled while an exception is pending (SYNC: 10.1.21 f135e5790)
+    if ld.critical != 0                             # if ( LD->critical )
+        # SYNC: 10.1.21
+        if ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(SIG_ATOM_GC)) != 0
+            criticalAtomGC(ld)
+        end
+        if ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(SIG_CLAUSE_GC)) != 0
+            criticalClauseGC(ld)
+        end
+        return 0
+    end
     while (@atomic :monotonic ld.gc.sig_pending) != 0  # while( LD->signal.pending[i] )
         sig = MINSIGNAL                             # int sig = MINSIGNAL+SIGMASK_WIDTH*i;
         mask = UInt64(1)                            # sigmask_t mask = 1;
@@ -803,12 +909,9 @@ function get_module_setup(
     return lookupModule(gd, a)                      # *m = PL_new_module(a);
 end
 
-# PORT: pl-setup.c signames as SIGNAMES
-# DIVERGES (HALT1, for the audit): the signal numbers are Linux's (x86_64): upstream reads them from the host's
-# `<signal.h>`; the kernel is Linux-only here. The `#ifdef`s of signals Linux lacks are left out (`emt`, `info`);
-# the flags column is `SIGNAMES_FLAGS` and the Prolog signals from 32 up (`prolog:gc`, …) are `SIGNAMES_VIRTUAL` (Q10).
+# No upstream twin: the numbers of `signames` (below) on Linux (x86_64).
 # A comment, not a docstring, as for every module-level constant the global-state lint reads.
-const SIGNAMES = (
+const SIGNAMES_LINUX = (
     ("hup", 1), ("int", 2), ("quit", 3), ("ill", 4), ("abrt", 6), ("fpe", 8), ("kill", 9),
     ("segv", 11), ("pipe", 13), ("alrm", 14), ("term", 15), ("usr1", 10), ("usr2", 12),
     ("chld", 17), ("cont", 18), ("stop", 19), ("tstp", 20), ("ttin", 21), ("ttou", 22),
@@ -816,6 +919,29 @@ const SIGNAMES = (
     ("xcpu", 24), ("xfsz", 25), ("vtalrm", 26), ("prof", 27), ("pwr", 30), ("sys", 31),
     ("winch", 28)
 )
+# The same table with the numbers of macOS's <sys/signal.h>: it has `emt` and `info`, and no `stkflt`, `poll` and `pwr`.
+const SIGNAMES_DARWIN = (
+    ("hup", 1), ("int", 2), ("quit", 3), ("ill", 4), ("abrt", 6), ("fpe", 8), ("kill", 9),
+    ("segv", 11), ("pipe", 13), ("alrm", 14), ("term", 15), ("usr1", 30), ("usr2", 31),
+    ("chld", 20), ("cont", 19), ("stop", 17), ("tstp", 18), ("ttin", 21), ("ttou", 22),
+    ("trap", 5), ("bus", 10), ("urg", 16), ("io", 23), ("xcpu", 24), ("xfsz", 25),
+    ("vtalrm", 26), ("prof", 27), ("emt", 7), ("sys", 12), ("winch", 28), ("info", 29)
+)
+# The six signals of the C runtime's <signal.h> on Windows (mingw-w64 crt/signal.h:18-25).
+const SIGNAMES_WIN = (
+    ("int", 2), ("ill", 4), ("abrt", 22), ("fpe", 8), ("segv", 11), ("term", 15)
+)
+# PORT: pl-setup.c signames as SIGNAMES
+# DIVERGES: (HALT1, for the audit) the signal numbers are written out, a table for Linux (x86_64), one for macOS and one for Windows:
+# upstream reads them from the host's `<signal.h>`; the flags column is `SIGNAMES_FLAGS` and the Prolog signals from 32 up
+# (`prolog:gc`, …) are `SIGNAMES_VIRTUAL` (Q10).
+const SIGNAMES = if Sys.iswindows()
+    SIGNAMES_WIN
+elseif Sys.isapple()
+    SIGNAMES_DARWIN
+else
+    SIGNAMES_LINUX
+end
 
 # `SIG_PROLOG_OFFSET`, `SIG_GC` and `SIG_TUNE_GC` (pl-incl.h) are defined in src/pl-incl.jl (G1-C: the run loop and the collector, included
 # before this file, name them); the other virtual signal numbers are defined here.
@@ -899,8 +1025,10 @@ const SIGH_HALT = 11
 const SIGH_THREAD_SIGNAL = 12
 # ORIGINAL (S13CTIME): the token of `on_alarm` (packages/clib/time.c), a handler function a foreign library installs.
 const SIGH_ALARM = 13
+"The handler function `gc_trace_handler` (pl-setup.c: `SIG_TRACE_GC`)."
+const SIGH_TRACE_GC = 14
 "The highest handler token."
-const SIGH_MAX = 13
+const SIGH_MAX = 14
 
 # PORT: pl-setup.c signames as SIGNAMES_VIRTUAL
 # DIVERGES: the entries of the `signames` table that follow the OS signals (`prolog:atom_gc` …), here a table of their own; the
@@ -909,16 +1037,20 @@ const SIGNAMES_VIRTUAL = (
     ("prolog:atom_gc", SIG_ATOM_GC), ("prolog:gc", SIG_GC),
     ("prolog:thread_signal", SIG_THREAD_SIGNAL),
     ("prolog:clause_gc", SIG_CLAUSE_GC), ("prolog:abort", SIG_PLABORT),
-    ("prolog:halt", SIG_PLHALT)
+    ("prolog:halt", SIG_PLHALT), ("prolog:trace_gc", SIG_TRACE_GC)
 )
 
 # PORT: pl-setup.c signames as SIGNAMES_FLAGS
 # DIVERGES: the OS signals that start with a flag, `(number, flags)`: `fpe`, `alrm`, `xcpu`, `xfsz`, `vtalrm` throw, `pipe` is
 # ignored (the other columns are 0).
-const SIGNAMES_FLAGS = (
-    (8, PLSIG_THROW), (13, PLSIG_IGNORE), (14, PLSIG_THROW), (24, PLSIG_THROW),
-    (25, PLSIG_THROW), (26, PLSIG_THROW)
-)
+const SIGNAMES_FLAGS = if Sys.iswindows()               # of these it has `fpe` only
+    ((8, PLSIG_THROW),)
+else
+    (
+        (8, PLSIG_THROW), (13, PLSIG_IGNORE), (14, PLSIG_THROW), (24, PLSIG_THROW),
+        (25, PLSIG_THROW), (26, PLSIG_THROW)
+    )
+end
 
 # PORT: pl-setup.c signal_index
 # DIVERGES: `name` is a Julia string; the bound `strlen(name) < 12` is on its UTF-8 bytes, as upstream's.
@@ -952,8 +1084,7 @@ function signal_name(sig::Int)::String
 end
 
 # PORT: pl-setup.c PL_get_signum_ex
-# DIVERGES: returns the number, or `nothing` with the error raised (see `PL_get_integer_ex`). `PL_get_chars(sig, &s,
-# CVT_ATOM)` is a text atom: not `[]` (a reserved symbol), not a blob.
+# DIVERGES: returns the number, or `nothing` with the error raised (see `PL_get_integer_ex`).
 """
 The signal number term reference `sig` holds — an integer, or a signal name (`term`, `SIGTERM`) — in 1..31, or `nothing`
 after raising `type_error(signal, Sig)` (neither) or `domain_error(signal, Sig)` (out of range, or no such name) (pl-setup.c).
@@ -961,9 +1092,9 @@ after raising `type_error(signal, Sig)` (neither) or `domain_error(signal, Sig)`
 function PL_get_signum_ex(ld::PL_local_data{T}, sig::term_t)::Union{Nothing, Int} where {T}
     i = PL_get_integer(ld, sig)
     if i === nothing
-        a = PL_get_atom(ld, sig)
-        if a !== nothing && !is_reserved_symbol(a) && !is_blob(a)
-            i = signal_index(sym_text(a))
+        s = PL_get_chars(ld, sig, CVT_ATOM)
+        if s !== nothing
+            i = signal_index(String(map(Char, s)))
         else
             PL_error(ld, ERR_TYPE, mk_sym(T, :signal), sig)
             return nothing
@@ -1012,9 +1143,11 @@ SIGMASK_MASK(sig::Int)::UInt64 =
 #   What differs: a long foreign call is not interrupted, and a read or a sleep that waits is not ended by the signal
 #   (upstream's EINTR): a Prolog handler runs when the wait is over. `terminate_handler` runs during a wait.
 
-# Signals whose handler stays Julia's: 4 SIGILL, 5 SIGTRAP, 7 SIGBUS, 8 SIGFPE, 11 (`SIG_MEMFAULT`), 31 SIGSYS (its own error reports) and 12
+# Signals whose handler stays Julia's: 4 SIGILL, 5 SIGTRAP, SIGBUS, 8 SIGFPE, 11 (`SIG_MEMFAULT`), SIGSYS (its own error reports) and
 # SIGUSR2 (its threads signal each other with it).
-const OS_SIGNALS_LEFT = (4, 5, 7, 8, 11, 12, 31)
+const OS_SIGNALS_LEFT = (
+    4, 5, os_number_ex(:SIGBUS), 8, 11, os_number_ex(:SIGUSR2), os_number_ex(:SIGSYS)
+)
 const OS_SIGNAL_TURN_NS = UInt64(10_000_000)            # a running engine's turns of the event loop: at most one per 10 ms
 
 # the actions `set_sighandler` takes: SIG_DFL, SIG_IGN, `pl_signal_handler`, and the action saved before ours
@@ -1030,6 +1163,15 @@ _os_signal_size()::Int = Int(ccall(:uv_handle_size, Csize_t, (Cint,), 16))
 function _os_signal_cb(handle::Ptr{Cvoid}, sig::Cint)::Cvoid
     p = unsafe_load(Ptr{Ptr{Cvoid}}(handle + _os_signal_size()))
     os = unsafe_pointer_to_objref(p)::os_signals_t
+    @atomic os.arrived |= UInt64(1) << (sig - 1)
+    notify(os.wake)
+    return nothing
+end
+
+# ORIGINAL (S13PLAT3): what a handler set with the C runtime's `signal` does on Windows. The runtime calls it on a thread of its own
+# (SIGINT) or on the raising one; Julia lets such a thread run Julia code.
+"Note `sig` as arrived in `os` and wake the waiting task."
+function _os_signal_note(os::os_signals_t, sig::Int)::Nothing
     @atomic os.arrived |= UInt64(1) << (sig - 1)
     notify(os.wake)
     return nothing
@@ -1074,13 +1216,49 @@ function _os_handle_close!(os::os_signals_t, sig::Int)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13PLAT3): the `__WINDOWS__` arm of `set_sighandler`: `signal(sig, func)`. Of the six signals the runtime supports, SIGABRT,
+# SIGFPE, SIGILL and the memory fault stay Julia's (as `OS_SIGNALS_LEFT`); any other number the C answers with SIG_IGN and does
+# nothing. As upstream, the handler is not set again when a signal came: the runtime has put the action back to SIG_DFL.
+# The C runtime calls a SIGINT handler in a thread of its own. The entry of every `@cfunction` takes such a thread in (julia v1.13.5,
+# src/codegen.cpp:7638 `allocate_gc_frame(ctx, b0, true)`, src/llvm-ptls.cpp:173 `jl_autoinit_and_adopt_thread`). The closure form
+# is refused for ARM and PowerPC only (src/codegen.cpp:7982); this kernel's Windows is 64-bit x86.
+@static if Sys.iswindows()
+    function _set_sighandler_nt(os::os_signals_t, sig::Int, func::Int)::Bool
+        sig == 2 || sig == 15 || return false           # SIGINT, SIGTERM
+        saved = os.saved[sig]
+        if func == OSIG_SAVED
+            isempty(saved) && return false              # never changed
+            new = reinterpret(Ptr{Cvoid}, saved)[1]
+        elseif func == OSIG_PL
+            if isempty(os.callbacks)
+                push!(
+                    os.callbacks,
+                    @cfunction($(s -> _os_signal_note(os, Int(s))), Cvoid, (Cint,))
+                )
+            end
+            new = Base.unsafe_convert(Ptr{Cvoid}, os.callbacks[1])
+        else
+            new = Ptr{Cvoid}(func)                      # SIG_DFL 0, SIG_IGN 1
+        end
+        old = ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), sig, new)
+        old == Ptr{Cvoid}(typemax(UInt)) && return false            # SIG_ERR
+        if func == OSIG_SAVED
+            os.saved[sig] = UInt8[]
+        elseif isempty(saved)
+            os.saved[sig] = collect(reinterpret(UInt8, [old]))
+        end
+        return true
+    end
+end
+
 # PORT: pl-setup.c set_sighandler
 # (swipl-devel 18168e629eab, src/pl-setup.c:642-672)
 # DIVERGES: see the block above. `func` is an action (`OSIG_*`); the old action is kept in `os.saved` at the first change, where upstream
-# returns it for `saved_handler`. A signal of `OS_SIGNALS_LEFT` is left alone, and SIGCHLD (17) is never ignored nor
-# restored by `sigaction`: libuv's own child watcher shares it.
+# returns it for `saved_handler`. A signal of `OS_SIGNALS_LEFT` is left alone, and SIGCHLD is never ignored nor
+# restored by `sigaction`: libuv's own child watcher shares it. The `__WINDOWS__` arm is `_set_sighandler_nt`.
 "Set the OS action of signal `sig` to `func` (pl-setup.c `set_sighandler`); false where the OS or Julia keeps it."
 function set_sighandler(os::os_signals_t, sig::Int, func::Int)::Bool
+    @static Sys.iswindows() && return _set_sighandler_nt(os, sig, func)
     sig in OS_SIGNALS_LEFT && return false
     bit = UInt64(1) << (sig - 1)
     if func == OSIG_SAVED && isempty(os.saved[sig])
@@ -1126,12 +1304,12 @@ function set_sighandler(os::os_signals_t, sig::Int, func::Int)::Bool
     _os_handle_close!(os, sig)
     if func == OSIG_SAVED
         old = os.saved[sig]
-        sig == 17 ||
+        sig == SIGCHLD ||
             ccall(:sigaction, Cint, (Cint, Ptr{UInt8}, Ptr{Cvoid}), sig, old, C_NULL)
         os.saved[sig] = UInt8[]
         return true
     end
-    sig == 17 && return false
+    sig == SIGCHLD && return false
     ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), sig, Ptr{Cvoid}(func))   # SIG_DFL 0, SIG_IGN 1
     @atomic os.unblock |= bit
     _os_mask_sync!(os)
@@ -1327,8 +1505,7 @@ end
 pl_sigaction_t{T}() where {T} = pl_sigaction_t{T}(0, nothing, 0)
 
 # PORT: pl-setup.c PL_sigaction
-# DIVERGES: `errno` has no twin: the result is upstream's return value (the signal number, -1 for `EINVAL`, -2 for `EBUSY`), and the
-# callee table is the argument `handlers` (as `prepareSignal!`). Upstream's `sig == 0` search ends with `sh` set, so its `if (!sh)`
+# DIVERGES: the callee table is the argument `handlers` (as `prepareSignal!`). Upstream's `sig == 0` search ends with `sh` set, so its `if (!sh)`
 # (`EBUSY`) can never hold and a full table would index one past the table: here the search that finds no free slot returns -2,
 # the answer upstream means. `act` and `old` are `nothing` for NULL; `act != old` is identity (`!==`).
 "Query and set the action of signal `sig`; `sig == 0` takes the first free user signal (pl-setup.c); the signal, -1 or -2."
@@ -1337,7 +1514,8 @@ function PL_sigaction(
     act::Union{Nothing, pl_sigaction_t{T}}, old::Union{Nothing, pl_sigaction_t{T}}
 )::Int where {T}
     if sig != 0 && !IS_VALID_SIGNAL(sig)
-        return -1                                       # errno = EINVAL
+        Libc.errno(EINVAL)
+        return -1
     end
 
     if sig == 0
@@ -1351,7 +1529,8 @@ function PL_sigaction(
             sig += 1
         end
         if !found
-            return -2                                   # errno = EBUSY
+            Libc.errno(EBUSY)
+            return -2
         end
     end
     sh = handlers[SIGNAL_INDEX(sig)]
@@ -1368,7 +1547,8 @@ function PL_sigaction(
         if (act.sa_flags & PLSIG_THROW) != 0 || act.sa_predicate !== nothing
             if ((act.sa_flags & PLSIG_THROW) != 0 && act.sa_predicate !== nothing) ||
                 act.sa_cfunction != 0
-                return -1                               # errno = EINVAL
+                Libc.errno(EINVAL)
+                return -1
             end
             active = true
         elseif act.sa_cfunction != 0 &&
@@ -1395,7 +1575,7 @@ end
 # PORT: pl-setup.c initSignals as initSignals!
 # DIVERGES: builds the handler table of a new database (upstream fills `GD->signals.handlers`), for the default `signals` flag
 # (true): `initTerminationSignals`, `initBackTrace` (os/pl-cstack.c), the signals with a flag in `signames`, `hupHandler`, the
-# alert signal (`SIG_ALERT` is SIGUSR2 with threads; the kernel has one thread, `sig_alert` is kept as upstream's default), and
+# alert signal (`SIG_ALERT` is SIGUSR2, `sig_alert` upstream's default), and
 # the Prolog signals. `initAltSignalStack` (an alternate signal stack installed through `sigaction`, outside the table) has no twin. The handlers
 # are tokens (`sig_handler`); the OS handlers follow in `initOSSignals!`, when the options are read.
 "The handler records of a new database: `GD->signals.handlers` after `initSignals` (pl-setup.c)."
@@ -1403,17 +1583,23 @@ function initSignals!(::Type{T})::Vector{sig_handler{T}} where {T}
     handlers = [sig_handler{T}() for _ in 1:NUM_SIGNALS]
 
     initTerminationSignals!(handlers)                       # SIGTERM, SIGABRT, SIGQUIT
-    for sig in (4, 7, 8, 31)                                # initBackTrace: SIGILL, SIGBUS, SIGFPE, SIGSYS (signal 11 is on the alternate stack)
+    # initBackTrace on Windows is SetUnhandledExceptionFilter, which Julia's runtime has called for its own report (julia v1.13.5,
+    # src/signals-win.c:652): left alone
+    for sig in (Sys.iswindows() ? () : (4, SIGBUS, 8, SIGSYS))  # initBackTrace: SIGILL, SIGBUS, SIGFPE, SIGSYS (signal 11 is on the alternate stack)
         _signal_install!(handlers, sig, SIGH_CRASH, 0)
     end
     for (sig, flags) in SIGNAMES_FLAGS                      # for( ; sn->name; sn++) if ( sn->flags ) prepareSignal(sn->sig, sn->flags)
         prepareSignal!(handlers, sig, flags)
     end
-    _signal_install!(handlers, 1, SIGH_HUP, PLSIG_SYNC)     # PL_signal(SIGHUP|PL_SIGSYNC, hupHandler)
-    _signal_install!(handlers, 12, SIGH_ALERT, PLSIG_NOFRAME)   # PL_signal(sig_alert|PL_SIGNOFRAME, alert_handler)
+    @static if !Sys.iswindows()                             # `#ifdef SIGHUP`, `#ifdef SIG_ALERT` (SIGUSR2, pl-thread.h:53-55)
+        _signal_install!(handlers, 1, SIGH_HUP, PLSIG_SYNC) # PL_signal(SIGHUP|PL_SIGSYNC, hupHandler)
+        # PL_signal(sig_alert|PL_SIGNOFRAME, alert_handler)
+        _signal_install!(handlers, os_number_ex(:SIGUSR2), SIGH_ALERT, PLSIG_NOFRAME)
+    end
 
     _signal_install!(handlers, SIG_GC, SIGH_GC, PLSIG_SYNC)
     _signal_install!(handlers, SIG_TUNE_GC, SIGH_TUNE_GC, PLSIG_SYNC)
+    _signal_install!(handlers, SIG_TRACE_GC, SIGH_TRACE_GC, PLSIG_SYNC)
     _signal_install!(handlers, SIG_CLAUSE_GC, SIGH_CGC, PLSIG_SYNC)
     _signal_install!(handlers, SIG_PLABORT, SIGH_ABORT, PLSIG_SYNC)
     _signal_install!(handlers, SIG_PLHALT, SIGH_HALT, PLSIG_SYNC)
@@ -1438,21 +1624,25 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
         sym_key(dc), 0, ClauseList{T}(), UInt64(0), dc, cd.virgin, ClauseRef{T}[], cd, 0,
         system.index, 1
     )
-    dc_proc = Procedure{T}(dc_def, UInt32(0), UInt32(0))
+    dc_proc = Procedure{T}(dc_def, PROC_PINNED, UInt32(0))
     top_clause, top_cref = initVM(dc_proc)
     system.procedures[(sym_key(dc), 0)] = dc_proc
+    @atomic system.definitions += 1                         # newDefinition: see module GC (SYNC: 11.1.0 77c3148da)
+    @atomic modules.gc_sync.statistics_predicates += 1      # lookupProcedure: ATOMIC_INC(&GD->statistics.predicates)
     ATOMIC_ADD(system, Val(:code_size), SIZEOF_PROC)     # upstream makes it with lookupProcedure (pl-ext.c:375 LOOKUPPROC, pl-proc.c:152)
-    atoms = do_init_atoms!(atoms_t(), traditional)          # initAtoms (setup: before everything here)
+    atoms = atoms_t()                          # initAtoms (setup: before everything here)
     # MUTEX3: upstream's do_init_atoms (pl-atom.c:2070) calls initPrologThreads first, which runs initMutexes -> initMutexRef (pl-thread.c:1050,
     # pl-mutex.c:749): the mutex type is the FIRST non-text blob type, before initDBRef (setup:146). Here the database `gd` that
-    # initPrologThreads! needs does not exist yet, so the registration is made on the atom table now (text and reserved_symbol take no
-    # non-text rank: reserved_symbol puts `nontext_rank` back), giving upstream's ranks: stream < clause < record < mutex (swipl 10.1.20).
+    # initPrologThreads! needs does not exist yet, so the registration is made on the atom table now, before the table is filled, as upstream:
+    # `blob_type_property/2` enumerates mutex, message_queue, thread, text, reserved_symbol, ucs_text, record, ... (text and reserved_symbol take
+    # no non-text rank: reserved_symbol puts `nontext_rank` back), and the ranks are stream < clause < record < mutex (swipl 10.1.20).
     initMutexRef(atoms)                        # initMutexRef (pl-mutex.c:134-138)
     # MUTEX4: initPrologThreads goes on to initMessageQueues (pl-thread.c:1058, :5543-5548): message_queue, then thread, right after mutex and
     # before record (pl-dbref.c:306), so the C ranks are mutex -1, message_queue -2, thread -3, record -4, clause -5, trie -6, zipper -7, undo -8,
     # closure -9, then the stream type at its first stream (initIO, pl-file.c:547); swipl 10.1.20 sorts stream < zipper < trie < clause < record
     # < thread < message_queue < mutex.
     initMessageQueues(atoms)                   # initMessageQueues (pl-thread.c:5543-5548)
+    do_init_atoms!(atoms, traditional)         # initAtoms: the rest of do_init_atoms
     syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)
     registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)
     functors = initFunctors!(functors_t(atoms))    # initFunctors (after the atoms, as upstream's)
@@ -1485,6 +1675,8 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
     dot2 == FUNCTOR_dot2 ||
         error("FUNCTOR_dot2 is not this database's list constructor word")
     nilw == ATOM_nil || error("ATOM_nil is not this database's [] word")
+    modules.gc_sync.functor_atoms = functor_atoms{T}(functors, atoms, syms)     # (from here on a new definition finds the functor table)
+    dc_def.functor = _definition_functor(system, dc, 0, true)   # newDefinition: permanentFunctor(fd->functor)
     gd = PL_global_data{T}(
         gen_t(0),
         Dict{Definition{T}, dirty_def_info{T}}(),
@@ -1531,9 +1723,10 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
         prolog_flag_table{T}(),                 # prolog_flag: none yet (initPrologFlags! defines them)
         module_blocks{Union{Nothing, Clause{T}}}(),   # clause_refs: no clause has a reference yet
         IdDict{Clause{T}, Int}(),               # clause_serials
-        false,                                  # bootsession: no boot compilation until LB3's `-b` path sets it
+        false,                                  # bootsession: true while `-b` compiles the boot files
         Dict{word, RecordList{T}}(),            # record_lists: no key has a record yet
         module_blocks{RecordList{T}}(),         # record_lists_order
+        newHTable(8),                           # record_names (pl-rec.c initRecords; S13ORDER2)
         module_blocks{Union{Nothing, RecordRef{T}}}(),   # record_refs: no record has a reference yet
         0,                                      # halt_status: no halt in progress
         0,                                      # halt_thread
@@ -1557,26 +1750,28 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
         pl_cmdline_t(),                         # cmdline: no arguments, packs on, no -O (R2 LB7)
         nothing,                                # defaults_home: set with the `home` flag by initPrologFlags!
         LDTable(),                              # ld_table: no wrapped stream yet (R2 TOP1b E)
-        Dict{Int, delay_info}(),                # tabling_answer_delay_infos: initTabling's newHTablePP(64) (pl-tabling.c:12696; TAB1 TB0)
+        name_table{Int, delay_info}(),          # tabling_answer_delay_infos: initTabling's newHTablePP(64) (pl-tabling.c:12696; TAB1 TB0)
         0,                                      # tabling_start_node_ids: no start node id handed out (pl-tabling.c:12348; TAB1 TB1)
         module_blocks{Union{Nothing, record{T}}}(),            # undo_refs: no undo goal has a blob yet (TX1e)
         Dict{Int, record{T}}(),                 # janus_records: Python holds no term
         dc_proc,                                # procedures_drun_undo1: set by run_undo_hooks at its first call (TX1e)
-        Tuple{Int, Procedure{T}}[],             # format_predicates: no user directive (pl-fmt.c: format_predicates is NULL until format_predicate/2)
+        module_blocks{Tuple{Int, Procedure{T}}}(),  # format_predicates: no user directive (pl-fmt.c: format_predicates is NULL until format_predicate/2)
         initSignals!(T),                        # signals_handlers: setup:122 initSignals (Q10)
         locale_state{T}(),                      # locale: empty until initLocale! (below)
+        dc_proc,                                # procedures_exception_hook5: set by initBuildIns! (pl-ext.c:383-384)
         dc_proc,                                # procedures_tune_gc3: set by initBuildIns! (pl-ext.c:385-386)
         0,                                      # statistics_errors: no message printed yet
         0,                                      # statistics_warnings
         0,                                      # clauses_cgc_count: no clause GC run yet (MISC3)
         0,                                      # clauses_cgc_reclaimed
         0.0,                                    # clauses_cgc_time
-        Set{String}(),                          # os_tmp_files: no temporary file yet (pl-os.c TemporaryFile; W12-TMPFILES)
+        Dict{String, Int}(),                    # os_tmp_files: no temporary file yet (pl-os.c temporary_entry; W12-TMPFILES)
         0,                                      # os_temp_counter: no temporary name made (pl-os.c `temp_counter`; W12-TMPFILES)
         Vector{canonical_dir}[],                # os_dir_table: size 0 until the first createCanonicalDir (pl-os.c; LEFTROWS7)
         module_blocks{fastheap_term{T}}(),                     # fastheap_refs: no `$fast_record/2` yet (FAST-RECORD)
         Dict{word, flag{T}}(),                  # flags_table: initFlags's newHTableWP, empty (pl-flag.c; FL1)
         module_blocks{word}(),                  # flags_order: no flag made yet (S13AZ)
+        newHTable(FLAGHASHSIZE),                # flags_names: the same (pl-flag.c initFlags; S13ORDER2)
         true,                                   # thread_enabled: enableThreads(!GD->options.nothreads), pl-init.c:1609 (TH1-B)
         1,                                      # statistics_threads_created: the main thread, pl-thread.c:952 (TH1-B)
         0,                                      # statistics_threads_finished: pl-thread.c:953 (TH1-B)
@@ -1594,28 +1789,31 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
         module_blocks{Union{Nothing, AbstractZipper}}(),       # zippers: none yet (src/pl-zip.jl)
         module_blocks{Union{Nothing, AbstractSfilter}}(),      # memory_files: none yet (packages/clib/memfile.jl)
         module_blocks{Union{Nothing, AbstractSfilter}}(),      # archives: none yet (packages/archive/archive4pl.jl)
-        IdDict{Vector{UInt8}, yaml_handler_data}(),  # yaml_emitters: none yet (packages/yaml/yaml4pl.jl)
-        Union{Nothing, re_data}[],              # pcre_regexes: none yet (packages/pcre/pcre4pl.jl)
+        IdDict{Vector{UInt8}, emitter_ref}(),  # yaml_emitters: none yet (packages/yaml/yaml4pl.jl)
+        ReentrantLock(),                        # yaml_emitters_lock
+        module_blocks{Union{Nothing, re_data}}(),              # pcre_regexes: none yet (packages/pcre/pcre4pl.jl)
         Union{Nothing, AbstractSfilter}[],     # crypto_hash_contexts: none yet (packages/ssl/crypto4pl.jl)
         Union{Nothing, AbstractSfilter}[],     # atom_maps: none yet (packages/semweb/atom_map.jl)
         Union{Nothing, AbstractSfilter}[],     # crypto_curves: none yet (packages/ssl/crypto4pl.jl)
         AbstractSfilter[],                     # ssl_contexts: no SSL configuration (packages/ssl/ssl4pl.jl)
         Cint(-1),                               # ssl_ctx_idx: no ex-data index yet (S13SSL6)
-        Cint(-1),                               # ssl_orig_idx: none yet (S13AGC)
+        Cint(-1),                               # ssl_orig_idx: the same
         C_NULL,                                 # ssl_system_root_store: not fetched (packages/ssl/ssl4pl.jl)
         ReentrantLock(),                        # ssl_root_store_lock
         AbstractSfilter[],                     # rdf_dbs: no RDF database yet (packages/semweb/rdf_db_gc.jl)
-        Union{Nothing, AbstractSfilter}[],     # turtle_parsers: none yet (packages/semweb/turtle.jl)
+        module_blocks{Union{Nothing, AbstractSfilter}}(),  # turtle_parsers: none yet (packages/semweb/turtle.jl)
         bdb_state(),                            # bdb: no database or environment (packages/bdb/bdb4pl.jl)
         jpl_statics(),                          # jpl: no JVM, neither JPL nor the PVM initialised (S13JPL1)
         tex_statics(),                          # tex: empty command and environment tables (S13TEX1)
-        AbstractSfilter[],                      # el_clist: nothing wrapped (packages/libedit/libedit4pl.jl)
-        AbstractSfilter[],                      # pdt_consoles: none (packages/PDT/pdt_console.jl)
+        shared_list(),                          # el_clist: nothing wrapped (packages/libedit/libedit4pl.jl)
+        shared_list(),                          # pdt_consoles: none (packages/PDT/pdt_console.jl)
         AbstractSfilter[],                      # odbc_states: none until install_odbc4pl (packages/odbc/odbc_install.jl)
+        AbstractSfilter[],                      # cpp_states: none until a C++ plugin is installed (packages/cpp/SWI-cpp2.jl)
         nothing,                                # resources_DB: no resource database (pl-global.h resources.DB = NULL; S13AS)
         nothing,                                # resources_handle: no symbol for it yet (S13AS)
         Union{Nothing, trie{T}}[],              # tabling_waiting (TABWAIT1)
         Threads.Condition(),                    # tabling_cvar (TABWAIT1)
+        counting_mutex("L_SHARED_TABLING"),     # tabling_mutex: the counters of the lock in tabling_cvar
         0,                                      # tabling_variant_table: no shared table yet (S13EH)
         nothing,                                # tabling_node_pool: made by `variant_table(ld, true)` (S13EH)
         nothing,                                # tabling_start_nodes (S13EH)
@@ -1628,8 +1826,12 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
         Ptr{Cvoid}(C_NULL),                     # foreign_dispatch_events: none (`GD->foreign.dispatch_events` NULL; FLIGAP2)
         0,                                      # clauses.erased_size_last: no CGC has run (S99-CGC)
         0,                                      # clauses.erased_size: no clause was erased (S13GCT8)
+        0,                                      # clauses.erased: no clause was erased
+        ClauseRef{T}[],                         # clauses.lingering: no reference was unlinked (S13HOLD)
+        ReentrantLock(),                        # clauses_lingering_lock (S13HOLD4)
         0,                                      # clauses.dirty: no predicate is dirty (S13GCT8)
         0,                                      # statistics.codes: no clause yet (S13GCT8)
+        0,                                      # statistics.clauses
         0,                                      # vsysError_active: pl-init.c's `static int active = 0` (INIT2)
         0,                                      # vfatalError_active: likewise (INIT2)
         false,                                  # printCrashContext_running: `static bool running = false` (INIT2)
@@ -1656,9 +1858,11 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
         clib_schedule{T}(),                     # time.c: no alarm, no scheduler (S13CTIME)
         Union{Nothing, ordtable{T}}[nothing for _ in 1:MAXTABLES],  # order.c: no order table (S13TAB)
         table_statics{T}(),                     # table.c: no table, no query (S13TAB2)
-        trie_chunk_list()                       # trie_chunks: no trie has a chunk (S13AGM2)
+        trie_chunk_list(),                      # trie_chunks: no trie has a chunk (S13AGM2)
+        nothing,                                # paths_executable: no command line read yet (S13RULE1I)
+        op_name_set()                           # op_names: no operator yet; initOperators! (below) enters the first (S13OPCHK)
     )
-    initPrologThreads!(gd)                      # pl-init.c:1606 and pl-thread.c initPrologThreads: thread 1, alias `main` (before any engine is made for `gd`)
+    initPrologThreads!(gd)                      # pl-thread.c initPrologThreads: thread 1 (before any engine is made for `gd`)
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
     initExpand!(gd)                             # initOs -> initExpand (pl-os.c): the canonical directory cache of CANONICAL_PATHS, HOME, PWD, CWD (LEFTROWS7)
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)
@@ -1670,6 +1874,7 @@ function setupProlog(::Type{T}, traditional::Bool=false)::PL_global_data{T} wher
     initMalloc(gd)                              # setup:162 (src/pl-alloc.jl): the flag `malloc`
     initLocale!(gd)                             # setup:176 (src/os/pl-locale.jl): after initIO, the locale blob type and the default locale
     setABIVersionPrologFlag(gd, _bare_local_data(gd))   # setup:178 (src/os/pl-prologflag.jl)
+    aliasThread!(_bare_local_data(gd), 1, mk_sym(T, :thread), mk_sym(T, :main))     # PL_initialise, after setupProlog (pl-init.c:1607)
     return gd
 end
 
@@ -1693,8 +1898,7 @@ end
 # (PRED_IMPL("$on_signal", 4, on_signal, 0), pl-setup.c:1366-1477 at the pin)
 # DIVERGES (TH1): an OS handler is installed only by `main` (`initOSSignals!`, S13SIGOS; the handler table records the Prolog-visible
 # state). A handler FUNCTION is an integer: `'$foreign_function'(F)` with `F` in `0:SIGH_MAX` is one of the kernel's handler tokens (`SIGH_*`,
-# src/pl-setup.jl), a larger one the address of a C function, stored as upstream stores the pointer. `PL_compare` returns only -1/0/1
-# here: upstream's `CMP_ERROR` (a comparison that raised) has no twin, so that test is left out.
+# src/pl-setup.jl), a larger one the address of a C function, stored as upstream stores the pointer.
 "`'\$on_signal'(?SigNum, ?SigName, :Old, :New)`: report and set how a signal is handled (pl-setup.c)."
 function pl_on_signal4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1757,16 +1961,17 @@ function pl_on_signal4_va(
         if sh.handler == SIGH_INTERRUPT                 # PL_interrupt
             PL_unify_atom(ld, old, mk_sym(T, :debug)) || return FFALSE
         else
-            PL_unify(
-                ld, old,
-                _message_term(ld, Symbol("\$foreign_function"), _err_int(ld, sh.handler))
-            ) || return FFALSE
+            h = PL_new_term_ref(ld)                     # PL_FUNCTOR, FUNCTOR_foreign_function1, PL_POINTER, sh->handler
+            PL_put_pointer(ld, h, Int(sh.handler)) &&
+            PL_unify(ld, old, _message_term(ld, Symbol("\$foreign_function"), h)) ||
+                return FFALSE
         end
     end
 
     rc = PL_compare(ld, old, new)
-    rc == 0 && (rc = PL_compare(ld, mold, mnew))
-    rc == 0 && return FTRUE                             # no change
+    rc == CMP_EQUAL && (rc = PL_compare(ld, mold, mnew))
+    rc == CMP_ERROR && return FFALSE
+    rc == CMP_EQUAL && return FTRUE                             # no change
 
     a = PL_get_atom(ld, new)
     if a !== nothing
@@ -1860,11 +2065,20 @@ function set_stack_limit!(ld::PL_local_data{T}, limit::Int)::Bool where {T}
     return true
 end
 
+# ORIGINAL (S13THIN17): the `spare` and `min_free` of `$set_prolog_stack/4`. Upstream keeps `n*sizeof(word)` bytes in a `size_t` and answers
+# them divided by `sizeof(word)`: the number loses its three highest bits.
+"The number of words term reference `t` holds, modulo 2^61, or `nothing` after the error of `PL_get_size_ex`."
+function _get_stack_words(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+    v = PL_get_size_ex(ld, t, UInt64)
+    return v === nothing ? nothing : Int((v << 3) >> 3)
+end
+
 # PORT: pl-setup.c $set_prolog_stack as pl_set_prolog_stack4_va
 # (PRED_IMPL("$set_prolog_stack", 4, set_prolog_stack, 0), pl-setup.c:1892-1960 at the pin)
 # DIVERGES: the stack is its parameter record in `ld.gc`, whose `min_free` is in words as the predicate reports it; `def_spare` is the local data's
 # (`*_def_spare`). The argument stack doubles (src/pl-alloc.jl), so there is nothing of it to trim: setting its `spare` or `min_free` only records.
-# `limit` (deprecated) reports and sets the one limit of the three stacks, in bytes (`set_stack_limit!`).
+# `limit` (deprecated) reports and sets the one limit of the three stacks, in bytes (`set_stack_limit!`), at most `typemax(Int)`: a larger
+# one is no limit either, and is answered as 2^63-8 (forced: the limit is kept in words and its bytes are an `Int`).
 "`'\$set_prolog_stack'(+Stack, +Property, -Old, +New)`: read and set a stack parameter (pl-setup.c)."
 function pl_set_prolog_stack4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1909,7 +2123,7 @@ function pl_set_prolog_stack4_va(
 
     if key == sym_key(mk_sym(T, :low))
         PL_unify_int64(ld, old, stack.small) || return FFALSE
-        v = PL_get_size_ex(ld, value)
+        v = _get_size_bits(ld, value)
         v === nothing && return FFALSE
         stack.small = v
         return FTRUE
@@ -1947,7 +2161,7 @@ function pl_set_prolog_stack4_va(
             ld.gc.argument_def_spare
         end
         PL_unify_int64(ld, old, spare) || return FFALSE
-        v = PL_get_size_ex(ld, value)
+        v = _get_stack_words(ld, value)
         v === nothing && return FFALSE
         if which == 1
             ld.local_def_spare = v
@@ -1965,7 +2179,7 @@ function pl_set_prolog_stack4_va(
     end
     if key == sym_key(mk_sym(T, :min_free))
         PL_unify_int64(ld, old, stack.min_free) || return FFALSE
-        v = PL_get_size_ex(ld, value)
+        v = _get_stack_words(ld, value)
         v === nothing && return FFALSE
         stack.min_free = v
         which == 1 && trim_stack!(ld)
@@ -1993,11 +2207,23 @@ function _sig_alert(handlers::Vector{sig_handler{T}})::Int where {T}
     return 0
 end
 
+# ORIGINAL (S13RULE1Q): the assignments of pl-setup.c:1382-1389 (af9e2e7e) in a function: `prolog_alert_signal/2` and `--sigalert=N` make them.
+"Make `new` the alert signal of the handler table, 0 for none; the old one returns to its default state."
+function _set_sig_alert!(handlers::Vector{sig_handler{T}}, new::Int)::Nothing where {T}
+    old = _sig_alert(handlers)
+    if old != 0
+        unprepareSignal!(handlers, old)                 # GD->signals.sig_alert = 0
+    end
+    if new != 0
+        _signal_install!(handlers, new, SIGH_ALERT, PLSIG_NOFRAME)
+    end
+    return nothing
+end
+
 # PORT: pl-setup.c prolog_alert_signal as pl_prolog_alert_signal2_va
 # (PRED_IMPL("prolog_alert_signal", 2, prolog_alert_signal, 0), pl-setup.c:1274-1310 at the pin, under `SIG_ALERT`)
 # DIVERGES: the old signal is read with `_sig_alert` (above); `PL_signal(sig|PL_SIGNOFRAME, alert_handler)` is `_signal_install!`
-# on the alert token (no OS handler: `prepareSignal!`). `PL_compare` answers only -1/0/1 here: upstream's `CMP_ERROR` arm has
-# no twin; the arm for a build without `SIG_ALERT` (the predicate is then undefined) is left out.
+# on the alert token (no OS handler: `prepareSignal!`). The arm for a build without `SIG_ALERT` (the predicate is then undefined) is left out.
 "`prolog_alert_signal(-Old, +New)`: unify `Old` with the signal that wakes a thread (name, or number when unnamed) and set it to `New` (pl-setup.c)."
 function pl_prolog_alert_signal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2013,7 +2239,9 @@ function pl_prolog_alert_signal2_va(
         PL_unify_atom(ld, A1, mk_sym(T, Symbol(sname))) || return FFALSE
     end
 
-    PL_compare(ld, A1, A2) == 0 && return FTRUE
+    rc = PL_compare(ld, A1, A2)
+    rc == CMP_EQUAL && return FTRUE
+    rc == CMP_ERROR && return FFALSE
 
     new = PL_get_integer(ld, A2)
     if !(new !== nothing && new == 0)                   # PL_get_integer(A2, &new) && new == 0
@@ -2021,13 +2249,7 @@ function pl_prolog_alert_signal2_va(
         new === nothing && return FFALSE
     end
 
-    if sig_alert != 0
-        unprepareSignal!(handlers, sig_alert)           # GD->signals.sig_alert = 0
-    end
-
-    if new != 0
-        _signal_install!(handlers, new, SIGH_ALERT, PLSIG_NOFRAME)
-    end
+    _set_sig_alert!(handlers, new)
 
     return FTRUE
 end
@@ -2043,25 +2265,30 @@ const PL_predicates_from_setup = (
 )
 
 # ----- INIT18: the OS signal mask and `set_sighandler` (pl-setup.c:642-670, 973-1084) -----
-# ORIGINAL (INIT18): not wired. The kernel blocks no signal (`set_sighandler` only unblocks some): these are the C functions, each making the
-# libc call upstream makes, on records of the glibc layout (Linux, x86_64 and aarch64), so a later piece (the thread start, the collector's
-# `blockSignals`) can call them. Linux numbers, as `SIGNAMES`.
+# The C functions, each making the libc call upstream makes, on records of the glibc layout (Linux, x86_64 and aarch64). Callers, as in the C: the stack
+# collector and the stack shift, `PL_next_solution`, `PL_cleanup_fork`. DIVERGES: the thread start does not call `blockSignal(SIGINT)`: a mask belongs
+# to an OS thread, which runs other tasks too, thread 1 among them, where `initOSSignals!` has unblocked that signal; every other thread has it blocked by Julia's
+# runtime (S13SIGOS). test/core_lang/test_s13rule1i_wb.jl has the row. Linux numbers, as `SIGNAMES`.
 "`SIG_BLOCK` (Linux)."
-const SIG_BLOCK = Cint(0)
+const SIG_BLOCK = Cint(os_number_ex(:SIG_BLOCK))
 "`SIG_UNBLOCK` (Linux)."
-const SIG_UNBLOCK = Cint(1)
+const SIG_UNBLOCK = Cint(os_number_ex(:SIG_UNBLOCK))
 "`SIG_SETMASK` (Linux)."
-const SIG_SETMASK = Cint(2)
+const SIG_SETMASK = Cint(os_number_ex(:SIG_SETMASK))
 "`SIGQUIT` (Linux)."
 const SIGQUIT = 3
 "`SIGBUS` (Linux)."
-const SIGBUS = 7
+const SIGBUS = os_number_ex(:SIGBUS)
+"`SIGSYS`."
+const SIGSYS = os_number_ex(:SIGSYS)
 "The memory-fault signal, number 11 (Linux)."
 const SIG_MEMFAULT = 11
 "`SIGCONT` (Linux)."
-const SIGCONT = 18
+const SIGCONT = os_number_ex(:SIGCONT)
 "`SIGSTOP` (Linux)."
-const SIGSTOP = 19
+const SIGSTOP = os_number_ex(:SIGSTOP)
+"`SIGCHLD`."
+const SIGCHLD = os_number_ex(:SIGCHLD)
 "`SIGPROF` (Linux; `O_PROFILE` is on in the pin's build)."
 const SIGPROF = 27
 "`SIG_DFL`: the default action (a NULL `handler_t`)."
@@ -2167,7 +2394,7 @@ function _c_sigaction(
 end
 
 # PORT: pl-setup.c set_sighandler
-# (pl-setup.c:642-670 at the pin; the `__WINDOWS__` branch (`signal()` on the six signals it supports) is the Windows build's)
+# (pl-setup.c:642-670 at the pin, with the `__WINDOWS__` branch)
 # DIVERGES: the handler is a pointer (`Ptr{Cvoid}`: `SIG_DFL` 0, `SIG_IGN` 1, or the address of a C function), not a Julia function: the kernel's
 # own handlers are tokens (`prepareSignal!` records them and installs none).
 """
@@ -2177,6 +2404,10 @@ Install `func` as the handler of `sig` with `sigaction()` (no flags, an empty ma
 (pl-setup.c).
 """
 function set_sighandler(sig::Int, func::Ptr{Cvoid})::Ptr{Cvoid}
+    @static if Sys.iswindows()
+        any(row -> row[2] == sig, SIGNAMES_WIN) || return SIG_IGN    # it fails for a number it does not support
+        return ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), sig, func)
+    end
     new = Ref(SigAction(func, SigSet(), Cint(0), SIG_DFL))      # memset(&new, 0, sizeof(new)); new.sa_handler = func
     old = Ref(SigAction())
 
@@ -2335,8 +2566,8 @@ end
 #     updateAlerted(LD);
 # )
 # DIVERGES: the constructor of `PL_local_data` already stores these start-up values (src/pl-global.jl); this function is the second, explicit
-# write of upstream's order, the one a thread that is reset (a recycled engine) takes. The scan lock and the alert condition variable belong to
-# TH1 (one engine here; `LD->thread.scan_lock` guards the thread-exit scan).
+# write of upstream's order, the one a thread that is reset (a recycled engine) takes. The scan lock is made with
+# the record, and the condition an alerted thread waits on is stored when it waits (`thread_alert_cond`, src/pl-thread.jl).
 "Give the local data its start-up values for the depth and inference limits, the break level, `write_attributes` and the transaction base, then recompute `alerted` (pl-setup.c)."
 function initPrologLocalData!(ld::PL_local_data)::Nothing
     ld.depth_info_limit = DEPTH_NO_LIMIT                    # LD->depth_info.limit = DEPTH_NO_LIMIT

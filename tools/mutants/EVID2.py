@@ -29,12 +29,15 @@ MUTANTS = [
          new='PL_unify_float(ld, value, f.f + 1.0)'),
     dict(id='EVID2-M1 $destroy_module/1 destroys a module that is not temporary (KILL t19)',
          file='src/pl-modul.jl', targets=T_MOD,
-         old='if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n            return destroyModule(gd, ld, m)',
-         new='if true\n            return destroyModule(gd, ld, m)'),
+         old=(
+             "if sym_key(m.class) == sym_key(mk_sym(T, :temporary))\n"
+             "            rc = destroyTemporaryModule(gd, ld, m)"
+         ),
+         new="if true\n            rc = destroyTemporaryModule(gd, ld, m)"),
     dict(id='EVID2-M2 $destroy_module/1 fails after destroying (KILL t19)',
          file='src/pl-modul.jl', targets=T_MOD,
-         old='return destroyModule(gd, ld, m) ? FTRUE : FFALSE',
-         new='return FFALSE'),
+         old="            return rc ? FTRUE : FFALSE\n        else\n            releaseModule",
+         new="            return FFALSE\n        else\n            releaseModule"),
     dict(id='EVID2-H1 variant_sha1/2 accepts one attributed variable (KILL t21)',
          file='src/pl-termhash.jl', targets=T_HASH,
          old='        if n > 0\n            PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), A1)',

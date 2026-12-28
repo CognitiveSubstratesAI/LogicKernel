@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/parser.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/parser.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2014, University of Amsterdam
 #
@@ -104,13 +104,25 @@ mutable struct sgml_environment
     state::Union{Nothing, dtd_state}            # State we are in
     xmlns::Union{Nothing, xmlns}                # XML namespace
     thisns::Union{Nothing, xmlns}               # Name space of element
+    ns_parent::Union{Nothing, sgml_environment} # Nearest ancestor with xmlns
     space_mode::Int                             # How to handle blanks (SP_*)
     map::Union{Nothing, dtd_shortref}           # SHORTREF map
     parent::Union{Nothing, sgml_environment}    # Parent environment
     wants_net::Bool                             # I want a net
     saved_waiting_for_net::Bool                 # saved value of waiting for net
     sgml_environment() =
-        new(nothing, nothing, nothing, nothing, SP_PRESERVE, nothing, nothing, false, false)
+        new(
+            nothing,
+            nothing,
+            nothing,
+            nothing,
+            nothing,
+            SP_PRESERVE,
+            nothing,
+            nothing,
+            false,
+            false
+        )
 end
 
 # PORT: parser.h _dtd_parser as dtd_parser
@@ -128,6 +140,10 @@ mutable struct dtd_parser{C}
     first::Bool                                 # Just seen <tag>
     waiting_for_net::Bool                       # waiting for / in <shorttag/mode/
     max_memory::Int                             # maximum buffer size
+    entity_chars::Int                           # chars from nested entity expansion
+    max_entity_expansion::Int                   # limit for entity_chars
+    entity_depth::Int                           # nesting of entity expansion
+    internal_subset::Int                        # processing <!DOCTYPE x [...]>
     ignore_doctype::Bool                        # ignore doctype declarations
     buffer::Union{Nothing, icharbuf}            # buffer for temp data
     cdata::Union{Nothing, ocharbuf}             # collected character data
@@ -143,6 +159,7 @@ mutable struct dtd_parser{C}
     utf8_decode::Bool                           # decode UTF-8 sequences?
     utf8_char::Int                              # building character
     utf8_left::Int                              # bytes left
+    utf8_min::Int                               # least code that needs them
     utf8_saved_state::Int                       # state from which we come
     location::dtd_srcloc                        # Current location
     startloc::dtd_srcloc                        # Start of last markup
@@ -166,9 +183,10 @@ mutable struct dtd_parser{C}
     att_rep::Int                                # representation for attribute values
     dtd_parser{C}() where {C} =
         new{C}(0, nothing, S_PCDATA, S_PCDATA, nothing, MS_IGNORE, nothing, nothing,
-            DM_DTD, false, false, 0, false, nothing, nothing, false, false, nothing, 0, 0,
+            DM_DTD, false, false, 0, 0, 0, 0, 0, false, nothing, nothing, false, false,
+            nothing, 0, 0,
             0, S_PCDATA, false,
-            nothing, false, 0, 0, S_PCDATA, dtd_srcloc(), dtd_srcloc(), dtd_srcloc(),
+            nothing, false, 0, 0, 0, S_PCDATA, dtd_srcloc(), dtd_srcloc(), dtd_srcloc(),
             nothing, EV_EXPLICIT,
             NONS_ERROR, nothing, nothing, false, false, false, false, false, false, false,
             false, 0x00000000, 0, 0)

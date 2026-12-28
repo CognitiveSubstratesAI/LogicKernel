@@ -2,7 +2,8 @@
 # tools/mutants/S13SSL5.py — the mutation battery of S13SSL5 (packages/ssl/crypto4pl.jl). Format:
 # tools/mutate_drive.py's. NOT RUN when written (edit-only): no mutant has a verdict yet.
 T = ["test/library/test_s13ssl5_swipl.jl"]
-TARGETS = T
+SSL4 = ["test/library/test_s13ssl4_swipl.jl"]
+TARGETS = T + SSL4
 R = "packages/ssl/crypto4pl.jl"
 
 MUTANTS = [
@@ -27,7 +28,6 @@ MUTANTS = [
          old='"<crypto_curve>(%s, %p)", String(name), n', new='"<crypto_curve>(%s, %p)", "", n'),
     dict(id="SSL5-10 set_debug reads no integer", file=R, targets=T,
          old="l = PL_get_integer_ex(ld, level)", new="l = 0"),
-    dict(id="SSL5-11 a short key is extended with ones", file=R, targets=T,
-         old="function crypto_padded(bytes::Vector{UInt8}, n::Int)::Vector{UInt8}",
-         new="function crypto_padded(bytes::Vector{UInt8}, n::Int)::Vector{UInt8}\n    bytes = length(bytes) < n ? vcat(bytes, fill(0x01, n - length(bytes))) : bytes"),
+    dict(id="SSL5-11 a short key is accepted", file=R, targets=SSL4,
+         old='return PL_domain_error(ld, "cipher_key_length", key_t)', new="return true"),
 ]

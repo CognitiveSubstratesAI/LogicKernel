@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-termwalk.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-termwalk.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2016, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -412,4 +412,17 @@ function pushWorkCellAgendaLRS!(
     push!(a.stack, a.work)
     a.work = aNodeLRS{D}(left, right, 0, arity, data)
     return true
+end
+
+# PORT: pl-termwalk.c clearTermAgendaLRS as clearCellAgendaLRS!
+# DIVERGES: see the block's comment.
+"End the walk early: call `pop` for every pair of compounds whose `pop` was not called yet, the innermost first (pl-termwalk.c `clearTermAgendaLRS`)."
+function clearCellAgendaLRS!(a::cell_agendaLRS{D, P})::Nothing where {D, P}
+    while true                                              # do
+        if a.work.arg != -1
+            a.pop(a.work.left, a.work.right, a.work.data)
+        end
+        isempty(a.stack) && return nothing                  # while(popSegStack(&a->stack, &a->work, aNodeLRS))
+        a.work = pop!(a.stack)
+    end
 end

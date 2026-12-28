@@ -13,7 +13,7 @@ MUTANTS = [
     dict(id="S13DIVATOM1-1 current_blob answers <garbage_collected> (KILL DA)", file=F, targets=[DA, API, Q10],
          old="                    at.atom != ATOM_garbage_collected &&\n", new=""),
     dict(id="S13DIVATOM1-2 current_blob takes no reference (KILL DA)", file=F, targets=[DA, API, Q10],
-         old="                    bump_atom_references(atoms, at, refs)\n", new="                    true\n"),
+         old="                    bump_scanned_references(atoms, at, refs, btype, ld) ", new="                    true "),
     dict(id="S13DIVATOM1-3 the answer keeps its reference (KILL DA)", file=F, targets=[DA, API, Q10],
          old="                    PL_unregister_atom(atoms, at.atom, ld)\n                    return rc", new="                    return rc"),
     dict(id="S13DIVATOM1-4 a blob passed over keeps its reference (KILL DA)", file=F, targets=[DA, API, Q10],

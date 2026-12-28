@@ -64,7 +64,7 @@ MUTANTS = [
     m("INIT17-D4 adopt_ctty does not take the terminal (KILL 'adopt_ctty': post == pid)",
       "            _c_ioctl(0, TIOCSCTTY, 0)", "            nothing"),
     m("INIT17-D5 TIOCSCTTY is TIOCGPGRP (KILL 'adopt_ctty': post == pid)",
-      "const TIOCSCTTY = Culong(0x540E)", "const TIOCSCTTY = Culong(0x540F)"),
+      "const TIOCSCTTY = Culong(os_number_ex(:TIOCSCTTY))", "const TIOCSCTTY = Culong(os_number_ex(:TIOCSCTTY) + 1)"),
     # ---- dup_cloexec ----
     m("INIT17-E1 dup_cloexec makes a plain duplicate (KILL 'dup_cloexec': FD_CLOEXEC; 'save_ctty')",
       "_c_fcntl(fd, F_DUPFD_CLOEXEC, 0)", "_c_fcntl(fd, Cint(0), 0)"),

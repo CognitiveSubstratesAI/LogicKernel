@@ -49,6 +49,7 @@ t(t15, L) :- line(http_absolute_location(no_such_alias_s13(x), P, []), P, L).
 t(t16, L) :- line(( assertz(http:location(s13dir, root(s13), [])), http_absolute_location(s13dir('f.js'), P, []) ), P, L).
 
 t(t17, L) :- line(http_parse_header_value(content_type, 'text/html; charset=UTF-8', V), V, L).
+% 10.1.21; the installed swipl is 10.1.20 and answers ex(syntax_error(illegal_number)) (packages/http 2787f91)
 t(t18, L) :- line(http_parse_header_value(content_length, ' 42 ', V), V, L).
 t(t19, L) :- line(http_parse_header_value(cache_control, 'max-age=10, public', V), V, L).
 t(t20, L) :- line(http_parse_header_value(cookie, 'a=1; b="two"', V), V, L).

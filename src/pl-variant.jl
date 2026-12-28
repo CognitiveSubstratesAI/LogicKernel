@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-variant.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-variant.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2016, Kuniaki Mukai
 # PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-variant.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect.

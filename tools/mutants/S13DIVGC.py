@@ -11,8 +11,8 @@ W2B = "test/core_lang/test_wam2b_swipl.jl"
 Q10 = "test/core_lang/test_q10_swipl.jl"
 THR = "test/core_lang/test_s13divgc_thr_swipl.jl"
 ROWS = ["test/core_lang/test_s13rows12_wb.jl"]
-SHIFT = ["test/core_lang/test_s13rows12_gc_wb.jl"]
-TARGETS = [WB, DRV, ENT, G1D, LIM, LST, W2B, Q10, *ROWS, *SHIFT]
+ROWG = ["test/core_lang/test_s13rows12_gc_wb.jl"]
+TARGETS = [WB, DRV, ENT, G1D, LIM, LST, W2B, Q10, *ROWS]
 D = "src/pl-gcdriver.jl"
 G = "src/pl-gc.jl"
 A = "src/pl-alloc.jl"
@@ -31,13 +31,12 @@ MUTANTS = [
     m("S13DIVGC-M2 the line is written while a message is printed (KILL silent while a message is printed)",
       "    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0\n",
       "    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC)\n"),
-    m("S13DIVGC-M3 the line has no beginning (KILL the form of the line)",
-      '        Sdprintf(Serror(ld)::IOSTREAM, "%% GC: ")\n', "        nothing\n"),
+    # M3 (the beginning of the line `% GC: `) went with V10.1.21, which queues an event
     m("S13DIVGC-M4 the gain of the global stack is its use before (KILL the numbers)",
-      "        stats.global_before - stats.global_after,\n", "        stats.global_before,\n"),
+      "                    stats.global_before - stats.global_after,\n", "                    stats.global_before,\n"),
     m("S13DIVGC-M5 the free room is counted in cells (KILL the numbers)",
-      "        8 * (_globalMax(ld) - ld.gTop),             # roomStack(global)\n",
-      "        _globalMax(ld) - ld.gTop,\n"),
+      "                    8 * (_globalMax(ld) - ld.gTop),             # roomStack(global)\n",
+      "                    _globalMax(ld) - ld.gTop,\n"),
     m("S13DIVGC-M6 the signals stay blocked (KILL the mask after a collection)",
       "            unblockSignals(saved_sigmask)           # unblockSignals(&LD->gc.saved_sigmask)\n",
       "            nothing\n"),
@@ -48,24 +47,22 @@ MUTANTS = [
       "    if base == newbase && max == newmax\n", "    if base == newbase\n", file=G),
     m("S13DIVGC-P3 the growth is the new size against itself (KILL the lines of a shift)",
       "        perc = (newsize * 100.0) / Float64(osize)\n", "        perc = (newsize * 100.0) / Float64(newsize)\n", file=G),
-    m("S13DIVGC-P4 the lines are written without the flag (KILL the flag off)",
-      "    time0 = ThreadCPUTime(CPU_USER)\n    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC)\n",
-      "    time0 = ThreadCPUTime(CPU_USER)\n    verbose = true\n", file=G),
-    m("S13DIVGC-P5 the line starts in the middle of another (KILL in the middle of a line)",
-      '        prefix = pos !== nothing && pos.linepos > 0 ? "\\n% " : "% "\n\n        if tid != 1\n            Sdprintf(\n                serror, "%s[%d] SHIFT',
-      '        prefix = "% "\n\n        if tid != 1\n            Sdprintf(\n                serror, "%s[%d] SHIFT', file=G),
-    m("S13DIVGC-P6 a thread does not name itself (KILL another thread than the first)",
-      '        if tid != 1\n            Sdprintf(\n                serror, "%s[%d] SHIFT', '        if false\n            Sdprintf(\n                serror, "%s[%d] SHIFT', file=G),
-    m("S13DIVGC-P7 the newline goes to the error stream (KILL out is a newline)",
-      "        Sputc(Int('\\n'), Soutput(ld)::IOSTREAM)     # Sputchar('\\n')\n", "        Sputc(Int('\\n'), Serror(ld)::IOSTREAM)\n", file=G),
+    m("S13DIVGC-P4 the event is queued without the flag (KILL the flag off)",
+      "    if truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0\n        queue_gc_trace(",
+      "    if ld.in_print_message == 0\n        queue_gc_trace(", file=G),
+    m("S13DIVGC-P5 the event is queued while a message is printed (KILL silent while a message is printed)",
+      "    if truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0\n        queue_gc_trace(",
+      "    if truePrologFlag(ld, PLFLAG_TRACE_GC)\n        queue_gc_trace(", file=G),
     # grow_stacks: what it holds off
     m("S13DIVGC-S1 the inferences of the last shift are not kept (KILL 4711)",
       "    ld.shift_status.inferences = ld.statistics.inferences\n", "    nothing\n", file=G),
-    m("S13DIVGC-S2 a shift blocks no signals (KILL test_s13rows12_gc_wb.jl)",
-      "        blockSignals(ld, mask)\n        try\n            blockGC(ld, 0) ", "        _c_sigprocmask(SIG_BLOCK, nothing, mask)\n        try\n            blockGC(ld, 0) ", file=G, targets=SHIFT),
-    m("S13DIVGC-S3 a shift does not hold off the collector (KILL test_s13rows12_gc_wb.jl)",
+    # S2 and S3 are seen by the method the test gives `_shift_stacks!` (V10.1.21: the shift writes nothing while it runs). Their file has one
+    # shift and no boot: under S3 every shift after the first is refused.
+    m("S13DIVGC-S2 a shift blocks no signals (KILL a shift holds off signals)",
+      "        blockSignals(ld, mask)\n        try\n            blockGC(ld, 0) ", "        _c_sigprocmask(SIG_BLOCK, nothing, mask)\n        try\n            blockGC(ld, 0) ", file=G, targets=ROWG),
+    m("S13DIVGC-S3 a shift does not hold off the collector (KILL a shift holds off signals)",
       "            blockGC(ld, 0)                          # avoid recursion due to\n            try\n                clearGcSignal!(ld, SIG_GC) ",
-      "            ld.gc.status.blocked += 1\n            try\n                clearGcSignal!(ld, SIG_GC) ", file=G, targets=SHIFT),
+      "            blockGC(ld, ALLOW_GC)                   # avoid recursion due to\n            try\n                clearGcSignal!(ld, SIG_GC) ", file=G, targets=ROWG),
     m("S13DIVGC-S4 a pending collection stays pending (KILL the pending SIG_GC)",
       "                clearGcSignal!(ld, SIG_GC)          # PL_clearsig(SIG_GC)\n", "                nothing\n", file=G),
     # growStacks
@@ -138,4 +135,5 @@ MUTANTS = [
 TARGETS = TARGETS + [
     "test/core_lang/test_s13divgc_thr_swipl.jl",
     "test/core_lang/test_s13engr_wb.jl",
+    *ROWG,
 ]

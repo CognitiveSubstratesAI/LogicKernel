@@ -82,7 +82,7 @@ end
     @test q isa LK.message_queue{_P}
     @test ts.queue_table isa LK.QueueTable
     @test q.initialized && !q.destroyed && !q.anonymous && q.type == LK.QTYPE_QUEUE
-    @test q.max_size == 0 && q.drain_var === nothing
+    @test q.max_size == 0 && q.drain_var isa Threads.Condition
     @test LK.sym_key(q.id) == _key(:a)
     @test length(ts.queue_refs) == n0 + 1 && ts.queue_refs[n0 + 1] === q
     @test LK.lookupHTable(ts.queue_table, _key(:a)) == n0 + 1             # the queue's number
@@ -259,7 +259,7 @@ end
     # thread_create(true, _, [alias(a)]) with the queue a: permission_error(create, thread, a)
     @test !LK.aliasThread!(ld, i3.pl_tid, _sym(:thread), _sym(:a))
     @test _formal(ld) == ["permission_error", "create", "thread", "a"]
-    @test i3.alias === nothing && !haskey(ts.thread_table, _key(:a))
+    @test LK.info_alias(gd, i3) === nothing && !haskey(ts.thread_table, _key(:a))
     @test lk_lock_free(gd, LK.L_THREAD)
     # an anonymous queue's blob is no text name; another name is free
     @test LK.aliasThread!(ld, i3.pl_tid, _sym(:thread), _sym(:b))

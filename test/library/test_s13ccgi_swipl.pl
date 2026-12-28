@@ -27,7 +27,6 @@ mp(Query, Form) :-
     env(['CONTENT_TYPE' = 'multipart/form-data; boundary=XX'], q(Query, Form)).
 
 post(Line) :- r(cgi_get_form(F), F, Line).
-% not in the .out: swipl 10.1.20 answers these from an unwritten buffer
 bad(Query, Line) :- e(q(Query, F), F, Line).
 
 t(t01, L) :- r(q('', F), F, L).
@@ -63,3 +62,18 @@ t(t30, L) :- r(mp('junk\r\n--XX\r\nContent-Disposition: form-data; name=a-b\r\n\
 t(t31, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nunterminated', F), F, L).
 t(t32, L) :- r(mp('--XX\r\nContent-Disposition: form-data\r\n\r\n12\r\n--XX--\r\n', F), F, L).
 t(t33, L) :- r(mp(nothing, F), F, L).
+% form.c of 10.1.21: an escape that is not one, the name of a header field, the line end before a boundary
+t(t34, L) :- r(q('a=%zz', F), F, L).
+t(t35, L) :- r(q('a=%4', F), F, L).
+t(t36, L) :- r(q('a=1&b=%&c=2', F), F, L).
+t(t37, L) :- r(q('a=%4g', F), F, L).
+t(t38, L) :- r(mp('--XX\r\nContent-Disposition: form-data; filename=\"f.txt\"; name=\"a\"\r\n\r\nv\r\n--XX--\r\n', F), F, L).
+t(t39, L) :- r(mp('--XX\r\nContent-Disposition: form-data; filename=\"f.txt\"\r\n\r\nv\r\n--XX--\r\n', F), F, L).
+t(t40, L) :- r(mp('--XX\r\nX-name=q; name=a\r\n\r\nv\r\n--XX--\r\n', F), F, L).
+t(t41, L) :- r(mp('XX\r\nContent-Disposition: form-data; name=a\r\n\r\nv--XX--\r\n', F), F, L).
+t(t42, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nv\r--XX--\r\n', F), F, L).
+t(t43, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\n--XX--\r\n', F), F, L).
+t(t44, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nv\n\r\n--XX--\r\n', F), F, L).
+t(t45, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nv\n--XX--\r\n', F), F, L).
+t(t46, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nvXX\r\n', F), F, L).
+t(t47, L) :- r(mp('--XX\r\nname=a\r\n\r\nv\r\n--XX\r\nname=b\r\n\r\n%\r\n--XX--', F), F, L).

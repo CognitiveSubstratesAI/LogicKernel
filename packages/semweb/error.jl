@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/error.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/error.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/error.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/error.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2020, VU University Amsterdam
 #

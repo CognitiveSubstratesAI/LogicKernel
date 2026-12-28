@@ -29,4 +29,6 @@ MUTANTS = [
          old="ctx, EVP_CTRL_AEAD_SET_TAG, authlen, authtag", new="ctx, EVP_CTRL_AEAD_GET_TAG, authlen, authtag"),
     dict(id="SSL4-10 an unknown digest is SHA-1", file=R, targets=T,
          old='PL_domain_error(ld, "digest_type", t)\n    return nothing', new='return NID_sha1'),
+    dict(id="SSL4-AEAD no cipher is an AEAD cipher", file=R, targets=T,
+         old="const EVP_CIPH_FLAG_AEAD_CIPHER = Int(0x200000)", new="const EVP_CIPH_FLAG_AEAD_CIPHER = Int(0x100000)"),
 ]
