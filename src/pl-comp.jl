@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-comp.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-comp.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-comp.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-comp.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -187,6 +187,8 @@ mutable struct VarDef
     flags::UInt32       # VD_*
     arg_pos::Int        # the ordinal of the =/2 goal moved into the head (VD_ARGUMENT)
     name::Union{Nothing, Symbol}    # name (if available)
+    an_node::Int        # Branch node (see an_node); 10.1.21
+    an_last::Int        # Last node it was seen in (10.1.21)
 end
 
 # PORT: pl-comp.c VD_MAYBE_SINGLETON
@@ -208,6 +210,62 @@ const VD_ARGUMENT = UInt32(0x10)
 # PORT: pl-comp.c VD_ARGUMENT_DONE
 "`VarDef` flag: the moved unification's head code was generated (pl-comp.c)."
 const VD_ARGUMENT_DONE = UInt32(0x20)
+# PORT: pl-comp.c VD_NOSHARE
+"`VarDef` flag: cannot share its slot — it occurs in more than one branch node (pl-comp.c; 10.1.21)."
+const VD_NOSHARE = UInt32(0x40)
+
+# PORT: pl-comp.c an_node
+# (10.1.21) Branch-local slot sharing. The body is seen as a tree of branch nodes. Node 0 is the clause. Each alternative of a
+# disjunction ((A;B), (C->T;E), (C*->T;E)) is a node whose parent is the node holding the disjunction. A variable whose occurrences are all in
+# the same branch node (other than the clause) is "branch-local". Branch-local variables of different alternatives of the same disjunction can
+# share a slot because alternatives never run concurrently: the next alternative starts only after the previous one has no more solutions.
+# Different disjunctions in the same node use disjoint slots: backtracking into an earlier disjunction may resume code that reads its
+# variables. Branch-local variables are given the slots from `clause.shared_base`. The decompiler uses this to create a new variable for
+# such slots when it enters an alternative (see `decompileBodyIter!`).
+# DIVERGES: nodes and disjunctions are numbered as upstream (0-based, node 0 the clause; `ci.an_nodes[n + 1]`), the sizes are `Int` where
+# upstream's are `clsize_t`; the `tmp_buffer`s are Vectors (no MEMORY_OVERFLOW).
+"A node of the branch tree of a clause body (pl-comp.c `an_node`)."
+mutable struct an_node
+    parent::Int         # Node holding the disjunction
+    disj::Int           # Disjunction I am an alternative of
+    own::Int            # # branch-local variables
+    acc::Int            # Size of nested disjunctions
+    size::Int           # own + acc
+    own_next::Int       # Next slot for own variables
+    disj_next::Int      # Next slot for nested disjunctions
+    slots::Int          # Offset in ci.an_slots (0-based; 10.1.21)
+    nslots::Int         # # slots used in the subtree (10.1.21)
+end
+an_node(parent::Int, disj::Int) = an_node(parent, disj, 0, 0, 0, 0, 0, 0, 0)
+
+# PORT: pl-comp.c an_disj
+"A disjunction of the branch tree of a clause body (pl-comp.c `an_disj`)."
+mutable struct an_disj{T}
+    parent::Int         # Node holding the disjunction
+    first::Int          # First alternative node
+    second::Int         # Second alternative node (10.1.21)
+    size::Int           # Max size of the alternatives
+    start::Int          # First slot
+    placed::Bool        # start is assigned
+    term::T             # The (A;B) term (10.1.21; upstream's `Word term`, here the compound itself, found by `===`)
+end
+an_disj{T}(parent::Int, term::T) where {T} = an_disj{T}(parent, 0, 0, 0, 0, false, term)
+
+# PORT: pl-comp.c an_occ
+"An occurrence of a variable in a branch node (pl-comp.c `an_occ`; 10.1.21)."
+struct an_occ
+    node::Int           # Node the variable appears in
+    vd::VarDef          # The variable
+end
+
+# PORT: pl-comp.c slot_set
+# DIVERGES: upstream's `slots` is a pointer into `ci->an_slots`; here that vector and the 0-based offset into it.
+"A sorted set of slots: `size` entries of `slots` from the 0-based offset `off` (pl-comp.c `slot_set`; 10.1.21)."
+struct slot_set
+    slots::Vector{Int}
+    off::Int
+    size::Int
+end
 
 # PORT: pl-comp.c branch_var
 "A variable met inside a branch of `;` or the goal of `\\+` (pl-comp.c `branch_var`)."
@@ -227,7 +285,7 @@ end
 
 # ── the compiler's view of a clause on the cells (L1f f3a, audit D-0044) ─────────────────────────────
 # ORIGINAL: upstream's compiler reads the clause's CELLS (`Word`s); the kernel's takes VALUES (the L1 design
-# keeps the compiler on values; compiling from cells is a later step). `export_cells` makes that value
+# keeps the compiler on values; upstream compiles from the cells). `export_cells` makes that value
 # straight from the cells. ONE `cell_export` per clause: the same unbound cell is the same
 # variable across head, body and `$variable_names`, each a fresh kernel key (`fresh_var_keys!`: no stamp,
 # no cell, no binding); `cells` maps it back, so what the compiler hands back to Prolog (its warnings,
@@ -289,7 +347,8 @@ const TARGET_MODULE_NONE = target_module(TM_NONE, 0, 0)
 # `variable_names` the value of `$variable_names` then (`get_variable_names`). `cut` is a clause-level cut
 # (`var` 0) until a condition sets a local one (since V9d). `variables` is `ci->clause->variables`,
 # the frame size: the Prolog variables, then one slot per condition (`allocChoiceVar!`). `module_` is
-# upstream's `module`, a Julia keyword.
+# upstream's `module`, a Julia keyword. `procs` (SYNC: 11.1.0 ff01f74d8) is upstream's buffer of the procedures the compiler holds a
+# reference to; `procedures` is the table that goes into the clause.
 # DIVERGES: (pl-comp.c freeVarDefs) upstream's `freeVarDefs(ld)` (pl-setup.c:1774, when a thread's local data is freed)
 # `freeHeap`s every `vardef` of `ld->comp.vardefs` and the array; `vardefs` here is a Dict owned by this
 # compileInfo, collected with it, so there is nothing to free.
@@ -310,7 +369,7 @@ mutable struct compileInfo{T}
     cut::cutInfo                                            # how to compile !
     variables::Int                                          # (ci->clause->variables: the frame size)
     head_unify::Bool                                        # In unifications against arguments
-    flags::UInt32                                           # (ci->clause's flags: CL_HEAD_TERMS)
+    flags::UInt32                                           # (ci->clause's flags: CL_HEAD_TERMS, CL_SHARED_SLOTS)
     av_unify::Int                                           # (=/2 goals the analysis met)
     cb_unify::Int                                           # (=/2 goals the compiler met)
     arg_value::Dict{Int, T}                                 # (vardef arg_value, by argument slot)
@@ -331,6 +390,18 @@ mutable struct compileInfo{T}
     at_context::target_module                               # Call@Context (MOD3b)
     progress::Int                                           # Progress counter (G1-C)
     ld::Union{Nothing, PL_local_data{T}}                    # (LD: is_signalled(), G1-C)
+    an_nodes::Vector{an_node}                               # an_node array (slot sharing; 10.1.21)
+    an_disjs::Vector{an_disj{T}}                            # an_disj array (slot sharing)
+    an_cur::Int                                             # Current an_node
+    shared_base::Int                                        # (ci->clause->shared_base)
+    an_occs::Vector{an_occ}                                 # an_occ array (slot sets; 10.1.21)
+    an_slots::Vector{Int}                                   # clsize_t array (slot sets)
+    an_index::IdDict{T, Tuple{Int, Int}}                    # Disjunctions by term -> (first, second) (upstream: `an_ref *`, sorted)
+    an_valid::Bool                                          # Slot sets are available
+    local_atoms::Bool                                       # Atoms stay local (P_LOCALISED; 10.1.21)
+    held_atoms::Vector{word}                                # (the atoms the code names, held while it is made: `_ci_atom_word!`)
+    held_functors::Vector{word}                             # (its functors: `_ci_functor!`)
+    procs::Vector{Procedure{T}}                             # Referenced procedures; see release_compile_procs()
     const gd::PL_global_data{T}                             # (GD: its atom table, L1b C6b)
 end
 
@@ -355,6 +426,10 @@ compileInfo{T}(
         TARGET_MODULE_NONE,                                     # ci->colon_context.type = TM_NONE (c:2047)
         TARGET_MODULE_NONE,                                     # ci->at_context.type = TM_NONE (c:2049)
         0, nothing,                                             # no progress; LD: set by the compiling caller
+        an_node[an_node(-1, -1)], an_disj{T}[], 0, 0,            # node 0 (the clause): `analyseVariables2!` called alone sees it, as upstream's analyse_variables makes it
+        an_occ[], Int[], IdDict{T, Tuple{Int, Int}}(), false,   # no slot sets yet (`an_slot_sets!`)
+        false, word[], word[],                                  # ci->local_atoms: compileClause's; nothing held
+        Procedure{T}[],                                         # initBuffer(&ci->procs)
         gd
     )
 
@@ -437,19 +512,111 @@ function _target_culprit(ld::PL_local_data{T}, ci::compileInfo{T}, t::T)::term_t
     return b
 end
 
+# PORT: pl-comp.c register_clause_atom
+# SYNC: 10.1.21
+# DIVERGES: `ctx` (upstream's unused `void *`) is the database, whose atom table holds the counts; so in the next one.
+"The callback of `register_clause_symbols` that registers an atom of a clause: true (pl-comp.c)."
+function register_clause_atom(a::word, ctx::PL_global_data, ld::L=nothing)::Bool where {L}
+    PL_register_atom(ctx.atoms, a, ld)
+    return true
+end
+
+# PORT: pl-comp.c register_local_clause_atom
+# SYNC: 10.1.21
+"As `register_clause_atom`, but a local atom stays local (pl-comp.c): true."
+function register_local_clause_atom(a::word, ctx::PL_global_data)::Bool
+    registerAtomLocally(ctx.atoms, a)
+    return true
+end
+
+# PORT: pl-comp.c register_clause_symbols
+# SYNC: 10.1.21; 11.1.0 ff01f74d8, 77c3148da: and to its procedures and modules
+# DIVERGES: `gd` is the database and `ld` the running engine, `nothing` without one (see `for_atoms_in_codes`).
+"""
+    register_clause_symbols(gd, clause, islocal, ld=nothing)
+
+Add the references of a new clause to its atoms, functors, procedures and modules (pl-comp.c). The clauses of a thread-local predicate (`islocal`) are
+only accessible to their thread, so their atoms may stay local. `freeClause!` gives the references back over the same walk.
+"""
+function register_clause_symbols(
+    gd::PL_global_data{T}, clause::Clause{T}, islocal::Bool, ld::L=nothing
+)::Nothing where {T, L}
+    forAtomsAndFunctorsInClause(
+        a -> islocal ? register_local_clause_atom(a, gd) : register_clause_atom(a, gd, ld),
+        gd, clause, f -> acquireFunctor(gd.functors, f), ld, acquireProcedureRef,
+        m -> acquireModulePtr(gd, m)
+    )
+    return nothing
+end
+
+# PORT: pl-comp.c release_compile_procs
+# SYNC: 11.1.0 ff01f74d8
+# DIVERGES: `compileClause` calls it at its one exit, upstream at both of its own. `compileGoalClause` has no call: a local clause puts no
+# procedure in `ci.procs`.
+"""
+The compiler holds a reference to each procedure it calls (see `lookupBodyProcedureRef`) until the clause is registered, which adds a
+reference for each call (`register_clause_symbols`). Local clauses are not registered, so they call permanent procedures
+(`lookupBodyProcedure`) (pl-comp.c).
+"""
+function release_compile_procs(ci::compileInfo)::Nothing
+    for p in ci.procs
+        releaseProcedureRef(p)
+    end
+    empty!(ci.procs)                                           # discardBuffer(&ci->procs)
+    return nothing
+end
+
+# ORIGINAL: upstream's compiler copies the words of the term, which the stacks hold and an atom collection marks there, so the code
+# needs no reference before `register_clause_symbols`. Here a clause is compiled from a term of the interface, which is on no stack: the
+# compilation holds one reference on each atom and functor whose word it writes, and gives it back when the clause has its own or has failed
+# (`_ci_release_symbols!`). The code of a goal clause is read from the cells of the goal, so it holds none.
+"The atom word of the symbol `v` for the code of the compilation `ci`, which holds the atom unless it compiles a goal."
+function _ci_atom_word!(ci::compileInfo{T}, v::T)::word where {T}
+    atoms, syms = ci.gd.atoms, ci.gd.atom_symbols
+    ci.islocal && return _uncounted_atom_word!(atoms, syms, v, ci.ld)
+    w = _atom_word!(atoms, syms, v, ci.ld)                     # the lookup of a text takes the reference
+    has_blob_handle(v) && registerAtomLocally(atoms, w)
+    push!(ci.held_atoms, w)
+    return w
+end
+
+# ORIGINAL: see `_ci_atom_word!`. The functor of a goal is a word of its cells or, once compiled, of the code (`make_atoms_reachable`).
+"The functor word of `name/arity` for the code of the compilation `ci`, which holds the functor unless it compiles a goal."
+function _ci_functor!(ci::compileInfo{T}, name::word, arity::Int)::word where {T}
+    ci.islocal &&
+        return lookupVolatileFunctor(ci.local_ld::PL_local_data{T}, name, arity)
+    f = lookupFunctorRef(ci.gd.functors, name, arity, ci.ld)
+    push!(ci.held_functors, f)
+    return f
+end
+
+# ORIGINAL: see `_ci_atom_word!`.
+"Give back the references the compilation `ci` holds on the atoms and functors of its code."
+function _ci_release_symbols!(ci::compileInfo{T})::Nothing where {T}
+    for a in ci.held_atoms
+        PL_unregister_atom(ci.gd.atoms, a, ci.ld)
+    end
+    for f in ci.held_functors
+        releaseFunctor(ci.gd.functors, f)
+    end
+    empty!(ci.held_atoms)
+    empty!(ci.held_functors)
+    return nothing
+end
+
 # PORT: pl-comp.c pushTargetModule as pushTargetModule!
 # (pl-comp.c:1788-1798 at the pin: TM_MODULE → `Output_1(ci, B_ATOM, tm->module->name)`, else
 # `Output_1(ci, B_ARGVAR, VAROFFSET(index))` — "TBD: Handle islocal", "Writing to a @ or : term")
 # DIVERGES: the `B_ATOM` operand is the packed literal of the module's name (`atom_operand`, L1b C6b);
-# the module's name is registered as its word is made (`_registered_atom_word!`).
+# `_ci_atom_word!` makes its word.
 "Emit the code that pushes the target module `tm` as the next argument of a term being built (pl-comp.c; MOD3a)."
 function pushTargetModule!(ci::compileInfo{T}, tm::target_module)::Nothing where {T}
     if tm.type == TM_MODULE
         a = ci.gd.modules[tm.module_].atom
         lit = addLiteral!(ci, a)
         Output_1!(
-            ci, B_ATOM,                                        # PL_register_atom(tm->module->name)
-            atom_operand(lit, _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, a))
+            ci, B_ATOM,                                        # tm->module->name
+            atom_operand(lit, _ci_atom_word!(ci, a))
         )
     else                                                       # TBD: Handle islocal
         Output_1!(ci, B_ARGVAR, VAROFFSET(tm.var_index))       # Writing to a @ or : term
@@ -467,7 +634,7 @@ end
 # never written into the term) and no `outOfCore()`.
 "The record of the variable that gets slot `index`, as first met (pl-comp.c)."
 function getVarDef(index::Int)::VarDef
-    return VarDef(index, -1, 1, UInt32(0), 0, nothing)
+    return VarDef(index, -1, 1, UInt32(0), 0, nothing, 0, -1)
 end
 
 # PORT: pl-comp.c pushBranchVar
@@ -666,7 +833,8 @@ function get_variable_names(ci::compileInfo{T})::Int where {T}
             if kind(n) === SYM && kind(v) === VAR               # isAtom(*n) && isVarInfo(*v)
                 vd = get(ci.vardefs, var_key(v), nothing)
                 if vd !== nothing
-                    vd.name = _sym_of_text(sym_text(n))
+                    # vd->name = word2atom(*n): a blob counts as a named variable (`atom_is_named_var` reads its data, no `_`)
+                    vd.name = is_blob(n) ? blob_type(n) : _sym_of_text(sym_text(n))
                     found += 1
                 end
             end
@@ -835,8 +1003,8 @@ end
 """
     NotPortedError{T}(culprit, what, step)
 
-Raised where the clause compiler meets a construct whose compilation is not ported yet — `what`,
-due in plan step `step` (docs/port_inventory.md) — instead of compiling it as something else:
+Raised where the clause compiler meets a construct whose compilation is not in the port — `what`,
+named by the step `step` that owns it — instead of compiling it as something else:
 upstream compiles each of them differently, so falling through would be wrong code.
 """
 struct NotPortedError{T} <: Exception
@@ -956,6 +1124,127 @@ function in_branch(bvs::Vector{branch_var}, from::Int, to::Int, v::VarDef)::Bool
     return false
 end
 
+# PORT: pl-comp.c an_node_ptr
+"The record of branch node `n` (0-based; node 0 is the clause) (pl-comp.c; 10.1.21)."
+an_node_ptr(ci::compileInfo, n::Int)::an_node = ci.an_nodes[n + 1]
+
+# PORT: pl-comp.c an_disj_ptr
+"The record of disjunction `d` (0-based) (pl-comp.c; 10.1.21)."
+an_disj_ptr(ci::compileInfo{T}, d::Int) where {T} = ci.an_disjs[d + 1]::an_disj{T}
+
+# PORT: pl-comp.c an_new_node
+"Add a branch node, alternative of disjunction `disj` in node `parent`, and make it the current one (pl-comp.c; 10.1.21)."
+function an_new_node!(ci::compileInfo, parent::Int, disj::Int)::Nothing
+    push!(ci.an_nodes, an_node(parent, disj))
+    ci.an_cur = length(ci.an_nodes) - 1
+    return nothing
+end
+
+# PORT: pl-comp.c an_enter_disjunction
+# (10.1.21: records the term `(A;B)` of the disjunction, upstream `(Word)f`)
+"Enter the first alternative of a disjunction in the current node (pl-comp.c; 10.1.21)."
+function an_enter_disjunction!(ci::compileInfo{T}, term::T)::Nothing where {T}
+    push!(ci.an_disjs, an_disj{T}(ci.an_cur, term))
+    di = length(ci.an_disjs) - 1
+    an_new_node!(ci, ci.an_cur, di)
+    an_disj_ptr(ci, di).first = ci.an_cur
+    return nothing
+end
+
+# PORT: pl-comp.c an_next_alternative
+"Leave the current alternative and enter the next one (pl-comp.c; 10.1.21)."
+function an_next_alternative!(ci::compileInfo)::Nothing
+    n = an_node_ptr(ci, ci.an_cur)
+    disj = n.disj
+    an_new_node!(ci, n.parent, disj)
+    an_disj_ptr(ci, disj).second = ci.an_cur                    # 10.1.21
+    return nothing
+end
+
+# PORT: pl-comp.c an_leave_disjunction
+"Leave the current (last) alternative (pl-comp.c; 10.1.21)."
+function an_leave_disjunction!(ci::compileInfo)::Nothing
+    ci.an_cur = an_node_ptr(ci, ci.an_cur).parent
+    return nothing
+end
+
+# PORT: pl-comp.c an_record
+# DIVERGES: no MEMORY_OVERFLOW result (a Vector grows).
+"Record that `vd` appears in the current node. Occurrences in the clause node are not needed; recording a variable twice for a node is harmless (pl-comp.c; 10.1.21)."
+function an_record!(ci::compileInfo, vd::VarDef)::Nothing
+    if vd.an_last != ci.an_cur
+        vd.an_last = ci.an_cur
+        if ci.an_cur > 0
+            push!(ci.an_occs, an_occ(ci.an_cur, vd))
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c an_var_occurs
+"A variable occurs in the current node: it cannot share its slot if it was met in another one (pl-comp.c; 10.1.21)."
+function an_var_occurs!(ci::compileInfo, vd::VarDef)::Nothing
+    if vd.an_node != ci.an_cur
+        vd.flags |= VD_NOSHARE
+    end
+    an_record!(ci, vd)                                          # 10.1.21
+    return nothing
+end
+
+# PORT: pl-comp.c is_branch_local
+"Whether the variable of record `vd` is local to one alternative of a disjunction (pl-comp.c; 10.1.21)."
+is_branch_local(vd::VarDef)::Bool = vd.an_node > 0 && (vd.flags & VD_NOSHARE) == 0
+
+# PORT: pl-comp.c assign_shared_slots
+# DIVERGES: the branch-local variables are passed as a Vector of their records `vds`, in slot order (upstream walks
+# `LD->comp.vardefs[n]` for n from the arity: `analyse_variables!` collects them while it walks the slots, voids excluded as `vd->address`).
+"""
+Assign the slots from `base` to the branch-local variables `vds` (in slot order); returns the number of slots used
+(pl-comp.c; 10.1.21). Node and disjunction records were created in depth-first order: a node has a lower index than the nodes and
+disjunctions inside it and the alternatives of a disjunction are created in order.
+"""
+function assign_shared_slots!(ci::compileInfo, vds::Vector{VarDef}, base::Int)::Int
+    nodes = ci.an_nodes
+    disjs = ci.an_disjs
+    nn = length(nodes)
+    for vd in vds                                               # count branch-local vars
+        nodes[vd.an_node + 1].own += 1
+    end
+    for i in (nn - 1):-1:0                                      # sizes, bottom-up
+        n = nodes[i + 1]
+        n.size = n.own + n.acc
+        if i > 0
+            d = disjs[n.disj + 1]
+            if n.size > d.size
+                d.size = n.size
+            end
+            if d.first == i                                     # all alternatives are done
+                nodes[d.parent + 1].acc += d.size
+            end
+        end
+    end
+    nodes[1].own_next = base                                    # start slots, top-down; the clause has no own variables
+    nodes[1].disj_next = base
+    for i in 1:(nn - 1)
+        n = nodes[i + 1]
+        d = disjs[n.disj + 1]
+        if !d.placed
+            p = nodes[d.parent + 1]
+            d.start = p.disj_next
+            d.placed = true
+            p.disj_next += d.size
+        end
+        n.own_next = d.start
+        n.disj_next = d.start + n.own
+    end
+    for vd in vds
+        n = nodes[vd.an_node + 1]
+        vd.offset = n.own_next
+        n.own_next += 1
+    end
+    return nodes[1].size
+end
+
 # PORT: pl-comp.c analyseVariables2
 # DIVERGES: under `islocal` (a goal clause, V9e-2) the goal is `localGoal`'s: its control skeleton
 # and its sub-goals read off the cells first, each compound or string argument a placeholder the
@@ -998,12 +1287,15 @@ function analyseVariables2!(
                 nvars += 1
             end
             vd = getVarDef(index)
+            vd.an_node = ci.an_cur                              # (an_last = -1: getVarDef)
             ci.vardefs[var_key(head)] = vd
+            an_record!(ci, vd)                                  # (10.1.21; no MEMORY_OVERFLOW path)
             if ci.branch_vars !== nothing
                 pushBranchVar!(ci, vd)
             end
             control && (ci.head_unify = false)                 # variable goal: call/1
         else
+            an_var_occurs!(ci, vd)                              # (10.1.21)
             control && (ci.head_unify = false)                 # variable goal: call/1
             vd.times += 1
             if vd.times == 1 && ci.branch_vars !== nothing      # vd->times++ == 0
@@ -1062,8 +1354,9 @@ function analyseVariables2!(
             # Check for singletons in branches (A;B). These are variables introduced in a
             # branch, used only once in the branch and not used in code after the branches
             # re-unite.
-            if _has_functor(head, cf.semicolon, 2)
+            if _has_functor(head, cf.semicolon, 2) || _has_functor(head, cf.bar, 2)   # (10.1.21: `|` too)
                 ci.head_unify = false
+                an_enter_disjunction!(ci, head)                 # (10.1.21: the term; no MEMORY_OVERFLOW path)
                 obv = ci.branch_vars !== nothing
                 bvs = ci.branch_vars
                 if bvs === nothing
@@ -1171,6 +1464,7 @@ function analyseVariables2!(
             AV_SEMI_AFTER_RIGHT, top.base, top.off, 0, top.argn_next, 0, top.control,
             top.obv, top.start_vars, at_branch_vars
         )
+        an_next_alternative!(ci)                                # (10.1.21)
         head = child(top.base, 3)                               # &f->arguments[1]
         argn = top.argn_next
         control = top.control
@@ -1207,6 +1501,7 @@ function analyseVariables2!(
         if !top.obv
             ci.branch_vars = nothing                            # discardBuffer(ci->branch_vars)
         end
+        an_leave_disjunction!(ci)                               # (10.1.21)
         pop!(stack)
         @goto resume
     end
@@ -1281,6 +1576,110 @@ function argMoveUnify!(ci::compileInfo{T}, vd::VarDef)::Union{Nothing, T} where 
     return nothing
 end
 
+# PORT: pl-comp.c an_slot_sets
+# DIVERGES (SYNC 10.1.21): no MEMORY_OVERFLOW (Vectors grow; the `tmp_malloc`ed `start`/`cstart`/`own`/`children` are Vectors, `gather` is a
+# Vector reused with `empty!`); upstream's qsort of `an_index` (`an_ref`: term pointer, first, second) is an `IdDict` keyed by the compound: `===` on
+# compounds is O(1) (term_interface.jl header), so the lookup stands in for upstream's bsearch on a sorted pointer array. A hash-consed twin of a
+# disjunction (the same term object met twice) overwrites the entry: its two copies have the same variables, hence the same slot sets (upstream's
+# bsearch also finds an arbitrary one of equal terms). Arrays are 1-based here, upstream's node numbers and the slots 0-based: `start[n]` is `start[n+1]`.
+# So the two qsort orders have no code of their own: `compare_slots` is `sort!`'s of integers, `compare_an_refs` orders the array the `IdDict` replaces.
+"""
+Compute the sorted set of slots used by each alternative node from the recorded occurrences (pl-comp.c; 10.1.21). This must run after the
+slots are assigned. Nodes are created depth-first, so a nested alternative has a higher index than the node holding it and the sets are computed
+bottom-up from the sets of the nested alternatives.
+"""
+function an_slot_sets!(ci::compileInfo{T})::Nothing where {T}
+    nodes = ci.an_nodes
+    disjs = ci.an_disjs
+    nn = length(nodes)
+    nd = length(disjs)
+    occs = ci.an_occs
+    no = length(occs)
+    nn <= 1 && return nothing
+    start = zeros(Int, nn + 1)                                  # [nn+1] occurrences per node
+    cstart = zeros(Int, nn + 1)                                 # [nn+1] children per node
+    own = zeros(Int, no + 1)                                    # [no] slots, grouped by node
+    children = zeros(Int, nn)                                   # [nn] children, grouped by node
+    gather = Int[]
+    islocal = ci.islocal
+    for o in occs                                               # bucket the occurrences
+        if !(o.vd.times == 1 && !islocal)                       # vd->address: not a void variable
+            start[o.node + 2] += 1
+        end
+    end
+    for i in 1:(nn - 1)
+        cstart[disjs[nodes[i + 1].disj + 1].parent + 2] += 1
+    end
+    for i in 0:(nn - 1)
+        start[i + 2] += start[i + 1]
+        cstart[i + 2] += cstart[i + 1]
+    end
+    for o in occs                                               # uses start[n] as fill pointer
+        if !(o.vd.times == 1 && !islocal)
+            start[o.node + 1] += 1
+            own[start[o.node + 1]] = o.vd.offset                # own[start[node]++] (1-based store)
+        end
+    end
+    for i in 1:(nn - 1)
+        p = disjs[nodes[i + 1].disj + 1].parent
+        cstart[p + 1] += 1
+        children[cstart[p + 1]] = i
+    end
+    for i in nn:-1:1                                            # restore the start positions
+        start[i + 1] = start[i]
+        cstart[i + 1] = cstart[i]
+    end
+    start[1] = 0
+    cstart[1] = 0
+
+    for i in (nn - 1):-1:1
+        n = nodes[i + 1]
+        empty!(gather)
+        append!(gather, view(own, (start[i + 1] + 1):start[i + 2]))
+        for c in cstart[i + 1]:(cstart[i + 2] - 1)
+            cn = nodes[children[c + 1] + 1]
+            append!(gather, view(ci.an_slots, (cn.slots + 1):(cn.slots + cn.nslots)))
+        end
+        if length(gather) > 1
+            sort!(gather)
+            unique!(gather)
+        end
+        n.slots = length(ci.an_slots)
+        n.nslots = length(gather)
+        append!(ci.an_slots, gather)
+    end
+
+    for i in 0:(nd - 1)
+        d = disjs[i + 1]
+        ci.an_index[d.term] = (d.first, d.second)
+    end
+    ci.an_valid = true
+    return nothing
+end
+
+# PORT: pl-comp.c an_find_slot_sets
+# DIVERGES (SYNC 10.1.21): returns the two sets (`nothing` where upstream returns false) instead of filling out-parameters.
+"""
+The slot sets of the alternatives of the disjunction `term`, or `nothing` if the analysis did not see the disjunction (pl-comp.c;
+10.1.21).
+"""
+function an_find_slot_sets(
+    ci::compileInfo{T}, term::T
+)::Union{Nothing, Tuple{slot_set, slot_set}} where {T}
+    if ci.an_valid
+        r = get(ci.an_index, term, nothing)
+        if r !== nothing && r[2] > 0
+            na = an_node_ptr(ci, r[1])
+            nb = an_node_ptr(ci, r[2])
+            return (
+                slot_set(ci.an_slots, na.slots, na.nslots),
+                slot_set(ci.an_slots, nb.slots, nb.nslots)
+            )
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-comp.c analyse_variables
 # DIVERGES: `head` is `nothing` for a goal clause (upstream's NULL head; V9e-2), whose pseudo variables
 # `argvars` counts — slot 0 is the goal, the compound and string arguments of its sub-goals follow,
@@ -1291,6 +1690,14 @@ end
 # clause's `variables` and `prolog_vars` (upstream sets them here, through `ci->clause`); past
 # MAX_VARIABLES it returns `AVARS_MAX`, as upstream. The global data `gd` is passed in
 # for the body's control functors (see `analyseVariables2!`).
+# DIVERGES (SYNC 10.1.21): upstream splits the function in `analyse_variables` (the branch tree `an_nodes`/`an_disjs`, both
+# `tmp_buffer`s discarded at `out:`) and `analyse_variables2` (the slot loop); here one function, the tree Vectors of `ci` are replaced at the
+# start and left to the garbage collector (no MEMORY_OVERFLOW). 10.1.21: upstream's `discard_branch_info` (`resetBuffer` of the
+# four buffers, `tmp_free(an_index)`, at `exit_fail`, at the finish of `compileClause`, and on the failure paths of `analyse_variables`) is NOT
+# ported: the Vectors of `ci` die with the compilation (Julia GC); `an_slot_sets!` runs after the slots are assigned, and `an_occs` is dropped on
+# success as upstream's `resetBuffer(&ci->an_occs)`. A clause with a disjunction (`share`: not `islocal`, more than node 0) gives
+# its non-branch-local body variables consecutive slots from the arity and its branch-local ones those of `assign_shared_slots!` above
+# them, sets `CL_SHARED_SLOTS` in `ci.flags` and `ci.shared_base`; the frame size is then `base` plus the shared slots (the returned `nv`).
 """
 Analyse the variables of `head` and `body` (`nothing` for a fact) of a clause of the database
 whose global data is `gd`: a variable that occurs once —
@@ -1305,8 +1712,18 @@ function analyse_variables!(
 )::Int where {T}
     arity = ci.arity
     body_voids = 0
+    nshared = 0                                                # # branch-local variables
+    next_slot = arity                                          # next non-shared body slot
+    shared_vds = VarDef[]                                      # the branch-local variables, in slot order
     ci.branch_vars = nothing
     ci.singletons = 0
+    ci.an_nodes = an_node[]                                    # initBuffer(&ci->an_nodes), (&ci->an_disjs)
+    ci.an_disjs = an_disj{T}[]
+    ci.an_occs = an_occ[]                                      # initBuffer(&ci->an_occs), (&ci->an_slots); an_index = NULL
+    ci.an_slots = Int[]
+    ci.an_index = IdDict{T, Tuple{Int, Int}}()
+    ci.an_valid = false
+    an_new_node!(ci, -1, -1)                                   # node 0: the clause
     nvars = head === nothing ? 0 : analyseVariables2!(gd, ci, head, 0, -1, false)
     nvars < 0 && return nvars                                  # (c:1333-1334; CHECK_INTERRUPT, AVARS_MAX)
     if body !== nothing
@@ -1317,6 +1734,8 @@ function analyse_variables!(
     if ci.warning_list != 0
         get_variable_names(ci)
     end
+    # 10.1.21: a clause with a disjunction (more than the clause's own node) shares the slots of its branch-local variables
+    share = !ci.islocal && length(ci.an_nodes) > 1
     # upstream walks LD->comp.vardefs[n] for n in slot order; here the records are keyed by
     # `var_key`, so index them by slot first (a slot without a variable is `!vd->address`)
     slot_key = zeros(UInt64, arity + nvars)
@@ -1348,12 +1767,37 @@ function analyse_variables!(
             if n >= arity                                      # an argument keeps its slot
                 body_voids += 1
             end
+        elseif share && n >= arity
+            if is_branch_local(vd)
+                nshared += 1                                   # see assign_shared_slots!
+                push!(shared_vds, vd)
+            else
+                vd.offset = next_slot
+                next_slot += 1
+            end
         else
             vd.offset = n + argvars - body_voids
         end
     end
-    nv = nvars + arity + argvars - body_voids
+    if share
+        base = next_slot
+        nv = base
+        if nshared > 0
+            nv += assign_shared_slots!(ci, shared_vds, base)
+            ci.flags |= CL_SHARED_SLOTS                        # ci->clause->flags |= CL_SHARED_SLOTS
+            ci.shared_base = base                              # ci->clause->shared_base = base
+        end
+    else
+        nv = nvars + arity + argvars - body_voids
+    end
     nv > MAX_VARIABLES && return AVARS_MAX
+    an_slot_sets!(ci)                                          # rc = analyse_variables2(...); if rc == true && !an_slot_sets(ci) ...
+    ci.an_occs = an_occ[]                                      # resetBuffer(&ci->an_occs) on success
+    # DIVERGES (SYNC 10.1.21): upstream's compileClause allocates the clause's var table with `alloca` only when it is small
+    # (`VARTABLE_ALLOCA_MAX` 256 bytes; the `mkCopiedVarTable` alloca macro is gone) and otherwise with `tmp_malloc` into `used_var_heap`
+    # (NOMEM: `resetVars(); discardBuffer(&ci->codes); PL_error(ERR_NOMEM)`), freed with `tmp_free` at the finish and at `exit_fail`, so that
+    # a thread with a small C stack survives a clause with many variables. The kernel's var table is a Julia BitVector owned by the garbage
+    # collector: no C stack, no allocation failure, nothing to free; the three upstream sites (start, finish, `exit_fail`) have no counterpart.
     ci.used_var = falses(ci.islocal ? 0 : nv)                  # vartablesize; islocal: NULL (see above)
     return nv
 end
@@ -1587,8 +2031,7 @@ end
 # other MPZ (swipl 10.1.16, probed, 7 mask bits: 2^56-1 and -2^56 are h_smallint, 2^56, -2^56-1 and 2^63-1 h_mpz;
 # af9e2e7e has 8 mask bits, so the edge is 2^55-1 / -2^55, derived from the range, to be probed). Anything else is STRING for a string (the kind query's NUM_STRING, user 2026-10-04); any
 # other grounded value (NUM_OTHER, no SWI type) an ATOM: an opaque literal compared by `gnd_equal`.
-# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's `case TAG_INTEGER` tests `isPtrInt(*arg)` first and emits `B_PTRINT`/`H_PTRINT`
-# with `valInt(*arg)` (pl-comp.c af9e2e7e:3706-3708); no term of the kernel is a pointer integer, so the arm is not written and the two VMIs are not declared.
+# A pointer integer (`isPtrInt(*arg)`) is `B_PTRINT`/`H_PTRINT` (pl-comp.c af9e2e7e:3706-3708).
 # `t` is a Julia value, not a cell of a stack: a second thread cannot hand this function a pointer integer and GC has no word here to move.
 "The instruction of grounded value `t` in a head or (`where_ & A_BODY`) a body (pl-comp.c `compileArgument`)."
 function _gnd_code(t, where_::Int)::code
@@ -1598,6 +2041,7 @@ function _gnd_code(t, where_::Int)::code
     if nk === NUM_INTEGER
         if _holds_payload(typeof(t), Int64) && integer_is_int64(t) &&
             PLMINTAGGEDINT <= int64_value(t) <= PLMAXTAGGEDINT
+            is_pointer_integer(t) && return body ? B_PTRINT : H_PTRINT  # isPtrInt(*arg)
             return body ? B_SMALLINT : H_SMALLINT              # storage(*arg) == STG_INLINE
         end
         return head ? H_MPZ : B_MPZ
@@ -1750,11 +2194,7 @@ function compileArgument!(ci::compileInfo{T}, arg::T, where_::Int)::Bool where {
             Output_0!(ci, (where_ & A_BODY) != 0 ? B_NIL : H_NIL)
         else
             lit = addLiteral!(ci, arg)
-            w = if ci.islocal
-                _uncounted_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, arg, ci.ld)
-            else                                               # !ci->islocal: PL_register_atom(word2atom(*arg))
-                _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, arg)
-            end
+            w = _ci_atom_word!(ci, arg)
             Output_1!(                                         # code2atom(*arg)
                 ci, (where_ & A_BODY) != 0 ? B_ATOM : H_ATOM,
                 atom_operand(lit, w)
@@ -1768,6 +2208,9 @@ function compileArgument!(ci::compileInfo{T}, arg::T, where_::Int)::Bool where {
         gc = _gnd_code(arg, where_)
         if gc == H_SMALLINT || gc == B_SMALLINT    # the operand IS the word (L1d step 4: `consInt`)
             Output_1!(ci, gc, consInt(int64_value(arg)))
+            @goto resume
+        elseif gc == H_PTRINT || gc == B_PTRINT
+            Output_1!(ci, gc, consPtrInt(int64_value(arg)))
             @goto resume
         end
         gl = addLiteral!(ci, arg)
@@ -1807,7 +2250,7 @@ function compileArgument!(ci::compileInfo{T}, arg::T, where_::Int)::Bool where {
         else
             ci.gd.atom_dexpr
         end
-        fdef = functor_operand(lit, ar, lookupFunctorDef(ci.gd.functors, fname, ar))
+        fdef = functor_operand(lit, ar, _ci_functor!(ci, fname, ar))
         if (where_ & A_HEAD) != 0                              # index in array!
             Output_1!(ci, isright ? H_RFUNCTOR : H_FUNCTOR, fdef)
         else
@@ -1935,8 +2378,6 @@ function lco!(ci::compileInfo, pc0::Int)::Nothing
         elseif c == B_ATOM
             a = ci.codes[s]
             s += 1
-            w = atom_operand_word(a)                           # 0: an opaque literal, no atom
-            w != 0 && PL_register_atom(ci.gd.atoms, w)      # PL_register_atom(a): TBD: unregister on failure
             Output_2!(ci, L_ATOM, VAROFFSET(oarg), a)
         elseif c == B_NIL
             Output_1!(ci, L_NIL, VAROFFSET(oarg))
@@ -2205,7 +2646,7 @@ _comp_ivar(ci::compileInfo, a)::Int = kind(a) === VAR ? isIndexedVarTerm(ci, a) 
 
 # PORT: pl-comp.c skippedVar as skippedVar!
 # DIVERGES: a compound's arguments are its children from `_comp_shape`'s offset (a `$expr/n`'s head
-# is one of them, Q2), visited by recursion where upstream loops on the last one. In a goal clause
+# is one of them, Q2); the last one is visited by the loop, as upstream's `right_recursion`. In a goal clause
 # (`islocal`) no compound is entered, as upstream (pl-comp.c:4189).
 """
 `arg` was compiled to no code (a unification or a comparison that cannot change anything): a
@@ -2213,17 +2654,19 @@ _comp_ivar(ci::compileInfo, a)::Int = kind(a) === VAR ? isIndexedVarTerm(ci, a) 
 initialised as if it had run (pl-comp.c).
 """
 function skippedVar!(ci::compileInfo{T}, arg::T)::Nothing where {T}
-    i = _comp_ivar(ci, arg)
-    if i >= 0 && isFirstVarSet!(ci.used_var, i)
-        Output_1!(ci, C_VAR, VAROFFSET(i))
-    end
-    if kind(arg) === EXPR && !ci.islocal                       # isTerm(*arg) && !ci->islocal
+    while true                                                  # right_recursion:
+        i = _comp_ivar(ci, arg)
+        if i >= 0 && isFirstVarSet!(ci.used_var, i)
+            Output_1!(ci, C_VAR, VAROFFSET(i))
+        end
+        kind(arg) === EXPR && !ci.islocal || return nothing     # isTerm(*arg) && !ci->islocal
         off, ar = _comp_shape(arg)
-        for k in 0:(ar - 1)
+        ar > 0 || return nothing
+        for k in 0:(ar - 2)
             skippedVar!(ci, _comp_arg(arg, off, k))
         end
+        arg = _comp_arg(arg, off, ar - 1)
     end
-    return nothing
 end
 
 # PORT: pl-comp.c isUnifiedArg
@@ -2235,7 +2678,7 @@ isUnifiedArg(ci::compileInfo, vd::VarDef)::Bool =
 
 # PORT: pl-comp.c compileBodyUnify
 # DIVERGES: a constant operand is its literal-table index (`addLiteral!`), as every literal operand
-# (src/pl-vmi.jl). An atom constant is registered (`_registered_atom_word!`), as upstream's
+# (src/pl-vmi.jl). The compilation holds an atom constant (`_ci_atom_word!`), as upstream before 10.1.21 registered it with
 # `PL_register_atom`. The goal's ordinal is counted (`cb_unify`) for `isUnifiedArg`.
 """
 `=/2` in a body (pl-comp.c): `I_TRUE` for a void side or `X = X`, after `skippedVar!`;
@@ -2289,8 +2732,7 @@ function compileBodyUnify(
             Output_2!(
                 ci, first ? B_UNIFY_FC : B_UNIFY_VC, VAROFFSET(i1), addLiteral!(ci, a2)
             )
-            kind(a2) === SYM &&                                # isAtom(*a2): PL_register_atom(word2atom(*a2))
-                _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, a2)
+            kind(a2) === SYM && _ci_atom_word!(ci, a2)            # held until the clause has its references
         else
             Output_1!(ci, first ? B_UNIFY_FIRSTVAR : B_UNIFY_VAR, VAROFFSET(i1))
             compileArgument!(ci, a2, first ? A_BODY : A_HEAD | A_ARG)
@@ -2350,16 +2792,14 @@ function compileBodyEQ(
         isFirstVar(ci.used_var, i1) && isFirstVarSet!(ci.used_var, i1) &&
             Output_1!(ci, C_VAR, VAROFFSET(i1))
         Output_2!(ci, B_EQ_VC, VAROFFSET(i1), addLiteral!(ci, a2))
-        kind(a2) === SYM &&                                   # isAtom(*a2): PL_register_atom(word2atom(*a2))
-            _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, a2)
+        kind(a2) === SYM && _ci_atom_word!(ci, a2)            # held until the clause has its references
         return BOOLEX_TRUE
     end
     if i2 >= 0 && is_portable_constant(ld, a1)                # const == Var
         isFirstVar(ci.used_var, i2) && isFirstVarSet!(ci.used_var, i2) &&
             Output_1!(ci, C_VAR, VAROFFSET(i2))
         Output_2!(ci, B_EQ_VC, VAROFFSET(i2), addLiteral!(ci, a1))
-        kind(a1) === SYM &&                                   # isAtom(*a1): PL_register_atom(word2atom(*a1))
-            _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, a1)
+        kind(a1) === SYM && _ci_atom_word!(ci, a1)            # held until the clause has its references
         return BOOLEX_TRUE
     end
     return BOOLEX_FALSE
@@ -2411,16 +2851,14 @@ function compileBodyNEQ(
         isFirstVar(ci.used_var, i1) && isFirstVarSet!(ci.used_var, i1) &&
             Output_1!(ci, C_VAR, VAROFFSET(i1))
         Output_2!(ci, B_NEQ_VC, VAROFFSET(i1), addLiteral!(ci, a2))
-        kind(a2) === SYM &&                                   # isAtom(*a2): PL_register_atom(word2atom(*a2))
-            _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, a2)
+        kind(a2) === SYM && _ci_atom_word!(ci, a2)            # held until the clause has its references
         return BOOLEX_TRUE
     end
     if i2 >= 0 && is_portable_constant(ld, a1)                # const \== Var
         isFirstVar(ci.used_var, i2) && isFirstVarSet!(ci.used_var, i2) &&
             Output_1!(ci, C_VAR, VAROFFSET(i2))
         Output_2!(ci, B_NEQ_VC, VAROFFSET(i2), addLiteral!(ci, a1))
-        kind(a1) === SYM &&                                   # isAtom(*a1): PL_register_atom(word2atom(*a1))
-            _registered_atom_word!(ci.gd.atoms, ci.gd.atom_symbols, a1)
+        kind(a1) === SYM && _ci_atom_word!(ci, a1)            # held until the clause has its references
         return BOOLEX_TRUE
     end
     return BOOLEX_FALSE
@@ -2574,7 +3012,7 @@ end
 # DIVERGES: on a term (the compiler's), not a word; the culprit is a new term reference.
 "The character code `[X]`'s `X` stands for (pl-arith.c `arithChar`); -1 after raising `type_error(character, X)`."
 function _arith_char(ld::PL_local_data{T}, ci::compileInfo{T}, x::T)::Int where {T}
-    if kind(x) === GND && _gnd_code(x, A_BODY) == B_SMALLINT   # isTaggedInt(*p)
+    if kind(x) === GND && _gnd_code(x, A_BODY) in (B_SMALLINT, B_PTRINT) # isTaggedInt(*p)
         chr = int64_value(x)
         0 <= chr <= 0x10ffff && return Int(chr)                # VALID_CODE_POINT(chr)
     elseif kind(x) === SYM                                     # isAtom(*p)
@@ -2606,12 +3044,67 @@ function _arith_char_constant(
     return Int(n.i)
 end
 
+# PORT: pl-comp.c arithCompilable
+# DIVERGES: the terms are resolved (no `deRef`) and the stack is a `Vector`, so there is no `outOfCore`; `canBind` is `kind(x) === VAR`.
+"""
+Whether the arithmetic goal `arg` can be compiled (pl-comp.c): not when it contains a "char" list `[X]` whose
+element or tail is unbound at compile time, as in `[C] =:= 0'a`. Such a list is evaluated at run time. As this
+must be decided before any code is emitted, the expression is scanned first, iteratively: it may be deep.
+"""
+function arithCompilable(gd::PL_global_data{T}, arg::T)::Bool where {T}
+    stack = T[]
+    while true
+        if kind(arg) === EXPR                                  # isTerm(*arg)
+            if _is_pair(gd, arg)                               # fdef == FUNCTOR_dot2
+                if kind(child(arg, 2)) === VAR || kind(child(arg, 3)) === VAR   # canBind(*h) || canBind(*t)
+                    return false
+                end
+            else
+                for i in 2:nchildren(arg)
+                    push!(stack, child(arg, i))
+                end
+            end
+        end
+        isempty(stack) && return true
+        arg = pop!(stack)
+    end
+end
+
+# PORT: pl-comp.c compileArithCmpVar
+# DIVERGES: the terms are resolved: no `deRef`; `(scode)i == i` always holds (a code word has 64 bits).
+"""
+Compile `Var1 <cmp> Var2` and `Var <cmp> SmallInt` as `A_CMP_VV` and `A_CMP_VI` (pl-comp.c): 1 when compiled,
+0 when not, -1 on an error.
+"""
+function compileArithCmpVar!(
+    ld::PL_local_data{T}, ci::compileInfo{T}, arg::T, cmp::Int
+)::Int where {T}
+    a1 = child(arg, 2)
+    a2 = child(arg, 3)
+    rc, i1 = arithVarOffset(ld, ci, a1)
+    rc == 1 || return rc
+    rc, i2 = arithVarOffset(ld, ci, a2)
+    if rc == 1
+        Output_3!(ci, A_CMP_VV, code(cmp), VAROFFSET(i1), VAROFFSET(i2))
+        return 1
+    end
+    rc < 0 && return rc
+    if kind(a2) === GND && _gnd_code(a2, A_BODY) in (B_SMALLINT, B_PTRINT) # isTaggedInt(*a2)
+        Output_3!(
+            ci, A_CMP_VI, code(cmp), VAROFFSET(i1), reinterpret(code, int64_value(a2))
+        )
+        return 1
+    end
+    return 0
+end
+
 # PORT: pl-comp.c compileArith
 # DIVERGES: a clause's terms are resolved: no `deRef`, the arguments are `child`ren after the head. An
 # error raised by `PL_error` is `BOOLEX_FALSE`, as upstream's `fail`/`rc`.
 """
 Compile the arithmetic comparison or `is/2` goal `arg` inline (pl-comp.c): `A_ENTER`, the operands as
-`compileArithArgument!` compiles them, then the comparison's instruction; `is/2` compiles its left side
+`compileArithArgument!` compiles them, then the comparison's instruction (`compileArithCmpVar!` first: a variable
+against a variable or a small integer is one instruction); `is/2` compiles its left side
 as an argument and ends in `A_IS`, or in `A_FIRSTVAR_IS` when that side is a first-occurrence variable
 (the `B_FIRSTVAR` instruction is taken back). Called under the `optimise` flag, for a goal that is not
 local (pl-comp.c `compileSubClause`).
@@ -2621,18 +3114,25 @@ function compileArith!(
 )::boolex_t where {T}
     name = sym_key(child(arg, 1))
     a_func = code(0)
+    cmp = 0
     if name == names.atom_ar_equals
         a_func = A_EQ                                          # =:=
+        cmp = EQ
     elseif name == names.atom_ar_not_equal
         a_func = A_NE                                          # =\=
+        cmp = NE
     elseif name == names.atom_smaller
         a_func = A_LT                                          # <
+        cmp = LT
     elseif name == names.atom_larger
         a_func = A_GT                                          # >
+        cmp = GT
     elseif name == names.atom_smaller_equal
         a_func = A_LE                                          # =<
+        cmp = LE
     elseif name == names.atom_larger_equal
         a_func = A_GE                                          # >=
+        cmp = GE
     elseif name == names.atom_is                               # is
         tc_a1 = PC(ci)
         rc = compileArgument!(ci, child(arg, 2), A_BODY)
@@ -2655,6 +3155,8 @@ function compileArith!(
         error("compileArith!: not an arithmetic goal")         # assert(0): see registerArithFunctors()
     end
 
+    rc = compileArithCmpVar!(ld, ci, arg, cmp)
+    rc != 0 && return rc > 0 ? BOOLEX_TRUE : BOOLEX_FALSE
     Output_0!(ci, A_ENTER)
     if !compileArithArgument!(ld, names, ci, child(arg, 2)) ||
         !compileArithArgument!(ld, names, ci, child(arg, 3))
@@ -2706,7 +3208,7 @@ function compileArithArgument!(
     if k === GND
         nk = number_kind(arg)
         if nk === NUM_INTEGER || nk === NUM_RATIONAL           # isRational(*arg)
-            if _gnd_code(arg, A_BODY) == B_SMALLINT            # isInlineInt(*arg)
+            if _gnd_code(arg, A_BODY) in (B_SMALLINT, B_PTRINT) # isInlineInt(*arg)
                 Output_1!(ci, A_INTEGER, reinterpret(code, int64_value(arg)))
             else
                 Output_1!(                                     # output_indirect(ci, op, ...)
@@ -2914,7 +3416,8 @@ function compileSubClause!(
                 return BOOLEX_TRUE
             end
             # O_COMPILE_ARITH: under `optimise` the goal is compiled inline (`compileArith`)
-            truePrologFlag(ld, PLFLAG_OPTIMISE) && return compileArith!(ld, names, ci, arg)
+            truePrologFlag(ld, PLFLAG_OPTIMISE) && arithCompilable(ci.gd, arg) &&
+                return compileArith!(ld, names, ci, arg)
         end
         # O_COMPILE_IS (c:3484-3519), `!ci->islocal`: upstream's chain, in its order; a `false` falls
         # through to the call below; a goal clause calls them all
@@ -2995,7 +3498,7 @@ function compileSubClause!(
         if ar == 1
             Output_0!(ci, I_CALL1)
         else
-            Output_1!(ci, I_CALLN, code(ar - 1))
+            Output_1!(ci, I_CALLN, (ar - 1) % code)              # (code)(fdef->arity - 1): -1 for call()
         end
         return BOOLEX_TRUE
     end
@@ -3005,7 +3508,14 @@ function compileSubClause!(
     else
         ci.module_
     end
-    proc = lookupBodyProcedure(gd, arg, tm)
+    if ci.islocal                                              # see release_compile_procs() (SYNC: 11.1.0 ff01f74d8)
+        proc = lookupBodyProcedure(gd, arg, tm)
+    else
+        pname, par = _body_functor(T, arg)
+        par < 0 && throw(CallableTypeError{T}(arg))
+        proc = lookupBodyProcedureRef(gd, ld, pname, par, tm)
+        push!(ci.procs, proc)                                  # addBuffer(&ci->procs, proc, Procedure)
+    end
     if ci.at_context.type != TM_NONE                           # (O_CALL_AT_MODULE, MOD3b)
         ctm = tm === ci.module_ ? code(0) : code(tm.index)     # (tm==ci->module) ? (code)0 : ptr2code(tm)
         if ci.at_context.type == TM_MODULE                     # Module cm = ci->at_context.module
@@ -3206,6 +3716,11 @@ end
 # since MOD3a `:`'s `tmsave`, the LAST field: a frame of another construct gets `TM_NONE` through the
 # eleven-field constructor). The three variable tables are ONE tuple of three (`nothing` where upstream
 # leaves them unset or NULL; `\+` and `$` use the first, `vsave`, alone), so a frame is a flat value.
+# DIVERGES (SYNC 10.1.21): upstream adds `int ntables` ("# var tables allocated on vtstack": 3 for `;`, 1 for `\+`/`$`, 0 when
+# `ci->islocal`) and the helpers `push_var_table(vtstack, from)` / `pop_var_tables(vtstack, n)`: the tables of a nested control structure are
+# copied onto a stack of chunks and released in LIFO order when the structure completes, where they used to be `alloca`ed and kept until the
+# end of the body (C stack growth with the nesting depth). The kernel copies a Julia BitVector (`copy(ci.used_var)`), the frame holds the three
+# in `vars`, and the garbage collector frees them when the frame is popped: no `ntables`, no `vtstack`, no MEMORY_OVERFLOW exit.
 "A pending step of `compileBody` (pl-comp.c): the state to restore and the step to run."
 struct cb_frame{T}
     kind::cb_kind
@@ -3220,23 +3735,113 @@ struct cb_frame{T}
     hard::Bool                                  # -> vs *->
     isnot::Bool                                 # CB_NOT_INNER: \+ (true) vs $ (false)
     tmsave::target_module                       # CB_COLON/CB_ATSIGN: the saved colon/at context (MOD3a/MOD3b)
+    sets::Union{Nothing, Tuple{slot_set, slot_set}}   # (sa, sb) of (A;B), `nothing` when `sets` is false (10.1.21)
 end
+# DIVERGES (SYNC 10.1.21): upstream adds `slot_set sa, sb` and `bool sets` ("Use sa and sb rather than valt1/2"); here `sets` is the LAST
+# field, the pair `(sa, sb)` or `nothing` (= `sets == false`): `compileBody!` then keeps `(vsave, vsave, vsave)` in `vars` (valt1/valt2 are not read).
 
-"A frame of a construct other than `:` (no saved colon context)."
+"A frame of a construct other than `:` (no saved colon context, no slot sets)."
 cb_frame{T}(
     kind::cb_kind, call, body, a0, var, tc_or, tc_jmp, vars, cutsave, hard, isnot
 ) where {T} =
     cb_frame{T}(
         kind, call, body, a0, var, tc_or, tc_jmp, vars, cutsave, hard, isnot,
-        TARGET_MODULE_NONE
+        TARGET_MODULE_NONE, nothing
+    )
+
+"A frame with a saved colon context and no slot sets."
+cb_frame{T}(
+    kind::cb_kind, call, body, a0, var, tc_or, tc_jmp, vars, cutsave, hard, isnot, tmsave
+) where {T} =
+    cb_frame{T}(
+        kind, call, body, a0, var, tc_or, tc_jmp, vars, cutsave, hard, isnot, tmsave,
+        nothing
     )
 
 "`frame` with another `kind` and forward-jump offset: the next step of the same construct."
 _cb_next(frame::cb_frame{T}, kind::cb_kind, tc_jmp::Int=frame.tc_jmp) where {T} =
     cb_frame{T}(
         kind, frame.call, frame.body, frame.a0, frame.var, frame.tc_or, tc_jmp, frame.vars,
-        frame.cutsave, frame.hard, frame.isnot, frame.tmsave
+        frame.cutsave, frame.hard, frame.isnot, frame.tmsave, frame.sets
     )
+
+# PORT: pl-comp.c balanceSlots
+"""
+`balanceVars` for the slot sets of two alternatives of a disjunction (pl-comp.c; 10.1.21). Emits `C_VAR` for the slots in `need` that
+are not in `have` and not in `entry`, the variables initialised before the disjunction. Both sets are sorted: `have` is walked with a cursor.
+"""
+function balanceSlots!(
+    entry::BitVector, have::slot_set, need::slot_set, ci::compileInfo
+)::Nothing
+    h = 1                                                       # const clsize_t *h = have->slots, *he = h+have->size
+    he = have.size
+    vstate = c_var_state(0, 0)
+    for k in 1:need.size
+        n = need.slots[need.off + k]
+        while h <= he && have.slots[have.off + h] < n
+            h += 1
+        end
+        if (h <= he && have.slots[have.off + h] == n) || !isFirstVar(entry, n)
+            continue
+        end
+        vstate = c_var(vstate, Int(VAROFFSET(n)), ci)
+    end
+    if vstate.count != 0
+        c_var(vstate, 0, ci)
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c setSlots
+"Mark every slot of `set` used in `vt` (pl-comp.c; 10.1.21)."
+function setSlots!(vt::BitVector, set::slot_set)::Nothing
+    for i in 1:set.size
+        isFirstVarSet!(vt, set.slots[set.off + i])
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c balance_after_a
+"After A of `(A;B)`: balance A with B, by the slot sets or by the variable tables (pl-comp.c; 10.1.21)."
+function balance_after_a(frame::cb_frame, ci::compileInfo)::Nothing
+    sets = frame.sets
+    vars = frame.vars::NTuple{3, BitVector}                     # vsave, valt1, valt2
+    if sets !== nothing                                         # frame->sets
+        balanceSlots!(vars[1], sets[1], sets[2], ci)            # vsave, sa, sb
+    else
+        balanceVars(vars[2], vars[3], ci)                       # valt1, valt2
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c balance_after_b
+"After B of `(A;B)`: balance B with A, by the slot sets or by the variable tables (pl-comp.c; 10.1.21)."
+function balance_after_b(frame::cb_frame, ci::compileInfo)::Nothing
+    sets = frame.sets
+    vars = frame.vars::NTuple{3, BitVector}
+    if sets !== nothing
+        balanceSlots!(vars[1], sets[2], sets[1], ci)            # vsave, sb, sa
+    else
+        balanceVars(vars[3], vars[2], ci)                       # valt2, valt1
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c join_vars
+"After `(A;B)` the variables of both alternatives are initialised (pl-comp.c; 10.1.21)."
+function join_vars(frame::cb_frame, ci::compileInfo)::Nothing
+    sets = frame.sets
+    vars = frame.vars::NTuple{3, BitVector}
+    if sets !== nothing
+        copyVarTable(ci.used_var, vars[1])                      # vsave
+        setSlots!(ci.used_var, sets[1])
+        setSlots!(ci.used_var, sets[2])
+    else
+        orVars(vars[2], vars[3])
+        copyVarTable(ci.used_var, vars[2])
+    end
+    return nothing
+end
 
 # PORT: pl-comp.c allocChoiceVar
 # DIVERGES: the frame size is `ci.variables` (see `compileInfo`); the error needs the local data.
@@ -3256,8 +3861,7 @@ end
 
 # PORT: pl-comp.c try_fast_condition
 # DIVERGES: positions are indices into `ci.codes`. The type tests, `==`/`\==` and, under `optimise`, the
-# comparisons with the arithmetic they compile to (S13DIVCOMP5: were left out, so `( X > 1 -> A ; B )` made a
-# choice point). `I_RATIONAL`, `A_ADD_FC`, `A_IS` and `A_FIRSTVAR_IS` are not in upstream's list.
+# comparisons with the arithmetic they compile to: upstream's list, which has no `I_RATIONAL`, `A_ADD_FC`, `A_IS` or `A_FIRSTVAR_IS`.
 """
 Make the condition whose code starts at `tc_or` a fast one — `C_IFTHENELSE` becomes `C_FASTCOND` —
 when it is only tests that cannot bind or call (pl-comp.c); true when it did.
@@ -3276,7 +3880,8 @@ function try_fast_condition!(ci::compileInfo, tc_or::Int)::Bool
             op == A_ROUNDTOWARDS_A || op == A_ROUNDTOWARDS_V || op == A_FUNC0 ||
             op == A_FUNC1 || op == A_FUNC2 || op == A_FUNC || op == A_ADD || op == A_MUL ||
             op == A_LT || op == A_LE || op == A_GT || op == A_GE || op == A_EQ ||
-            op == A_NE
+            op == A_NE ||
+            op == A_CMP_VV || op == A_CMP_VI
         ) || return false
         pc += 1 + codeTable(op).arguments                       # stepPC(pc)
     end
@@ -3307,6 +3912,9 @@ function compileBody!(
 )::boolex_t where {T}
     cf = gd.functors_control
     stack = cb_frame{T}[]
+    # 10.1.21 (DIVERGES, see `cb_frame`): upstream also `initSegStack(&vtstack, ROUND(sizeofVarTable(ci->vartablesize), sizeof(void*)), 0, NULL)`
+    # and `frame.ntables = 0`; `pop_var_tables(&vtstack, frame.ntables)` ends CB_SEMI_B, CB_ITE_ELSE and CB_NOT_INNER (right before their
+    # `goto resume`) and `clearSegStack(&vtstack)` is at `exit`. The three-table tuple dies with its frame here.
     rc = BOOLEX_TRUE
     @label next_body
     if kind(body) === EXPR && _is_control(body, cf)
@@ -3325,8 +3933,12 @@ function compileBody!(
         elseif _has_functor(body, cf.semicolon, 2) || _has_functor(body, cf.bar, 2)
             a0 = child(body, 2)                                # A ; B and (A -> B ; C)
             vars = nothing                                     # vsave = valt1 = valt2 = NULL
-            if !ci.islocal
-                vsave = copy(ci.used_var)                      # mkCopiedVarTable(ci->used_var)
+            sets = ci.islocal ? nothing : an_find_slot_sets(ci, body)
+            if sets !== nothing                                # frame.sets = true; frame.ntables = 1
+                vsave = copy(ci.used_var)                      # push_var_table(&vtstack, ci->used_var)
+                vars = (vsave, vsave, vsave)                   # (valt1 = valt2 = NULL: not read when `sets`)
+            elseif !ci.islocal                                 # frame.ntables = 3
+                vsave = copy(ci.used_var)                      # push_var_table(&vtstack, ci->used_var)
                 valt1 = copy(ci.used_var)
                 valt2 = copy(ci.used_var)
                 setVars(ci, child(body, 2), valt1)
@@ -3346,7 +3958,7 @@ function compileBody!(
                     stack,
                     cb_frame{T}(
                         CB_ITE_COND, call, body, a0, var, PC(ci), 0, vars, ci.cut, hard,
-                        true
+                        true, TARGET_MODULE_NONE, sets
                     )
                 )
                 # Cut locally in the condition
@@ -3359,7 +3971,8 @@ function compileBody!(
                 push!(
                     stack,
                     cb_frame{T}(
-                        CB_SEMI_A, call, body, body, 0, PC(ci), 0, vars, ci.cut, true, true
+                        CB_SEMI_A, call, body, body, 0, PC(ci), 0, vars, ci.cut, true, true,
+                        TARGET_MODULE_NONE, sets
                     )
                 )
                 body = child(body, 2)
@@ -3396,7 +4009,7 @@ function compileBody!(
             end
             vars = nothing                                     # vsave = NULL
             if !ci.islocal
-                vsave = copy(ci.used_var)                      # mkCopiedVarTable(ci->used_var)
+                vsave = copy(ci.used_var)                      # push_var_table(&vtstack, ci->used_var)
                 vars = (vsave, vsave, vsave)
             end
             Output_2!(ci, isnot ? C_NOT : C_DET, code(var), code(0))
@@ -3467,10 +4080,7 @@ function compileBody!(
         call = frame.call
         @goto next_body
     elseif frame.kind == CB_SEMI_A                             # (A ; B) after A
-        if !ci.islocal
-            _, valt1, valt2 = frame.vars::NTuple{3, BitVector}
-            balanceVars(valt1, valt2, ci)
-        end
+        ci.islocal || balance_after_a(frame, ci)
         Output_1!(ci, C_JMP, code(0))
         tc_jmp = PC(ci)
         ci.codes[frame.tc_or] = code(PC(ci) - frame.tc_or)     # OpCode(ci, tc_or-1)
@@ -3482,16 +4092,9 @@ function compileBody!(
         call = frame.call
         @goto next_body
     elseif frame.kind == CB_SEMI_B                             # (A ; B) after B
-        if !ci.islocal
-            _, valt1, valt2 = frame.vars::NTuple{3, BitVector}
-            balanceVars(valt2, valt1, ci)
-        end
+        ci.islocal || balance_after_b(frame, ci)
         ci.codes[frame.tc_jmp] = code(PC(ci) - frame.tc_jmp)   # OpCode(ci, tc_jmp-1)
-        if !ci.islocal
-            _, valt1, valt2 = frame.vars::NTuple{3, BitVector}
-            orVars(valt1, valt2)
-            copyVarTable(ci.used_var, valt1)
-        end
+        ci.islocal || join_vars(frame, ci)
         @goto resume
     elseif frame.kind == CB_ITE_COND                           # (A -> B ; C) after A
         fast = false
@@ -3515,10 +4118,7 @@ function compileBody!(
         call = frame.call
         @goto next_body
     elseif frame.kind == CB_ITE_THEN                           # (A -> B ; C) after B
-        if !ci.islocal
-            _, valt1, valt2 = frame.vars::NTuple{3, BitVector}
-            balanceVars(valt1, valt2, ci)
-        end
+        ci.islocal || balance_after_a(frame, ci)
         Output_1!(ci, C_JMP, code(0))
         tc_jmp = PC(ci)
         ci.codes[frame.tc_or] = code(PC(ci) - frame.tc_or)     # OpCode(ci, tc_or-1)
@@ -3530,16 +4130,9 @@ function compileBody!(
         call = frame.call
         @goto next_body
     elseif frame.kind == CB_ITE_ELSE                           # (A -> B ; C) after C
-        if !ci.islocal
-            _, valt1, valt2 = frame.vars::NTuple{3, BitVector}
-            balanceVars(valt2, valt1, ci)
-        end
+        ci.islocal || balance_after_b(frame, ci)
         ci.codes[frame.tc_jmp] = code(PC(ci) - frame.tc_jmp)   # OpCode(ci, tc_jmp-1)
-        if !ci.islocal
-            _, valt1, valt2 = frame.vars::NTuple{3, BitVector}
-            orVars(valt1, valt2)
-            copyVarTable(ci.used_var, valt1)
-        end
+        ci.islocal || join_vars(frame, ci)
         @goto resume
     elseif frame.kind == CB_IT_COND                            # (A -> B) after A
         ci.cut = frame.cutsave
@@ -3634,8 +4227,9 @@ function _compile_clause_head!(
         Output_0!(ci, I_CHP)
     end
     if ci.arity > 0
-        for n in 0:(ci.arity - 1)
-            compileArgument!(ci, child(head, n + 2), A_HEAD)
+        for n in 0:(ci.arity - 1)                              # a compound in the last argument is a "right" term: no H_POP (10.1.21)
+            where_ = n == ci.arity - 1 ? A_HEAD | A_RIGHT : A_HEAD
+            compileArgument!(ci, child(head, n + 2), where_)
         end
     end
     if _is_rule_body(gd, body)
@@ -3707,6 +4301,7 @@ function compileClause(
     ci.warning_list = warnings
     ci.warnings = nothing
     ci.cell_export = ex
+    ci.local_atoms = (def.flags & P_LOCALISED) != 0            # ison(def, P_LOCALISED)
     if warnings != 0                                            # (ci->warning_list: get_variable_names)
         # gvar_value(ATOM_dvariable_names, &w)
         w = gvar_value(ld, _atom_word!(ld, mk_sym(T, Symbol("\$variable_names"))))
@@ -3727,6 +4322,21 @@ function compileClause(
             (flags & SSU_COMMIT_CLAUSE) == 0 && (def.flags & P_DYNAMIC) == 0 &&
             truePrologFlag(ld, PLFLAG_OPTIMISE_UNIFY)
         )
+    cl = _compileClause!(gd, ld, ci, def, head, body, flags)
+    _ci_release_symbols!(ci)                                   # the clause has its own references, or there is none
+    release_compile_procs(ci)                                  # after registering (SYNC: 11.1.0 ff01f74d8)
+    return cl
+end
+
+# ORIGINAL: `compileClause` from the analysis on, apart so that each of its exits meets `_ci_release_symbols!`.
+"Compile `head :- body` with the compilation `ci`, set up by `compileClause`; the result is `compileClause`'s."
+function _compileClause!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, ci::compileInfo{T}, def::Definition{T},
+    head::T, body::Union{Nothing, T}, flags::UInt32
+)::Union{Nothing, Clause{T}, boolex_t} where {T}
+    proc = ci.procedure
+    m = ci.module_
+    ex = ci.cell_export
     ssu = flags & (SSU_COMMIT_CLAUSE | SSU_CHOICE_CLAUSE)    # clause.flags = flags & (…) (c:2028)
     rule = _is_rule_body(gd, body)
     nv = _compile_clause_head!(gd, ci, head, body, ssu)
@@ -3745,6 +4355,7 @@ function compileClause(
         end
         if (sdef.flags & P_MFCONTEXT) != 0
             flags |= CL_BODY_CONTEXT                           # set(&clause, CL_BODY_CONTEXT)
+            pinModulePtr(m)                                    # see module GC (SYNC: 11.1.0 77c3148da)
             Output_1!(ci, I_CONTEXT, code(m.index))            # ptr2code(ci->module)
         end
         bi = PC(ci)
@@ -3786,12 +4397,16 @@ function compileClause(
         return nothing                                         # goto exit_fail
     end
     ATOMIC_ADD(pm, Val(:code_size), clsize)                                     # ATOMIC_ADD(&m->code_size, clsize)
-    return Clause{T}(
+    cl = Clause{T}(
         def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags, ci.codes,
         ci.literals,
         ci.procedures, UInt32(0), UInt32(0), UInt32(0),    # line_no, source_no, owner_no
-        clsize_t(0)                                        # shared_base: 0; the pin has no shared slots (the target af9e2e7e has)
+        clsize_t(ci.shared_base)                           # cl->shared_base (10.1.21)
     )
+    register_clause_symbols(gd, cl, ci.local_atoms, ld)
+    ATOMIC_ADD(gd, Val(:statistics_codes), length(cl.codes))    # ATOMIC_ADD(&GD->statistics.codes, clause.code_size)
+    ATOMIC_ADD(gd, Val(:statistics_clauses), 1)                 # ATOMIC_INC(&GD->statistics.clauses)
+    return cl
 end
 
 compileClause(
@@ -4029,10 +4644,16 @@ function _compileGoalClause!(
     ensureLocalSpace(ld, variables + LOCAL_MARGIN + SIZEOF_CHOICE) || return nothing
     cl = Clause{T}(
         def, global_generation(gd), GEN_INFINITE, clsize_t(variables), clsize_t(nv), flags,
-        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0), clsize_t(0)
+        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0),
+        clsize_t(0)                                         # a goal clause shares no slots (`share` is false under islocal)
     )
+    # the clause reference, memcpy(cl, &clause, …) and memcpy(cl->codes, …) write over what an older call left there; here the words are cleared
+    p0 = argFrameP(base, ci.variables)
+    for i in (p0 + 1):(p0 + variables - ci.variables)
+        ld.slots[i] = word(0)
+    end
     # memcpy(cl->codes, baseBuffer(&ci->codes, code), …): the atoms only, each is an operand, so they fit
-    codes0 = argFrameP(base, ci.variables) + SIZEOF_CREF_CLAUSE + sizeofClause(0)
+    codes0 = p0 + SIZEOF_CREF_CLAUSE + sizeofClause(0)
     p = make_atoms_reachable(ld, codes0, Code(cl, 1), code_size)
     @assert p !== nothing && p <= codes0 + code_size "compileGoalClause: the atoms of the code do not fit"
     return cl
@@ -4058,8 +4679,7 @@ end
 
 # PORT: pl-comp.c unify_definition
 # DIVERGES: on term references (f3b-4); the database `gd` is an argument (a module is an index into its
-# table). The BOUND-head branch (since D1, for clause/3 by reference) is upstream's; a definition's module
-# is never NULL here, so upstream's `ATOM_garbage_collected` arm (`def->module == NULL`) has no counterpart.
+# table); 0 is upstream's NULL, a definition whose module is gone (`destroyDefinition!`, src/pl-proc.jl).
 """
     unify_definition(gd, ld, ctx, head, def, thehead, how) -> Bool
 
@@ -4071,17 +4691,21 @@ function unify_definition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ctx::module_t{T}, head::term_t,
     def::Definition{T}, thehead::term_t, how::Int
 )::Bool where {T}
-    m = gd.modules[def.module_]
     if !PL_is_variable(ld, head)                        # else: the bound head
         h = head
         if PL_is_functor(ld, head, mk_sym(T, :(:)), 2)  # PL_is_functor(head, FUNCTOR_colon2)
             h = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, head, h)
-            if !PL_unify_atom(ld, h, m.atom)            # def->module->name
-                a = PL_get_atom(ld, h)
-                a === nothing && return false           # !PL_get_atom(h, &a)
-                mm = isCurrentModule(gd.modules, a)
-                (mm === nothing || !isSuperModule(gd.modules, m, mm)) && return false
+            if def.module_ != 0                         # if ( def->module )
+                m = gd.modules[def.module_]
+                if !PL_unify_atom(ld, h, m.atom)        # def->module->name
+                    a = PL_get_atom(ld, h)
+                    a === nothing && return false       # !PL_get_atom(h, &a)
+                    mm = isCurrentModule(gd.modules, a)
+                    (mm === nothing || !isSuperModule(gd.modules, m, mm)) && return false
+                end
+            else
+                PL_unify_atom(ld, h, mk_sym(T, Symbol("<garbage_collected>")))    # ATOM_garbage_collected
             end
             _PL_get_arg(ld, 2, head, h)
         end
@@ -4089,6 +4713,7 @@ function unify_definition(
         thehead != 0 && PL_put_term(ld, thehead, h)
         return true
     end
+    m = gd.modules[def.module_]
     if (how & GP_QUALIFY) == 0 &&
         (m.index == ctx.index || ((how & GP_HIDESYSTEM) != 0 && (m.flags & M_SYSTEM) != 0))
         unify_functor(ld, head, def, how) || return false
@@ -4190,7 +4815,7 @@ end
 # bound-head branch, `CLAUSE_TYPE_MASK`, `unify_head`), with no choice point; `bindings` (arity 4) is
 # `decompile!`'s list of the clause variables. The by-reference branch computes `hflags` by
 # `get_head_and_body_clause` on the clause term built from the two sides (`_rule_term`), as upstream does on
-# `decompile`'s term. NOT PORTED there: a `GOAL_CLAUSE`'s decompilation (no goal clause has a reference).
+# `decompile`'s term. A `GOAL_CLAUSE` has no reference a program can get, as upstream (pl-trace.c:2620 leaves `$call/1` out).
 # `IS_RULE` (`'$rule'/2`, since SSU1) builds upstream's `term` from the
 # two sides: `Neck(h, b)`, its functor `clause_functor(clause)`, or `h` alone for a fact (`decompile` of a
 # `UNIT_CLAUSE` gives the bare head), and unifies it with `body`; `head` only selects the predicate and the
@@ -4244,15 +4869,24 @@ function clause_ndet(
             end
             return FFALSE
         end
-        proc = get_procedure_find(gd, ld, head)             # get_procedure(head, &proc, 0, GP_FIND)
+        proc = get_procedure(gd, ld, head, GP_FIND | GP_REF)    # (SYNC: 11.1.0 ff01f74d8)
         proc === nothing && return FFALSE
         def = getProcDefinition(gd, ld, proc)
         if !isDefinedProcedure(gd, proc) && (def.flags & P_AUTOLOAD) != 0
-            def = trapUndefined(gd, ld, def)
+            def = try
+                trapUndefined(gd, ld, def)
+            catch                                           # a Julia error of the autoloader (S13HOLD7): the C has no such exit
+                releaseProcedureRef(proc)
+                rethrow()
+            end
         end
 
-        protected_predicate(gd, ld, def) && return FFALSE
+        if protected_predicate(gd, ld, def)
+            releaseProcedureRef(proc)
+            return FFALSE
+        end
         dref = pushPredicateAccessObj!(ld, gd, def)
+        releaseProcedureRef(proc)                           # def is now accessed (or there is no access: the same release)
         dref.predicate === nothing && return FFALSE         # if ( !(dref=pushPredicateAccessObj(def)) ) return false
 
         chp_null = true                                     # chp = NULL
@@ -4278,12 +4912,13 @@ function clause_ndet(
     b = PL_new_term_ref(ld)                                 # term_t b = PL_new_term_ref()
 
     if def.arity > 0
-        ok, module_ = PL_strip_module(gd, ld, head, module_, head)
+        ok, module_, mref = PL_strip_module_ref(gd, ld, head, module_, head, 0)    # (SYNC: 11.1.0 77c3148da)
         if !ok
             # upstream returns here without freeing a REDO's `chp` (only a cyclic qualifier fails)
             popPredicateAccess!(ld, def)
             return FFALSE
         end
+        releaseModuleRef(mref)                              # only needed the plain head
         argv = _head_argv(ld, def, head)                    # argTermP(*argv, 0)
     else
         argv = argv_cells(ld, 0)                            # argv = NULL
@@ -4412,7 +5047,7 @@ end
 # (PRED_IMPL("nth_clause", 3, nth_clause, PL_FA_TRANSPARENT|PL_FA_NONDETERMINISTIC); the table's PRED_DEF flags META|NDET, pl-comp.c:9276, win)
 # DIVERGES: the state `Cref` (`clause`, `index`) is a record of `ld.clause_contexts` (clause/2's pool, a `clause_choice`): its
 # `cref` is `Cref.clause`, its `key` word holds `Cref.index`, and its pool index is the `REDO_PTR` context (design D3).
-# `acquire_def`/`release_def` are no-ops here (no clause GC thread). The return values of the two final unifications are IGNORED, as upstream's (so
+# No `acquire_def`/`release_def`: the access `pushPredicateAccessObj` took pins the generation, so clause GC releases no clause the walk hands out. The return values of the two final unifications are IGNORED, as upstream's (so
 # `nth_clause(p(_), a, R)` still enumerates and binds `R`).
 "`nth_clause(?Pred, ?Index, ?Ref)` (pl-comp.c): `Ref` is the `Index`th visible clause of `Pred`, in either direction, one per answer."
 function pl_nth_clause3_va(
@@ -4868,7 +5503,12 @@ end
 "Whether the `CA1_INTEGER` operand of the instruction `op` is a tagged word (`consInt`), not the plain integer."
 _smallint_operand(op::code)::Bool =
     op == H_SMALLINT || op == B_SMALLINT || op == L_SMALLINT || op == T_SMALLINT ||
-    op == T_TRY_SMALLINT
+    op == T_TRY_SMALLINT || _ptrint_operand(op)
+
+# ORIGINAL: the instructions whose tagged-word operand is `consPtrInt`'s (the VMIs of upstream that build it).
+"Whether the `CA1_INTEGER` operand of `op` is a pointer-integer word (`consPtrInt`)."
+_ptrint_operand(op::code)::Bool =
+    op == H_PTRINT || op == B_PTRINT || op == T_PTRINT || op == T_TRY_PTRINT
 
 "Whether the `CA1_DATA` operand `w` of the instruction `op` is the atom word itself: a wrapper's supervisor, or a compiled trie."
 _data_word_operand(op::code, w::code)::Bool =
@@ -4970,9 +5610,7 @@ function unify_vmi(
         elseif kind == CA1_CLAUSEREF
             1 <= w <= length(crefs) || return nothing
             cl = crefs[Int(w)].clause::Clause{T}            # cref->value.clause
-            PL_unify_functor(ld, a, mk_sym(T, :clause), 1) || return nothing    # PL_FUNCTOR, FUNCTOR_clause1
-            _PL_get_arg(ld, 1, a, tmp)
-            PL_unify_pointer(ld, tmp, Int(UInt(pointer_from_objref(cl)))) || return nothing
+            PL_unify_clref(gd, ld, a, cl) || return nothing     # SYNC: 10.1.21 68b32a4f5
         elseif kind == CA1_FOREIGN
             PL_put_pointer(ld, a, Int(w)) || return nothing # void *func = code2ptr(void*, *bp++)
         elseif kind == CA1_AFUNC
@@ -5004,8 +5642,8 @@ end
 # `next.pc - 1`. The code of a PROCEDURE is `definition.codes`, which has no length word: its length is `length(codes)` where
 # upstream's `supervisorLength` walks to the first `I_EXIT` of a shared supervisor (the kernel's shared supervisors
 # are `[I, I_EXIT]`, the same two words, except the `exit` block `[I_EXIT, I_EXIT]`, where that walk stops at the first
-# word). A supervisor has no literal or procedure table; its clause references are in `definition.codes_crefs`, read after `codes`
-# (`createSupervisor` stores it first). An erased clause fails as upstream's (`PL_get_clref` is not `true`).
+# word). A supervisor has no literal or procedure table; its clause references are in `definition.codes_crefs`; the two are
+# read as one (`installed_supervisor`). An erased clause fails as upstream's (`PL_get_clref` is not `true`).
 "`'\$fetch_vm'(+ClauseOrProc, +PC, -NextPC, -Instruction)` (pl-comp.c): the VM instruction at offset `PC` of a clause (or a predicate's supervisor) as a term, and the offset of the next one."
 function pl_fetch_vm4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -5025,8 +5663,8 @@ function pl_fetch_vm4_va(
         name, arity, mi = get_functor(gd, ld, A1, 0, 0, GF_PROCEDURE)
         arity < 0 && return FFALSE                          # !get_functor(…)
         proc = resolveProcedure(gd, name, arity, gd.modules[mi])
-        codes = proc.definition.codes
-        crefs = proc.definition.codes_crefs
+        codes, table = installed_supervisor(proc.definition)
+        crefs = table.crefs
         isempty(codes) && return FFALSE                     # !base
     end
     len = length(codes)
@@ -5124,8 +5762,11 @@ end
 # THE COMPILER'S WARNINGS (since R1g): asked for when loading (`owner`), and printed after
 # the clause is added — `compiler_warnings(Clause, Warnings)`, whose `Clause` is the clause
 # reference, as upstream's (since D1: `PL_put_clref`; it was an unbound variable before clause blobs).
+# SYNC: 11.1.0 ff01f74d8, 77c3148da, 840a6d0a3: this function finds the procedure, `assert_proc!` adds the clause. Loading a file (`loc`)
+# pins the procedure: the source administration keeps it. Otherwise a counted reference is used, such that abolishing the predicate allows
+# reclaiming it. See procedure GC in src/pl-proc.jl.
 """
-    assert_term!(gd, ld, term, module_, where_, owner, loc, flags) -> Clause, or nothing
+    assert_term!(gd, ld, term, module_, where_, owner, loc, flags, ref) -> Clause, or nothing
     assert_term!(gd, ld, term, where_) -> Clause, or nothing
 
 Compile the clause in term reference `term` and add it to its predicate — in the module its head
@@ -5136,10 +5777,16 @@ predicate that is not yet defined becomes dynamic; a static one that is raises
 line, `owner` the file loading it): the clause goes at the end of a static predicate the file
 defines. `nothing` with the error raised when the clause is not callable, cyclic, or past
 `MAXARITY`, or the predicate may not be defined.
+
+If `ref` is not 0, assert[az]/2 is asserting a dynamic clause and `ref` is unified with a reference to
+the new clause. Once the clause is visible, another thread may retract it and clause GC may reclaim it,
+so it must not be accessed after it is added. The clause reference blob keeps the clause alive, so it
+is made before the clause is added. The returned clause may only be compared against `nothing`, except
+for the source (`owner`) case.
 """
 function assert_term!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, term::term_t, module_::Int, where_::Int,
-    owner::Union{Nothing, T}, loc::Union{Nothing, sourceloc{T}}, flags::Int
+    owner::Union{Nothing, T}, loc::Union{Nothing, sourceloc{T}}, flags::Int, ref::term_t
 )::Union{Nothing, Clause{T}} where {T}
     source_module = loc !== nothing ? ld.modules_source : 0
     tmp = PL_new_term_refs(ld, 4)
@@ -5150,20 +5797,68 @@ function assert_term!(
 
     module_ == 0 && (module_ = source_module)
 
-    ok, module_ = PL_strip_module_ex(gd, ld, term, module_, tmp)
+    ok, module_, mref = PL_strip_module_ex_ref(gd, ld, term, module_, tmp)
     ok || return nothing
+    clause::Union{Nothing, Clause{T}} = nothing
     ok, mh, hflags = get_head_and_body_clause(gd, ld, tmp, head, body, module_)
-    ok || return nothing
-    mhead = gd.modules[mh]
-    name, arity = get_head_functor(ld, head, 0)
-    arity < 0 && return nothing                                 # not callable, arity too high
-    proc = isCurrentProcedure(sym_key(name), arity, mhead)
-    if proc === nothing
-        if checkModifySystemProc(gd, ld, sym_key(name), arity)
-            proc = lookupProcedure(name, arity, mhead)
+    if ok
+        name, arity = get_head_functor(ld, head, 0)
+        if arity >= 0                                           # else not callable, arity too high
+            mhead = gd.modules[mh]
+            proc = _assert_procedure(gd, ld, name, arity, mhead, loc !== nothing)
+            if proc !== nothing
+                clause = try
+                    assert_proc!(
+                        gd, ld, proc, mhead, module_, head, body, where_, owner, loc,
+                        flags,
+                        ref,
+                        warnings, hflags
+                    )
+                catch                                           # a Julia error: see `_held_update_event` (src/pl-proc.jl)
+                    loc === nothing && releaseProcedureRef(proc)
+                    releaseModuleRef(mref)
+                    rethrow()
+                end
+                loc === nothing && releaseProcedureRef(proc)
+            end
         end
-        proc === nothing && return nothing
     end
+    # out:
+    releaseModuleRef(mref)                                      # see module GC
+    return clause
+end
+
+# ORIGINAL: the lookup of `assert_term`, apart: its two arms (`if ( loc )`) differ in the two functions they call.
+"The procedure `name/arity` of `mhead` to add a clause to, pinned if `pin`, else with a counted reference; `nothing` with the error raised."
+function _assert_procedure(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, arity::Int, mhead::module_t{T},
+    pin::Bool
+)::Union{Nothing, Procedure{T}} where {T}
+    key = sym_key(name)
+    proc = if pin
+        isCurrentProcedure(key, arity, mhead)
+    else
+        isCurrentProcedureRef(ld, key, arity, mhead)
+    end
+    proc === nothing || return proc
+    checkModifySystemProc(gd, ld, key, arity) || return nothing
+    pin && return lookupProcedure(name, arity, mhead)
+    return lookupProcedureRef(gd, ld, name, arity, mhead)
+end
+
+# PORT: pl-comp.c assert_proc as assert_proc!
+# SYNC: 11.1.0 ff01f74d8, 840a6d0a3
+# DIVERGES: as `assert_term!`.
+"""
+Compile the clause `head :- body` and add it to `proc` (pl-comp.c); the second half of `assert_term!`, whose arguments it takes. `mhead` is
+the module of the head, `module_` the one of the body, and `hflags` tells the kind of the clause.
+"""
+function assert_proc!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, mhead::module_t{T},
+    module_::Int, head::term_t, body::term_t, where_::Int, owner::Union{Nothing, T},
+    loc::Union{Nothing, sourceloc{T}}, flags::Int, ref::term_t, warnings::term_t,
+    hflags::UInt32
+)::Union{Nothing, Clause{T}} where {T}
     if flags != 0 && !isDefinedProcedure(gd, proc)                 # (pl-comp.c:4915-4920 at 18168e629eab; TAB1 TB6)
         if (flags & PL_CREATE_INCREMENTAL) != 0
             tbl_set_incremental_predicate(gd, proc.definition, true)
@@ -5172,6 +5867,12 @@ function assert_term!(
             setAttrDefinition(ld, proc.definition, P_THREAD_LOCAL, true)
         end
     end
+    # (*) A clause loaded from a file may define a local version of an imported predicate. This replaces the definition of `proc`, so we must do
+    # so before compiling the clause, which records the definition in `clause.predicate` and decides on I_CONTEXT based on it.
+    if loc !== nothing && !overruleImportedProcedure(gd, ld, proc, mhead)          # See (*)
+        return nothing
+    end
+
     if !is_acyclic_cells(ld, -(head + 1)) || !is_acyclic_cells(ld, -(body + 1))   # CYCLIC_HEAD, CYCLIC_BODY
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :cyclic_term))
         return nothing
@@ -5208,12 +5909,20 @@ function assert_term!(
         break
     end
     def = getProcDefinition(gd, ld, proc)
+    if loc === nothing &&                                       # see releaseDefinition!
+        (@atomic proc.flags) & PROC_PINNED == 0 &&
+        def === proc.definition &&
+        def === clause.predicate &&                             # freeClause! releases this
+        LOAD_SEQ_CST(def, Val(:clause_refs)) > 0
+        ATOMIC_ADD(def, Val(:clause_refs), 1)
+        ATOMIC_OR(clause, Val(:flags), CL_DEF_REF)
+    end
 
     # If loc is defined, we are called from '$record_clause'/2. This code takes care of
     # reconsult, redefinition, etc.
     if loc !== nothing
         sf = lookupSourceFile(gd, loc.file, true)::SourceFile{T}
-        clause.line_no = UInt32(loc.line)
+        clause.line_no = loc.line % UInt32                      # an `int` stored in an `unsigned int`
         clause.source_no = UInt32(sf.index)
         own = owner === nothing ? loc.file : owner              # if ( !loc->file ) …: never
         of = if sym_key(own) == sym_key(loc.file)
@@ -5223,16 +5932,10 @@ function assert_term!(
         end
         clause.owner_no = UInt32(of.index)
 
-        if !overruleImportedProcedure(gd, ld, proc, mhead)
-            freeClause!(gd, clause, ld)                         # error: freeClause(clause);
-            return nothing
-        end
-        def = getProcDefinition(gd, ld, proc)                   # may be changed
-
         if proc !== of.current_procedure
             if _impl_any_defined(def)
                 if !redefineProcedure(gd, ld, proc, of, 0)
-                    freeClause!(gd, clause, ld)                 # goto error
+                    freeClause!(gd, clause, ld)
                     return nothing
                 end
             end
@@ -5269,25 +5972,22 @@ function assert_term!(
     end
 
     # assert[az]/1
-    if (def.flags & P_DYNAMIC) == 0
-        if isDefinedProcedure(gd, proc)
-            PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)
-            freeClause!(gd, clause, ld)                         # derror: freeClause(clause)
-            return nothing
-        end
-        if !setDynamicDefinition!(gd, def, true)
-            freeClause!(gd, clause, ld)                         # goto derror
-            return nothing
-        end
+    if (def.flags & P_DYNAMIC) == 0 && !implicitDynamicProcedure(gd, ld, proc)
+        freeClause!(gd, clause, ld)                             # derror: freeClause(clause)
+        return nothing
     end
-    cref = assertProcedure!(gd, ld, proc, clause, where_)
+    if ref != 0 && !PL_unify_clref(gd, ld, ref, clause)         # the reference before the clause is visible
+        freeClause!(gd, clause, ld)                             # goto derror
+        return nothing
+    end
+    cref = assertDynamicProcedure!(gd, ld, proc, clause, where_)
     cref === nothing && return nothing                          # (SSU1: add_ssu_clause refused it)
-    return clause                                               # cref->value.clause
+    return clause                                               # do not access; see above
 end
 
 assert_term!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, term::term_t, where_::Int
-) where {T} = assert_term!(gd, ld, term, 0, where_, nothing, nothing, 0)
+) where {T} = assert_term!(gd, ld, term, 0, where_, nothing, nothing, 0, 0)
 
 "The database of the running query (`ld.GD`, set by `PL_open_query`): a built-in's GD."
 function _query_gd(ld::PL_local_data{T})::PL_global_data{T} where {T}
@@ -5333,10 +6033,12 @@ function pl_assertz2_va(
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     mustBeVar(ld, A2) || return FFALSE
-    gd = _query_gd(ld)
-    clause = assert_term!(gd, ld, A1, CL_END)
-    clause === nothing && return FFALSE
-    return PL_unify_clref(gd, ld, A2, clause) ? FTRUE : FFALSE
+    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_END, nothing, nothing, 0, A2) !==
+        nothing
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: pl-comp.c asserta as pl_asserta2_va
@@ -5347,10 +6049,12 @@ function pl_asserta2_va(
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     mustBeVar(ld, A2) || return FFALSE
-    gd = _query_gd(ld)
-    clause = assert_term!(gd, ld, A1, CL_START)
-    clause === nothing && return FFALSE
-    return PL_unify_clref(gd, ld, A2, clause) ? FTRUE : FFALSE
+    return if assert_term!(_query_gd(ld), ld, A1, 0, CL_START, nothing, nothing, 0, A2) !==
+        nothing
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: pl-comp.c record_clause
@@ -5384,7 +6088,7 @@ function record_clause(
         return PL_type_error(ld, "source-location", source)
     end
 
-    clause = assert_term!(gd, ld, term, 0, CL_END, a_owner, loc, 0)
+    clause = assert_term!(gd, ld, term, 0, CL_END, a_owner, loc, 0, 0)
     if clause !== nothing
         if ref != 0
             @assert (clause.flags & CL_ERASED) == 0
@@ -5396,7 +6100,7 @@ function record_clause(
     return false
 end
 
-# PORT: pl-comp.c record_clause as pl_record_clause3_va
+# PORT: pl-comp.c $record_clause as pl_record_clause3_va
 # (PRED_IMPL("$record_clause", 3, record_clause, 0))
 "`'\$record_clause'(+Term, +Owner, +Source)` (pl-comp.c): compile a clause from loading a file."
 function pl_record_clause3_va(
@@ -5406,7 +6110,7 @@ function pl_record_clause3_va(
     return record_clause(ld, A1, A2, A3, 0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c record_clause as pl_record_clause4_va
+# PORT: pl-comp.c $record_clause as pl_record_clause4_va
 # (PRED_IMPL("$record_clause", 4, record_clause, 0))
 "`'\$record_clause'(+Term, +Owner, +Source, -Ref)` (pl-comp.c): as the `/3`, and unify `Ref` with the clause's reference."
 function pl_record_clause4_va(
@@ -5465,8 +6169,8 @@ function pl_end_aux2_va(
             rc = false
         end
     end
-    releaseSourceFile(sf)
-    releaseSourceFile(sf)                                          # for $start_aux/2
+    releaseSourceFile(gd, ld, sf)
+    releaseSourceFile(gd, ld, sf)                                  # for $start_aux/2
     return rc ? FTRUE : FFALSE
 end
 
@@ -5674,7 +6378,7 @@ function pl_xr_member2_va(
 
     fd = PL_get_functor(ld, term)
     if fd !== nothing && !PL_is_functor(ld, term, mk_sym(T, :(:)), 2)   # fd != FUNCTOR_colon2
-        fw = lookupFunctorDef(ld.functors, _atom_word!(ld, fd[1]), fd[2])
+        fw = lookupVolatileFunctor(ld, _atom_word!(ld, fd[1]), fd[2])
         pc = 1
         while pc <= last
             PC = Code(clause, pc)
@@ -5832,7 +6536,7 @@ function setBreak(
             serial = isempty(tbl) ? 1 : tbl[end].serial + 1
             push!(tbl, break_point{T}(clause, offset, op, serial))   # addNewHTablePP(breakTable, PC, bp)
             clause.codes[offset + 1] = D_BREAK          # *PC = encode(D_BREAK)
-            clause.flags |= HAS_BREAKPOINTS
+            ATOMIC_OR(clause, Val(:flags), HAS_BREAKPOINTS)
 
             next = matching_unify_break(gd, clause, offset, dop)
             if next != 0
@@ -5920,7 +6624,7 @@ function clearBreakPointsClause(
         finally
             PL_UNLOCK(gd, L_BREAK)
         end
-        clause.flags &= ~HAS_BREAKPOINTS
+        ATOMIC_AND(clause, Val(:flags), ~HAS_BREAKPOINTS)
         return sendDelayedEvents(gd, ld, rc)            # returns -1 on error
     end
 
@@ -6097,6 +6801,12 @@ function pl_break_pc3_va(
 end
 
 # ── the VM assembler: '$vm_assert'/3 (pl-comp.c, CLAUSE <-> PROLOG; COMPV1; `ca1_name`, `fill_ca1_info` and `lookup_vmi` are above) ──
+# ORIGINAL: the test `isMPZNum(*ap)` on an exported term.
+"Is `v` an integer that is no inline one (`isMPZNum` of its cell)?"
+_is_mpz_gnd(v)::Bool =
+    kind(v) === GND && number_kind(v) === NUM_INTEGER &&
+    !(_gnd_code(v, A_BODY) in (B_SMALLINT, B_PTRINT))
+
 # PORT: pl-comp.c vm_compile_instruction
 # (pl-comp.c:8247-8411 at the pin 18168e629eab)
 # DIVERGES: operands are emitted in the kernel's encoding (src/pl-vmi.jl OPERANDS), not as upstream's words:
@@ -6105,9 +6815,8 @@ end
 # is the tagged word (`consInt`), as the compilers emit it; `CA1_FLOAT`, `CA1_MPZ`, `CA1_MPQ`, `CA1_STRING` the index of
 # a literal holding the value; `CA1_FUNC` `functor_operand`, of `T_FUNCTOR`/`T_TRY_FUNCTOR` the functor word itself, which
 # the run loop reads; `CA1_MODULE` the module's index; `CA1_PROC`/`CA1_LPROC` the procedure-table index
-# (`addProcedure!`). `ci->clause->prolog_vars` is `pv` (compileInfo holds no clause); `ci->clause->variables` is `ci.variables`. An atom operand is registered (`_registered_atom_word!`), as upstream's
-# `PL_register_atom`. `isMPQNum` is a rational that is not an integer (`NUM_RATIONAL`), as upstream tests it for
-# `CA1_MPZ` too.
+# (`addProcedure!`). `ci->clause->prolog_vars` is `pv` (compileInfo holds no clause); `ci->clause->variables` is `ci.variables`. An atom operand is registered with the whole clause (`register_clause_symbols`), as upstream since 10.1.21, no longer by
+# `PL_register_atom`. `isMPQNum` is a rational that is not an integer (`NUM_RATIONAL`), `isMPZNum` an integer that is no inline one (`B_SMALLINT`).
 "Emit the VM instruction the term `t` describes, `name(Arg, ...)`, into `ci`; false with an error raised (pl-comp.c)."
 function vm_compile_instruction(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, ci::compileInfo{T},
@@ -6145,7 +6854,8 @@ function vm_compile_instruction(
             val = PL_get_intptr_ex(ld, a)
             val === nothing && return false
             if at == CA1_INTEGER && _smallint_operand(op)
-                Output_a!(ci, consInt(Int64(val)))
+                w = _ptrint_operand(op) ? consPtrInt(Int64(val)) : consInt(Int64(val))
+                Output_a!(ci, w)
             else
                 Output_a!(ci, reinterpret(code, Int64(val)))    # Output_a(ci, val)
             end
@@ -6160,7 +6870,8 @@ function vm_compile_instruction(
         elseif at == CA1_MPZ || at == CA1_MPQ || at == CA1_STRING
             v = export_cells(ld, cell_export{T}(), -(a + 1))    # Word ap = valTermRef(a); deRef(ap)
             if at == CA1_MPZ
-                if !(kind(v) === GND && number_kind(v) === NUM_RATIONAL)     # !isMPQNum(*ap)
+                # SYNC: 10.1.21 45a758817. A small integer has no big integer cell: refused, as upstream.
+                if !_is_mpz_gnd(v)                                           # !isMPZNum(*ap)
                     return PL_error(
                         ld, "", 0, "must be an mpz", ERR_TYPE, mk_sym(T, :integer), a
                     )
@@ -6178,14 +6889,13 @@ function vm_compile_instruction(
         elseif at == CA1_DATA
             v = export_cells(ld, cell_export{T}(), -(a + 1))    # word val = _PL_get_atomic(a)
             isatom = kind(v) === SYM
-            if !(isatom || (kind(v) === GND && _gnd_code(v, A_HEAD) == H_SMALLINT))   # !isConst(val)
+            if !(
+                isatom ||
+                (kind(v) === GND && _gnd_code(v, A_HEAD) in (H_SMALLINT, H_PTRINT))
+            )   # !isConst(val)
                 return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :atomic), a)
             end
-            w = if isatom                                       # isAtom(val): PL_register_atom(word2atom(val))
-                _registered_atom_word!(gd.atoms, gd.atom_symbols, v)
-            else
-                word(0)
-            end
+            w = isatom ? _ci_atom_word!(ci, v) : word(0)        # (see register_clause_symbols)
             if op == H_ATOM || op == B_ATOM || op == L_ATOM || op == T_TRY_ATOM ||
                 op == T_ATOM
                 Output_a!(ci, atom_operand(addLiteral!(ci, v), w))
@@ -6196,7 +6906,7 @@ function vm_compile_instruction(
             fname, far, _ = get_functor(gd, ld, a, 0, 0, GP_NOT_QUALIFIED | GF_NAMEARITY)
             far < 0 && return false
             fw = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, fname, ld)
-            f = lookupFunctorDef(gd.functors, fw, far)
+            f = _ci_functor!(ci, fw, far)
             if op == T_FUNCTOR || op == T_TRY_FUNCTOR
                 Output_a!(ci, code(f))                          # Output_a(ci, f)
             else
@@ -6243,11 +6953,11 @@ end
 # PORT: pl-comp.c $vm_assert as pl_vm_assert3_va
 # (PRED_IMPL("$vm_assert", 3, vm_assert, PL_FA_TRANSPARENT); pl-comp.c:8431-8515 at the pin 18168e629eab)
 # DIVERGES: `compileInfo` names its procedure, so a clause reference's predicate is looked up in its module
-# (`isCurrentProcedure`); no `acquire_def`/`release_def` around the scan (no definition lock); the clause is made
+# (`isCurrentProcedure`); no `acquire_def`/`release_def` around the scan (it compares references only, see `acquire_def`); the clause is made
 # from the compilation's code, literals and procedures (`Clause{T}`, as `compileClause`'s);
-# `GD->statistics.codes` is counted once, in `assertDefinition!`, and the clauses are counted from the tables when asked (src/pl-prims.jl); `ci->clause->prolog_vars` is `pv`. As upstream, a first
-# argument that is no clause reference raises in `PL_get_clref` and the predicate indicator is tried next: the
-# pending exception is dropped on success (`PL_clear_foreign_exception`) and surfaces on failure.
+# `GD->statistics.codes` is counted once, in `assertDefinition!`, and the clauses are counted from the tables when asked (src/pl-prims.jl); `ci->clause->prolog_vars` is `pv`. As upstream, the
+# error of `PL_get_clref` on a predicate indicator stays pending: `PL_clear_foreign_exception` reports and drops it on success, and it is
+# what a failure raises (test_comp4_vmassert_swipl.jl).
 "`'\$vm_assert'(+PIorClause, :VM, -Ref)` (pl-comp.c): assert the clause the instruction list `VM` describes."
 function pl_vm_assert3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -6283,13 +6993,17 @@ function pl_vm_assert3_va(
     pv = Ref(def.arity)                                         # clause.prolog_vars = ci.arity
     ci.ld = ld
     initMerge!(ci)
-    vm_compile(gd, ld, A2, ci, pv) || return FFALSE
+    if !vm_compile(gd, ld, A2, ci, pv)
+        _ci_release_symbols!(ci)
+        return FFALSE
+    end
 
     m = gd.modules[def.module_]                                 # m = def->module
     size = sizeofClause(length(ci.codes))
     clsize = 8 * (size + SIZEOF_CREF_CLAUSE)                    # bytes: 8 a position
     if m.code_limit != 0 && (clsize + m.code_size) % UInt > m.code_limit % UInt    # size_t
         PL_error(ld, ERR_RESOURCE, mk_sym(T, :program_space))
+        _ci_release_symbols!(ci)
         return FFALSE
     end
     ATOMIC_ADD(m, Val(:code_size), clsize)                                       # ATOMIC_ADD(&m->code_size, clsize)
@@ -6298,6 +7012,11 @@ function pl_vm_assert3_va(
         ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0),
         clsize_t(0)                                             # shared_base: 0, no shared slots
     )
+    ATOMIC_ADD(gd, Val(:statistics_codes), length(cl.codes))    # GD->statistics.codes += clause.code_size
+    register_clause_symbols(gd, cl, (def.flags & P_LOCALISED) != 0, ld)
+    _ci_release_symbols!(ci)
+    ATOMIC_ADD(gd, Val(:statistics_codes), length(cl.codes))    # ATOMIC_ADD(&GD->statistics.codes, cl->code_size): both, as upstream
+    ATOMIC_ADD(gd, Val(:statistics_clauses), 1)                 # ATOMIC_INC(&GD->statistics.clauses)
     if orig !== nothing
         cl.line_no = orig.line_no
         cl.source_no = orig.source_no
@@ -6496,44 +7215,13 @@ function set_bvar_argp!(ld::PL_local_data{T}, bv::term_t)::term_t where {T}
     return argp
 end
 
-# PORT: pl-comp.c unifyVar
-# DIVERGES: `var` is a location (a global position, or `-slot`); `v < var` is `_loc_before` (S13LV3): of two unbound cells the
-# younger is bound to the older, as `unify_simple_cells`, and a clause variable in a slot, above every cell, to `var`'s cell.
-# Asserted: `var` is a cell where both are unbound (upstream: "always (?) a pointer into the global stack"). The clause variable's cell
-# may be the younger one: `build_term!` fills the arguments of a compound from the last to the first.
-"""
-Bind the location `var` to the clause variable `i` (a frame offset) of `variables`, re-creating the
-sharing as the decompiler builds a term (pl-comp.c): two unbound cells, the younger to the older;
-an unbound `var`, to the variable's value.
-"""
-function unifyVar(
-    ld::PL_local_data{T}, var::Int, variables::term_t, i::code
-)::Bool where {T}
-    i -= VAROFFSET(0)
-    kv, wv, pv = _deref_loc(ld, -(variables + Int(i) + 1))     # v = valTermRef(vars+i); deRef(v)
-    k, w, p = _deref_loc(ld, var)                               # deRef(var)
-    if kv == DU_CELL && k == DU_CELL
-        @assert p > 0 "unifyVar: an unbound variable outside the global stack"
-        if _loc_before(pv, p)                                   # v < var
-            _bind_const!(ld, p, makeRefG(pv))                   # Trail(var, makeRefG(v))
-        else
-            _bind_const!(ld, pv, makeRefG(p))                   # Trail(v, makeRefG(var))
-        end
-    elseif k == DU_CELL                                         # retract called with bounded var
-        _bind_const!(ld, p, _value_word!(ld, wv))               # Trail(var, *v) (a side word: f3-1)
-    else
-        error("unifyVar: the location is bound")                # assert(0)
-    end
-    return true
-end
-
 # PORT: pl-comp.c unifyVarGC
 "Unify the location `var` with the clause variable `i` (a frame offset) of `variables` (pl-comp.c)."
 unifyVarGC(ld::PL_local_data{T}, var::Int, variables::term_t, i::code) where {T} =
     unify_ptrs_cells(ld, var, -(variables + Int(i - VAROFFSET(0)) + 1))
 
 # PORT: pl-comp.c decompile_head
-# DIVERGES: the `bindings` list (`'$clause'/4`'s) is `decompile_bindings!`, run once by `decompile!` before it; no goal clauses; `bvar_access` (since V9d)
+# DIVERGES: the `bindings` list (`'$clause'/4`'s) is `decompile_bindings!`, run once by `decompile!` before it; `bvar_access` (since V9d)
 # is a BitVector, `nothing` where upstream's is NULL. The head's first `I_NOP`/`I_CHP` are stepped
 # over in the loop (upstream: one `I_CHP` before it), and the moved-argument test skips them and an
 # argument whose term is being written. A literal is the clause table's term, unified as an atomic
@@ -6558,10 +7246,14 @@ function decompile_head!(
     argn = 0
     pushed = 0
     write_bvar = false
+    rlast = false                                               # in a last-arg H_R* compound (10.1.21)
+    if (clause.flags & GOAL_CLAUSE) != 0
+        return PL_unify_atom(ld, head, mk_sym(T, Symbol("\$call")))    # ATOM_dcall
+    end
     def = clause.predicate
     arity = def.arity                                           # di->arity
     if arity > 0
-        f = lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), arity)
+        f = lookupVolatileFunctor(ld, _atom_word!(ld, def.name), arity)    # def->functor->functor: the head keeps it
         PL_unify_compound(ld, head, f) || return false
         argp = PL_new_term_refs(ld, 2)
         argp == 0 && return false
@@ -6595,9 +7287,9 @@ function decompile_head!(
         elseif c == H_ATOM
             PL_unify_atomic(ld, argp, PC.literals[atom_literal(PC.codes[PC.pc + 1])]) ||
                 return false
-            # DIVERGES (TAG1, Q1(a)): upstream's decompile_head has `case H_PTRINT: PL_unify_atomic(argp, consPtrInt((uint64_t)*PC++))` after this arm
-            # (pl-comp.c af9e2e7e:6963-6964); the opcode list (pl-vmi.jl) declares no `H_PTRINT`, and `_gnd_code` returns `H_SMALLINT` or `H_MPZ` for an integer, so this chain has no case for it. The unified word is built from the operand, a code-array
-            # integer that GC does not move; a second thread decompiling the clause builds the plain integer in its own `ld`.
+        elseif c == H_PTRINT
+            PL_unify_atomic(ld, argp, mk_pointer(T, valInt(PC.codes[PC.pc + 1]))) ||
+                return false
         elseif c == H_SMALLINT
             PL_unify_atomic(ld, argp, mk_gnd(T, valInt(PC.codes[PC.pc + 1]))) ||
                 return false
@@ -6638,6 +7330,10 @@ function decompile_head!(
             continue
         elseif c == H_RFUNCTOR || c == H_RLIST
             f = c == H_RLIST ? ld.functor_dot2 : functor_operand_word(PC.codes[PC.pc + 1])
+            if pushed == 0                                      # common_rfunctor: the last head argument
+                pushed += 1
+                rlast = true
+            end
             a = _head_compound!(ld, argp, f)                    # PL_unify_compound(argp, f)
             a == 0 && return false
             _arg_ref_at!(ld, a, argp)                           # get_arg_ref(argp, argp)
@@ -6654,6 +7350,10 @@ function decompile_head!(
             unifyVarGC(ld, p + 2, variables, PC.codes[PC.pc + 2]) || return false
         elseif c == I_EXITCATCH || c == I_EXITRESET || c == I_EXITFACT || c == I_EXIT ||   # fact
             c == I_ENTER || c == I_SSU_COMMIT || c == I_SSU_CHOICE      # H_VOID, H_VOID, I_ENTER; (SSU1, pl-comp.c:6157-6158)
+            if rlast                                            # ended inside the last argument
+                pushed -= 1
+                argn += 1
+            end
             @assert argn <= arity
             @assert pushed == 0
             while argn < arity
@@ -6769,12 +7469,61 @@ mutable struct decompileInfo{T}
     const argp::Vector{word}                    # argp: the decompilation stack (its top level)
     argpos::Int                                 # (argp inside a compound: a global position; 0: none)
     const atop::Vector{Int}                     # (the argument stack: argpos to restore)
+    const shared_base::Int                      # First shared slot (CL_SHARED_SLOTS; 10.1.21)
+    const shared_count::Int                     # # shared slots (0: none)
+    const touched::Vector{UInt64}               # Last access of shared slots (`shared_count` stamps)
+    clock::UInt64                               # Access counter
 end
 
 decompileInfo{T}(
-    ld::PL_local_data{T}, clause::Clause{T}, pc::Int, variables::term_t
+    ld::PL_local_data{T}, clause::Clause{T}, pc::Int, variables::term_t,
+    shared_base::Int=0, shared_count::Int=0
 ) where {T} =
-    decompileInfo{T}(ld, clause, pc, variables, word[], 0, Int[])
+    decompileInfo{T}(
+        ld, clause, pc, variables, word[], 0, Int[], shared_base, shared_count,
+        zeros(UInt64, shared_count), UInt64(0)
+    )
+
+# PORT: pl-comp.c unifyVar
+# DIVERGES: `var` is a location (a global position, or `-slot`); `v < var` is `_loc_before` (S13LV3): of two unbound cells the
+# younger is bound to the older, as `unify_simple_cells`, and a clause variable in a slot, above every cell, to `var`'s cell.
+# Asserted: `var` is a cell where both are unbound (upstream: "always (?) a pointer into the global stack"), and (audit D-0100) a
+# clause variable that is a cell is the OLDER — every location bound is a cell this decompilation allocated.
+# DIVERGES (SYNC 10.1.21): upstream's argument is `decompileInfo *di` now (`vars = di->variables`; moved here, after `decompileInfo`, because
+# the method signature names the type), and a variable of a shared slot (`di.shared_base`, `di.shared_count`) is stamped with `++di.clock` in
+# `di.touched`: `renew_shared_vars!` finds the slots an alternative used.
+"""
+Bind the location `var` to the clause variable `i` (a frame offset) of `di.variables`, re-creating the
+sharing as the decompiler builds a term (pl-comp.c): two unbound cells, the younger to the older;
+an unbound `var`, to the variable's value. A shared slot (`CL_SHARED_SLOTS`) is stamped as touched.
+"""
+function unifyVar(
+    di::decompileInfo{T}, var::Int, i::code
+)::Bool where {T}
+    ld = di.ld
+    variables = di.variables
+    i -= VAROFFSET(0)
+    slot = Int(i) - di.shared_base                              # (Int: `i` is unsigned, `shared_base` may exceed it)
+    if slot >= 0 && slot < di.shared_count
+        di.clock += 1
+        di.touched[slot + 1] = di.clock                         # di->touched[i-di->shared_base] = ++di->clock
+    end
+    kv, wv, pv = _deref_loc(ld, -(variables + Int(i) + 1))     # v = valTermRef(vars+i); deRef(v)
+    k, w, p = _deref_loc(ld, var)                               # deRef(var)
+    if kv == DU_CELL && k == DU_CELL
+        @assert p > 0 "unifyVar: an unbound variable outside the global stack"
+        if _loc_before(pv, p)                                   # v < var
+            _bind_const!(ld, p, makeRefG(pv))                   # Trail(var, makeRefG(v))
+        else
+            _bind_const!(ld, pv, makeRefG(p))                   # Trail(v, makeRefG(var))
+        end
+    elseif k == DU_CELL                                         # retract called with bounded var
+        _bind_const!(ld, p, _value_word!(ld, wv))               # Trail(var, *v) (a side word: f3-1)
+    else
+        error("unifyVar: the location is bound")                # assert(0)
+    end
+    return true
+end
 
 # PORT: pl-comp.c makeVarRef
 # A reference word of storage `STG_INLINE`: no live reference has it (`makeRefG`, `makeRefLok`).
@@ -6801,7 +7550,7 @@ end
 "Clause variable `index` at ARGP: inside a compound unified at once (`unifyVar`), else its `makeVarRef`."
 function _dvar!(di::decompileInfo{T}, nested::Int, index::code)::Nothing where {T}
     if nested > 0
-        unifyVar(di.ld, di.argpos, di.variables, index) ||
+        unifyVar(di, di.argpos, index) ||
             error("Decompiler: unifyVar failed")
         di.argpos += 1                                          # ARGP++
     else
@@ -6844,7 +7593,7 @@ function build_term!(
         push!(di.argp, nw)                                      # *ARGP++ = nameFunctor(f)
         return nothing
     end
-    a = _alloc_compound!(ld, lookupFunctorDef(ld.functors, nw, arity), arity)
+    a = _alloc_compound!(ld, lookupVolatileFunctor(ld, nw, arity), arity)  # (upstream's `f` is the clause's own word)
     term = consPtr(a, TAG_COMPOUND | STG_GLOBAL)
     a = dir == 1 ? a + 1 : a + arity                            # now a points to last argument
     n = length(di.argp)                                         # ARGP--
@@ -6852,7 +7601,7 @@ function build_term!(
         w = di.argp[n - j]
         var = isVarRef(w)
         if var >= 0
-            unifyVar(ld, a, di.variables, code(var)) || error("build_term: unifyVar failed")
+            unifyVar(di, a, code(var)) || error("build_term: unifyVar failed")
         else
             ld.gstack[a] = w                                    # *a = *ARGP
         end
@@ -6860,6 +7609,70 @@ function build_term!(
     end
     resize!(di.argp, n - arity)
     push!(di.argp, term)                                        # *ARGP++ = term
+    return nothing
+end
+
+# PORT: pl-comp.c dc_kind
+# (10.1.21) What to do after the decompilation of a nested body (`decompileBodyIter!`) is completed.
+@enum dc_kind::UInt8 begin
+    DC_OR_A                 # (A ; B): after A
+    DC_OR_B                 # (A ; B): after B
+    DC_NOT                  # \+ A: after A
+    DC_DET                  # $ A: after A
+    DC_ITE_COND             # (A -> B ; C): after A
+    DC_ITE_THEN             # (A -> B ; C): after B
+    DC_ITE_ELSE             # (A -> B ; C): after C
+    DC_IT_COND              # (A -> B): after A
+    DC_IT_THEN              # (A -> B): after B
+end
+
+# PORT: pl-comp.c dc_frame
+# DIVERGES (SYNC 10.1.21): upstream's `f` is a `functor_t` (FUNCTOR_ifthen2 or FUNCTOR_softcut2); here the Symbol of its name
+# (`->` or `*->`, arity 2), as `build_term!` takes it in this file. `until` is an index, 0 for NULL (see `decompileBodyNoShift!`).
+"""
+Control structures are decompiled with an explicit stack of continuation frames rather than recursion (pl-comp.c): a frame saves the state
+of the enclosing level and tells what to do after the decompilation of a nested body is completed.
+"""
+struct dc_frame
+    kind::dc_kind
+    end_::code                                  # end and until of the enclosing level
+    until::Int
+    nested::Int                                 # nested and pushed of the enclosing level
+    pushed::Int
+    adr1::Int                                   # (A -> B ; C): start of C
+    cut::code                                   # cut instruction that ends the condition
+    f::Symbol                                   # name of the (soft) if-then functor
+    clock::UInt64                               # di.clock when entering a disjunction (10.1.21)
+end
+
+"A frame of a construct without the (soft) if-then fields (`adr1`, `cut`, `f` unset)."
+dc_frame(kind::dc_kind, end_::code, until::Int, nested::Int, pushed::Int) =
+    dc_frame(kind, end_, until, nested, pushed, 0, C_END, :_, UInt64(0))
+
+"The frame a `DC_DESCEND` pushes after `frame` was popped: its `adr1`, `cut` and `f` stay (upstream's `frame` struct keeps them)."
+function _dc_next(
+    frame::dc_frame, kind::dc_kind, end_::code, until::Int, nested::Int, pushed::Int
+)::dc_frame
+    return dc_frame(
+        kind, end_, until, nested, pushed, frame.adr1, frame.cut, frame.f, frame.clock
+    )
+end
+
+# PORT: pl-comp.c renew_shared_vars
+# DIVERGES (SYNC 10.1.21): upstream `setVar(*valTermRef(...))` resets the term reference's cell in place, "without allocating
+# global stack"; here a term reference holds a global cell's reference (`PL_new_term_refs`), so `PL_put_variable` allocates ONE global cell
+# per renewed slot. That cell is older than every compound the next alternative builds, so `unifyVar`'s `pv < p` assertion (D-0100) holds.
+"""
+Called when entering the next alternative of a disjunction (pl-comp.c): the slots from `clause.shared_base` accessed since the clock `since`
+(the previous alternative) hold branch-local variables of that alternative; if this alternative uses them they belong to a new variable
+(see `assign_shared_slots!`).
+"""
+function renew_shared_vars!(di::decompileInfo{T}, since::UInt64)::Nothing where {T}
+    for i in 0:(di.shared_count - 1)
+        if di.touched[i + 1] > since
+            PL_put_variable(di.ld, di.variables + di.shared_base + i)
+        end
+    end
     return nothing
 end
 
@@ -6877,20 +7690,35 @@ end
 # Since MOD3a `I_CALLM`/`I_DEPARTM` decompile to `M:Goal` (pl-comp.c:6842-6851), since MOD3b `I_CALLATM`/`I_DEPARTATM`/`I_CALLATMV`/`I_DEPARTATMV` to
 # `Goal@M` or `PM:Goal@M` (pl-comp.c:6801-6840), and `I_CONTEXT` here "should never happen" (c:6792-6794;
 # `decompile!` takes it).
+# DIVERGES (SYNC 10.1.21): upstream splits it as `decompileBodyNoShift` (the segstack `stack` of `dc_frame`, `double sbuf[64]`
+# in-line, `initSegStack`/`clearSegStack`) around `decompileBodyIter`; the stack is a Julia Vector, so there is no ERR_NOMEM return from
+# `DC_DESCEND` (`pushSegStack` cannot fail) and the wrapper just creates the Vector. Upstream's `rc` is an `int`: `true` or an error code.
 """
 Decompile body code from `di.pc` up to the instruction `end_` or the position `until` (pl-comp.c):
 each goal is built on the decompilation stack from its arguments' instructions, and the goals are
-joined by `,/2`, right-nested — one term is left on the stack.
+joined by `,/2`, right-nested — one term is left on the stack. A nested control structure is
+decompiled by `decompileBodyIter!` on an explicit stack of `dc_frame`s, not by recursion.
 """
 function decompileBodyNoShift!(
     di::decompileInfo{T}, end_::code, until::Int
 )::Nothing where {T}
-    pushed = 0                                                  # Subclauses pushed on the stack
+    stack = dc_frame[]
+    decompileBodyIter!(di, end_, until, stack)
+    return nothing
+end
+
+# PORT: pl-comp.c decompileBodyIter
+"The loop of `decompileBodyNoShift!` over the levels of nested control structures; `stack` holds the frames of the enclosing levels."
+function decompileBodyIter!(
+    di::decompileInfo{T}, end_::code, until::Int, stack::Vector{dc_frame}
+)::Nothing where {T}
     nested = 0                                                  # Nesting level
+    pushed = 0                                                  # Subclauses pushed on the stack
     ld = di.ld
     gd = _query_gd(ld)
     codes = di.clause.codes
     lits = di.clause.literals
+    @label level_start
     while di.pc != until
         op = fetchop(gd, codes, di.pc)
         di.pc += 1
@@ -6903,8 +7731,9 @@ function decompileBodyNoShift!(
         elseif op == B_ATOM || op == H_ATOM
             _dpush!(di, _word_of!(ld, lits[atom_literal(codes[di.pc])]))
             di.pc += 1
-            # DIVERGES (TAG1, Q1(a)): upstream's decompileBodyIter pushes `consPtrInt((uint64_t)*PC++)` for `H_PTRINT`/`B_PTRINT` (pl-comp.c af9e2e7e:7463-7465); the opcode
-            # list (pl-vmi.jl) declares neither, and `_gnd_code` returns the SMALLINT or MPZ code for an integer, so this chain has no case for them. The word is built from a code-array operand: GC does not move it, and each thread builds it in its own `ld`.
+        elseif op == H_PTRINT || op == B_PTRINT
+            _dpush!(di, codes[di.pc])            # the operand is the pointer integer's word
+            di.pc += 1
         elseif op == B_SMALLINT || op == H_SMALLINT
             _dpush!(di, _word_of!(ld, mk_gnd(T, valInt(codes[di.pc]))))  # the tagged word's integer (L1d step 4)
             di.pc += 1
@@ -6940,6 +7769,20 @@ function decompileBodyNoShift!(
             fname, farity = functorArithFunction(Int(codes[di.pc]))
             di.pc += op == A_FUNC ? 2 : 1                       # A_FUNC: the arity operand follows
             build_term!(di, mk_sym(T, fname), farity, 1)        # BUILD_TERM_REV(functorArithFunction(*PC++))
+        elseif op == A_CMP_VV || op == A_CMP_VI
+            cmp = Int(codes[di.pc])
+            push!(di.argp, makeVarRef(codes[di.pc + 1]))
+            push!(
+                di.argp,
+                if op == A_CMP_VV
+                    makeVarRef(codes[di.pc + 2])
+                else
+                    consInt(reinterpret(Int64, codes[di.pc + 2]))
+                end
+            )
+            di.pc += 3
+            build_term!(di, mk_sym(T, cmpFunctor(cmp)), 2)      # f_common
+            pushed += 1
         elseif A_LT <= op <= A_FIRSTVAR_IS                      # f_common, and A_FIRSTVAR_IS's variable first
             if op == A_FIRSTVAR_IS
                 w = pop!(di.argp)                               # ARGP[0] = ARGP[-1]; ARGP[-1] = makeVarRef(index)
@@ -7015,8 +7858,8 @@ function decompileBodyNoShift!(
             di.pc += 2
             p = _dput_functor!(di, ld.functor_dot2)
             (
-                unifyVar(ld, p + 1, di.variables, v1) &&
-                unifyVar(ld, p + 2, di.variables, v2)
+                unifyVar(di, p + 1, v1) &&
+                unifyVar(di, p + 2, v2)
             ) ||
                 error("Decompiler: unifyVar failed")
         elseif op == B_RFUNCTOR || op == H_RFUNCTOR || op == B_RLIST || op == H_RLIST
@@ -7065,7 +7908,7 @@ function decompileBodyNoShift!(
             build_term!(di, mk_sym(T, Symbol("\$throw")), 1)
             pushed += 1
         elseif op == I_CALL1 || op == I_CALLN
-            n = op == I_CALLN ? Int(codes[di.pc]) : 0           # BUILD_TERM(FUNCTOR_call1) / callN
+            n = op == I_CALLN ? codes[di.pc] % Int : 0          # BUILD_TERM(FUNCTOR_call1) / callN; (int)*PC++
             op == I_CALLN && (di.pc += 1)
             build_term!(di, mk_sym(T, :call), n + 1)
             pushed += 1
@@ -7122,63 +7965,70 @@ function decompileBodyNoShift!(
         elseif op == C_VAR_N
             di.pc += 2
         elseif op == C_OR                                       # A ; B
-            to_jump = Int(codes[di.pc])                         # DECOMPILETOJUMP: A
+            to_jump = Int(codes[di.pc])
             di.pc += 1
-            decompileBodyNoShift!(di, code(typemax(UInt64)), di.pc + to_jump)
-            di.pc -= 1                                          # get C_JMP argument
-            to_jump = Int(codes[di.pc])                         # DECOMPILETOJUMP: B
-            di.pc += 1
-            decompileBodyNoShift!(di, code(typemax(UInt64)), di.pc + to_jump)
-            build_term!(di, mk_sym(T, Symbol(";")), 2)
-            pushed += 1
+            push!(
+                stack,
+                dc_frame(DC_OR_A, end_, until, nested, pushed, 0, C_END, :_, di.clock)   # frame.clock = di->clock
+            )
+            end_ = code(typemax(UInt64))                        # DC_DESCEND(DC_OR_A, (code)-1, PC+to_jump)
+            until = di.pc + to_jump
+            nested = 0
+            pushed = 0
+            @goto level_start
         elseif op == C_IFTHENELSE || op == C_FASTCOND || op == C_SOFTIF    # A -> B ; C (ifcommon)
-            icut = if op == C_FASTCOND
-                C_FASTCUT
+            if op == C_FASTCOND
+                cut = C_FASTCUT
+                f = Symbol("->")
             elseif op == C_SOFTIF                               # A *-> B ; C
-                C_SOFTCUT
+                cut = C_SOFTCUT
+                f = Symbol("*->")
             else
-                C_CUT
+                cut = C_CUT
+                f = Symbol("->")
             end
-            arrow = op == C_SOFTIF ? Symbol("*->") : Symbol("->")
             di.pc += 1                                          # skip the 'MARK' variable
             jmp = Int(codes[di.pc])
             di.pc += 1
             adr1 = di.pc + jmp
-            decompileBodyNoShift!(di, icut, 0)                  # A
-            di.pc += 2                                          # skip the cut
-            decompileBodyNoShift!(di, code(typemax(UInt64)), adr1)      # B
-            build_term!(di, mk_sym(T, arrow), 2)
-            di.pc -= 1
-            to_jump = Int(codes[di.pc])                         # DECOMPILETOJUMP: C
-            di.pc += 1
-            decompileBodyNoShift!(di, code(typemax(UInt64)), di.pc + to_jump)
-            build_term!(di, mk_sym(T, Symbol(";")), 2)
-            pushed += 1
+            push!(
+                stack,
+                dc_frame(DC_ITE_COND, end_, until, nested, pushed, adr1, cut, f, di.clock)   # frame.clock = di->clock
+            )
+            end_ = cut                                          # DC_DESCEND(DC_ITE_COND, frame.cut, NULL)
+            until = 0
+            nested = 0
+            pushed = 0
+            @goto level_start
         elseif op == C_NOT                                      # \+ A
             di.pc += 2                                          # skip the two arguments
-            decompileBodyNoShift!(di, C_CUT, 0)                 # A
-            di.pc += 3                                          # skip C_CUT <n> and C_FAIL
-            build_term!(di, mk_sym(T, Symbol("\\+")), 1)
-            pushed += 1
+            push!(stack, dc_frame(DC_NOT, end_, until, nested, pushed))
+            end_ = C_CUT                                        # DC_DESCEND(DC_NOT, C_CUT, NULL)
+            until = 0
+            nested = 0
+            pushed = 0
+            @goto level_start
         elseif op == C_DET                                      # $ A
             di.pc += 2                                          # skip the two arguments
-            decompileBodyNoShift!(di, C_DETTRUE, 0)             # A
-            while true                                          # Skip to after C_DETFALSE
-                op = fetchop(gd, codes, di.pc)
-                di.pc += 1 + codeTable(op).arguments            # stepPC(PC)
-                op == C_DETFALSE && break
-            end
-            build_term!(di, mk_sym(T, Symbol("\$")), 1)
-            pushed += 1
+            push!(stack, dc_frame(DC_DET, end_, until, nested, pushed))
+            end_ = C_DETTRUE                                    # DC_DESCEND(DC_DET, C_DETTRUE, NULL)
+            until = 0
+            nested = 0
+            pushed = 0
+            @goto level_start
         elseif op == C_IFTHEN || op == C_SOFTIFTHEN             # A -> B, A *-> B (c_ifthen)
             cut = op == C_IFTHEN ? C_CUT : C_SCUT               # C_CUT takes 1 arg, C_SCUT 0
+            f = op == C_IFTHEN ? Symbol("->") : Symbol("*->")
             di.pc += 1
-            decompileBodyNoShift!(di, cut, 0)                   # A
-            di.pc += cut == C_CUT ? 2 : 1                       # skip C_(S)CUT
-            decompileBodyNoShift!(di, C_END, 0)                 # B
-            di.pc += 1
-            build_term!(di, mk_sym(T, op == C_IFTHEN ? Symbol("->") : Symbol("*->")), 2)
-            pushed += 1
+            push!(
+                stack,
+                dc_frame(DC_IT_COND, end_, until, nested, pushed, 0, cut, f, UInt64(0))
+            )
+            end_ = cut                                          # DC_DESCEND(DC_IT_COND, frame.cut, NULL)
+            until = 0
+            nested = 0
+            pushed = 0
+            @goto level_start
         elseif op == I_CATCH                                    # (since V9f)
             push!(di.argp, _atom_word!(ld, mk_sym(T, Symbol("\$catch"))))
             pushed += 1
@@ -7214,7 +8064,84 @@ function decompileBodyNoShift!(
         build_term!(di, mk_sym(T, Symbol(",")), 2)
         pushed -= 1
     end
-    return nothing
+
+    isempty(stack) && return nothing                            # !popSegStack(stack, &frame, dc_frame)
+    frame = pop!(stack)
+    end_ = frame.end_
+    until = frame.until
+    nested = frame.nested
+    pushed = frame.pushed
+
+    # What to do after the decompilation of a nested body is completed (`switch( frame.kind )`); each case
+    # either descends again (DC_DESCEND: push the frame of this level, `nested = pushed = 0`) or builds its term and goes on at this level.
+    if frame.kind == DC_OR_A
+        di.pc -= 1                                              # get C_JMP argument
+        to_jump = Int(codes[di.pc])
+        di.pc += 1
+        renew_shared_vars!(di, frame.clock)
+        push!(stack, _dc_next(frame, DC_OR_B, end_, until, nested, pushed))
+        end_ = code(typemax(UInt64))
+        until = di.pc + to_jump
+        nested = 0
+        pushed = 0
+        @goto level_start
+    elseif frame.kind == DC_OR_B
+        build_term!(di, mk_sym(T, Symbol(";")), 2)
+        pushed += 1
+        @goto level_start
+    elseif frame.kind == DC_NOT
+        di.pc += 3                                              # skip C_CUT <n> and C_FAIL
+        build_term!(di, mk_sym(T, Symbol("\\+")), 1)
+        pushed += 1
+        @goto level_start
+    elseif frame.kind == DC_DET
+        while true                                              # Skip to after C_DETFALSE
+            op = fetchop(gd, codes, di.pc)
+            di.pc += 1 + codeTable(op).arguments                # stepPC(PC)
+            op == C_DETFALSE && break
+        end
+        build_term!(di, mk_sym(T, Symbol("\$")), 1)
+        pushed += 1
+        @goto level_start
+    elseif frame.kind == DC_ITE_COND
+        di.pc += 2                                              # skip the cut
+        push!(stack, _dc_next(frame, DC_ITE_THEN, end_, until, nested, pushed))
+        end_ = code(typemax(UInt64))
+        until = frame.adr1
+        nested = 0
+        pushed = 0
+        @goto level_start
+    elseif frame.kind == DC_ITE_THEN
+        build_term!(di, mk_sym(T, frame.f), 2)
+        di.pc -= 1
+        to_jump = Int(codes[di.pc])
+        di.pc += 1
+        renew_shared_vars!(di, frame.clock)
+        push!(stack, _dc_next(frame, DC_ITE_ELSE, end_, until, nested, pushed))
+        end_ = code(typemax(UInt64))
+        until = di.pc + to_jump
+        nested = 0
+        pushed = 0
+        @goto level_start
+    elseif frame.kind == DC_ITE_ELSE
+        build_term!(di, mk_sym(T, Symbol(";")), 2)
+        pushed += 1
+        @goto level_start
+    elseif frame.kind == DC_IT_COND
+        di.pc += frame.cut == C_CUT ? 2 : 1                     # skip C_(S)CUT
+        push!(stack, _dc_next(frame, DC_IT_THEN, end_, until, nested, pushed))
+        end_ = C_END
+        until = 0
+        nested = 0
+        pushed = 0
+        @goto level_start
+    elseif frame.kind == DC_IT_THEN
+        di.pc += 1
+        build_term!(di, mk_sym(T, frame.f), 2)
+        pushed += 1
+        @goto level_start
+    end
+    error("decompileBodyIter!: unknown frame kind")             # default: assert(0); return false
 end
 
 "The name of the type test instruction `op` compiles (`type_tests`, and var/1, nonvar/1)."
@@ -7244,6 +8171,19 @@ function _arith_goal_name(op::code)::Symbol
     error("_arith_goal_name: $(codeTable(op).name) is not an arithmetic goal")
 end
 
+# PORT: pl-comp.c cmpFunctor
+# DIVERGES: answers the functor's name; its arity is 2.
+"The comparison functor for the `cmp` operand of `A_CMP_VV` and `A_CMP_VI`, by name (pl-comp.c)."
+function cmpFunctor(cmp::Int)::Symbol
+    cmp == LT && return Symbol("<")                            # FUNCTOR_smaller2
+    cmp == GT && return Symbol(">")                            # FUNCTOR_larger2
+    cmp == LE && return Symbol("=<")                           # FUNCTOR_smaller_equal2
+    cmp == GE && return Symbol(">=")                           # FUNCTOR_larger_equal2
+    cmp == NE && return Symbol("=\\=")                         # FUNCTOR_ar_not_equal2
+    cmp == EQ && return Symbol("=:=")                          # FUNCTOR_ar_equals2
+    error("cmpFunctor: $cmp is no comparison")                 # assert(0)
+end
+
 # PORT: pl-comp.c decompileBody
 # DIVERGES: no foreign frame and no retry after a stack shift (see `decompileBodyNoShift!`); the
 # decompilation stack is a vector, so its one word is written into `vbody`'s slot at the end, where
@@ -7259,6 +8199,11 @@ function decompileBody!(
     w = pop!(di.argp)
     var = isVarRef(w)                                           # ARGP = valTermRef(vbody), a fresh unbound slot
     if var >= 0                                                 # the body is a variable: a reference to its cell
+        slot = var - Int(VAROFFSET(0)) - di.shared_base
+        if 0 <= slot < di.shared_count                          # as `unifyVar`: di->touched[..] = ++di->clock
+            di.clock += 1
+            di.touched[slot + 1] = di.clock
+        end
         _slot_link!(ld, vbody + 1, di.variables + var - Int(VAROFFSET(0)) + 1)
     else
         _loc_store!(ld, -(vbody + 1), w)
@@ -7300,6 +8245,7 @@ end
 # `I_CONTEXT m` is `m:Body` (pl-comp.c:6315-6324, `_decompile_context!`). A clause with
 # `CL_HEAD_TERMS` gets its moved unifications back (`mark_bvar_access`, the head decompiler,
 # `moved_unifications!`).
+# SYNC: 11.1.0. Upstream's `decompile_` is the rest of the function, apart so that `decompile` frees `di->touched` on every return; here one function.
 """
     decompile!(ld, clause, head, body) -> Bool
     decompile!(ld, clause, head, body, bindings) -> Bool
@@ -7316,6 +8262,12 @@ function decompile!(
     try
         nv = Int(clause.prolog_vars)
         variables = nv == 0 ? 0 : PL_new_term_refs(ld, nv)
+        # shared_base/shared_count of the decompileInfo (C `decompile`): only with CL_SHARED_SLOTS and prolog_vars > shared_base
+        # (DIVERGES: `touched` is a Vector, upstream's tmp_malloc'd array); decompile_body_range! keeps 0, 0 ("the actual frame variables").
+        shared =
+            (clause.flags & CL_SHARED_SLOTS) != 0 && clause.prolog_vars > clause.shared_base
+        sb = shared ? Int(clause.shared_base) : 0
+        sc = shared ? nv - sb : 0
         bindings != 0 &&
             (decompile_bindings!(ld, clause, bindings, variables) || return false)
         bvar_access =
@@ -7337,7 +8289,7 @@ function decompile!(
             end
             moved_unifications!(ld, b, variables, bvar_access, bvar_args, true) ||
                 return false
-            di = decompileInfo{T}(ld, clause, pc, variables)
+            di = decompileInfo{T}(ld, clause, pc, variables, sb, sc)
             return decompileBody!(ld, di, b, I_EXIT, 0)
         end
         if (clause.flags & UNIT_CLAUSE) != 0                    # fact; deal with a :- A
@@ -7352,7 +8304,7 @@ function decompile!(
         if fetchop(_query_gd(ld), clause.codes, pc) == I_EXIT
             return PL_unify_atom(ld, body, mk_sym(T, Symbol("true")))
         end
-        di = decompileInfo{T}(ld, clause, pc, variables)
+        di = decompileInfo{T}(ld, clause, pc, variables, sb, sc)
         return decompileBody!(ld, di, body, I_EXIT, 0)
     finally
         PL_reset_term_refs(ld, top)
@@ -7674,55 +8626,65 @@ end
     return w != 0 ? w : _word_of!(ld, lits[atom_literal(op)])
 end
 
-# PORT: pl-comp.c forAtomsInCodes
+# ORIGINAL: the test `isAtom(w)` on a `CA1_DATA` operand of 10.1.21's `for_atoms_in_codes`, which is the constant's word upstream. Here
+# `H_ATOM`, `B_ATOM` and `L_ATOM` hold a packed operand (`atom_operand`, L1b C6b) whose atom word is `atom_operand_word` (0: an opaque literal
+# of a grounded value SWI has no type for, no atom). A `T_ATOM` or `T_TRY_ATOM` operand is the atom word in a compiled trie (as upstream's,
+# pl-vmi.jl) and the packed operand in a clause of `'\$vm_assert'/3` or of a state file: `_trie_atom_word` reads both. The other
+# instructions hold the INDEX of a literal in the clause's table: it is an atom if the literal is a symbol, and its word is looked up.
+"The atom word of the operand `v` (of the kind `CA1_DATA`) of the instruction `c`, 0 if the constant is no atom; `lits` the literal table."
+function _data_operand_atom(
+    gd::PL_global_data{T}, c::code, v::code, lits::Vector{T}, ld::L=nothing
+)::word where {T, L}
+    (c == H_ATOM || c == B_ATOM || c == L_ATOM) && return atom_operand_word(v)
+    (c == T_ATOM || c == T_TRY_ATOM) && return _trie_atom_word(v)
+    lit = lits[v]
+    return if kind(lit) === SYM
+        _uncounted_atom_word!(gd.atoms, gd.atom_symbols, lit, ld)
+    else
+        word(0)
+    end
+end
+
+# PORT: pl-comp.c for_atoms_in_codes
+# SYNC: 10.1.21
 # DIVERGES: upstream's `(size, PC, func, ctx)` is `(func, gd, PC, size)`: `ctx` is whatever `func` closes over,
 # `func(a)::Bool` replaces `int func(atom_t, void*)`, and `a` is the atom WORD (`code2atom`), upstream's `atom_t`.
-# `gd` is the database whose atom table names a literal's atom: `H_ATOM`/`B_ATOM` hold a packed operand
-# (`atom_operand`, L1b C6b) whose atom word is `atom_operand_word` (0: an opaque literal of a grounded value SWI has
-# no type for, no atom, so `func` is not called); `B_EQ_VC`/`B_UNIFY_FC`/`B_UNIFY_VC` hold the INDEX of a literal in
-# the clause's table where upstream's `PC[2]` is the constant word, so the test `isAtom(w)` is "the literal is a
-# symbol" and its word is looked up in the atom table (`_atom_word!`). A `T_ATOM` or `T_TRY_ATOM` operand is the
-# atom word in a compiled trie (as upstream's, pl-vmi.jl) and the packed operand in a clause of `'\$vm_assert'/3` or of a
-# state file: `_trie_atom_word` reads both. No `#ifdef O_ATOMGC` guard.
+# `gd` is the database whose atom table names a literal's atom; the atom of an operand is `_data_operand_atom`'s. No instruction
+# has a variable number of arguments here (`stepDynPC`), so there is no `VM_DYNARGC` to skip. No `#ifdef O_ATOMGC` guard.
 # `ld` is the running engine where the caller has one (`_uncounted_atom_word!`). The callbacks upstream passes as
 # `func` are pl-proc.c `register_atom_clause` and `unregister_atom_clause` (src/pl-proc.jl) and pl-trie.c `register_trie_clause_atom`.
 # `make_atom_reachable` and `make_atoms_reachable`, upstream's third callback of `forAtomsInCodes` and its caller (compiled only
 # `#if SIZEOF_CODE < SIZEOF_WORD`, false on LP64, pl-comp.c:2253 call, :2288-:2340 bodies at 18168e62), are written below (COMP1);
 # `_compileGoalClause!` calls them, whose code is not on the local stack.
+# SYNC: 11.1.0 ff01f74d8, 77c3148da: `pfunc` and `mfunc`. DIVERGES: they come last and get the operand word, an index: the code does not
+# know the procedure table of its clause; `forAtomsAndFunctorsInClause` turns the index into the procedure and the module.
 """
-    forAtomsInCodes(func, gd, PC, size, ld=nothing) -> Bool
+    for_atoms_in_codes(func, gd, PC, size, ffunc, ld=nothing, pfunc=nothing, mfunc=nothing) -> Bool
 
 Call `func(atom_word)` for each atom the `size` code words from `PC` name (pl-comp.c); stop at the first call that
-returns `false` and return `false`, else `true`.
+returns `false` and return `false`, else `true`. `ffunc(functor_word)`, unless `nothing`, is called for each functor (a
+`CA1_FUNC` operand), `pfunc(operand)` for each procedure and `mfunc(operand)` for each module.
 """
-function forAtomsInCodes(
-    func::F, gd::PL_global_data{T}, PC::Code{T}, size::Int, ld::L=nothing
-)::Bool where {F, T, L}
+function for_atoms_in_codes(
+    func::F, gd::PL_global_data{T}, PC::Code{T}, size::Int, ffunc::FF, ld::L=nothing,
+    pfunc::PF=nothing, mfunc::MF=nothing
+)::Bool where {F, T, FF, L, PF, MF}
     ep = PC.pc + size                                           # ep = PC + size
 
     while PC.pc < ep
         c = fetchop(gd, PC)
 
-        if c == H_ATOM || c == B_ATOM
-            w = atom_operand_word(PC.codes[PC.pc + 1])          # w = PC[1]; isAtom(w)
-            if w != 0 && !func(w)
-                return false
-            end
-        elseif c == B_EQ_VC || c == B_UNIFY_FC || c == B_UNIFY_VC   # var, const
-            lit = PC.literals[PC.codes[PC.pc + 2]]              # w = PC[2]
-            if kind(lit) === SYM &&
-                !func(_uncounted_atom_word!(gd.atoms, gd.atom_symbols, lit, ld))
-                return false
-            end
-        elseif c == T_ATOM                                      # compiled tries own their atoms
-            w = _trie_atom_word(PC.codes[PC.pc + 1])
-            if w != 0 && !func(w)
-                return false
-            end
-        elseif c == T_TRY_ATOM
-            w = _trie_atom_word(PC.codes[PC.pc + 2])            # PC[1] is the else offset
-            if w != 0 && !func(w)
-                return false
+        for (an, at) in enumerate(codeTable(c).argtype)         # for(int an=0; ats[an]; an++)
+            at == 0x00 && break
+            if at == CA1_DATA
+                w = _data_operand_atom(gd, c, PC.codes[PC.pc + an], PC.literals, ld)
+                w != 0 && !func(w) && return false              # isAtom(w)
+            elseif at == CA1_FUNC
+                ffunc === nothing || ffunc(_func_operand_word(c, PC.codes[PC.pc + an]))
+            elseif at == CA1_PROC || at == CA1_LPROC            # (SYNC: 11.1.0 ff01f74d8)
+                pfunc === nothing || pfunc(PC.codes[PC.pc + an])
+            elseif at == CA1_MODULE                             # (SYNC: 11.1.0 77c3148da)
+                mfunc === nothing || mfunc(PC.codes[PC.pc + an])
             end
         end
 
@@ -7730,6 +8692,33 @@ function forAtomsInCodes(
     end
 
     return true
+end
+
+# PORT: pl-comp.c forAtomsInCodes
+"`for_atoms_in_codes` for the atoms alone (pl-comp.c)."
+function forAtomsInCodes(
+    func::F, gd::PL_global_data{T}, PC::Code{T}, size::Int, ld::L=nothing
+)::Bool where {F, T, L}
+    return for_atoms_in_codes(func, gd, PC, size, nothing, ld)
+end
+
+# PORT: pl-comp.c forAtomsAndFunctorsInClause
+# SYNC: 11.1.0 ff01f74d8, 77c3148da
+"""
+As `forAtomsInClause`, also calling `ffunc(functor_word)` on the functors, `pfunc(procedure)` on the procedures and `mfunc(module)` on the
+modules, each unless `nothing` (pl-comp.c).
+"""
+function forAtomsAndFunctorsInClause(
+    func::F, gd::PL_global_data{T}, clause::Clause{T}, ffunc::FF, ld::L=nothing,
+    pfunc::PF=nothing, mfunc::MF=nothing
+)::Bool where {F, T, FF, L, PF, MF}
+    return for_atoms_in_codes(
+        func, gd, Code(clause, 1), length(clause.codes), ffunc, ld,
+        pfunc === nothing ? nothing : op -> pfunc(clause.procedures[Int(op)]),  # code2ptr(Procedure, PC[an+1])
+        # code2ptr(Module, PC[an+1]); 0 is NULL (I_CALLATM and its kind: the clause's own module), which acquireModulePtr and
+        # releaseModule ignore
+        mfunc === nothing ? nothing : op -> op == 0 || mfunc(gd.modules[Int(op)])
+    )
 end
 
 # PORT: pl-comp.c forAtomsInClause
@@ -7836,16 +8825,14 @@ function skipArgs(
             if nested < 0
                 return (PC, in_hvoid)
             end
-            # DIVERGES (TAG1, Q1(a)): upstream's skipArgs lists `H_PTRINT` after `H_SMALLINTW` and `B_PTRINT` after `B_SMALLINTW` among the one-operand
-            # instructions (pl-comp.c af9e2e7e:6252-6270); they are not declared here, so they are not in the list. The function reads only the code array: no second
-            # thread's stack and no GC-moved cell is involved.
         elseif c == H_ATOM || c == H_SMALLINT || c == H_SMALLINTW || c == H_NIL ||
             c == H_FLOAT || c == H_STRING || c == H_MPZ || c == H_MPQ || c == H_FIRSTVAR ||
             c == H_VAR || c == H_VOID || c == H_LIST_FF ||
             c == B_ATOM || c == B_SMALLINT || c == B_SMALLINTW || c == B_NIL ||
             c == B_FLOAT || c == B_STRING || c == B_MPZ || c == B_MPQ || c == B_ARGVAR ||
             c == B_ARGFIRSTVAR || c == B_FIRSTVAR || c == B_VAR0 || c == B_VAR1 ||
-            c == B_VAR2 || c == B_VAR || c == B_VOID        # the body's: a dict in a body (resortDictsInCodes)
+            c == B_VAR2 || c == B_VAR || c == B_VOID ||     # the body's: a dict in a body (resortDictsInCodes)
+            c == H_PTRINT || c == B_PTRINT
             if nested == 0
                 skip -= 1
                 if skip == 0
@@ -7923,10 +8910,7 @@ function argKey(gd::PL_global_data{T}, PC::Code{T}, skip::Int)::word where {T}
             return functor_operand_word(op)                     # the functor word (L1d step 4)
         elseif c == H_ATOM
             return _code_atom_key(PC)                           # code2atom(*PC)
-        # DIVERGES (TAG1, Q1(a)): upstream's argKey has `case H_PTRINT: *key = consPtrInt((uint64_t)*PC)` after this arm (pl-comp.c af9e2e7e:6355-6357), a key of
-        # the same value with the variant bit, so a pointer integer indexes apart from the plain integer; the opcode list (pl-vmi.jl) declares no `H_PTRINT`, so `argKey` meets the SMALLINT and MPZ codes for an integer.
-        # The key is a function of the code array: a second thread reads the same word, GC moves nothing.
-        elseif c == H_SMALLINT
+        elseif c == H_SMALLINT || c == H_PTRINT              # the operand's variant bit keys apart
             return _code_smallint_key(PC)                       # *key = (word)*PC
         elseif c == H_FLOAT || c == H_MPZ || c == H_MPQ || c == H_STRING
             return _value_index_key(PC.literals[PC.codes[PC.pc]])   # murmur_key/bignum_index
@@ -7971,9 +8955,7 @@ function arg1Key(gd::PL_global_data{T}, PC::Code{T})::Tuple{Bool, word} where {T
             return (true, functor_operand_word(op))             # the functor word (L1d step 4)
         elseif c == H_ATOM
             return (true, _code_atom_key(PC))
-            # DIVERGES (TAG1, Q1(a)): upstream's arg1Key has `case H_PTRINT: *key = consPtrInt((uint64_t)*PC)` after this arm (pl-comp.c af9e2e7e:6453-6455); absent here
-            # for the reason given at `argKey` (no `H_PTRINT` is compiled); the key reads the code array only, so a second thread and GC are not involved.
-        elseif c == H_SMALLINT                              # (L1d step 4: the operand is the word)
+        elseif c == H_SMALLINT || c == H_PTRINT             # (L1d step 4: the operand is the word)
             return (true, _code_smallint_key(PC))
         elseif c == H_NIL
             return (true, ATOM_nil)
@@ -7994,7 +8976,7 @@ function arg1Key(gd::PL_global_data{T}, PC::Code{T})::Tuple{Bool, word} where {T
 end
 
 # ── clause/2 (pl-comp.c) ────────────────────────────────────────────────────────────────────────
-# ORIGINAL: upstream's `argv` for a clause search from a head (pl-proc.c retract, pl-comp.c clause:
+# ORIGINAL: upstream's `argv` for a clause search from a head (pl-proc.c retract, since 11.1.0 its `head_arguments`; pl-comp.c clause:
 # `argTermP(*p, 0)` of the dereferenced head) — the argument CELLS of the head's compound.
 "The arguments of the head term reference `head` holds, for `firstClause!`/`nextClause!` on `def`."
 function _head_argv(
@@ -8193,10 +9175,12 @@ end
 # NULL of "a pushed atom did not fit" is `nothing`. `lMax` is `ld.lMax`; the walk's database is `ld.GD`, which
 # upstream names as the global `GD`. The callback is `forAtomsInCodes`'s third parameter, a closure over `ld` and
 # the context where upstream passes `(make_atom_reachable, &ctx)`.
+# SYNC: 10.1.21: the functors of the code are pushed too. Upstream needs no such line: its code is on the local stack, where
+# `markAtomsOnLocalStack` meets the functor words of a clause compiled there.
 """
     make_atoms_reachable(ld, base, PC, size) -> Union{Int, Nothing}
 
-Push every atom the `size` code words from `PC` name, but the built-in ones, on the local stack from the cell after
+Push every atom the `size` code words from `PC` name, but the built-in ones, and every functor on the local stack from the cell after
 `base` (pl-comp.c `make_atoms_reachable`): the position after the last cell written, `base` itself when the code
 names no atom to push, `nothing` when the stack is full.
 """
@@ -8208,7 +9192,15 @@ function make_atoms_reachable(
     gd = ld.GD::PL_global_data{T}
     func = a -> make_atom_reachable(ld, a, ctx)
 
-    if forAtomsInCodes(func, gd, PC, size, ld)
+    full = Ref(false)
+    ffunc = f -> begin                                          # the functors too (see below)
+        ctx.here < ctx.max || (full[]=true; return nothing)
+        ld.slots[ctx.here + 1] = f
+        ctx.here += 1
+        return nothing
+    end
+
+    if for_atoms_in_codes(func, gd, PC, size, ffunc, ld) && !full[]
         return ctx.here                                       # return ctx.here
     end
 
@@ -8374,7 +9366,7 @@ function PL_assert(
     f = Int(flags)                                              # the flag constants are UInt16
     where_ = (f & PL_ASSERTA) != 0 ? CL_START : CL_END
     f &= (PL_CREATE_THREAD_LOCAL | PL_CREATE_INCREMENTAL)
-    return assert_term!(gd, ld, term, module_, where_, nothing, nothing, f) !== nothing
+    return assert_term!(gd, ld, term, module_, where_, nothing, nothing, f, 0) !== nothing
 end
 
 # PORT: pl-comp.c output_indirect as output_indirect!

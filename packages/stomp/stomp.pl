@@ -97,6 +97,13 @@ system can be configured to try and keep connecting if the server is not
 available and reconnect if  the  connection   is  lost.  See the pong.pl
 example.
 
+## Security	{#stomp-security}
+
+The connection is a plain TCP connection.  This implies that the
+``login`` and ``passcode`` headers as well as all messages are sent
+unencrypted.  Use a secured network or tunnel when connecting to a
+broker over an untrusted network.
+
 @author Hongxin Liang and Jan Wielemaker
 @license BSD-2
 @see http://stomp.github.io/index.html
@@ -143,7 +150,9 @@ example.
 %   for the `'content-length'` key value which is passed as an integer.
 %
 %   Body  is  a   string   or,   if   the    data   is   of   the   type
-%   ``application/json``, a dict.
+%   ``application/json``, a dict.  If a JSON body cannot be parsed, a
+%   warning is printed and Body is the string.  Note that message
+%   headers and body are under control of the sender of the message.
 %
 %     - connected
 %       A connection was established.  Connection and Header are valid.
@@ -178,6 +187,17 @@ example.
 %     - json_options(+Options)
 %       Options passed to json_read_dict/3 to translate
 %       `application/json` content to Prolog.  Default is `[]`.
+%     - max_header_size(+Size)
+%       Maximum size in characters of the command and header lines of
+%       a received frame.  Default is 1Mb (1,048,576).  If the header
+%       is larger, the connection is closed.
+%     - max_body_size(+Size)
+%       Maximum size of the body of a received frame.  Default is 100Mb
+%       (104,857,600).  If the frame has a ``content-length`` header,
+%       a larger body is skipped and a warning is printed.  Otherwise
+%       the connection is closed.
+%
+%   Both size limits accept `infinite` to remove the limit.
 %
 %   @arg Address is a valid address   for tcp_connect/3. Normally a term
 %   Host:Port, e.g., `localhost:32772`.
@@ -194,6 +214,10 @@ stomp_connection(Address, Host, Headers, Callback, Connection, Options) :-
     option(reconnect(Reconnect), Options, false),
     option(connect_timeout(Timeout), Options, 600),
     option(json_options(JSONOptions), Options, []),
+    option(max_header_size(MaxHeader), Options, 1048576),
+    option(max_body_size(MaxBody), Options, 104857600),
+    must_be(oneof_or_nonneg(infinite), MaxHeader),
+    must_be(oneof_or_nonneg(infinite), MaxBody),
     valid_address(Address),
     must_be(atom, Host),
     must_be(dict, Headers),
@@ -208,8 +232,18 @@ stomp_connection(Address, Host, Headers, Callback, Connection, Options) :-
            headers: Headers,
            reconnect: Reconnect,
            connect_timeout: Timeout,
-           json_options: JSONOptions
+           json_options: JSONOptions,
+           max_header_size: MaxHeader,
+           max_body_size: MaxBody
          }).
+
+:- multifile error:has_type/2.
+error:has_type(oneof_or_nonneg(Atom), X) :-
+    (   X == Atom
+    ->  true
+    ;   integer(X),
+        X >= 0
+    ).
 
 valid_address(Host:Port) :-
     !,
@@ -224,6 +258,9 @@ connection_property(host).
 connection_property(headers).
 connection_property(reconnect).
 connection_property(connect_timeout).
+connection_property(json_options).
+connection_property(max_header_size).
+connection_property(max_body_size).
 
 %!  stomp_connection_property(?Connection, ?Property) is nondet.
 %
@@ -236,6 +273,9 @@ connection_property(connect_timeout).
 %     - headers(Headers)
 %     - reconnect(Bool)
 %     - connect_timeout(Seconds)
+%     - json_options(Options)
+%     - max_header_size(Size)
+%     - max_body_size(Size)
 %       All the above properties result from the stomp_connection/6
 %       registration.
 %     - receiver_thread_id(Thread)
@@ -319,7 +359,7 @@ connect_with_deadline(Connection, Address, Stream, Deadline, Options) :-
     between(0, infinite, Retry),
       get_time(Now),
       Timeout is Deadline-Now,
-      (   Now > 0
+      (   Timeout > 0
       ->  (   catch(call_with_time_limit(
                         Timeout,
                         tcp_connect(Address, Stream, Options)),
@@ -335,7 +375,7 @@ connect_with_deadline(Connection, Address, Stream, Deadline, Options) :-
               )
           ;   wait_retry(Connection, failed, Retry, Deadline)
           )
-      ;   throw(stomp_error(connect, Connection, timeout))
+      ;   throw(error(stomp_error(connect, Connection, timeout), _))
       ).
 connect_with_deadline(Connection, Address, Stream, Deadline, Options) :-
     between(0, infinite, Retry),
@@ -462,20 +502,24 @@ stomp_deadline_connect(Connection, Deadline, Options) :-
           wait_retry(Connection, failed, Retry, Deadline)
       ).
 
+%   The receiver thread may process the CONNECTED reply before
+%   send_frame/3 returns, so we must register the waiting thread and
+%   the heart-beat before sending CONNECT.
+
 connect_handshake(Connection) :-
     query_connection_property(Connection, headers, Headers),
     query_connection_property(Connection, host, Host),
-    send_frame(Connection,
-               connect,
-               Headers.put(_{ 'accept-version':'1.0,1.1,1.2',
-                              host:Host
-                            })),
     (   Heartbeat = Headers.get('heart-beat')
     ->  update_connection_property(Connection, 'heart-beat', Heartbeat)
     ;   true
     ),
     thread_self(Self),
     update_connection_property(Connection, waiting_thread, Self),
+    send_frame(Connection,
+               connect,
+               Headers.put(_{ 'accept-version':'1.0,1.1,1.2',
+                              host:Host
+                            })),
     (   thread_get_message(Self, stomp(connected(Connection, Status)),
                            [timeout(10)])
     ->  (   Status == true
@@ -483,7 +527,8 @@ connect_handshake(Connection) :-
             update_connection_property(Connection, connected, Now)
         ;   throw(error(stomp_error(connect, Connection, Status), _))
         )
-    ;   throw(error(stomp_error(connect, Connection, timeout), _))
+    ;   retractall(connection_property(Connection, waiting_thread, _)),
+        throw(error(stomp_error(connect, Connection, timeout), _))
     ).
 
 wait_connected(Connection) :-
@@ -767,14 +812,15 @@ send_header(Stream, Headers) :-
     nl(Stream).
 
 send_header_line(Stream, Name-Value) :-
+    escape_value(Name, NameString),
     (   number(Value)
-    ->  format(Stream, '~w:~w\n', [Name,Value])
+    ->  format(Stream, '~w:~w\n', [NameString,Value])
     ;   escape_value(Value, String),
-        format(Stream, '~w:~w\n', [Name,String])
+        format(Stream, '~w:~w\n', [NameString,String])
     ).
 
 escape_value(Value, String) :-
-    split_string(Value, "\n:\\", "", [_]),
+    split_string(Value, "\r\n:\\", "", [_]),
     !,
     String = Value.
 escape_value(Value, String) :-
@@ -813,19 +859,29 @@ body_bytes(String, Bytes) :-
 %!  read_frame(+Connection, +Stream, -Frame) is det.
 %
 %   Read a frame from a STOMP stream.   On end-of-file, Frame is unified
-%   with the atom `end_of_file`. Otherwise  it   is  a  dict holding the
-%   `cmd`, `headers` (another dict) and `body` (a string)
+%   with the atom `end_of_file`. If the  body   is  too  large and could
+%   be skipped, Frame is unified with `skipped`.  Otherwise  it   is  a
+%   dict holding the `cmd`, `headers` (another dict) and `body`.
 
 read_frame(Connection, Stream, Frame) :-
-    read_command(Stream, Command),
+    query_connection_property(Connection, max_header_size, MaxHeader),
+    limit(MaxHeader, Limit),
+    read_command(Stream, Command, Limit, Left),
     (   Command == end_of_file
     ->  Frame = end_of_file
     ;   Command == heartbeat
     ->  Frame = stomp_frame{cmd:heartbeat}
-    ;   read_header(Stream, Header),
-        (   has_body(Command)
-        ->  read_content(Connection, Stream, Header, Content),
-            Frame = stomp_frame{cmd:Command, headers:Header, body:Content}
+    ;   read_header(Stream, Header, Left),
+        read_content(Connection, Stream, Header, Content),
+        (   Content == skipped
+        ->  Frame = skipped
+        ;   has_body(Command)
+        ->  (   get_dict('content-type', Header, Type)
+            ->  true
+            ;   Type = "text/plain"
+            ),
+            convert_content(Connection, Type, Content, Body),
+            Frame = stomp_frame{cmd:Command, headers:Header, body:Body}
         ;   Frame = stomp_frame{cmd:Command, headers:Header}
         )
     ).
@@ -834,8 +890,8 @@ has_body(send).
 has_body(message).
 has_body(error).
 
-read_command(Stream, Command) :-
-    read_line_to_string(Stream, String),
+read_command(Stream, Command, Left0, Left) :-
+    read_line_limited(Stream, String, Left0, Left),
     debug(stomp(command), 'Got line ~p', [String]),
     (   String == end_of_file
     ->  Command = end_of_file
@@ -845,30 +901,82 @@ read_command(Stream, Command) :-
         atom_string(Command, Lwr)
     ).
 
-read_header(Stream, Header) :-
-    read_header_lines(Stream, Pairs, []),
+read_header(Stream, Header, Left) :-
+    read_header_lines(Stream, Pairs, [], Left),
     dict_pairs(Header, stomp_header, Pairs).
 
-read_header_lines(Stream, Header, Seen) :-
-    read_line_to_string(Stream, Line),
+read_header_lines(Stream, Header, Seen, Left0) :-
+    read_line_limited(Stream, Line, Left0, Left),
     (   Line == ""
     ->  Header = []
     ;   sub_string(Line, Before, _, After, ":")
     ->  sub_atom(Line, 0, Before, _, Name),
         (   memberchk(Name, Seen)
-        ->  read_header_lines(Stream, Header, Seen)
+        ->  read_header_lines(Stream, Header, Seen, Left)
         ;   sub_string(Line, _, After, 0, Value0),
             convert_value(Name, Value0, Value),
             Header = [Name-Value|More],
-            read_header_lines(Stream, More, [Name|Seen])
+            read_header_lines(Stream, More, [Name|Seen], Left)
         )
     ).
 
+%!  read_line_limited(+Stream, -Line, +Left0, -Left) is det.
+%
+%   Read a line as read_line_to_string/2, but raise a resource error if
+%   more than Left0 characters are read.  Left is the number of
+%   characters left.
+
+read_line_limited(Stream, Line, Left0, Left) :-
+    get_code(Stream, C0),
+    (   C0 == -1
+    ->  Line = end_of_file,
+        Left = Left0
+    ;   read_line_codes(C0, Stream, Codes, Left0, Left),
+        (   append(Codes1, [0'\r], Codes)
+        ->  true
+        ;   Codes1 = Codes
+        ),
+        string_codes(Line, Codes1)
+    ).
+
+read_line_codes(0'\n, _, [], Left, Left) :- !.
+read_line_codes(-1, _, [], Left, Left) :- !.
+read_line_codes(C, Stream, [C|T], Left0, Left) :-
+    Left0 > 0,
+    !,
+    Left1 is Left0 - 1,
+    get_code(Stream, C1),
+    read_line_codes(C1, Stream, T, Left1, Left).
+read_line_codes(_, _, _, _, _) :-
+    resource_error(stomp(max_header_size)).
+
+%!  limit(+Option, -Limit) is det.
+%
+%   Translate a size limit option into a number we can count down.
+
+limit(infinite, Limit) :-
+    !,
+    Limit = 0x3fffffffffffffff.         % large, but fast integer
+limit(Limit, Limit).
+
 convert_value('content-length', String, Bytes) :-
     !,
-    number_string(Bytes, String).
+    (   nonneg_integer_string(String, Bytes)
+    ->  true
+    ;   syntax_error(stomp_content_length(String))
+    ).
 convert_value(_, String, Value) :-
     unescape_header_value(String, Value).
+
+%!  nonneg_integer_string(+String, -Int) is semidet.
+%
+%   True when String only consists of digits that represent Int.
+
+nonneg_integer_string(String, Int) :-
+    string_codes(String, Codes),
+    Codes \== [],
+    forall(member(C, Codes), code_type(C, digit(_))),
+    number_codes(Int, Codes).
 
 unescape_header_value(String, Value) :-
     sub_atom(String, _, _, _, "\\"),
@@ -890,24 +998,93 @@ unesc(_) --> [C], { syntax_error(invalid_stomp_escape(C)) }.
 
 %!  read_content(+Connection, +Stream, +Header, -Content) is det.
 %
-%   Read the body. Note that the body   may  be followed by an arbitrary
-%   number of newlines. We leave them in place to avoid blocking.
+%   Read the body as a string. If there is a ``content-length`` header,
+%   the body has this length in bytes and must be followed by a NUL
+%   byte. Otherwise the body ends at the first NUL byte. Note that the
+%   body may be followed by an arbitrary number of newlines. We leave
+%   them in place to avoid blocking.
+%
+%   If the body exceeds the `max_body_size` and the length is known,
+%   it is skipped and Content is unified with `skipped`.
 
 read_content(Connection, Stream, Header, Content) :-
-    _{ 'content-length':Bytes,
-       'content-type':Type
-     } :< Header,
-    setup_call_cleanup(
-        stream_range_open(Stream, DataStream, [size(Bytes)]),
-        read_content(Connection, Type, DataStream, Header, Content),
-        close(DataStream)).
+    query_connection_property(Connection, max_body_size, MaxBody),
+    (   get_dict('content-length', Header, Bytes)
+    ->  (   MaxBody \== infinite,
+            Bytes > MaxBody
+        ->  skip_content(Stream, Bytes),
+            print_message(warning,
+                          stomp(frame_skipped(Connection, Header, MaxBody))),
+            Content = skipped
+        ;   setup_call_cleanup(
+                stream_range_open(Stream, DataStream, [size(Bytes)]),
+                read_string(DataStream, _, Content),
+                close(DataStream))
+        ),
+        get_char(Stream, End),
+        (   End == '\u0000'
+        ->  true
+        ;   syntax_error(stomp_frame_not_terminated)
+        )
+    ;   limit(MaxBody, Limit),
+        read_to_nul(Stream, Codes, Limit),
+        string_codes(Content, Codes)
+    ).
 
-read_content(Connection, "application/json", Stream, _Header, Content) :-
+skip_content(Stream, Bytes) :-
+    setup_call_cleanup(
+        open_null_stream(Null),
+        setup_call_cleanup(
+            stream_range_open(Stream, DataStream, [size(Bytes)]),
+            copy_stream_data(DataStream, Null),
+            close(DataStream)),
+        close(Null)).
+
+read_to_nul(Stream, Codes, Left) :-
+    get_code(Stream, C),
+    read_to_nul(C, Stream, Codes, Left).
+
+read_to_nul(0, _, [], _) :- !.
+read_to_nul(-1, _, _, _) :- !,
+    syntax_error(stomp_frame_not_terminated).
+read_to_nul(C, Stream, [C|T], Left0) :-
+    Left0 > 0,
+    !,
+    Left is Left0 - 1,
+    get_code(Stream, C1),
+    read_to_nul(C1, Stream, T, Left).
+read_to_nul(_, _, _, _) :-
+    resource_error(stomp(max_body_size)).
+
+%!  convert_content(+Connection, +ContentType, +String, -Content) is det.
+%
+%   Translate a JSON body to a dict.  The body comes from the sender of
+%   the message.  If it is not valid JSON, print a warning and pass the
+%   body as a string rather than losing the connection.
+
+convert_content(Connection, Type, String, Content) :-
+    json_content_type(Type),
     !,
     query_connection_property(Connection, json_options, Options),
-    json_read_dict(Stream, Content, Options).
-read_content(_Connection, _Type, Stream, _Header, Content) :-
-    read_string(Stream, _, Content).
+    catch(setup_call_cleanup(
+              open_string(String, In),
+              ( json_read_dict(In, Content, Options),
+                json_read_dict(In, End, [end_of_file(end_of_file)]),
+                (   End == end_of_file
+                ->  true
+                ;   syntax_error(json(trailing_data))
+                )
+              ),
+              close(In)),
+          Error,
+          ( print_message(warning, Error),
+            Content = String
+          )).
+convert_content(_Connection, _Type, String, String).
+
+json_content_type(Type) :-
+    split_string(Type, ";", " \t", [Main|_]),
+    string_lower(Main, "application/json").
 
 
 %!  receive(+Connection, +Stream) is det.
@@ -922,7 +1099,10 @@ receive(Connection, Stream) :-
     ->  debug(stomp(receive), 'received frame ~p', [Frame]),
         (   Frame == end_of_file
         ->  receive_done(Connection, end_of_file)
-        ;   process_frame(Connection, Frame),
+        ;   Frame == skipped
+        ->  receive(Connection, Stream)
+        ;   catch_with_backtrace(process_frame(Connection, Frame),
+                                 PE, print_message(warning, PE)),
             receive(Connection, Stream)
         )
     ;   receive_done(Connection, E)
@@ -1024,16 +1204,16 @@ start_heartbeat(_, _, _).
 
 extract_heartbeats(Heartbeat, X, Y) :-
     split_string(Heartbeat, ",", " ", [XS, YS]),
-    number_string(X, XS),
-    number_string(Y, YS).
+    nonneg_integer_string(XS, X),
+    nonneg_integer_string(YS, Y).
 
 calculate_heartbeats(CX-CY, SX-SY, X-Y) :-
     (   CX =\= 0, SY =\= 0
-    ->  X is max(CX, floor(SY))
+    ->  X is max(CX, SY)
     ;   X = 0
     ),
     (   CY =\= 0, SX =\= 0
-    ->  Y is max(CY, floor(SX))
+    ->  Y is max(CY, SX)
     ;   Y = 0
     ).
 
@@ -1118,7 +1298,13 @@ query_connection_property(Connection, Name, Value) :-
 		 *            MESSAGES		*
 		 *******************************/
 
-:- multifile prolog:error_message//1.
+:- multifile prolog:error_message//1,
+               prolog:message//1.
+
+prolog:message(stomp(frame_skipped(Connection, Header, MaxBody))) -->
+    { connection_property(Connection, address, Address) },
+    [ 'STOMP: ~w: skipped frame with ~D bytes body (max_body_size: ~D)'-
+      [Address, Header.'content-length', MaxBody] ].
 
 prolog:error_message(stomp_error(connect, Connection, error(Message))) -->
     { connection_property(Connection, address, Address) },

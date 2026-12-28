@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2023, SWI-Prolog Solutions b.v.
 # allow-new-artifact: packages/ssl C port (Phase 1)
@@ -6,14 +6,15 @@
 # S13SSL1: the helpers the two foreign libraries of packages/ssl share. crypto4pl.c includes cryptolib.c with none of
 # NEED_BIO, NEED_SSL_ERR and NEED_SSL_STRDUP defined, so this file holds what that compilation holds. The BIO methods
 # over Prolog streams (NEED_BIO: bio_read .. bio_write_text_method), ssl_err and ssl_strdup are used by ssl4pl.c only and
-# are not in this file: what is ported of them is in ssl4pl.jl.
+# are not in this file: what is ported of them is in ssl4pl.jl. ssl_strdup, a strdup() of its own, has
+# nothing to do: a text is a byte vector that the collector owns.
 #
 # The differences from upstream, cited by number below:
 # (1) the engine is an argument of everything that makes terms or raises errors.
 # (2) the C statics FUNCTOR_error2 and FUNCTOR_ssl_error4 do not exist: the functors are made where they are used.
 
 # No upstream twin: the libcrypto that packages/ssl links with (OpenSSL 3).
-const libcrypto = "libcrypto.so.3"
+const libcrypto = os_ssl_library("libcrypto.so.3", "crypto")
 
 # ORIGINAL (S13SUSPP): upstream links foreign(crypto4pl) and foreign(ssl4pl) with OpenSSL: where it is missing, they do
 # not load, and open_shared_object/3 raises the loader's message, which names the missing library. Here the two install
@@ -47,6 +48,78 @@ end
 
 # ORIGINAL: `ERR_get_error` of libcrypto: the earliest error of the thread's queue, 0 when there is none.
 ERR_get_error()::Culong = ccall((:ERR_get_error, libcrypto), Culong, ())
+
+# ORIGINAL: the C has none of this: its error queue is the pthread's, so the engine's. Two rules keep it so for a task.
+# (1) A predicate or stream function that uses libcrypto runs in `ssl_own_errors`: the queue of the OS thread holds the
+# engine's errors, and no others, while it runs. (2) Where libcrypto calls back and the callback may let another task run
+# (a wire stream, a hook), the errors are taken out for that time (`ssl_lend_errors!`, `ssl_reclaim_errors!`), and
+# put in the queue of the OS thread the task then runs on. Only the codes are kept: no message of the package has more.
+"Put the errors of `q` in the queue of the OS thread, in place of what is there."
+function ssl_errors_in!(q::ssl_error_queue)::Nothing
+    ccall((:ERR_clear_error, libcrypto), Cvoid, ())
+    for e in q.errors
+        ssl_put_error(e)
+    end
+    empty!(q.errors)
+    q.live = true
+    return nothing
+end
+
+"Take all errors out of the queue of the OS thread, into `q`."
+function ssl_errors_out!(q::ssl_error_queue)::Nothing
+    while true
+        e = ERR_get_error()
+        e == 0 && break
+        push!(q.errors, e)
+    end
+    q.live = false
+    return nothing
+end
+
+# ORIGINAL: `ERR_raise` for a packed code (<openssl/err.h>: `ERR_SYSTEM_FLAG`, `ERR_LIB_SYS`, `ERR_PACK`).
+"Add the error with the packed code `e` to the queue of the OS thread."
+function ssl_put_error(e::Culong)::Nothing
+    if (e & 0x80000000) != 0
+        lib, reason = Cint(2), Cint(e & 0x7fffffff)
+    else
+        lib, reason = Cint((e >> 23) & 0xff), Cint(e & 0x7fffff)
+    end
+    ccall((:ERR_new, libcrypto), Cvoid, ())
+    @ccall libcrypto.ERR_set_error(
+        lib::Cint, reason::Cint, C_NULL::Ptr{UInt8}; 0::Cint
+    )::Cvoid
+    return nothing
+end
+
+"Run `f` with the errors of `q` in the queue of the OS thread; inside another such call it only runs `f`."
+function ssl_own_errors(f::F, q::ssl_error_queue) where {F}
+    q.live && return f()
+    ssl_errors_in!(q)
+    try
+        return f()
+    finally
+        ssl_errors_out!(q)
+    end
+end
+
+"The error queue of the calling task's engine, or `nothing` without an engine."
+function ssl_error_queue_of()::Union{Nothing, ssl_error_queue}
+    ld = GLOBAL_LD()
+    return ld === nothing ? nothing : ld.ssl_errors::ssl_error_queue
+end
+
+"Before a callback lets other code run: take the errors out. True when they were in the queue."
+function ssl_lend_errors!(q::Union{Nothing, ssl_error_queue})::Bool
+    (q === nothing || !q.live) && return false
+    ssl_errors_out!(q)
+    return true
+end
+
+"The end of the time `ssl_lend_errors!` began, with its answer."
+function ssl_reclaim_errors!(q::Union{Nothing, ssl_error_queue}, lent::Bool)::Nothing
+    lent && q !== nothing && ssl_errors_in!(q)
+    return nothing
+end
 
 # ORIGINAL: `ERR_error_string_n` of libcrypto into a buffer of 256 bytes: the bytes before the NUL.
 function ERR_error_string_n(e::Culong)::Vector{UInt8}

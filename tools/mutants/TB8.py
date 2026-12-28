@@ -37,7 +37,7 @@ WB = "test/core_lang/test_tabling_restraint_wb_swipl.jl"               # ours: r
 # or drops a table, so it is in no targets list.)
 TAB_MIN, TAB_WL, TAB_ANS, TAB_WFS, TAB_IDG = (f"test/core_lang/test_tabling_{n}_swipl.jl" for n in ("min", "worklist", "answers", "wfs", "idg"))
 TABLING = [TAB_MIN, TAB_WL, TAB_ANS, TAB_WFS, TAB_IDG]   # the evaluations that run get_answer_table / tbl_add_answer / table_complete_all
-TARGETS = [TG, TS, TU, TD, TA, TZ, WB, TR8, SH] + TABLING          # every file a mutant lists
+TARGETS = [TG, TS, TU, TD, TA, TZ, WB, TR8, SH, "test/library/test_s13thin17_swipl.jl"] + TABLING          # every file a mutant lists
 TAB = "src/pl-tabling.jl"
 RT = [TR8, TA, TU, TZ, TD, WB] + TABLING                   # the R-series (TB8-ROWS2): every file that runs a tabled goal
 PF = "src/os/pl-prologflag.jl"
@@ -45,11 +45,11 @@ MUTANTS = [
     # ── the getters (pl-tabling.c unify_restraint, tbl_get_restraint_flag) ──
     dict(id="TB8-G1 unify_restraint unifies an unlimited restraint (-1), `return true` (KILL TG tsd01: `current_prolog_flag(max_table_subgoal_size, R)` must fail, the pin is `none`; tsd02-05 too)",
          file=TAB, targets=[TG],
-         old="    val == -1 && return false\n",
+         old="    val == -1 && return false                           # (size_t)-1\n",
          new="    val == -1 && return true\n"),
     dict(id="TB8-G2 unify_restraint raises no type error for a bound non-integer, `unify_int64_ex(..., false)` (KILL TG tsl15 `current_prolog_flag(max_answers_for_subgoal, a)`: type_error(integer,a) is pinned; tsl16 `5.0` too)",
          file=TAB, targets=[TG],
-         old="    return unify_int64_ex(ld, t, val, true)\n",
+         old="    return PL_unify_uint64(ld, t, val % UInt64)\n",
          new="    return unify_int64_ex(ld, t, val, false)\n"),
     dict(id="TB8-G3 `_tbl_is` compares the atoms for inequality (KILL TG tsd01: the limit keys answer an action atom instead of failing)",
          file=TAB, targets=[TG],
@@ -111,7 +111,7 @@ MUTANTS = [
          new="    nothing\n"),
     dict(id="TB8-S3 a negative limit is accepted, `PL_get_int64` for `PL_get_size_ex` (KILL TG tsl08: domain_error(not_less_than_zero,-1) is pinned; tsl09 `a` and tsl10 `1.5` raise no type_error either)",
          file=TAB, targets=[TG],
-         old="    (inf !== nothing && _tbl_is(T, inf, :infinite)) && return -1\n\n    return PL_get_size_ex(ld, t)\n",
+         old="    (inf !== nothing && _tbl_is(T, inf, :infinite)) && return -1\n\n    return _get_size_bits(ld, t)\n",
          new="    (inf !== nothing && _tbl_is(T, inf, :infinite)) && return -1\n\n    return PL_get_int64(ld, t)\n"),
     # ── the flag setter (pl-tabling.c tbl_set_restraint_flag) ──
     dict(id="TB8-F1 the subgoal size action is stored in the answer size action (KILL TG tsa02: the read answers `error`, not `warning`)",
@@ -171,8 +171,8 @@ MUTANTS = [
          new="            tables = Int(ld.tabling.incomplete_tables)\n            sccs = Int(ld.tabling.active_components)\n"),
     dict(id="TB8-I4 the thread atom `main` is not accepted (KILL TG tsi01; tsi11, tsi18 too)",
          file="src/pl-thread.jl", targets=[TG],
-         old="            i = get(ts.thread_table, sym_key(a), 0) # lookupHTable(threadTable, symbol)\n",
-         new="            i = 0\n"),
+         old="            w = get(ts.thread_table, sym_key(a), UInt64(0))     # lookupHTable(threadTable, symbol)\n",
+         new="            w = UInt64(0)\n"),
     dict(id="TB8-I5 a compound as the thread is an existence_error, not a type_error (KILL TG tsi07; tsi09 `1.0` and tsi10 `\"main\"` too)",
          file="src/pl-thread.jl", targets=[TG],
          old="        n = PL_get_integer(ld, t)\n        if n === nothing\n            warn && PL_type_error(ld, \"thread\", t)\n",
@@ -180,8 +180,8 @@ MUTANTS = [
     # ── the T-series: run inside an evaluation of a tabled goal (kill rows of TU, TD, WB named per mutant; T8 EQUIVALENT, T9 DEFERRED) ──
     dict(id="TB8-T1 tbl_wl_tripwire swaps the wire and the action (KILL TU trw04: `tripwire(max_scc_subgoals, Trie)` is pinned, the mutant calls tripwire(error, max_scc_subgoals, _): its action `max_scc_subgoals` has no clause, the tripwire fails and the row reads `failed`; WB wb06 wb10 too)",
          file=TAB, targets=[TG, TU, WB],
-         old="        PL_put_atom(ld, av, wire) &&\n        PL_put_atom(ld, av + 1, action) &&\n        PL_put_atom(ld, av + 2, _trie_atom(gd, wl_table(ld, wl))) &&\n",
-         new="        PL_put_atom(ld, av, action) &&\n        PL_put_atom(ld, av + 1, wire) &&\n        PL_put_atom(ld, av + 2, _trie_atom(gd, wl_table(ld, wl))) &&\n"),
+         old="        PL_put_atom(ld, av, wire) &&\n        PL_put_atom(ld, av + 1, action) &&\n        PL_put_atom(ld, av + 2, _trie_atom(gd, wl_table(ld, wl), ld)) &&\n",
+         new="        PL_put_atom(ld, av, action) &&\n        PL_put_atom(ld, av + 1, wire) &&\n        PL_put_atom(ld, av + 2, _trie_atom(gd, wl_table(ld, wl), ld)) &&\n"),
     dict(id="TB8-T2 tbl_pred_tripwire swaps the wire and the action (KILL TU trw01: `resource_error(tripwire(max_incomplete_subgoals, user:ch(_)))` is pinned, the mutant's tripwire fails and the row reads `failed`; WB wb04 too)",
          file=TAB, targets=[TG, TU, WB],
          old="        PL_put_atom(ld, av, wire) &&\n        PL_put_atom(ld, av + 1, action) &&\n        unify_definition(",
@@ -291,20 +291,20 @@ MUTANTS = [
          new="    if limit == -1\n        limit = -1\n"),
     dict(id="TB8-R5 tripwire_answers_for_subgoal: the per-predicate limit is `==` for `>=` (KILL TR8 MAXANS m01: m0 has max_answers(0), whose count is already past 0 at the first answer, so only `>=` makes the general answer; the pin is [A-(user:m0(A))], the mutant keeps all five)",
          file=TAB, targets=RT,
-         old="        wl_table(ld, wl).value_count >= limit && return mk_sym(T, :bounded_rationality)\n",
-         new="        wl_table(ld, wl).value_count == limit && return mk_sym(T, :bounded_rationality)\n"),
+         old="        wl_table(ld, wl).value_count % UInt >= limit % UInt &&              # size_t\n            return mk_sym(T, :bounded_rationality)\n",
+         new="        wl_table(ld, wl).value_count % UInt == limit % UInt &&              # size_t\n            return mk_sym(T, :bounded_rationality)\n"),
     dict(id="TB8-R6 tripwire_answers_for_subgoal ignores the per-predicate limit, `if false` (KILL TR8 MAXANS m01: m0, m2, m3 answer all five, the pins are the general answers after 0, 2, 3)",
          file=TAB, targets=RT,
          old="    if ps !== nothing && ps.max_answers != -1\n",
          new="    if false\n"),
     dict(id="TB8-R7 the per-predicate branch answers the flag's action in place of bounded_rationality (KILL TR8 MAXANS m01: the default action is `error`, the mutant trips m0 where the pin is the general answer; m02 m3 under flag 3 + error)",
          file=TAB, targets=RT,
-         old="        wl_table(ld, wl).value_count >= limit && return mk_sym(T, :bounded_rationality)\n        return nothing\n",
-         new="        wl_table(ld, wl).value_count >= limit && return ld.tabling.restraint.max_answers_for_subgoal_action\n        return nothing\n"),
+         old="        wl_table(ld, wl).value_count % UInt >= limit % UInt &&              # size_t\n            return mk_sym(T, :bounded_rationality)\n        return nothing\n",
+         new="        wl_table(ld, wl).value_count % UInt >= limit % UInt &&              # size_t\n            return ld.tabling.restraint.max_answers_for_subgoal_action\n        return nothing\n"),
     dict(id="TB8-R8 the per-predicate branch falls through below its limit, no `return nothing` (KILL TR8 MAXANS m02 and m05: m9 (limit 9) under the flag 3 + error reaches the flag branch and trips at 3 answers; the pin is all five answers, the per-predicate limit wins over the flag)",
          file=TAB, targets=RT,
-         old="        wl_table(ld, wl).value_count >= limit && return mk_sym(T, :bounded_rationality)\n        return nothing\n    end\n",
-         new="        wl_table(ld, wl).value_count >= limit && return mk_sym(T, :bounded_rationality)\n    end\n"),
+         old="        wl_table(ld, wl).value_count % UInt >= limit % UInt &&              # size_t\n            return mk_sym(T, :bounded_rationality)\n        return nothing\n    end\n",
+         new="        wl_table(ld, wl).value_count % UInt >= limit % UInt &&              # size_t\n            return mk_sym(T, :bounded_rationality)\n    end\n"),
     dict(id="TB8-R9 max_answers(0) is no per-predicate limit, `ps.max_answers > 0` for `!= -1` (KILL TR8 MAXANS m01: m0 gives the general answer at the first answer, the mutant all five)",
          file=TAB, targets=RT,
          old="    if ps !== nothing && ps.max_answers != -1\n",
@@ -330,10 +330,9 @@ MUTANTS = [
          file=TAB, targets=[TG, TS],
          old="        r.max_scc_subgoals = v\n    end\n\n    return true\nend\n",
          new="        r.max_scc_subgoals = v\n    end\n\n    return false\nend\n"),
-    dict(id="TB8-E3 unify_restraint treats every negative limit as unlimited, `val < 0` for `val == -1` (EQUIVALENT)",
-         file=TAB, targets=[TG],
-         equivalent="src/pl-tabling.jl:468-473 (`set_restraint` returns -1 or a size >= 0: PL_get_size_ex refuses a negative one, tsl08) and src/pl-tabling.jl:149-163 (initTabling! stores -1): no value below -1 is ever in `ld.tabling.restraint`",
-         old="    val == -1 && return false\n",
+    dict(id="TB8-E3 unify_restraint treats every negative limit as unlimited, `val < 0` for `val == -1` (KILL S13THIN17 sz_flag: 2^63 is a limit)",
+         file=TAB, targets=[TG, "test/library/test_s13thin17_swipl.jl"],
+         old="    val == -1 && return false                           # (size_t)-1\n",
          new="    val < 0 && return false\n"),
 ]
 

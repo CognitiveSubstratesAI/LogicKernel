@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/rational/test_ieee754.pl @ 18168e629eab
+# UPSTREAM: swipl-devel tests/rational/test_ieee754.pl @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Author:        Rick Workman
 #

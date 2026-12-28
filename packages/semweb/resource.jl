@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/resource.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/resource.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/resource.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/resource.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2014, VU University Amsterdam
 #
@@ -17,7 +17,7 @@ function init_resource_hash(rdb::resource_db)::Bool
         rdb.hash.blocks[i] = r
     end
 
-    rdb.hash.bucket_count = count
+    @atomic rdb.hash.bucket_count = count
     rdb.hash.bucket_count_epoch = count
     rdb.hash.count = 0
 
@@ -63,7 +63,7 @@ function erase_resource_hash(ld::PL_local_data, rdb::resource_db)::Nothing
     end
 
     fill!(blocks, nothing)
-    rdb.hash.bucket_count = 0
+    @atomic rdb.hash.bucket_count = 0
     rdb.hash.bucket_count_epoch = 0
     rdb.hash.count = 0
     return nothing
@@ -73,11 +73,10 @@ end
 # DIVERGES: the new block holds its own entries only; C offsets its pointer by the entries before them.
 "Double the buckets of `rdb` (resource.c)."
 function resize_resource_table(rdb::resource_db)::Bool
-    i = rdf_MSB(rdb.hash.bucket_count)
-    rdb.hash.blocks[i + 1] = Vector{Union{Nothing, resource}}(
-        nothing, rdb.hash.bucket_count
-    )
-    rdb.hash.bucket_count *= 2
+    count = @atomic rdb.hash.bucket_count
+    i = rdf_MSB(count)
+    rdb.hash.blocks[i + 1] = Vector{Union{Nothing, resource}}(nothing, count)
+    @atomic rdb.hash.bucket_count = count * 2           # after the block: next_resource takes no lock
 
     return true
 end
@@ -134,12 +133,12 @@ function next_resource(rw::res_walker)::Union{Nothing, resource}
     r = rw.current
     if r !== nothing
         rw.current = r.next
-    elseif rw.bcount <= rw.rdb.hash.bucket_count
+    elseif rw.bcount <= (@atomic rw.rdb.hash.bucket_count)
         while true
             block, at = _resource_bucket(rw.rdb, rw.unbounded_hash % rw.bcount)
             r = block[at]
             rw.bcount *= 2
-            (r === nothing && rw.bcount <= rw.rdb.hash.bucket_count) || break
+            (r === nothing && rw.bcount <= (@atomic rw.rdb.hash.bucket_count)) || break
         end
 
         r !== nothing && (rw.current = r.next)
@@ -177,12 +176,14 @@ function lookup_resource(ld::PL_local_data, rdb::resource_db, name::word)::resou
 
         r = resource(name, nothing, UInt(0))
         PL_register_atom(ld.atoms, name)
-        if rdb.hash.count > rdb.hash.bucket_count
+        if rdb.hash.count > (@atomic rdb.hash.bucket_count)
             resize_resource_table(rdb)
             rdf_debuglevel(ld) >= 1 && _rdf_dprintf(    # (`rdb` does not hold its database)
-                ld, "Resized resource table to %ld\n", rdb.hash.bucket_count)
+                ld, "Resized resource table to %ld\n", @atomic rdb.hash.bucket_count)
         end
-        entry = (rdf_atom_hash(name, UInt32(MURMUR_SEED)) % Int) % rdb.hash.bucket_count
+        entry =
+            (rdf_atom_hash(name, UInt32(MURMUR_SEED)) % Int) %
+            (@atomic rdb.hash.bucket_count)
         block, at = _resource_bucket(rdb, entry)
         r.next = block[at]
         block[at] = r
@@ -233,7 +234,7 @@ function rdf_resource(
     if ctl == FRG_FIRST_CALL
         if PL_is_variable(ld, r)
             k = alloc_foreign_state!(rdb.enums)
-            state = rdb.enums.states[k]
+            state = rdf_state(rdb.enums, k)
             state.current = nothing
             state.current_entry = -1
         else
@@ -254,7 +255,7 @@ function rdf_resource(
         return FTRUE
     end
 
-    state = rdb.enums.states[k]
+    state = rdf_state(rdb.enums, k)
     while true
         current = state.current
         while current !== nothing
@@ -271,7 +272,7 @@ function rdf_resource(
         end
 
         ce = (state.current_entry += 1)
-        if ce < rdb.hash.bucket_count
+        if ce < (@atomic rdb.hash.bucket_count)
             block, at = _resource_bucket(rdb, ce)
             state.current = block[at]
         else

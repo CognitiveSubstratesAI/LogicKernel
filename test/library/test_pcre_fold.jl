@@ -329,8 +329,8 @@ end
     rc, val, _ = _pf_fold(re, _q(s); opts="[start(2)]")
     @test rc == LK.FTRUE && val == length(collect(eachmatch(r"a", s[3:end])))
     @test re.start_flags.flags == 0 && re.start_flags.seen == 0                      # the loop works on a copy: the source regex is untouched
-    rc, val, exc = _pf_fold(re, _q(s); opts="[start(6)]")                        # at the end: out_of_range (utf8_seek)
-    @test rc == LK.FFALSE && exc == ("domain_error", ["offset", "6"])
+    rc, val, exc = _pf_fold(re, _q(s); opts="[start(6)]")                        # at the end: no match there (10.1.21)
+    @test rc == LK.FTRUE && val == 0 && exc === nothing
     # a start beyond the subject: domain_error(offset, 99); no fold ran
     rc, val, exc = _pf_fold(re, _q(s); opts="[start(99)]")
     @test rc == LK.FFALSE && exc == ("domain_error", ["offset", "99"])
@@ -527,4 +527,12 @@ end
     # not a stream
     rc, out, exc = _pf_portray_mo("[]"; stream="no_such_stream_alias")
     @test rc == LK.FFALSE && exc !== nothing
+end
+
+# 10.1.21 (packages-pcre a4b8cc5): the pattern is written as wide text, not the first bytes of its atom
+@testset "re_portray_: a pattern above U+00FF" begin
+    re = _pc_re("a\u20ac\u00e9")
+    rc, out, exc = _pf_portray(re)
+    @test rc == LK.FTRUE && exc === nothing && startswith(out, "<regex>(/a\u20ac\u00e9/ [")
+    LK.re_free(re)
 end

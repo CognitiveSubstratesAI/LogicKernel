@@ -1,0 +1,4 @@
+or_arith [abs/1,acos/1,acosh/1,(/\)/2,asin/1,asinh/1,atan/1,atan/2,atanh/1,atan2/2,(\)/1,(\/)/2,ceil/1,ceiling/1,cmpr/2,copysign/2,cos/1,cosh/1,cputime/0,(div)/2,(//)/2,getbit/2,(/)/2,(**)/2,e/0,epsilon/0,erf/1,erfc/1,eval/1,exp/1,float/1,float_fractional_part/1,float_integer_part/1,floor/1,gcd/2,(^)/2,inf/0,integer/1,lcm/2,lgamma/1,log/1,log10/1,lsb/1,(<<)/2,max/2,maxr/2,min/2,minr/2,(-)/1,(-)/2,(mod)/2,msb/1,nan/0,nexttoward/2,numerator/1,pi/0,(+)/1,(+)/2,popcount/1,powm/3,random/1,random_float/0,rational/1,rationalize/1,(rdiv)/2,(rem)/2,round/1,roundtoward/2,(>>)/2,sign/1,sin/1,sinh/1,sqrt/1,(*)/2,denominator/1,tan/1,tanh/1,truncate/1,(xor)/2]
+or_arith_first abs/1
+or_blob_types [mutex,message_queue,thread,text,reserved_symbol,ucs_text,record,clause,trie,zipper,undo]
+or_blob_first mutex-unique

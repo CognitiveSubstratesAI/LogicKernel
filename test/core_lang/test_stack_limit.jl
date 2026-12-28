@@ -205,8 +205,7 @@ end
     write(f, "hr([a]).\nhf(f(a, b)).\nhff([X|Y], X, Y).\n")
     for (g, n) in ((:hr, 1), (:hf, 1), (:hff, 3))
         # an engine of its own for each: the overflow of the second call leaves larger stacks (grow_stacks adds 1 MiB while the
-        # exception is processed, and trimStacks sizes them within that). Filled up again they are above STACKS_INITIAL, and the
-        # next call would meet the run loop's own limit at the call (`_stacks_in_use`, DIVERGES (2) there), not the head's
+        # exception is processed, and trimStacks sizes them within that), and the boundary of the next call would be another
         db = _RDB()
         @test LK.load_file!(db.gd, db.ld, f)[1] === :ok
         # room for its 3 cells and the 7 `hasStackSpace` keeps free, and one cell for each of the n unbound arguments: a new term
@@ -255,6 +254,48 @@ end
     @test want <= ld2.stacks_limit                     # (alone it would fit: the old check let it grow)
     @test !LK.ensureLocalSpace(ld2, size0)
     @test ld2.lMax + ld2.local_spare == size0          # nothing grew
+end
+
+# ── S13TGTTHR2: the run loop's own check at the call port asks what the stacks need, not their sizes ──────────────
+# A caught overflow can leave a local stack larger than the limit, nearly empty (upstream: grow_stacks refuses by `need`). White-box; the
+# row cs_no_query_again of test/library/test_s13cstack_swipl.jl is the same through a program (sizes of 248202 words, a need of 8272, a limit of
+# 125000 in a trial).
+@testset "S13TGTTHR2: a local stack above the limit with little in use runs its calls; a trail above it does not" begin
+    f = joinpath(mktempdir(), "ol.pl")
+    write(f, "ol(a) :- true.\n")
+    db = _RDB()
+    ld = db.ld
+    @test LK.load_file!(db.gd, ld, f)[1] === :ok
+    proc = LK.lookupProcedure(lk_sym(_R, :ol), 1, db.user)
+    ol_call() = begin
+        fid = LK.PL_open_foreign_frame(ld)
+        a = LK.PL_new_term_refs(ld, 1)
+        ld.slots[a + 1] = LK._atom_word!(ld, _rs("a"))
+        qid = LK.PL_open_query(
+            db.gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+        )
+        rc = LK.PL_next_solution(db.gd, ld, qid)
+        LK.PL_close_query(ld, qid)
+        LK.PL_discard_foreign_frame(ld, fid)
+        return rc
+    end
+    @test LK.growStacks(ld, 2 * LK.STACKS_INITIAL, 0, 0) == LK.BOOLEX_TRUE
+    lim = ld.stacks_limit
+    ld.stacks_limit = LK.STACKS_INITIAL
+    @test LK._stacks_in_use(ld, 0) > ld.stacks_limit          # (the guard: the sizes are above the limit)
+    @test !LK._stacks_over_limit(ld)
+    @test ol_call() == LK.PL_S_LAST
+    n = length(ld.trail)
+    c = LK.allocGlobalCells!(ld, 1)
+    LK.blockGC(ld, 0)                                         # (the entries are for the count: no collection reads them)
+    while length(ld.trail) <= LK.STACKS_INITIAL
+        LK._trail_push!(ld, LK._trail_addr(c, LK.TRAIL_GLOBAL))
+    end
+    @test LK._stacks_over_limit(ld)
+    @test ol_call() == LK.PL_S_EXCEPTION
+    LK._trail_truncate!(ld, n)
+    LK.unblockGC(ld, 0)
+    ld.stacks_limit = lim
 end
 
 # ── L1f f1a: findall's two limits, as upstream's pl-bag.c ─────────────────────────────────────────
@@ -447,8 +488,8 @@ end
     # resize (pl-wam.c resumeAfterException, pl-setup.c trimStacks), the global room is 10 + 512 less the ball's 19 cells, under
     # `def_spare`, so include_spare_stack (pl-gc.c) asks for `def_spare` more; the limit allows it and the spare is whole again
     @test ld.global_spare == 512 && ld.trail_spare == 256 && !ld.exception_processing
-    # upstream's trim_stack: a reserve the room cannot hold is kept WHOLE (`room > 0 && room < reduce`) —
-    # room 100 takes 100, no room (past the modelled size) takes the whole spare back (D-0049: as upstream)
+    # upstream's trim_stack: a reserve the room cannot hold is cut to the room —
+    # room 100 takes 100, no room (past the modelled size) takes nothing (pl-setup.c at af9e2e7e: `reduce = room > 0 ? room : 0`)
     ld.global_spare = 0
     _sl_room!(ld, 100)
     LK.trim_stack_global!(ld)
@@ -456,7 +497,7 @@ end
     ld.global_spare = 0
     LK.allocGlobalCells!(ld, LK._globalMax(ld) - ld.gTop + 100)   # past the modelled size: no room
     LK.trim_stack_global!(ld)
-    @test ld.global_spare == 512
+    @test ld.global_spare == 0
 end
 
 # ── L1f f1b: copy_exception!'s three fallbacks (pl-fli.c) — WHITE-BOX: a ball copy fails only before
@@ -534,8 +575,17 @@ end
     ld.global_spare = 0
     _sl_room!(ld, 3)
     ld.shift_status.blocked += 1
-    @test _sl_copy(ld, ex, bin) ==
-        (true, "WARNING: mapped exception to abort due to stack overflow\n")
+    rc, out = _sl_copy(ld, ex, bin)
+    # the failed copy raised its overflow with a low spare and no room for the term: outOfStack (pl-alloc.c) says so first, with the
+    # backtrace, whose text is the platform's
+    @test rc && startswith(
+        out, "[Thread 1]: global-overflow: spare=24 (def=4096)\nLast resource exception:\n"
+    )
+    @test endswith(
+        out,
+        "\nERROR: Out of global-stack.\nERROR: No room for exception term.  Aborting.\n" *
+        "WARNING: mapped exception to abort due to stack overflow\n"
+    )
     @test _sl_bin(ld, bin) == "abort"
     # an engine whose error stream is closed prints nothing
     ld.IO_streams[LK.SNO_USER_ERROR + 1] = nothing

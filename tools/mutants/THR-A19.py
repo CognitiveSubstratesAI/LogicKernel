@@ -24,7 +24,7 @@ MUTANTS = [
     # Re-fit on wip/s02-thread: main's CpuCount (`Sys.CPU_THREADS`) is the one definition; the sysconf form of THR-A19 is dropped, so A19-M1 (the
     # sysconf selector) has no code to mutate and is removed.
     dict(id="A19-M2 CpuCount is one too many (KILL r01)", file=OS, targets=TARGETS,
-         old="CpuCount()::Int = Sys.CPU_THREADS", new="CpuCount()::Int = Sys.CPU_THREADS + 1"),
+         old="CpuCount()::Int = Int(", new="CpuCount()::Int = 1 + Int("),
     dict(id="A19-M3 cgc_stats() starts with one thread (KILL r01)", file=TH, targets=TARGETS,
          old="cgc_stats() = cgc_stats(0, 0, 0, 0)", new="cgc_stats() = cgc_stats(1, 0, 0, 0)"),
     dict(id="A19-M4 cgc_stats() starts with erased_skipped 1 (KILL r01)", file=TH, targets=TARGETS,

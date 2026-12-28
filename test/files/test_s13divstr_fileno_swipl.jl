@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of the file number of a stream (os/pl-stream.c S__fileno, os/pl-file.c stream_file_no_prop) with swipl
 # test/files/test_s13divstr_fileno_swipl.jl — the rows are test_s13divstr_fileno_swipl.pl, run by its all/1 in a fresh directory; the
-# .out holds swipl 10.1.20's lines (18168e62). Below them: S_control of the kernel's own function sets (pl-stream.c Scontrol_file,
+# .out holds swipl 11.1.0's lines (af9e2e7e). Below them: S_control of the kernel's own function sets (pl-stream.c Scontrol_file,
 # Scontrol_pipe, Scontrol_memfile at 18168e629eab), expected values read off the C.
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

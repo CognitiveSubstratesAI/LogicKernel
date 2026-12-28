@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
 # S13JPL1 (packages/jpl/src/main/c/jpl.c, lines 115-457): the UTF-16 helper, the constants, the JNI function table by
-# slot, `jni_env` and the two version predicates. The records are in jpl_types.jl. Later pieces add the rest of jpl.c.
+# slot, `jni_env` and the two version predicates. The records are in jpl_types.jl. The rest of jpl.c is in the other jpl_*.jl files.
 #
 # The differences from upstream, cited by number below:
 # (1) jpl.c is not compiled: the JVM is reached by `ccall` through the function tables of its `JNIEnv` and `JavaVM`.
@@ -13,6 +13,9 @@
 # (4) the fixed-arity predicates use the varargs convention.
 # (5) the `DEBUG()` messages are not written.
 # (6) NOT RUN: no test of this library has been run.
+# (7) a call that may run Java code, or wait for it, is `gc_safe` (`@jni_waits`): a method, a constructor, what loads or initialises a
+#     class, the start of the VM and the attaching of a thread. The C has no collector that waits for the thread: here a Java thread
+#     that runs Prolog while this one waits in Java (`Thread.join`) could start a collection, and neither would go on.
 
 #                    ******************************
 #                    *           UTF-16           *
@@ -263,6 +266,17 @@ function jni_function(p::Ptr{Cvoid}, slot::Int)::Ptr{Cvoid}
     return unsafe_load(table, slot + 1)
 end
 
+# ORIGINAL: difference (7).
+"The `ccall(f, R, (T, …), a, …)` given as a call during which another thread's garbage collection does not wait for this one."
+macro jni_waits(call)
+    f, R, types = call.args[2:4]
+    args = call.args[5:end]
+    (call.args[1] === :ccall && length(types.args) == length(args)) ||
+        error("@jni_waits: a ccall with one type for each argument is expected")
+    typed = [Expr(:(::), a, t) for (a, t) in zip(args, types.args)]
+    return esc(:(@ccall gc_safe = true $(Expr(:$, f))($(typed...))::$R))
+end
+
 #                    ******************************
 #                    *      COMMON FUNCTIONS      *
 #                    ******************************
@@ -277,7 +291,10 @@ function jni_env(jpl::jpl_statics)::Ptr{Cvoid}
     rc == JNI_OK && return env[]
     if rc == JNI_EDETACHED
         g = jni_function(jpl.jvm, jni_invoke_slot.AttachCurrentThread)
-        rc = ccall(g, jint, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ptr{Cvoid}), jpl.jvm, env, C_NULL)
+        rc = @jni_waits ccall(
+            g, jint, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ptr{Cvoid}), jpl.jvm, env, C_NULL
+        )
+        _note_c_stack_floor!()                          # the VM may have shortened the C stack
         return rc == 0 ? env[] : C_NULL
     end
     return C_NULL

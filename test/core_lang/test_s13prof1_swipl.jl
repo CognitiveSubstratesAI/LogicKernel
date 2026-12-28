@@ -27,10 +27,10 @@ gc0 :- garbage_collect.
 name_of(_:P, P) :- !.
 name_of(P, P).
 refs([], []).
-refs([node(H,_,_,_,C,Rd,E)|T], [n(N,C,Rd,E)|T2]) :- name_of(H, N), refs(T, T2).
+refs([node(H,_,_,_,C,Rd,E,_)|T], [n(N,C,Rd,E)|T2]) :- name_of(H, N), refs(T, T2).
 data(Ports, d(C,Rd,E,Cs,Callees)) :-
     '$profile'(gc0, exact_walltime, Ports, 200),
-    '$prof_procedure_data'(system:'$garbage_collect'/1, _, _, C, Rd, E, Callers, Callees),
+    '$prof_procedure_data'(system:'$garbage_collect'/1, _, _, C, Rd, E, Callers, Callees, _),
     refs(Callers, Cs).
 expect(true, d(1,0,1,[n('<recursive>',1,0,0),n(garbage_collect/0,1,0,1)],[])).
 expect(classic, d(1,0,1,[n('<recursive>',1,0,0),n(garbage_collect/0,1,0,1)],[])).
@@ -350,8 +350,9 @@ end
         LK.PL_prof_call(ld, _pth(parent), ty)
         child = LK.PL_prof_call(ld, _pth(42), ty)
         sum = LK.node_sum{T}()
-        root = _ptnode(ld, ld.profile.roots)
-        @test LK.sumProfile(ld, root, _pth(42), sum, 0) == 1
+        os = LK.get_prof_index(ld).table[_pth(42)].occurrences
+        @test length(os) == 1 && os[1].seen == 0
+        LK.sum_node(ld, os[1].node, sum, 0)
         @test length(sum.callers) == 1
         l = LK.PL_new_term_ref(ld)
         @test LK.unify_relatives(gd, ld, l, sum.callers)

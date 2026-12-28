@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/nreverse.pl @ d74163e6d756
+# UPSTREAM: swipl-bench programs/nreverse.pl @ d7109d7704c1
 # CLASS: design
 #
 # The van Roy "nreverse" benchmark (David H. D. Warren, 1989): naive reverse of a 30-element list.

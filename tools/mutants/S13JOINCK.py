@@ -29,7 +29,7 @@ MUTANTS = [
     m("S13JOINCK-J2 an alarm's goal is erased without the database (KILL rows k08, k13)", "packages/clib/time.jl",
       "        PL_erase(ld, goal)\n", "        PL_erase(goal)\n", [TIME]),
     m("S13JOINCK-J3 onclose is erased without the database (KILL 'stream_range')", "packages/http/stream_range.jl",
-      "PL_erase(ld, onclose)", "PL_erase(onclose)", [MUTL]),
+      "        PL_erase(ld, onclose)\n        ctx.", "        PL_erase(onclose)\n        ctx.", [MUTL]),
     m("S13JOINCK-J4 append_ev gives the functor as a word (KILL 'libedit: a history event')",
       "packages/libedit/libedit4pl.jl", "PL_unify_functor(ld, head, mk_sym(T, :-), 2)",
       "PL_unify_functor(ld, head, lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :-)), 2))", [MUTL]),

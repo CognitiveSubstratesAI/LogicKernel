@@ -6,66 +6,128 @@ T = TARGETS
 MUTANTS = [
     dict(id='S13MODLK-1 importDefinitionModule takes no lock of the module', file='src/pl-proc.jl', targets=T,
          old=(
-             '    LOCKMODULE(m)                                      # pl-proc.c:351-377\n'
-             '    try\n'
-             '        while true                                     # (again: `lookupProcedure` added one between the search and the add)\n'
-             '            proc = get(m.procedures, key, nothing)     # lookupHTableWP(m->procedures, functor)\n'
-             '\n'
-             '            if proc === nothing\n'
-             '                shareDefinition(def)\n'
-             '                nproc = Procedure{T}(def, UInt32(flags), UInt32(0))\n'
-             '                addHTable(m.procedures, key, nproc) === nproc && break\n'
-             '                unshareDefinition(def)                 # another thread added one first\n'
-             '                continue\n'
-             '            end\n'
-             '\n'
-             '            if proc.definition !== def\n'
-             '                if !isDefinedProcedure(gd, proc)\n'
-             '                    odef = proc.definition\n'
-             '\n'
-             '                    shareDefinition(def)\n'
-             '                    proc.definition = def\n'
-             '                    unshareDefinition(odef) == 0 && lingerDefinition(gd, odef)\n'
-             '                else\n'
-             '                    defined = true\n'
-             '                end\n'
-             '            end\n'
-             '            break\n'
-             '        end\n'
-             '    finally\n'
-             '        UNLOCKMODULE(m)\n'),
+             "    LOCKMODULE(m)                                      # pl-proc.c:351-377\n"
+             "    try\n"
+             "        while true                                     # (again: `lookupProcedure` added one between the search and the add)\n"
+             "            proc = lookupProcTable(m, key)             # SYNC: 11.1.0 ff01f74d8\n"
+             "\n"
+             "            if proc === nothing\n"
+             "                shareDefinition(def)\n"
+             "                nproc = Procedure{T}(def, UInt32(flags) | PROC_PINNED, UInt32(0))\n"
+             "                addHTable(m.procedures, key, nproc) === nproc && break\n"
+             "                unshareDefinition(def)                 # another thread added one first\n"
+             "                continue\n"
+             "            end\n"
+             "\n"
+             "            if proc.definition !== def\n"
+             "                if !isDefinedProcedure(gd, proc)\n"
+             "                    odef = proc.definition\n"
+             "\n"
+             "                    shareDefinition(def)\n"
+             "                    proc.definition = def\n"
+             "                    unshareDefinition(odef) == 0 && lingerDefinition(gd, odef)\n"
+             "                else\n"
+             "                    defined = true\n"
+             "                end\n"
+             "            end\n"
+             "            break\n"
+             "        end\n"
+             "    finally\n"
+             "        UNLOCKMODULE(m)\n"
+         ),
          new=(
-             '    try\n'
-             '        while true                                     # (again: `lookupProcedure` added one between the search and the add)\n'
-             '            proc = get(m.procedures, key, nothing)     # lookupHTableWP(m->procedures, functor)\n'
-             '\n'
-             '            if proc === nothing\n'
-             '                shareDefinition(def)\n'
-             '                nproc = Procedure{T}(def, UInt32(flags), UInt32(0))\n'
-             '                addHTable(m.procedures, key, nproc) === nproc && break\n'
-             '                unshareDefinition(def)                 # another thread added one first\n'
-             '                continue\n'
-             '            end\n'
-             '\n'
-             '            if proc.definition !== def\n'
-             '                if !isDefinedProcedure(gd, proc)\n'
-             '                    odef = proc.definition\n'
-             '\n'
-             '                    shareDefinition(def)\n'
-             '                    proc.definition = def\n'
-             '                    unshareDefinition(odef) == 0 && lingerDefinition(gd, odef)\n'
-             '                else\n'
-             '                    defined = true\n'
-             '                end\n'
-             '            end\n'
-             '            break\n'
-             '        end\n'
-             '    finally\n')),
+             "    try\n"
+             "        while true                                     # (again: `lookupProcedure` added one between the search and the add)\n"
+             "            proc = lookupProcTable(m, key)             # SYNC: 11.1.0 ff01f74d8\n"
+             "\n"
+             "            if proc === nothing\n"
+             "                shareDefinition(def)\n"
+             "                nproc = Procedure{T}(def, UInt32(flags) | PROC_PINNED, UInt32(0))\n"
+             "                addHTable(m.procedures, key, nproc) === nproc && break\n"
+             "                unshareDefinition(def)                 # another thread added one first\n"
+             "                continue\n"
+             "            end\n"
+             "\n"
+             "            if proc.definition !== def\n"
+             "                if !isDefinedProcedure(gd, proc)\n"
+             "                    odef = proc.definition\n"
+             "\n"
+             "                    shareDefinition(def)\n"
+             "                    proc.definition = def\n"
+             "                    unshareDefinition(odef) == 0 && lingerDefinition(gd, odef)\n"
+             "                else\n"
+             "                    defined = true\n"
+             "                end\n"
+             "            end\n"
+             "            break\n"
+             "        end\n"
+             "    finally\n"
+         )),
     dict(id='S13MODLK-2 autoImport takes no lock of the module', file='src/pl-proc.jl', targets=T,
          old=(
-             '    LOCKMODULE(m)                                       # another thread may have done the job for us (pl-proc.c:2903-2929)\n    try\n        if proc.definition !== def                          # Nope, we must link the def\n            odef = proc.definition\n            shareDefinition(def)\n            proc.definition = def\n            if unshareDefinition(odef) == 0\n                PL_LOCK(gd, L_THREAD)\n                try\n                    if gd.statistics_threads_created - gd.statistics_threads_finished == 1\n                        unregisterDirtyDefinition!(gd, odef)    # no other thread can be running odef\n                        unallocDefinition!(gd, odef, ld)\n                    else\n                        lingerDefinition(gd, odef)              # a thread may be running it: leave it to the module\n                    end\n                finally\n                    PL_UNLOCK(gd, L_THREAD)\n                end\n            end\n        end\n    finally\n        UNLOCKMODULE(m)\n'),
+             "    LOCKMODULE(m)                                       # another thread may have done the job for us (pl-proc.c:2903-2929)\n"
+             "    try\n"
+             "        if proc.definition !== def                          # Nope, we must link the def\n"
+             "            odef = proc.definition\n"
+             "            PL_LOCK(gd, L_PREDICATE)                        # LOCKDEF(odef): See (*)\n"
+             "            try\n"
+             "                if proc.definition !== odef || isDefinedProcedure(gd, proc)\n"
+             "                    return proc.definition                  # defined concurrently\n"
+             "                end\n"
+             "                shareDefinition(def)\n"
+             "                proc.definition = def\n"
+             "            finally\n"
+             "                PL_UNLOCK(gd, L_PREDICATE)\n"
+             "            end\n"
+             "\n"
+             "            if unshareDefinition(odef) == 0\n"
+             "                PL_LOCK(gd, L_THREAD)\n"
+             "                try\n"
+             "                    if gd.statistics_threads_created - gd.statistics_threads_finished == 1\n"
+             "                        unregisterDirtyDefinition!(gd, odef)    # no other thread can be running odef\n"
+             "                        unallocDefinition!(gd, odef, ld)\n"
+             "                    else\n"
+             "                        lingerDefinition(gd, odef)              # a thread may be running it: leave it to the module\n"
+             "                    end\n"
+             "                finally\n"
+             "                    PL_UNLOCK(gd, L_THREAD)\n"
+             "                end\n"
+             "            end\n"
+             "        end\n"
+             "    finally\n"
+             "        UNLOCKMODULE(m)\n"
+         ),
          new=(
-             '    try\n        if proc.definition !== def                          # Nope, we must link the def\n            odef = proc.definition\n            shareDefinition(def)\n            proc.definition = def\n            if unshareDefinition(odef) == 0\n                PL_LOCK(gd, L_THREAD)\n                try\n                    if gd.statistics_threads_created - gd.statistics_threads_finished == 1\n                        unregisterDirtyDefinition!(gd, odef)    # no other thread can be running odef\n                        unallocDefinition!(gd, odef, ld)\n                    else\n                        lingerDefinition(gd, odef)              # a thread may be running it: leave it to the module\n                    end\n                finally\n                    PL_UNLOCK(gd, L_THREAD)\n                end\n            end\n        end\n    finally\n')),
+             "    try\n"
+             "        if proc.definition !== def                          # Nope, we must link the def\n"
+             "            odef = proc.definition\n"
+             "            PL_LOCK(gd, L_PREDICATE)                        # LOCKDEF(odef): See (*)\n"
+             "            try\n"
+             "                if proc.definition !== odef || isDefinedProcedure(gd, proc)\n"
+             "                    return proc.definition                  # defined concurrently\n"
+             "                end\n"
+             "                shareDefinition(def)\n"
+             "                proc.definition = def\n"
+             "            finally\n"
+             "                PL_UNLOCK(gd, L_PREDICATE)\n"
+             "            end\n"
+             "\n"
+             "            if unshareDefinition(odef) == 0\n"
+             "                PL_LOCK(gd, L_THREAD)\n"
+             "                try\n"
+             "                    if gd.statistics_threads_created - gd.statistics_threads_finished == 1\n"
+             "                        unregisterDirtyDefinition!(gd, odef)    # no other thread can be running odef\n"
+             "                        unallocDefinition!(gd, odef, ld)\n"
+             "                    else\n"
+             "                        lingerDefinition(gd, odef)              # a thread may be running it: leave it to the module\n"
+             "                    end\n"
+             "                finally\n"
+             "                    PL_UNLOCK(gd, L_THREAD)\n"
+             "                end\n"
+             "            end\n"
+             "        end\n"
+             "    finally\n"
+         )),
     dict(id='S13MODLK-3 exportProcedure takes no lock of the export table', file='src/pl-modul.jl', targets=T,
          old=(
              '    lock(m.public_.lock)\n'
@@ -108,163 +170,197 @@ MUTANTS = [
              '    finally\n')),
     dict(id='S13MODLK-5 fixExport takes no L_MODULE', file='src/pl-modul.jl', targets=T,
          old=(
-             '    PL_LOCK(gd, L_MODULE)                               # Otherwise tmp modules may disappear\n'
-             '    try\n'
-             '        for m in gd.modules\n'
-             '            (m.flags & M_DESTROYED) != 0 && continue\n'
-             '            fixExportModule(gd, m, old, new)\n'
-             '        end\n'
-             '    finally\n'
-             '        PL_UNLOCK(gd, L_MODULE)\n'),
+             "    PL_LOCK(gd, L_MODULE)                               # Otherwise tmp modules may disappear\n"
+             "    try\n"
+             "        for m in gd.modules\n"
+             "            if isPermanentModule(m)\n"
+             "                fixExportModule(gd, m, old, new)\n"
+             "            else                                        # see module GC\n"
+             "                @atomic m.gc_references += UInt32(1)\n"
+             "                (@atomic m.gc_flags) & MG_DESTROY == 0 && fixExportModule(gd, m, old, new)\n"
+             "                @atomic m.gc_references -= UInt32(1)\n"
+             "            end\n"
+             "        end\n"
+             "    finally\n"
+             "        PL_UNLOCK(gd, L_MODULE)\n"
+         ),
          new=(
-             '    try\n'
-             '        for m in gd.modules\n'
-             '            (m.flags & M_DESTROYED) != 0 && continue\n'
-             '            fixExportModule(gd, m, old, new)\n'
-             '        end\n'
-             '    finally\n')),
+             "    nothing\n"
+             "    try\n"
+             "        for m in gd.modules\n"
+             "            if isPermanentModule(m)\n"
+             "                fixExportModule(gd, m, old, new)\n"
+             "            else                                        # see module GC\n"
+             "                @atomic m.gc_references += UInt32(1)\n"
+             "                (@atomic m.gc_flags) & MG_DESTROY == 0 && fixExportModule(gd, m, old, new)\n"
+             "                @atomic m.gc_references -= UInt32(1)\n"
+             "            end\n"
+             "        end\n"
+             "    finally\n"
+             "        nothing\n"
+         )),
     dict(id='S13MODLK-6 import_ takes no lock of the destination', file='src/pl-modul.jl', targets=T,
          old=(
-             '        LOCKMODULE(destination)                                 # pl-modul.c:1703-1760\n'
-             '        try\n'
-             '            old.definition === proc.definition && return true   # already done this!\n'
-             '\n'
-             '            if !isDefinedProcedure(gd, old)\n'
-             '                odef = old.definition\n'
-             '                old.definition = proc.definition\n'
-             '                shareDefinition(proc.definition)\n'
-             '                if unshareDefinition(odef) > 0\n'
-             '                    fixup = true                                # delay to avoid a deadlock\n'
-             '                else\n'
-             '                    lingerDefinition(gd, odef)\n'
-             '                end\n'
-             '                old.flags |= pflags | PROC_IMPORTED             # set(old, pflags|PROC_IMPORTED)\n'
-             '                linked = true\n'
-             '            end\n'
+             "        LOCKMODULE(destination)                                 # pl-modul.c:1703-1760\n"
+             "        try\n"
+             "            old.definition === proc.definition && return true   # already done this!\n"
+             "\n"
+             "            if !isDefinedProcedure(gd, old)\n"
+             "                odef = old.definition\n"
+             "                old.definition = proc.definition\n"
+             "                shareDefinition(proc.definition)\n"
+             "                if unshareDefinition(odef) > 0\n"
+             "                    fixup = true                                # delay to avoid a deadlock\n"
+             "                else\n"
+             "                    lingerDefinition(gd, odef)\n"
+             "                end\n"
+             "                @atomic old.flags |= pflags | PROC_IMPORTED     # set(old, pflags|PROC_IMPORTED)\n"
+             "                linked = true\n"
+             "            end\n"
              "            odefm = old.definition.module_                      # (read under the lock, as upstream's two tests below)\n"
-             '        finally\n'
-             '            UNLOCKMODULE(destination)\n'),
+             "        finally\n"
+             "            UNLOCKMODULE(destination)\n"
+         ),
          new=(
-             '        try\n'
-             '            old.definition === proc.definition && return true   # already done this!\n'
-             '\n'
-             '            if !isDefinedProcedure(gd, old)\n'
-             '                odef = old.definition\n'
-             '                old.definition = proc.definition\n'
-             '                shareDefinition(proc.definition)\n'
-             '                if unshareDefinition(odef) > 0\n'
-             '                    fixup = true                                # delay to avoid a deadlock\n'
-             '                else\n'
-             '                    lingerDefinition(gd, odef)\n'
-             '                end\n'
-             '                old.flags |= pflags | PROC_IMPORTED             # set(old, pflags|PROC_IMPORTED)\n'
-             '                linked = true\n'
-             '            end\n'
+             "        nothing\n"
+             "        try\n"
+             "            old.definition === proc.definition && return true   # already done this!\n"
+             "\n"
+             "            if !isDefinedProcedure(gd, old)\n"
+             "                odef = old.definition\n"
+             "                old.definition = proc.definition\n"
+             "                shareDefinition(proc.definition)\n"
+             "                if unshareDefinition(odef) > 0\n"
+             "                    fixup = true                                # delay to avoid a deadlock\n"
+             "                else\n"
+             "                    lingerDefinition(gd, odef)\n"
+             "                end\n"
+             "                @atomic old.flags |= pflags | PROC_IMPORTED     # set(old, pflags|PROC_IMPORTED)\n"
+             "                linked = true\n"
+             "            end\n"
              "            odefm = old.definition.module_                      # (read under the lock, as upstream's two tests below)\n"
-             '        finally\n')),
+             "        finally\n"
+             "            nothing\n"
+         )),
     dict(id='S13MODLK-7 declareModule takes no L_MODULE', file='src/pl-modul.jl', targets=T,
          old=(
-             '    PL_LOCK(gd, L_MODULE)                               # pl-modul.c:1295-1346\n'
-             '    try\n'
-             '        if class !== nothing                                # if ( class )\n'
-             '            module_.class = class\n'
-             '        end\n'
-             '\n'
-             '        if !allow_newfile && module_.file != 0 && module_.file != sf.index\n'
-             '            oldfile = module_.file\n'
-             '        else\n'
-             '            if module_.file != sf.index\n'
-             '                module_.file = sf.index\n'
-             '                addModuleSourceFile(sf, module_)\n'
-             '            end\n'
-             '            module_.line_no = line\n'
-             '            ld.modules_source = module_.index\n'
-             '\n'
-             '            if sf.reload !== nothing\n'
-             '                registerReloadModule(sf, module_)\n'
-             '            else\n'
-             '                for proc in values(module_.procedures)\n'
-             '                    def = proc.definition\n'
-             '\n'
-             '                    if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0\n'
-             '                        if def.module_ == module_.index &&\n'
-             '                            hasClausesDefinition(gd, def) !== nothing\n'
-             '                            if rdef == 0\n'
-             '                                rdef = PL_new_term_ref(ld)\n'
-             '                                rtail = PL_copy_term_ref(ld, rdef)\n'
-             '                                tmp = PL_new_term_ref(ld)\n'
-             '                            end\n'
-             '\n'
-             '                            PL_unify_list(ld, rtail, tmp, rtail)\n'
-             '                            unify_definition(\n'
-             '                                gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY\n'
-             '                            )\n'
-             '                        end\n'
-             '                        abolishProcedure!(gd, ld, proc, module_)\n'
-             '                    end\n'
-             '                end\n'
-             '                _clear_public!(module_)                         # clearHTableWP(module->public)\n'
-             '            end\n'
-             '            if super !== nothing                                # if ( super )\n'
-             '                smod = _lookupModule!(                          # `L_MODULE` is held\n'
-             '                    gd.modules, gd.code_data, super, gd.options.traditional, gd.atoms,\n'
-             '                    gd.atom_symbols\n'
-             '                )\n'
-             '                rc = setSuperModule(gd.modules, ld, module_, smod)\n'
-             '            end\n'
-             '        end\n'
-             '    finally\n'
-             '        PL_UNLOCK(gd, L_MODULE)\n'),
+             "    PL_LOCK(gd, L_MODULE)                               # pl-modul.c:1295-1346\n"
+             "    try\n"
+             "        if class !== nothing                                # if ( class )\n"
+             "            module_.class = class\n"
+             "        end\n"
+             "\n"
+             "        if !allow_newfile && module_.file != 0 && module_.file != sf.index\n"
+             "            oldfile = module_.file\n"
+             "        else\n"
+             "            if module_.file != sf.index\n"
+             "                module_.file = sf.index\n"
+             "                addModuleSourceFile(sf, module_)\n"
+             "            end\n"
+             "            module_.line_no = line\n"
+             "            ld.modules_source = module_.index\n"
+             "\n"
+             "            if sf.reload !== nothing\n"
+             "                registerReloadModule(sf, module_)\n"
+             "            else\n"
+             "                for (pname, proc) in module_.procedures\n"
+             "                    # SYNC: 11.1.0 ff01f74d8\n"
+             "                    (\n"
+             "                        isVolatileProcedure(proc) ||\n"
+             "                        !acquireTableProcedure(module_, pname, proc)\n"
+             "                    ) && continue\n"
+             "                    def = proc.definition\n"
+             "\n"
+             "                    if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0\n"
+             "                        if def.module_ == module_.index &&\n"
+             "                            hasClausesDefinition(gd, def) !== nothing\n"
+             "                            if rdef == 0\n"
+             "                                rdef = PL_new_term_ref(ld)\n"
+             "                                rtail = PL_copy_term_ref(ld, rdef)\n"
+             "                                tmp = PL_new_term_ref(ld)\n"
+             "                            end\n"
+             "\n"
+             "                            PL_unify_list(ld, rtail, tmp, rtail)\n"
+             "                            unify_definition(\n"
+             "                                gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY\n"
+             "                            )\n"
+             "                        end\n"
+             "                        abolishProcedure!(gd, ld, proc, module_)\n"
+             "                    end\n"
+             "                    releaseProcedureRef(proc)\n"
+             "                end\n"
+             "                _clear_public!(module_)                         # clearHTableWP(module->public)\n"
+             "            end\n"
+             "            if super !== nothing                                # if ( super )\n"
+             "                smod = _lookupModule!(                          # `L_MODULE` is held\n"
+             "                    gd.modules, gd.code_data, super, gd.options.traditional, gd.atoms,\n"
+             "                    gd.atom_symbols\n"
+             "                )\n"
+             "                rc = setSuperModule(gd.modules, ld, module_, smod)\n"
+             "            end\n"
+             "        end\n"
+             "    finally\n"
+             "        PL_UNLOCK(gd, L_MODULE)\n"
+         ),
          new=(
-             '    try\n'
-             '        if class !== nothing                                # if ( class )\n'
-             '            module_.class = class\n'
-             '        end\n'
-             '\n'
-             '        if !allow_newfile && module_.file != 0 && module_.file != sf.index\n'
-             '            oldfile = module_.file\n'
-             '        else\n'
-             '            if module_.file != sf.index\n'
-             '                module_.file = sf.index\n'
-             '                addModuleSourceFile(sf, module_)\n'
-             '            end\n'
-             '            module_.line_no = line\n'
-             '            ld.modules_source = module_.index\n'
-             '\n'
-             '            if sf.reload !== nothing\n'
-             '                registerReloadModule(sf, module_)\n'
-             '            else\n'
-             '                for proc in values(module_.procedures)\n'
-             '                    def = proc.definition\n'
-             '\n'
-             '                    if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0\n'
-             '                        if def.module_ == module_.index &&\n'
-             '                            hasClausesDefinition(gd, def) !== nothing\n'
-             '                            if rdef == 0\n'
-             '                                rdef = PL_new_term_ref(ld)\n'
-             '                                rtail = PL_copy_term_ref(ld, rdef)\n'
-             '                                tmp = PL_new_term_ref(ld)\n'
-             '                            end\n'
-             '\n'
-             '                            PL_unify_list(ld, rtail, tmp, rtail)\n'
-             '                            unify_definition(\n'
-             '                                gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY\n'
-             '                            )\n'
-             '                        end\n'
-             '                        abolishProcedure!(gd, ld, proc, module_)\n'
-             '                    end\n'
-             '                end\n'
-             '                _clear_public!(module_)                         # clearHTableWP(module->public)\n'
-             '            end\n'
-             '            if super !== nothing                                # if ( super )\n'
-             '                smod = _lookupModule!(                          # `L_MODULE` is held\n'
-             '                    gd.modules, gd.code_data, super, gd.options.traditional, gd.atoms,\n'
-             '                    gd.atom_symbols\n'
-             '                )\n'
-             '                rc = setSuperModule(gd.modules, ld, module_, smod)\n'
-             '            end\n'
-             '        end\n'
-             '    finally\n')),
+             "    nothing\n"
+             "    try\n"
+             "        if class !== nothing                                # if ( class )\n"
+             "            module_.class = class\n"
+             "        end\n"
+             "\n"
+             "        if !allow_newfile && module_.file != 0 && module_.file != sf.index\n"
+             "            oldfile = module_.file\n"
+             "        else\n"
+             "            if module_.file != sf.index\n"
+             "                module_.file = sf.index\n"
+             "                addModuleSourceFile(sf, module_)\n"
+             "            end\n"
+             "            module_.line_no = line\n"
+             "            ld.modules_source = module_.index\n"
+             "\n"
+             "            if sf.reload !== nothing\n"
+             "                registerReloadModule(sf, module_)\n"
+             "            else\n"
+             "                for (pname, proc) in module_.procedures\n"
+             "                    # SYNC: 11.1.0 ff01f74d8\n"
+             "                    (\n"
+             "                        isVolatileProcedure(proc) ||\n"
+             "                        !acquireTableProcedure(module_, pname, proc)\n"
+             "                    ) && continue\n"
+             "                    def = proc.definition\n"
+             "\n"
+             "                    if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0\n"
+             "                        if def.module_ == module_.index &&\n"
+             "                            hasClausesDefinition(gd, def) !== nothing\n"
+             "                            if rdef == 0\n"
+             "                                rdef = PL_new_term_ref(ld)\n"
+             "                                rtail = PL_copy_term_ref(ld, rdef)\n"
+             "                                tmp = PL_new_term_ref(ld)\n"
+             "                            end\n"
+             "\n"
+             "                            PL_unify_list(ld, rtail, tmp, rtail)\n"
+             "                            unify_definition(\n"
+             "                                gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY\n"
+             "                            )\n"
+             "                        end\n"
+             "                        abolishProcedure!(gd, ld, proc, module_)\n"
+             "                    end\n"
+             "                    releaseProcedureRef(proc)\n"
+             "                end\n"
+             "                _clear_public!(module_)                         # clearHTableWP(module->public)\n"
+             "            end\n"
+             "            if super !== nothing                                # if ( super )\n"
+             "                smod = _lookupModule!(                          # `L_MODULE` is held\n"
+             "                    gd.modules, gd.code_data, super, gd.options.traditional, gd.atoms,\n"
+             "                    gd.atom_symbols\n"
+             "                )\n"
+             "                rc = setSuperModule(gd.modules, ld, module_, smod)\n"
+             "            end\n"
+             "        end\n"
+             "    finally\n"
+             "        nothing\n"
+         )),
     dict(id='S13MODLK-8 defOperator! takes no L_OP', file='src/pl-op.jl', targets=T,
          old=(
              '    PL_LOCK(gd, L_OP)                                       # pl-op.c:162-190\n'
@@ -281,7 +377,17 @@ MUTANTS = [
              '        types = Base.setindex(types, priority >= 0 ? type : OP_INHERIT, t + 1)\n'
              '        # a new record: PL_register_atom(name) (no local data: `initOperators!`, whose names are built-in atoms)\n'
              '        op === nothing && ld !== nothing && PL_register_atom(ld, name)\n'
+             '        op === nothing && addOperatorName(gd, key)          # before the entry: a reader takes no lock\n'
              '        m.operators[key] = (name, types, prios)\n'
+             '        if op === nothing                                   # addNewHTableWP(m->operators, name, op)\n'
+             '            names = m.operator_names\n'
+             '            if names === nothing                            # newOperatorTable(8); initOperators(): newOperatorTable(128)\n'
+             '                names = newHTable(m.index == MODULE_system(gd).index ? 128 : 8)\n'
+             '                m.operator_names = names\n'
+             '            end\n'
+             '            w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name, ld)\n'
+             '            addHTable(names, w, w)\n'
+             '        end\n'
              '    finally\n'
              '        PL_UNLOCK(gd, L_OP)\n'),
          new=(
@@ -298,7 +404,17 @@ MUTANTS = [
              '        types = Base.setindex(types, priority >= 0 ? type : OP_INHERIT, t + 1)\n'
              '        # a new record: PL_register_atom(name) (no local data: `initOperators!`, whose names are built-in atoms)\n'
              '        op === nothing && ld !== nothing && PL_register_atom(ld, name)\n'
+             '        op === nothing && addOperatorName(gd, key)          # before the entry: a reader takes no lock\n'
              '        m.operators[key] = (name, types, prios)\n'
+             '        if op === nothing                                   # addNewHTableWP(m->operators, name, op)\n'
+             '            names = m.operator_names\n'
+             '            if names === nothing                            # newOperatorTable(8); initOperators(): newOperatorTable(128)\n'
+             '                names = newHTable(m.index == MODULE_system(gd).index ? 128 : 8)\n'
+             '                m.operator_names = names\n'
+             '            end\n'
+             '            w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name, ld)\n'
+             '            addHTable(names, w, w)\n'
+             '        end\n'
              '    finally\n')),
     dict(id='S13MODLK-9 fix_module takes no lock of the module', file='src/pl-srcfile.jl', targets=T,
          old=(

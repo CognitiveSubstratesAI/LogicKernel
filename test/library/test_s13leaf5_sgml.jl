@@ -11,8 +11,10 @@ _s(v) = String([Char(c) for c in v[1:(findfirst(==(0x00000000), v) - 1)]])
 @testset "S13LEAF5 sgml utf8.c" begin
     rows = (
         ("A", 1, 65), ("\xc3\xa9", 2, 233), ("\xe2\x82\xac", 3, 8364),
-        ("\xf0\x9f\x98\x80", 4, 128512), ("\xff", 1, -1), ("\xc3", 1, -61),
-        ("\xf8\x88\x80\x80\x80", 5, 2097152), ("\xfc\x84\x80\x80\x80\x80", 4, 67108864)
+        # 10.1.21 decodes with PL_utf8_code_point: a byte that starts no sequence of at most four bytes is itself
+        ("\xf0\x9f\x98\x80", 4, 128512), ("\xff", 1, 255), ("\xc3", 1, 195),
+        ("\xc0\x80", 1, 192),
+        ("\xf8\x88\x80\x80\x80", 1, 248), ("\xfc\x84\x80\x80\x80\x80", 1, 252)
     )
     for (bytes, len, chr) in rows
         @test LK.sgml__utf8_get_char(Vector{UInt8}(bytes), 1) == (1 + len, chr)
@@ -52,6 +54,10 @@ end
     @test LK.str_summary(short, 16) === short
 
     @test LK.istrlen(_w("abc")) == 3
+    # wputs: `%ls` ends at the zero (S13LAST; the bytes: fwprintf(stderr, L"%ls", s) in a UTF-8 locale)
+    err = IOBuffer()
+    @test LK.wputs(UInt32[0x61, 0xe9, 0x20ac, 0, 0x62], err) === nothing
+    @test take!(err) == UInt8[0x61, 0xc3, 0xa9, 0xe2, 0x82, 0xac]
     @test LK.istrdup(nothing) === nothing
     @test LK.istrdup(_w("ab")) == _w("ab")
     @test LK.istrndup(_w("abc"), 2) == _w("ab")

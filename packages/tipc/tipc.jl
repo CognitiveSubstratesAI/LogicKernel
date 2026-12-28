@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/tipc/tipc.c @ aade2981e622
-# UPSTREAM: swipl-devel packages/clib/sockcommon.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/clib.h @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/tipc/tipc.c @ 55403caaa318
+# UPSTREAM: swipl-devel packages/clib/sockcommon.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/clib.h @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2026, Jeffrey Rosenwald
 #
@@ -10,7 +10,7 @@
 # vectors.
 #
 # DIVERGES (named once here, cited by the functions):
-#   (1) Linux only: the Windows branches are not ported;
+#   (1) Linux only, as upstream: CMakeLists.txt builds the package where <linux/tipc.h> is; the Windows branches are not compiled there;
 #   (2) the predicates use the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) the socket blob's data are the socket's number where upstream stores the pointer; its `acquire` hook gets
@@ -109,7 +109,7 @@ end
 "Free the record of the socket of a collected blob; an open socket only loses its symbol (tipc.c)."
 function release_tipc_symbol(ld::PL_local_data, symbol::word)::Bool
     data = PL_blob_data(ld, symbol)[1]::Vector{UInt8}
-    s = get(NBIO_SOCKETS, _socket_id(data), nothing)
+    s = _nbio_find(_socket_id(data))
     s === nothing || freeSocket(s)
     return true
 end
@@ -137,7 +137,7 @@ end
 function tipc_get_socket(ld::PL_local_data, handle::term_t)::Union{Nothing, plsocket}
     blob = PL_get_blob(ld, handle)
     if blob !== nothing && blob[3] === tipc_blob
-        s = get(NBIO_SOCKETS, _socket_id(blob[1]), nothing)
+        s = _nbio_find(_socket_id(blob[1]))
         if s === nothing || !is_nbio_socket(s)
             PL_existence_error(ld, "tipc_socket", handle)
             return nothing
@@ -848,8 +848,11 @@ function pl_tipc_subscribe5_va(
     end
     copyto!(subscr, 21, handle_bytes, 1, min(handle_len, 8))    # sizeof(subscr.usr_handle)
 
+    # (S13ROWS11: the wait inside the `send` is `nbio_ready`'s, a signal its EINTR)
     fd = socket.socket
-    sent = @ccall send(
+    nbio_ready(ld, socket, _POLLOUT) ||
+        return nbio_error(ld, Int(Libc.EINTR)) ? FTRUE : FFALSE
+    sent = @ccall gc_safe = true send(
         fd::Cint, subscr::Ptr{UInt8}, length(subscr)::Csize_t, 0::Cint
     )::Cssize_t
     sent != length(subscr) && return nbio_error(ld, Int(Libc.errno())) ? FTRUE : FFALSE

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-ctype.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-ctype.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-ctype.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-ctype.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -152,13 +152,13 @@ isPunctW(c::Int)::Bool = (c % UInt32) < 0x80 ? _char_type(c) == PU : false
 # ORIGINAL (CT1a): the values of `<locale.h>`'s `LC_*` on glibc (bits/locale.h: `__LC_CTYPE` …), as the kernel runs on
 # Linux (`LIBC`, src/os/pl-os.jl). setlocale/3 itself, which reads this table, sits in src/pl-sys.jl: it needs the
 # FLI, which is loaded after this file.
-const LC_CTYPE = Cint(0)
-const LC_NUMERIC = Cint(1)
-const LC_TIME = Cint(2)
-const LC_COLLATE = Cint(3)
-const LC_MONETARY = Cint(4)
-const LC_MESSAGES = Cint(5)
-const LC_ALL = Cint(6)
+const LC_CTYPE = Cint(os_number_ex(:LC_CTYPE))
+const LC_NUMERIC = Cint(os_number_ex(:LC_NUMERIC))
+const LC_TIME = Cint(os_number_ex(:LC_TIME))
+const LC_COLLATE = Cint(os_number_ex(:LC_COLLATE))
+const LC_MONETARY = Cint(os_number_ex(:LC_MONETARY))
+const LC_MESSAGES = Cint(something(os_number(:LC_MESSAGES), -1))      # Windows has none (`#ifdef LC_MESSAGES`)
+const LC_ALL = Cint(os_number_ex(:LC_ALL))
 
 # PORT: pl-ctype.c lccat
 "A locale category and its Prolog name (pl-ctype.c `lccat`)."
@@ -174,7 +174,7 @@ const lccats = (
     lccat(LC_ALL, "all"),
     lccat(LC_COLLATE, "collate"),
     lccat(LC_CTYPE, "ctype"),
-    lccat(LC_MESSAGES, "messages"),
+    (Sys.iswindows() ? () : (lccat(LC_MESSAGES, "messages"),))...,
     lccat(LC_MONETARY, "monetary"),
     lccat(LC_NUMERIC, "numeric"),
     lccat(LC_TIME, "time")

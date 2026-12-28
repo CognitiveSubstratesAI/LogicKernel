@@ -191,12 +191,16 @@ end
         @info "SYSTEM-PREDICATE DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         sw = _in_prepared_dir(d -> swipl_lines(_SYS_PL, names))
-        @test sw == expected                                       # the .out is swipl's, still
+        # 10.1.21: the erased clauses of thread-local predicates that the load in progress reads stay, so swipl, which runs the rows
+        # inside its load, does not settle at 0 (t93, t95: 5 clauses)
+        in_load = ("t93 ", "t95 ")
+        rest(ls) = filter(l -> !any(p -> startswith(l, p), in_load), ls)
+        @test rest(sw) == rest(expected)    # the .out is swipl's, still
     end
 end
 
-# PIN1 step C (D-0447 item 4, condition a): `statistics(erased_clauses, _)` and `(erased_clause_space, _)` are SUMS over
-# `gd.procedures_dirty`, so they are the database's erased clauses only if every erase path registers its definition. The
+# PIN1 step C (D-0447 item 4, condition a): `statistics(erased_clauses, _)` and `(erased_clause_space, _)` are counters of the
+# database that every erase path moves, and every erase path registers its definition. The
 # invariant, read after each row of a program that erases by every path the kernel has (retract/1, erase/1, abolish/1,
 # retractall/1; clause GC) and leaves what it erased erased: a definition with erased clauses is in the table AND carries
 # P_DIRTYREG, a definition in the table carries P_DIRTYREG, and the number the statistic reads is the number of erased
@@ -240,14 +244,16 @@ function _dirty_registration(gd)
         n = Int(def.impl_clauses.erased_clauses)
         erased += n
         reg = (def.flags & LK.P_DIRTYREG) != 0
-        n > 0 && !(reg && haskey(gd.procedures_dirty, def)) && (unregistered += 1)
+        # SYNC: 10.1.21: a thread's own instance is left to its local clause GC, it is not registered
+        n > 0 && (def.flags & LK.P_LOCALISED) == 0 &&
+            !(reg && haskey(gd.procedures_dirty, def)) && (unregistered += 1)
         !reg && haskey(gd.procedures_dirty, def) && (stale += 1)
     end
     return (erased=erased, not_listed=unregistered, stale=stale,
         statistic=LK._statistics_erased(gd)[1], dirty=length(gd.procedures_dirty))
 end
 
-@testset "PIN1: every erase path registers its definition (the sum behind erased_clauses)" begin
+@testset "PIN1: every erase path registers its definition (the count behind erased_clauses)" begin
     f = tempname() * ".pl"
     write(f, _ERASE_PL)
     seen = Dict{String, Any}()

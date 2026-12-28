@@ -4,7 +4,7 @@
 # still "loads"; this file is the guard):
 #   * the kernel's boot, made here as `boot_global_data` (src/pl-qlf.jl) makes it — `setupProlog`, a local data of its
 #     own, `boot_from_source!` over HOME/boot/init.pl — with a `user:message_hook/3` collector asserted BEFORE the boot
-#     (boot/messages.pl:2516-2521 declares the hook `multifile` and `dynamic`, which keeps the clause), so every `error`
+#     (boot/messages.pl:2610-2615 declares the hook `multifile` and `dynamic`, which keeps the clause), so every `error`
 #     and `warning` message print_message/2 prints once boot/messages.pl is loaded is recorded, and the boot loop's
 #     Sdprintf texts before that (`ld.messages`, src/pl-qlf.jl `_qlf_Sdprintf!`) are read too;
 #   * the list must be EXACTLY `_BM_KNOWN`: swipl's boot prints nothing (ORACLE below), and each entry of `_BM_KNOWN` is

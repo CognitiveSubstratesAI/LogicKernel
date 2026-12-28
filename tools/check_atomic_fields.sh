@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ORIGINAL: no swipl-devel counterpart — a plain read or write of a Julia `@atomic` field raises
-# ConcurrencyViolationError at run time, on the line that reaches it (S13TRIEAT: `atoms_unregistering` and
+# ORIGINAL: no swipl-devel counterpart — a plain write of a Julia `@atomic` field raises ConcurrencyViolationError
+# at run time, on the line that reaches it; a plain read answers, without an order (Julia 1.13.5) (S13TRIEAT: `atoms_unregistering` and
 # an atom's `references` became @atomic, and tests written before went on reading them plainly).
 #
 #   tools/check_atomic_fields.sh [ROOT]    ROOT/{src,packages,test,ext}, *.jl (default: this checkout)
@@ -152,6 +152,13 @@ SHARED = {
     'v':          ('a short name, carried by values of other types', r'\bblocks\[[^\n]*\]$', ['ldef_block']),
     'stop':       ('streams over memory, ranges and requests have a plain `stop`', r'(^|\.)sched$', ['clib_schedule']),
     'open':       ('qcursor, MapFileApi and `Base.open` carry the name', r'\.os$', ['os_signals_t']),
+    'args':        ('`Expr`, argument indexes and hints have a plain `args`', r'(^|\.)(impl_clauses|clauses|clist)$', ['ClauseList', 'clause_list']),
+    'definitions': ('the mark record of module GC has a plain `definitions`', r'^(m\d?|dm|user|system|module_)$', ['Module', 'module_t']),
+    'exits':       ('call-graph nodes and sums have a plain `exits`', r'^(obj|csite)$', ['cov_obj']),
+    'flags':       ('definitions, streams, frames, atoms and many others have a plain `flags`', r'(^|\.)(proc|procedure_)$|^\w+\.procedures\[[^\n]*\]$', ['Procedure', 'procedure', 'plsocket']),
+    'items':       ('buffers and queues have a plain `items`', r'(?!)', ['shared_list']),
+    'key':         ('clause references, choice points and enumerators have a plain `key`', r'^bkt$', ['clause_bucket']),
+    'prev':        ('every doubly linked list has a plain `prev`', r'(^|\.)kvs$', ['KVS']),
 }
 # The same for a name whose atomic field only a few files can reach: (files, why, receivers, types). In those files an access is a hit when
 # the receiver matches; in every other file the name belongs to something else. A name may stand in SHARED too: each rule is asked.
@@ -296,7 +303,7 @@ for f, line, name, recv in hits:
     print('check_atomic_fields: %s:%d: plain access of the @atomic field `%s` of `%s`' % (f, line, name, recv))
 bad = len(hits) + len(plain - set(RULES))
 if bad:
-    print('check_atomic_fields: %d finding(s): write `@atomic x.field` (a plain access raises ConcurrencyViolationError)' % bad)
+    print('check_atomic_fields: %d finding(s): write `@atomic x.field` (a plain write raises ConcurrencyViolationError; a plain read has no order)' % bad)
     sys.exit(1)
 print('check_atomic_fields: %d .jl file(s) scanned, %d @atomic field name(s), no plain access' % (len(files), len(fields)))
 PY

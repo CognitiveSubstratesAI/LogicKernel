@@ -34,7 +34,7 @@ MUTANTS = [
       "        setStandardStream(ld, SNO_CURRENT_OUTPUT, process_stream(ld, SNO_USER_OUTPUT))\n",
       "        setStandardStream(ld, SNO_CURRENT_OUTPUT, Suser_output(ld))\n"),
     m("P6 pop_input_context with nothing saved takes user_input (KILL pop_empty)",
-      "process_stream(ld, SNO_USER_INPUT)   # Scurin = Sinput\n", "Suser_input(ld)   # Scurin = Sinput\n"),
+      "process_stream(ld, SNO_USER_INPUT))    # Sinput\n", "Suser_input(ld))    # Sinput\n"),
     m("P7 a thread keeps an S__iob of its own (KILL the white-box rows)",
       "    ldnew.S__iob = ldold.S__iob ", "    ldnew.S__iob = copy(ldold.S__iob) "),
     m("P8 set_standard_stream! leaves S__iob alone (KILL the white-box rows)",

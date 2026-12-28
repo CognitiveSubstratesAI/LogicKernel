@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-buffer.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-buffer.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-buffer.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-buffer.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -18,6 +18,7 @@
 #   3. pops are in stack order, `unfindBuffer` gives back the top entry only; the depth has a tripwire (`string_stack_tripwire`);
 #   4. a `BUF_MALLOC` text is the caller's own: it may write to it and it outlives every buffer;
 #   5. a string's text is in the global stack: without `BUF_ALLOW_STACK` it is moved out of it before a collection can move it.
+# `f__allocFromBuffer` (pl-buffer.h), which takes `bytes` at `top` and grows the block when they do not fit, is `growBuffer` and the step of `top` here.
 # The callers of `PL_get_text`, `PL_mb_text` and `PL_get_nchars` here keep the `Vector{UInt8}` of the text, some after the frame or the
 # mark has ended, as Julia's collector keeps it alive.
 # A forced difference: so 1, 2 and 5 cannot end a text's life: an entry taken by the text functions of src/os/pl-text.jl holds no bytes (they are

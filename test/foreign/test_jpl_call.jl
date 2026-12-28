@@ -37,6 +37,16 @@ function _jpc_args(ld, argv::Vector{String}, nout::Int)
     return t0
 end
 
+"Put `jbuf(P, type)` into `t`, `P` the pointer integer of `p`: the reader takes no plain integer (jpl.c PL_get_pointer)."
+function _jpc_jbuf!(ld, t, p::Int, type::Symbol)
+    av = _JPCK.PL_new_term_refs(ld, 2)
+    @test _JPCK.PL_put_pointer(ld, av, p)
+    @test _JPCK.PL_put_atom(ld, av + 1, _JPCK.mk_sym(_JPCT, type))
+    f = _JPCK.PL_new_functor(ld, _JPCK.mk_sym(_JPCT, :jbuf), 2)
+    @test _JPCK.PL_cons_functor_v(ld, t, f, av)
+    return nothing
+end
+
 @testset "test_jpl_call" begin
     gd = _JPCK.PL_global_data{_JPCT}()
     ld = _JPCK.PL_local_data{_JPCT}(gd)
@@ -67,13 +77,15 @@ end
 
         # jni_void_4: GetIntArrayRegion (case 203)
         empty!(_jpc_log)
-        t = _jpc_args(ld, ["203", "@(null)", "1", "2", "jbuf(4096, int)"], 0)
+        t = _jpc_args(ld, ["203", "@(null)", "1", "2"], 1)
+        _jpc_jbuf!(ld, t + 4, 4096, :int)
         @test _JPCK.jni_void_4_plc(ld, t, 5, ctx) == _JPCK.FTRUE
         @test _jpc_log == Any[(203, C_NULL, Int32(1), Int32(2), UInt(4096))]
 
         # a buffer of another type is refused, so nothing is called
         empty!(_jpc_log)
-        t = _jpc_args(ld, ["203", "@(null)", "1", "2", "jbuf(4096, long)"], 0)
+        t = _jpc_args(ld, ["203", "@(null)", "1", "2"], 1)
+        _jpc_jbuf!(ld, t + 4, 4096, :long)
         @test _JPCK.jni_void_4_plc(ld, t, 5, ctx) == _JPCK.FFALSE
         @test isempty(_jpc_log)
 

@@ -41,7 +41,7 @@ function _s4_index(entries)
     args = ntuple(i -> LK.iarg_t(i == 1 ? 1 : 0), LK.MAX_MULTI_INDEX)
     return LK.ClauseIndex{_S4}(
         UInt32(2), UInt32(0), UInt32(0), UInt32(0), UInt32(0), false, true, false, false,
-        args, LK._TOP_POSITION, 0.0f0, entries
+        false, args, LK._TOP_POSITION, 0.0f0, LK.gen_t(0), LK.GOOD_NEVER, entries
     )
 end
 
@@ -71,7 +71,9 @@ end
     @test any(x -> x === ci, clist.clause_indexes)
     waiter = Threads.@spawn LK.wait_for_index!(gd, ci, clist, nothing)
     @test !_s4_done(waiter, 0.2)
-    @test_throws BoundsError LK.fill_clause_index!(gd, ci, clist, ctx)
+    LK.start_index_fill!(def)
+    @test_throws BoundsError LK._fill_or_retire!(gd, ci, clist, ctx)
+    @test (@atomic def.filling) == 0                # and those of waitIndexFills
     @test _s4_done(waiter, 30)
     @test ci.invalid && !ci.incomplete
     cip = clist.clause_indexes

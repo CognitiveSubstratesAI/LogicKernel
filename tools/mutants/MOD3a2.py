@@ -33,12 +33,14 @@ TDC = ["test/db/test_clause_swipl.jl", "test/db/test_retract_swipl.jl"]   # deco
 RUN = TS + TCM + TA
 COMP = TS + TB + TCM + TA + TSC
 DEC = TS + TB + TDC
-TARGETS = TS + TB + TCM + TA + TMC + TSC + TDC + ["test/foreign/test_query.jl"]   # the baseline's (mutate_ci.py plan reads TARGETS)
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + TS + TB + TCM + TA + TMC + TSC + TDC + ["test/foreign/test_query.jl"]   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 C = "src/pl-comp.jl"
 MUTANTS = [
     # ── pl-vmi.c I_CONTEXT ──
-    dict(id="MOD3a-X1 I_CONTEXT sets no context: `qm:H :- B` runs in qm (KILL b17, b20, b42)", file=W, targets=RUN,
+    dict(id="MOD3a-X1 I_CONTEXT sets no context: `qm:H :- B` runs in qm (KILL b17, b20, b42)", file=W, targets=BOOT + RUN,
          old="        setContextModule!(ld.frames[FR], ict_m)     # setContextModule(FR, m)\n",
          new="        nothing\n"),
     dict(id="MOD3a-X2 I_CONTEXT ignores P_TRANSPARENT: a transparent clause runs in its body module (KILL b18)", file=W, targets=RUN,

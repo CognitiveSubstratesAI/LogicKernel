@@ -70,11 +70,13 @@
 :- endif.
 :- autoload(mimepack,[mime_pack/3]).
 :- autoload(mimetype,[file_mime_type/2]).
-:- autoload(library(apply),[maplist/2]).
+:- autoload(library(apply),[maplist/2,exclude/3]).
 :- autoload(library(base64),[base64/2]).
 :- use_module(library(debug),[debug/3,debugging/1]).
-:- autoload(library(error),[syntax_error/1,domain_error/2]).
-:- autoload(library(lists),[append/3,member/2,select/3,delete/3]).
+:- autoload(library(error),
+            [syntax_error/1,domain_error/2,resource_error/1]).
+:- use_module(library(http/http_stream),[http_read_header_line/2]).
+:- autoload(library(lists),[append/3,member/2,select/3,delete/3,reverse/2]).
 :- autoload(library(memfile),
 	    [ new_memory_file/1, open_memory_file/3,
 	      free_memory_file/1, open_memory_file/4,
@@ -82,8 +84,6 @@
 	    ]).
 :- autoload(library(option),[option/3,option/2]).
 :- autoload(library(pairs),[pairs_values/2]).
-:- autoload(library(readutil),
-	    [read_line_to_codes/2,read_line_to_codes/3]).
 :- autoload(library(sgml_write),[xml_write/3]).
 :- autoload(library(socket),[gethostname/1]).
 :- autoload(library(uri),
@@ -92,7 +92,8 @@
 :- autoload(library(url),[parse_url_search/2]).
 :- autoload(library(dcg/basics),
 	    [ integer/3, atom/3, whites/2, blanks_to_nl/2, string/3,
-	      number/3, blanks/2, float/3, nonblanks/3, eos/2
+	      number/3, blanks/2, float/3, nonblanks/3, eos/2,
+	      string_without/4, digits/3
 	    ]).
 :- autoload(library(date), [parse_time/3]).
 :- use_module(library(settings),[setting/4,setting/2]).
@@ -132,7 +133,24 @@ other parts of the HTTP server and client libraries.
 %   unified to =end_of_file= if FdIn is at the end of input.
 
 http_read_request(In, Request) :-
-    catch(read_line_to_codes(In, Codes), E, true),
+    setting(http:header_timeout, MaxTime),
+    number(MaxTime),
+    stream_property(In, timeout(Old)),
+    !,
+    get_time(Now),
+    Deadline is Now+MaxTime,
+    setup_call_cleanup(
+        nb_setval('$http_header_deadline', Deadline-Old),
+        http_read_request_(In, Request),
+        ( nb_setval('$http_header_deadline', none),
+          set_stream(In, timeout(Old))
+        )).
+http_read_request(In, Request) :-
+    http_read_request_(In, Request).
+
+http_read_request_(In, Request) :-
+    header_deadline(In),
+    catch(http_read_header_line(In, Codes), E, true),
     (   var(E)
     ->  (   Codes == end_of_file
         ->  debug(http(header), 'end-of-file', []),
@@ -161,7 +179,7 @@ http_read_request(In, Request) :-
 %   input does not contain a valid reply header.
 
 http_read_reply_header(In, [input(In)|Reply]) :-
-    read_line_to_codes(In, Codes),
+    http_read_header_line(In, Codes),
     (   Codes == end_of_file
     ->  debug(http(header), 'end-of-file', []),
         throw(error(syntax(http_reply_header, end_of_file), _))
@@ -292,10 +310,13 @@ http_reply_data_(gzip_file(Type, File), Out, HdrExtra, Method, Code) :-
     !,
     phrase(reply_header(gzip_file(Type, File), HdrExtra, Code), Header),
     reply_file(Out, File, Header, Method).
-http_reply_data_(file(Type, File, Range), Out, HdrExtra, Method, Code) :-
+http_reply_data_(file(Type, File, Range0), Out, HdrExtra, Method, Code) :-
     !,
-    phrase(reply_header(file(Type, File, Range), HdrExtra, Code), Header),
-    reply_file_range(Out, File, Header, Range, Method).
+    (   valid_range(File, Range0, Range)
+    ->  phrase(reply_header(file(Type, File, Range), HdrExtra, Code), Header),
+        reply_file_range(Out, File, Header, Range, Method)
+    ;   http_reply_data_(file(Type, File), Out, HdrExtra, Method, Code)
+    ).
 http_reply_data_(tmp_file(Type, File), Out, HdrExtra, Method, Code) :-
     !,
     phrase(reply_header(tmp_file(Type, File), HdrExtra, Code), Header),
@@ -342,6 +363,25 @@ reply_file(Out, File, Header, _) :-
         copy_stream(Out, In, Header, 0, end),
         close(In)).
 
+%!  valid_range(+File, +Range0, -Range) is semidet.
+%
+%   True when Range0 is a satisfiable range for File.  Range is Range0
+%   with the end clipped to the file size.  If the range is invalid or
+%   not satisfiable we ignore it and send the entire file, which is
+%   allowed by RFC 9110.
+
+valid_range(File, bytes(From, To0), bytes(From, To)) :-
+    integer(From),
+    From >= 0,
+    size_file(File, Size),
+    From < Size,
+    (   To0 == end
+    ->  To = end
+    ;   integer(To0),
+        To0 >= From
+    ->  To is min(To0, Size-1)
+    ).
+
 reply_file_range(Out, _File, Header, _Range, head) :-
     !,
     send_reply_header(Out, Header).
@@ -366,7 +406,7 @@ copy_stream(Out, In, Header, From, To) :-
     send_reply_header(Out, Header),
     (   To == end
     ->  copy_stream_data(In, Out)
-    ;   Len is To - From,
+    ;   Len is To + 1 - From,           % To is index of last byte
         copy_stream_data(In, Out, Len)
     ).
 
@@ -396,6 +436,9 @@ copy_stream(Out, In, Header, From, To) :-
 %      - not_found(Path)
 %      - method_not_allowed(Method, Path)
 %      - not_modified
+%      - payload_too_large(MaxSize)
+%      - request_header_fields_too_large
+%      - request_timeout
 %      - resource_error(ErrorTerm)
 %      - see_other(To)
 %      - switching_protocols(Goal,Options)
@@ -508,6 +551,9 @@ status_has_content(forbidden(_URL)).
 status_has_content(not_found(_URL)).
 status_has_content(method_not_allowed(_Method, _URL)).
 status_has_content(not_acceptable(_Why)).
+status_has_content(payload_too_large(_MaxSize)).
+status_has_content(request_header_fields_too_large).
+status_has_content(request_timeout).
 status_has_content(server_error(_ErrorTerm)).
 status_has_content(service_unavailable(_Why)).
 
@@ -693,6 +739,30 @@ status_page_hook(not_acceptable(WhyHTML), html_tokens(HTML), _Options) :-
                   \address
                 ]),
            HTML).
+status_page_hook(payload_too_large(MaxSize), html_tokens(HTML), _Options) :-
+    phrase(page([ title('413 Payload Too Large')
+                ],
+                [ h1('Payload Too Large'),
+                  p(\payload_too_large(MaxSize)),
+                  \address
+                ]),
+           HTML).
+status_page_hook(request_header_fields_too_large, html_tokens(HTML), _Options) :-
+    phrase(page([ title('431 Request Header Fields Too Large')
+                ],
+                [ h1('Request Header Fields Too Large'),
+                  p('The request header is too large'),
+                  \address
+                ]),
+           HTML).
+status_page_hook(request_timeout, html_tokens(HTML), _Options) :-
+    phrase(page([ title('408 Request Timeout')
+                ],
+                [ h1('Request Timeout'),
+                  p('The request was not received in time'),
+                  \address
+                ]),
+           HTML).
 status_page_hook(server_error(ErrorTerm), html_tokens(HTML), _Options) :-
     '$messages':translate_message(ErrorTerm, Lines, []),
     phrase(page([ title('500 Internal server error')
@@ -710,6 +780,14 @@ status_page_hook(service_unavailable(Why), html_tokens(HTML), _Options) :-
                   \address
                 ]),
            HTML).
+
+payload_too_large(MaxSize) -->
+    { integer(MaxSize), !,
+      format(string(Max), '~D', [MaxSize])
+    },
+    html(['The request body exceeds the maximum size of ', Max, ' bytes']).
+payload_too_large(_) -->
+    html('The request body is too large').
 
 unavailable(busy) -->
     html(p(['The server is temporarily out of resources, ',
@@ -1432,6 +1510,9 @@ status_reply_headers(server_error(_Error, Body), Body, []).
 status_reply_headers(service_unavailable(_Why, Body), Body, []).
 status_reply_headers(not_acceptable(_Why, Body), Body, []).
 status_reply_headers(bad_request(_Error, Body), Body, []).
+status_reply_headers(payload_too_large(_MaxSize, Body), Body, []).
+status_reply_headers(request_header_fields_too_large(Body), Body, []).
+status_reply_headers(request_timeout(Body), Body, []).
 
 
 %!  vstatus(+Status, -Code)// is det.
@@ -1536,6 +1617,7 @@ status_number_fact(gone,                       410).
 status_number_fact(length_required,            411).
 status_number_fact(payload_too_large,          413).
 status_number_fact(uri_too_long,               414).
+status_number_fact(request_header_fields_too_large, 431).
 status_number_fact(unsupported_media_type,     415).
 status_number_fact(expectation_failed,         417).
 status_number_fact(upgrade_required,           426).
@@ -1611,6 +1693,8 @@ status_comment(length_required) -->
     "Length Required".
 status_comment(payload_too_large) -->
     "Payload Too Large".
+status_comment(request_header_fields_too_large) -->
+    "Request Header Fields Too Large".
 status_comment(uri_too_long) -->
     "URI Too Long".
 status_comment(unsupported_media_type) -->
@@ -1738,14 +1822,31 @@ content_type(Type, Charset) -->
 
 ctype(Main/Sub) -->
     !,
+    { valid_header_value(Main),
+      valid_header_value(Sub)
+    },
     "Content-Type: ",
     atom(Main),
     "/",
     atom(Sub).
 ctype(Type) -->
     !,
+    { valid_header_value(Type) },
     "Content-Type: ",
     atom(Type).
+
+%   valid_header_value(+Value) is det.
+%
+%   Raise a domain error if Value, when written, contains characters
+%   that are not allowed in an HTTP header value.
+
+valid_header_value(Value) :-
+    format(codes(Codes), '~w', [Value]),
+    (   member(C, Codes),
+        illegal_header_value_code(C)
+    ->  domain_error(http_header_value, Value)
+    ;   true
+    ).
 
 charset(Var) -->
     { var(Var) },
@@ -1780,23 +1881,40 @@ header_field(Name, Value) -->
 header_field(Name, Value) -->
     field_name(Name),
     ": ",
-    field_value(Name, Value),
+    { phrase(field_value(Name, Value), Codes),
+      (   member(C, Codes),
+          illegal_header_value_code(C)
+      ->  domain_error(http_header_value, Value)
+      ;   true
+      )
+    },
+    string(Codes),
     "\r\n".
+
+illegal_header_value_code(0'\r).
+illegal_header_value_code(0'\n).
+illegal_header_value_code(0).
 
 %!  read_field_value(-Codes)//
 %
 %   Read a field eagerly up to the next whitespace
 
-read_field_value([H|T]) -->
-    [H],
-    { \+ code_type(H, space) },
+read_field_value(Codes) -->
+    string_without(`\n`, Codes0),
+    { strip_trailing_white(Codes0, Codes) }.
+
+%!  strip_trailing_white(+Codes0, -Codes) is det.
+
+strip_trailing_white(Codes0, Codes) :-
+    reverse(Codes0, Rev0),
+    skip_white(Rev0, Rev),
+    reverse(Rev, Codes).
+
+skip_white([H|T0], T) :-
+    code_type(H, space),
     !,
-    read_field_value(T).
-read_field_value([]) -->
-    "".
-read_field_value([H|T]) -->
-    [H],
-    read_field_value(T).
+    skip_white(T0, T).
+skip_white(L, L).
 
 %!  send_reply_header(+Out, +String) is det.
 %!  send_request_header(+Out, +String) is det.
@@ -1914,7 +2032,8 @@ field_to_prolog(_, Codes, Atom) :-
 
 parse_header_value_atom(content_length, Atom, ContentLength) :-
     atomic(Atom),
-    atom_number(Atom, ContentLength).
+    atom_codes(Atom, Codes),
+    parse_header_value(content_length, Codes, ContentLength).
 parse_header_value_atom(expires, Atom, Stamp) :-
     http_timestamp(Stamp, Atom).
 
@@ -1924,6 +2043,8 @@ parse_header_value_atom(expires, Atom, Stamp) :-
 %   representation.
 
 parse_header_value(content_length, ValueChars, ContentLength) :-
+    ValueChars \== [],
+    forall(member(C, ValueChars), between(0'0, 0'9, C)),
     number_codes(ContentLength, ValueChars).
 parse_header_value(expires, ValueCodes, Stamp) :-
     http_timestamp(Stamp, ValueCodes).
@@ -2007,22 +2128,39 @@ value_options([H|T], Field) -->
 value_option(secure=true, cookie) -->
     !,
     "secure".
+value_option(httponly=true, cookie) -->
+    !,
+    "HttpOnly".
+value_option(Name=Value, cookie) -->
+    !,
+    { cookie_attribute_name(Name, AttrName) },
+    atom(AttrName), "=", atom(Value).
 value_option(Name=Value, Type) -->
     { string_option(Name, Type) },
     !,
     atom(Name), "=",
     qstring(Value).
-value_option(Name=Value, Type) -->
-    { token_option(Name, Type) },
-    !,
-    atom(Name), "=", atom(Value).
 value_option(Name=Value, _Type) -->
     atom(Name), "=",
     option_value(Value).
 
 string_option(filename, disposition).
 
-token_option(path, cookie).
+%!  cookie_attribute_name(+Name, -AttrName) is det.
+%
+%   Map the name of a parsed cookie attribute (see cookie_option//1)
+%   back to its canonical name.  The parser folds `Max-Age` into
+%   `max_age`, which browsers do not recognise.  Cookie attribute
+%   values are not quoted (RFC 6265), so we emit them verbatim.
+
+cookie_attribute_name(max_age,  'Max-Age') :- !.
+cookie_attribute_name(expires,  'Expires') :- !.
+cookie_attribute_name(domain,   'Domain') :- !.
+cookie_attribute_name(path,     'Path') :- !.
+cookie_attribute_name(samesite, 'SameSite') :- !.
+cookie_attribute_name(Name, AttrName) :-
+    atomic_list_concat(Parts, '_', Name),
+    atomic_list_concat(Parts, '-', AttrName).
 
 option_value(Value) -->
     { number(Value) },
@@ -2514,9 +2652,41 @@ request_header(Fd, [http_version(Version)|Header]) -->
     eos,
     !,
     {   Version = 1-_
-    ->  http_read_header(Fd, Header)
+    ->  http_read_header(Fd, Header0),
+        request_framing(Header0, Header)
     ;   Header = []
     }.
+
+%!  request_framing(+Header0, -Header) is det.
+%
+%   Validate the headers that determine the length of the request body.
+%   We only accept `chunked` as transfer encoding, do not accept
+%   requests that have both a Transfer-Encoding and Content-Length and
+%   do not accept multiple different Content-Length headers.  These
+%   constructs may be interpreted differently by a proxy, causing
+%   request smuggling.
+
+request_framing(Header0, Header) :-
+    (   select(transfer_encoding(TE), Header0, Header1)
+    ->  (   downcase_atom(TE, chunked),
+            \+ memberchk(transfer_encoding(_), Header1)
+        ->  true
+        ;   syntax_error(http_transfer_encoding(TE))
+        ),
+        (   memberchk(content_length(_), Header1)
+        ->  syntax_error(http_content_length_and_transfer_encoding)
+        ;   true
+        ),
+        Header = [transfer_encoding(chunked)|Header1]
+    ;   select(content_length(Len), Header0, Header1),
+        memberchk(content_length(Len2), Header1)
+    ->  (   Len == Len2
+        ->  exclude(==(content_length(Len)), Header1, Header2),
+            Header = [content_length(Len)|Header2]
+        ;   syntax_error(http_content_length(multiple))
+        )
+    ;   Header = Header0
+    ).
 
 http_version(Version) -->
     blanks,
@@ -2570,24 +2740,10 @@ cookie_value(Value) -->
     quoted_string(Value),
     !.
 cookie_value(Value) -->
-    chars_to_semicolon_or_blank(Chars),
-    { atom_codes(Value, Chars)
+    string_without(`;`, Chars0),
+    { strip_trailing_white(Chars0, Chars),
+      atom_codes(Value, Chars)
     }.
-
-chars_to_semicolon_or_blank([]), ";" -->
-    ";",
-    !.
-chars_to_semicolon_or_blank([]) -->
-    " ",
-    blanks,
-    eos,
-    !.
-chars_to_semicolon_or_blank([H|T]) -->
-    [H],
-    !,
-    chars_to_semicolon_or_blank(T).
-chars_to_semicolon_or_blank([]) -->
-    [].
 
 set_cookie(set_cookie(Name, Value, Options)) -->
     ws,
@@ -2651,10 +2807,15 @@ chars_to_semicolon([]) -->
 %       the atom =end=.
 
 range(bytes(From, To)) -->
-    "bytes", whites, "=", whites, integer(From), "-",
-    (   integer(To)
-    ->  ""
-    ;   { To = end }
+    "bytes", whites, "=", whites, digits(FromD), "-",
+    { FromD \== [],
+      number_codes(From, FromD)
+    },
+    (   digits(ToD), { ToD \== [] }
+    ->  { number_codes(To, ToD) },
+        blanks, eos
+    ;   blanks, eos,
+        { To = end }
     ).
 
 
@@ -2709,16 +2870,55 @@ http_read_header(Fd, Header) :-
     http_parse_header(Text, Header).
 
 read_header_data(Fd, Header) :-
-    read_line_to_codes(Fd, Header, Tail),
-    read_header_data(Header, Fd, Tail),
+    setting(http:max_header_size, MaxSize),
+    read_header_lines(Fd, MaxSize, Header),
     debug(http(header), 'Header = ~n~s~n', [Header]).
 
-read_header_data([0'\r,0'\n], _, _) :- !.
-read_header_data([0'\n], _, _) :- !.
-read_header_data([], _, _) :- !.
-read_header_data(_, Fd, Tail) :-
-    read_line_to_codes(Fd, Tail, NewTail),
-    read_header_data(Tail, Fd, NewTail).
+%   Read the header lines until an empty line.  Lines are joined using
+%   a LF.  Lines that start with white space (obsolete line folding)
+%   are rejected.
+
+read_header_lines(Fd, Left, Header) :-
+    header_deadline(Fd),
+    http_read_header_line(Fd, Line),
+    (   (   Line == end_of_file
+        ;   Line == []
+        )
+    ->  Header = []
+    ;   Line = [C|_],
+        code_type(C, white)
+    ->  string_codes(String, Line),
+        syntax_error(http_obs_fold(String))
+    ;   length(Line, Len),
+        Left1 is Left - Len - 1,
+        (   Left1 < 0
+        ->  resource_error(max_header_size)
+        ;   true
+        ),
+        append(Line, [0'\n|Tail], Header),
+        read_header_lines(Fd, Left1, Tail)
+    ).
+
+%   header_deadline(+Stream) is det.
+%
+%   If we are reading a request header, limit the timeout of Stream
+%   such that reading the header completes before the deadline set by
+%   http_read_request/2.  This avoids clients occupying a worker by
+%   sending the header very slowly.
+
+header_deadline(Stream) :-
+    nb_current('$http_header_deadline', Deadline-Old),
+    !,
+    get_time(Now),
+    Remaining is Deadline-Now,
+    (   Remaining =< 0
+    ->  throw(error(timeout_error(read, Stream), _))
+    ;   Old == infinite
+    ->  set_stream(Stream, timeout(Remaining))
+    ;   Timeout is min(Old, Remaining),
+        set_stream(Stream, timeout(Timeout))
+    ).
+header_deadline(_).
 
 %!  http_parse_header(+Text:codes, -Header:list) is det.
 %

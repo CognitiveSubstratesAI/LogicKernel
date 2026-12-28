@@ -157,6 +157,9 @@ end
     @test any(l -> occursin("f0.3333333333333333", l), expected)
     @test any(l -> occursin("f0.33333333333333337", l), expected)       # to_positive
     @test any(l -> occursin("f0.6666666666666667", l), expected)         # the nested roundtoward
+    # S13RULE1J: reading 0.3 and formatting 0.1 upwards
+    @test any(l -> startswith(l, "t448 ") && occursin("f0.30000000000000004", l), expected)
+    @test any(l -> startswith(l, "t450 ") && occursin(_codes("0.100001"), l), expected)
 
     kl = kernel_lines(_AR_PL, names)
     @test length(kl) == length(expected)

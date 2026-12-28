@@ -1,7 +1,8 @@
-# ORIGINAL: the signals of writeTerm, the limits of write_size/4 and write_term/2's options (pl-write.c) against swipl 10.1.20.
+# ORIGINAL: the signals of writeTerm, the limits of write_size/4 and write_term/2's options (pl-write.c) against swipl 11.1.0.
 # test_s13write3_swipl.pl is consulted by the kernel; every row's answer is compared with swipl's, captured in
 # test_s13write3_swipl.out (`swipl -q -f none -F none -g "go,halt"` with a driver that prints each row's name and answer).
 # UNVERIFIED on the kernel: written without a Julia run, the gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

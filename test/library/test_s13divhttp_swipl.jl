@@ -1,9 +1,10 @@
 # ORIGINAL: a differential of the callbacks of packages/http's streams in another thread than the opener's, against swipl
-# 10.1.20 with the http package of 0070431d9b4c.
+# 10.1.20 with the C files of http's 30b2b157e (upstream 10.1.21).
 # test/library/test_s13divhttp_swipl.jl — one program (test_s13divhttp_swipl.pl: rows t(Name, Line)), the kernel's lines
 # compared with test_s13divhttp_swipl.out, which that swipl wrote; the swipl on PATH has no http package, so no live run.
 # The rows write their files in the working directory: a temporary one.
 # NOT RUN when written (edit-only, S13DIVHTTP2): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -14,7 +15,7 @@ const _DH = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _DH_PL = joinpath(@__DIR__, "test_s13divhttp_swipl.pl")
 const _DH_OUT = joinpath(@__DIR__, "test_s13divhttp_swipl.out")
-const _DH_NROWS = 21
+const _DH_NROWS = 91
 
 "Load the program into a fresh database: its engine."
 function _dh_load(::Type{T}) where {T}
@@ -59,7 +60,7 @@ end
     # non-vacuity: every row answered, the hooks of the other threads and errors among them
     @test length(want) == _DH_NROWS
     @test count(contains("-worker"), want) >= 4
-    @test count(contains(" ex(representation_error(int))"), want) == 3
+    @test count(contains(" ex(representation_error(int(3000000000)))"), want) == 3
     cd(mktempdir()) do
         _dh_same(_dh_kernel(_DH, _dh_load(_DH)), want)
     end

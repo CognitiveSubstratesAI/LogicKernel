@@ -27,7 +27,7 @@ const _AG_CLAUSES = Tuple{_R, Union{Nothing, _R}}[
     _ag_row(1, _ag_cur(_rv(1))),
     # ag2: a set value is read back (GD->atoms.margin = i); the flag is restored
     _ag_row(2, _rconj(_ag_set(_rg(5)), _ag_cur(_rv(1)), _ag_set(_rg(10000)))),
-    # ag3: a negative value is a representation error (size_t) and leaves the flag as it was
+    # ag3: a negative value is domain_error(not_less_than_zero,-1) (10.1.21, pl-prologflag.c; 10.1.20: representation_error(size_t)) and leaves the flag as it was
     _ag_row(3, _ag_catch(_ag_set(_rg(-1)))),
     _ag_row(4, _rconj(_ag_catch(_ag_set(_rg(-1)), 2), _ag_cur(_rv(1)))),
     # ag5: 0 is accepted (it disables all AGC) and read back; restored
@@ -56,7 +56,7 @@ const _AG_PINNED_SCALARS = Dict(
         @test kl[2n - 1] == line
         @test kl[2n] == "end"
     end
-    @test occursin("representation_error(size_t)", kl[5])    # ag3
+    @test occursin("domain_error(not_less_than_zero,-1)", kl[5])    # ag3 (10.1.21)
     @test kl[8] == "end"
     @test kl[7] == "ag4(10000) det"                           # the refused -1 stored nothing
     @test occursin("type_error(integer,a)", kl[11])           # ag6
@@ -66,7 +66,8 @@ const _AG_PINNED_SCALARS = Dict(
         sl = _rswipl(_AG_CLAUSES, _AG_GOALS)
         @test !isempty(sl)
         @test sl[1] == "ag1(10000) det"                       # the default margin, the known difference
-        @test sl[2:end] == kl[2:end]
+        live = setdiff(2:length(sl), 5)                       # ag3 changed in 10.1.21
+        @test length(sl) == length(kl) && sl[live] == kl[live]
     end
 end
 

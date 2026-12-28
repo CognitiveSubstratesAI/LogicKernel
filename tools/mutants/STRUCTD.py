@@ -173,12 +173,26 @@ MUTANTS = [
          new="        nothing                                         # Definition def = c->value; n = c->next"),
     dict(id="STRUCTD-F3 unallocModule: the lingering definitions are not freed (KILL `freeLingeringDefinitions, unallocModule`)",
          file=M, targets=MOD,
-         old='        freeLingeringDefinitions(gd, m.lingering, ld)\n        m.lingering = nothing',
-         new="        m.lingering = nothing"),
+         old=(
+             "    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)\n"
+             "        freeLingeringDefinitions(gd, m.lingering, ld)\n"
+             "        m.lingering = nothing\n"
+         ),
+         new=(
+             "    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)\n"
+             "        m.lingering = nothing\n"
+         )),
     dict(id="STRUCTD-F4 unallocModule: the list is not dropped (KILL `freeLingeringDefinitions, unallocModule`)",
          file=M, targets=MOD,
-         old='        freeLingeringDefinitions(gd, m.lingering, ld)\n        m.lingering = nothing',
-         new='        freeLingeringDefinitions(gd, m.lingering, ld)'),
+         old=(
+             "    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)\n"
+             "        freeLingeringDefinitions(gd, m.lingering, ld)\n"
+             "        m.lingering = nothing\n"
+         ),
+         new=(
+             "    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)\n"
+             "        freeLingeringDefinitions(gd, m.lingering, ld)\n"
+         )),
     dict(id="STRUCTD-F5 unallocModule: the list is freed whether or not it is empty (EQUIVALENT)",
          file=M, targets=MOD,
          old="    if m.lingering !== nothing                          # if ( m->lingering ) freeLingeringDefinitions(m->lingering)",

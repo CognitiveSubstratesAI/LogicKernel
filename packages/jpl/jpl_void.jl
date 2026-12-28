@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -34,7 +34,7 @@ function jni_void_3_plc(
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p3 = jni_term_to_pointer(jpl, ld, ta3)) !== nothing
             jvp3 = p3
-            ccall(
+            @jni_waits ccall(
                 jni_function(env, jni_env_slot.CallVoidMethodA), Cvoid,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{jvalue}),
                 env, jo1, jmi2, jvp3
@@ -145,7 +145,7 @@ function jni_void_3_plc(
             (jmi2 = jni_term_to_jmethodID(jpl, ld, ta2)) !== nothing &&
             (p3 = jni_term_to_pointer(jpl, ld, ta3)) !== nothing
             jvp3 = p3
-            ccall(
+            @jni_waits ccall(
                 jni_function(env, jni_env_slot.CallStaticVoidMethodA), Cvoid,
                 (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{jvalue}),
                 env, jc1, jmi2, jvp3

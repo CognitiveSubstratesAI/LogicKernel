@@ -167,6 +167,28 @@ end
     @test mf.magic == LK.MEMFILE_CMAGIC && gd.memory_files[2] === nothing
 end
 
+# clib memfile.c of 10.1.21 (packages-clib 5ff56f1): free_memory_file closes the stream before it forgets the symbol
+@testset "freeing an open memory file gives back the reference of its stream" begin
+    gd, ld = _b1d_new()
+    mf = LK._new_clib_memfile()
+    ctx = LK.foreign_context{_B1DT}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    s = _b1d_framed(ld) do t
+        @test LK.unify_memfile(ld, t, mf)
+        mode = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, mode, LK.mk_sym(_B1DT, :read))
+        @test LK.open_memory_file4(ld, t, mode, LK.PL_new_term_ref(ld), 0)
+        fd = mf.stream::LK.IOSTREAM
+        @test fd.mutex !== nothing                                   # no SIO_NOMUTEX
+        w = mf.symbol
+        @test LK.ATOM_REF_COUNT(@atomic _b1d_rec(ld, w).references) == 1
+        @test LK.pl_free_memory_file_1_va(ld, t, 1, ctx) == LK.FTRUE
+        @atomic ld.atoms_unregistering = 0
+        @test LK.ATOM_REF_COUNT(@atomic _b1d_rec(ld, w).references) == 0
+        return fd
+    end
+    @test mf.symbol == 0 && mf.stream === nothing && s.magic == LK.SIO_CMAGIC
+end
+
 @testset "every kernel type has its release" begin
     for type in (
         LK.mutex_blob, LK.message_queue_blob, LK.locale_blob, LK.stream_blob,

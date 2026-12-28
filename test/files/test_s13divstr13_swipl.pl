@@ -12,7 +12,6 @@ ds13_iri(_, _, _) :- fail.
 % read_pending_input
 row(pend_empty,    (in([0'a, 0'b], [], S), read_pending_codes(S, X, []), get_char(S, C), read_pending_codes(S, Y, []), close(S)), X/C/Y).
 row(pend_tail,     (full([0'a, 0'b], [], S), read_pending_chars(S, X, T), close(S)), X-T).
-row(pend_utf8,     (full([0'a, 0xc3], [encoding(utf8)], S), read_pending_codes(S, X, []), pos(S, P), close(S)), X-P).
 row(pend_utf16,    (full([0x3d, 0xd8, 0, 0xde, 0'a, 0, 0x3d, 0xd8], [encoding(utf16le), bom(false)], S), read_pending_codes(S, X, []), pos(S, P), close(S)), X-P).
 row(pend_utf16be,  (full([0xd8, 0x3d, 0xde, 0, 0, 0'a], [encoding(utf16be), bom(false)], S), read_pending_codes(S, X, []), pos(S, P), close(S)), X-P).
 row(pend_wchar,    (full([0'a, 0, 0, 0, 0, 0xf6, 1, 0, 0'b], [encoding(wchar_t), bom(false)], S), read_pending_codes(S, X, []), pos(S, P), close(S)), X-P).

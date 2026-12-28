@@ -19,12 +19,7 @@ end
 
 "Add the small integer `n` to the list `ctx` holds (pl-privitf.h `addSmallIntList`)."
 function _pv_add_int!(ld::LK.PL_local_data{T}, ctx::LK.list_ctx, n::Int) where {T}
-    g = ctx.gstore
-    ld.gstack[g] = LK.consPtr(g + 1, LK.TAG_COMPOUND | LK.STG_GLOBAL)
-    ld.gstack[g + 1] = ld.functor_dot2
-    ld.gstack[g + 2] = LK.consInt(Int64(n))
-    ctx.gstore += 3
-    return nothing
+    return LK.addAtomicList(ld, ctx, LK.consInt(Int64(n)))
 end
 
 _pv_cons(::Type{T}, h::T, t::T) where {T} = mk_expr(T, T[lk_sym(T, Symbol("[|]")), h, t])

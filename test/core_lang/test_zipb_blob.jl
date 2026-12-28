@@ -89,9 +89,17 @@ end
     z = LK.zipper("/x/y.zip")
     z.serial = 255
     @test LK.truePrologFlag(ld, LK.PLFLAG_REPORT_ERROR)
+    text = "ERROR: Cannot save reference to <zipper>(0xff)\n"
+    # vwarning ends with `pl_trace()` when debug_on_error is on (pl-init.c:2412-2414): without it the text is the warning alone
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
     @test !LK.save_zipper(gd, ld, z, s)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <zipper>(0xff)\n"
+    @test String(take!(err)) == text && !ld.debugstatus_debugging
+    LK.setPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
+    @test !LK.save_zipper(gd, ld, z, s)
+    LK.Sflush(LK.Suser_error(ld))
+    @test startswith(String(take!(err)), text) && ld.debugstatus_debugging
+    @test LK.debugmode(ld, false, nothing, UInt32(0)) && !ld.debugstatus_debugging
     gd.bootsession = false
     @test LK.Sclose(s) == 0
     rm(dir; recursive=true, force=true)

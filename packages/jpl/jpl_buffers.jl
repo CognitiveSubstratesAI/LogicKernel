@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -18,7 +18,7 @@
 # ORIGINAL (S13JPL4): the three steps jni_init repeats for a class: find it, make the reference global, drop the local.
 "A global reference to the class `name`, or `C_NULL`."
 function _jni_init_class(env::Ptr{Cvoid}, name::String)::jobject
-    lref = ccall(
+    lref = @jni_waits ccall(
         jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, name
     )
     lref == C_NULL && return C_NULL
@@ -45,7 +45,7 @@ end
 function _jni_init_method(
     env::Ptr{Cvoid}, slot::Int, cls::jobject, name::String, sig::String
 )::jobject
-    return ccall(
+    return @jni_waits ccall(
         jni_function(env, slot),
         jobject,
         (Ptr{Cvoid}, jobject, Cstring, Cstring),
@@ -178,7 +178,7 @@ function jni_check_exception(
         ej
     )
     if c != C_NULL                                              # get class of exception
-        s = ccall(
+        s = @jni_waits ccall(
             jni_function(env, jni_env_slot.CallObjectMethodA), jobject,
             (Ptr{Cvoid}, jobject, jobject, Ptr{jvalue}),
             env, c, jpl.c_getName, C_NULL

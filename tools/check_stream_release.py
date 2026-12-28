@@ -42,7 +42,7 @@ EXCEPTIONS = {
     ("src/os/pl-file.jl", "setupOutputRedirect"): (1, "pl-file.c:1746 closeOutputRedirect releases it"),
     ("src/os/pl-file.jl", "getIOStreams"): (4, "pl-file.c:6140 the caller releases (set_system_IO, error == out once)"),
     ("src/os/pl-files.jl", "call_iri_hook"): (1, "pl-file.c:4063 iri_hook open hands the stream on"),
-    ("packages/clib/process.jl", "get_stream"): (2, "process.c:510 the process keeps the stream"),
+    ("packages/clib/process.jl", "get_stream"): (4, "process.c:504-522 the process keeps the stream"),
     ("packages/clib/unix.jl", "get_stream_no"): (1, "unix.c:239 the caller releases (unix.c:267, :269)"),
     # a return path on which the C has no release either
     ("packages/clib/streaminfo.jl", "pl_stream_info2_va"): (2, "streaminfo.c:123-124 `rc && PL_release_stream`"),
@@ -63,7 +63,6 @@ EXCEPTIONS = {
     ("packages/cpp/test_ffi.jl", "pl_w_atom_ffi2_va"): (2, "test_ffi.c:145, :151 return"),
     ("packages/cpp/test_ffi.jl", "pl_atom_ffi2_va"): (2, "test_ffi.c:162, :168 return"),
     ("packages/http/cgi_stream.jl", "pl_cgi_open4_va"): (1, "cgi_stream.c:781 returns"),
-    ("packages/http/cgi_stream.jl", "pl_cgi_set2_va"): (1, "cgi_stream.c:392 returns"),
     ("packages/http/websocket.jl", "pl_ws_start_message3_va"): (1, "websocket.c:729 ws_send/1 releases it"),
     ("packages/http/websocket.jl", "pl_ws_read_header3_va"): (1, "websocket.c:863 `PL_unify_atom && PL_release_stream`"),
     ("packages/http/multipart.jl", "pl_multipart_open3_va"): (2, "multipart.c:332, :334 return"),
@@ -74,7 +73,7 @@ EXCEPTIONS = {
     ("packages/pcre/pcre4pl.jl", "re_portray_match_options_"): (2, "pcre4pl.c:1514 PL_get_stream, then PL_acquire_stream"),
     ("packages/semweb/ntriples.jl", "read_ntuple"): (1, "ntriples.c:824 returns"),
     ("packages/semweb/rdf_db_save.jl", "rdf_save_db"): (5, "rdf_db.c:5534-5546 has no release"),
-    ("packages/sgml/sgml2pl.jl", "pl_sgml_parse2_va"): (16, "sgml2pl.c:2030-2133 an option error returns"),
+    ("packages/sgml/sgml2pl.jl", "pl_sgml_parse2_va"): (1, "sgml2pl.c:2254 a second source(S) takes the place of the first"),
     ("packages/yaml/yaml4pl.jl", "pl_yaml_parse_stream2_va"): (1, "yaml4pl.c:732 `rc && PL_release_stream`"),
     ("packages/zlib/zlib4pl.jl", "pl_zopen3_va"): (1, "zlib4pl.c:467 returns"),
 }

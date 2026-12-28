@@ -78,22 +78,22 @@ MUTANTS = [
     dict(
         id='S13JSON-W18b the ISO Latin-1 read raises (KILL the wide rows: an exception is pending)',
         file='packages/json/json.jl',
-        old='a = PL_get_nchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST)',
-        new='a = PL_get_nchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)',
+        old='a = PL_get_nchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER)',
+        new='a = PL_get_nchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER | CVT_EXCEPTION)',
         targets=T,
     ),
     dict(
         id='S13JSON-W19 no error for a text that is none: CVT_EXCEPTION dropped (KILL the refusals testset: unbound text, 1.5)',
         file='packages/json/json.jl',
-        old='CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION',
-        new='CVT_ATOM | CVT_STRING | CVT_LIST',
+        old='CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER | CVT_EXCEPTION',
+        new='CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER',
         targets=T,
     ),
     dict(
         id='S13JSON-W20 json_write_string/2 wants an input stream (KILL every json_write_string/2 row)',
         file='packages/json/json.jl',
-        old='    out = PL_get_stream(ld, A1, SIO_OUTPUT)\n    out === nothing && return FFALSE\n\n    rc = true\n    a = ',
-        new='    out = PL_get_stream(ld, A1, SIO_INPUT)\n    out === nothing && return FFALSE\n\n    rc = true\n    a = ',
+        old='    out = PL_get_stream(ld, A1, SIO_OUTPUT)\n    out === nothing && return FFALSE\n\n    rc = true\n    # CVT_INTEGER',
+        new='    out = PL_get_stream(ld, A1, SIO_INPUT)\n    out === nothing && return FFALSE\n\n    rc = true\n    # CVT_INTEGER',
         targets=T,
     ),
     dict(
@@ -302,8 +302,8 @@ MUTANTS = [
     dict(
         id='S13JSON-E3 the message is not the one given: always illegal_numbers (KILL the PL_syntax_error testset: illegal_number)',
         file='src/pl-string.jl',
-        old='        _err_atom(ld, mk_sym(T, Symbol(msg)))\n    )\n    PL_cons_functor(ld, ex,',
-        new='        _err_atom(ld, mk_sym(T, :illegal_numbers))\n    )\n    PL_cons_functor(ld, ex,',
+        old='    PL_put_atom(ld, culprit, mk_sym(T, Symbol(msg)))',
+        new='    PL_put_atom(ld, culprit, mk_sym(T, :illegal_numbers))',
         targets=T,
     ),
     dict(
@@ -323,15 +323,15 @@ MUTANTS = [
     dict(
         id='S13JSON-X3 a surrogate gets upper case hex digits (KILL json_put_code 0xD800)',
         file='packages/json/json.jl',
-        old='IS_UTF16_SURROGATE: cannot be represented in UTF-8\n        Sputcode(Int(\'\\\\\'), out) < 0 && return -1\n        Sfprintf(out, "u%04x", Int64(c))',
-        new='IS_UTF16_SURROGATE: cannot be represented in UTF-8\n        Sputcode(Int(\'\\\\\'), out) < 0 && return -1\n        Sfprintf(out, "U%04x", Int64(c))',
+        old='        # ES2019, so escape them for embedding in HTML.\n        Sputcode(Int(\'\\\\\'), out) < 0 && return -1\n        Sfprintf(out, "u%04x", Int64(c))',
+        new='        # ES2019, so escape them for embedding in HTML.\n        Sputcode(Int(\'\\\\\'), out) < 0 && return -1\n        Sfprintf(out, "U%04x", Int64(c))',
         targets=T,
     ),
     dict(
-        id='S13JSON-X4 an integer is taken as text (KILL the integer refusal row and t14)',
+        id='S13JSON-X4 an integer is no text (KILL the integer row and t14)',
         file='packages/json/json.jl',
-        old='CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION',
-        new='CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER | CVT_EXCEPTION',
+        old='CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER)\n',
+        new='CVT_ATOM | CVT_STRING | CVT_LIST)\n',
         targets=T,
     ),
     dict(

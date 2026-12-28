@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -255,11 +255,11 @@ function update_triple(
         t2 = triple()
 
         if !get_object(ld, db, a, t2)
-            free_triple(ld, db, t2, false)
+            free_unallocated_triple(ld, db, t2)
             return (false, nothing)
         end
         if match_object(ld, t2, t, MATCH_QUAL)
-            free_triple(ld, db, t2, false)
+            free_unallocated_triple(ld, db, t2)
             return (true, nothing)
         end
 
@@ -360,7 +360,7 @@ function _rdf_update5(
 
     close_query(ld, db, q)
     free_triple_buffer(matches)
-    free_triple(ld, db, t, false)
+    free_unallocated_triple(ld, db, t)
 
     return (rc && count > 0) ? FTRUE : FFALSE
 end
@@ -424,7 +424,7 @@ function _rdf_retractall4(
             buffer_triple(buf, p)
         end
     end
-    free_triple(ld, db, t, false)
+    free_unallocated_triple(ld, db, t)
     del_triples(ld, db, q, buf.items, length(buf.items))
     close_query(ld, db, q)
     free_triple_buffer(buf)

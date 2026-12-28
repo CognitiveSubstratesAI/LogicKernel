@@ -73,10 +73,10 @@ MUTANTS = [
     dict(id="MK11 the catcher branch does not clear the exception", file=W,
          old='''        resumeAfterException(ld, true, bt_outofstack)
         @LOAD_REGISTERS(QID)
-        @goto I_CALL1''',
+        br_cq.next_environment = 0''',
          new='''        resumeAfterException(ld, false, bt_outofstack)
         @LOAD_REGISTERS(QID)
-        @goto I_CALL1'''),                      # kill: t30 (added after the first battery, where it
+        br_cq.next_environment = 0'''),                      # kill: t30 (added after the first battery, where it
     # SURVIVED: every recover goal was a FOREIGN predicate, whose success clears a pending exception)
     # ── I_EXITCATCH, deep_backtrack ──
     dict(id="MK12 I_EXITCATCH leaves its CHP_CATCH on the chain (the last answer not deterministic)", file=W,
@@ -198,8 +198,8 @@ MUTANTS = [
          new='''        else                                                   # $(Goal)
             nothing'''),                           # kill: test_body_code_swipl.jl (`$ sets a variable`)
     dict(id="MD19 the decompiler rebuilds `$(Goal)` as `\\+ Goal`", file=C,
-         old='''            build_term!(di, mk_sym(T, Symbol("\\$")), 1)''',
-         new='''            build_term!(di, mk_sym(T, Symbol("\\\\+")), 1)'''),
+         old='''        build_term!(di, mk_sym(T, Symbol("\\$")), 1)''',
+         new='''        build_term!(di, mk_sym(T, Symbol("\\\\+")), 1)'''),
     dict(id="MD20 the goal clauses' predicate is `$call`, not upstream's `<meta-call>`", file=E,
          old='''Symbol("<meta-call>")''',
          new='''Symbol("\\$call")'''),               # kill: d32's context

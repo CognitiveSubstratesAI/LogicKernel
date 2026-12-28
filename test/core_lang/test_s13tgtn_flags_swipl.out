@@ -1,0 +1,15 @@
+t_f00 true
+t_f01 write-boolean
+t_f02 clause-write-atom
+t_g01 false
+t_g02 true
+t_g03 type_error(bool,foo)
+t_g04 set
+t_c01 [false-false,clause-clause,true-domain_error(gc_code,true),procedure-procedure,module-module,functor-domain_error(gc_code,functor)]
+t_c02 domain_error(gc_code,foo)
+t_c03 type_error(atom,1)
+t_c04 clause
+t_s01 same
+t_s02 45000150000-more
+t_n01 ['prolog:atom_gc'-32]
+t_n02 39

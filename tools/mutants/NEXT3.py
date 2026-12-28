@@ -8,7 +8,9 @@
 # test_open_close_swipl.jl); initCellAgendaLRD0! has no caller but its own testset in test_lb2b_swipl.jl.
 TL = ["test/files/test_lb2b_swipl.jl"]
 TG = TL + ["test/core_lang/test_sys_swipl.jl", "test/files/test_open_close_swipl.jl"]
-TARGETS = TG
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + TG
 G = "src/os/pl-glob.jl"
 W = "src/pl-termwalk.jl"
 MUTANTS = [
@@ -41,7 +43,7 @@ MUTANTS = [
          old="return names isa Int ? nothing : names",
          new="return names isa Int ? String[] : names"),
     dict(id="NEXT3-8 expand returns the entries already consumed too (KILL every expand row)",
-         file=G, targets=TG,
+         file=G, targets=BOOT + TG,
          old="found = info.files[(info.start + 1):info.fend]",
          new="found = info.files[1:info.fend]"),
     dict(id="NEXT3-9 initCellAgendaLRD0! keeps the stack (KILL isempty(a.stack))",

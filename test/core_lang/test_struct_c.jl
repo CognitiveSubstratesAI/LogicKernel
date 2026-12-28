@@ -51,11 +51,16 @@ end
     i = findfirst(==(:lingering), names)
     @test i !== nothing
     if i !== nothing
-        @test names[i - 1] == :shared                  # pl-incl.h:1832-1834: `module` ... `lingering`, then `last_modified`, `events`
+        @test names[i - 1] == :filling                 # pl-incl.h:1868-1877 (11.1.0): `shared`, `filling`, `module`, `lingering`, ..., `events`
         @test names[i + 1] == :events
-        @test fieldtype(D, :lingering) == Union{Nothing, LK.linger_list}
+        @test fieldtype(D, :lingering) == Union{Nothing, LK.linger_list{LK.Clause{_SC}}}
     end
-    @test fieldcount(D) == 16                           # the 15 of before STRUCT-C (`events`, `tabling`, `last_modified`, `local_` included) and `lingering`
+    # the 16 of 10.1.20 and the six of 11.1.0 (pl-incl.h:1857-1882; `functor` is the word beside `functor_name` and `arity`)
+    @test all(
+        in(names),
+        (:filling, :last_erased, :erased_args, :clause_refs, :functor_ref, :functor)
+    )
+    @test fieldcount(D) == 22
     @test def.lingering === nothing                     # as upstream's memset
     @test fieldnames(LK.linger_list) == (:next, :generation, :object, :unalloc)   # pl-alloc.h:66-71
 end
@@ -205,7 +210,7 @@ end
     @test length(_sc_cells(def)) == 1
     @test def.lingering.unalloc == LK.LINGER_FREE_CODES_PTR
     @test def.lingering.generation == 6
-    @test def.lingering.object === codes
+    @test def.lingering.object.codes === codes
     # freeCodesDefinition!: the supervisor goes back to S_VIRGIN; with do_linger it lingers
     gd, def = _sc_def("sc_fc")
     codes = LK.code[LK.I_EXIT]
@@ -218,7 +223,7 @@ end
     @test def.codes === def.code_data.virgin
     @test length(_sc_cells(def)) == 1
     @test def.lingering.unalloc == LK.LINGER_FREE_CODES_PTR
-    @test def.lingering.object === codes
+    @test def.lingering.object.codes === codes
     LK.freeCodesDefinition!(gd, def, true)              # already S_VIRGIN: nothing more
     @test length(_sc_cells(def)) == 1
     # a database in its final data cleanup lingers nothing (linger_always's else branch)
@@ -239,16 +244,54 @@ end
     @test def.codes !== old
     @test length(_sc_cells(def)) == 1
     @test def.lingering.unalloc == LK.LINGER_FREE_CODES_PTR
-    @test def.lingering.object === old
+    @test def.lingering.object.codes === old
     @test def.lingering.generation == 3
     # the same supervisor again: nothing is replaced, nothing lingers
     @test LK.setDefaultSupervisor(gd, def)
     @test length(_sc_cells(def)) == 1
 end
 
+@testset "several tasks linger on one definition while another frees: no cell is lost (pl-alloc.c, the compare-and-swap loops)" begin
+    # true on one Julia thread too; the races need more than one
+    gd, def = _sc_def("sc_thr")
+    ntask, n = 8, 2000
+    for _ in 1:n
+        _sc_linger!(gd, def, 3, LK.LINGER_UNALLOC_INDEX_ARRAY)
+    end
+    old = _sc_cells(def)
+    @test length(old) == n
+    @atomic gd._generation = UInt64(9)
+    gate = Base.Event()
+    adders = [
+        Threads.@spawn begin
+            wait(gate)
+            for i in 1:n
+                LK.linger_always!(gd, def, LK.LINGER_UNALLOC_INDEX_ARRAY, UInt64[i])
+            end
+        end for _ in 1:ntask
+    ]
+    freer = Threads.@spawn begin
+        wait(gate)
+        while !all(istaskdone, adders)
+            LK.free_lingering!(def, UInt64(5))
+            yield()
+        end
+    end
+    notify(gate)
+    foreach(wait, adders)
+    wait(freer)
+    LK.free_lingering!(def, UInt64(5))
+    @test all(c -> c.object == UInt(0), old)            # each freed
+    left = _sc_cells(def)
+    @test length(left) == ntask * n && all(c -> c.generation == 9, left)
+    LK.free_lingering!(def, UInt64(10))
+    @test def.lingering === nothing
+end
+
 # the replaced wrapper reference (pl-wrap.c:372-379): wrap_predicate/4 with a name already wrapped replaces the wrapper's body
 const _SC_PL = """
 sc_wp(1).
+sc_r0(ok) :- sc_wp(_).
 sc_r1(ok) :- wrap_predicate(sc_wp(_), n1, W, (W, true)).
 sc_r2(ok) :- wrap_predicate(sc_wp(_), n1, V, (V, true)).
 sc_r3(ok) :- unwrap_predicate(sc_wp/1, n1).
@@ -286,8 +329,13 @@ end
     nref() = count(c -> c.unalloc == LK.LINGER_FREE_WRAPPER_CREF, _sc_cells(def))
     ncodes() = count(c -> c.unalloc == LK.LINGER_FREE_CODES_PTR, _sc_cells(def))
     @test nref() == 0
+    @test _sc_row(gd, ld, "sc_r0")                      # the first call: S_TRUSTME with its clause
+    s0, t0 = def.codes, def.codes_crefs
+    @test length(t0) == 1 && t0.codes === s0
     @test _sc_row(gd, ld, "sc_r1")                      # the first wrapper: nothing replaced
     @test nref() == 0
+    @test ncodes() == 0                                 # the closure has the old supervisor: it is not on the list
+    @test LK.supervisor_crefs(gd, def, s0) === t0
     @test _sc_row(gd, ld, "sc_r2")                      # the same name again: the old wrapper reference lingers
     @test nref() == 1
     obj_gen = [
@@ -295,7 +343,10 @@ end
     ]
     @test only(obj_gen) <= LK.global_generation(gd)
     before = ncodes()
+    wcodes, wtable = def.codes, def.codes_crefs
     @test _sc_row(gd, ld, "sc_r3")                      # unwrap_predicate/2: freeSupervisor(def, codes, true)
     @test ncodes() == before + 1
     @test nref() == 1                                   # unwrap lingers the supervisor, not a wrapper reference
+    @test def.codes === s0 && def.codes_crefs === t0
+    @test LK.supervisor_crefs(gd, def, wcodes) === wtable   # for a thread that still runs the wrapper
 end

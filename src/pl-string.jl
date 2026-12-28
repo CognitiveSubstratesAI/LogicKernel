@@ -1,17 +1,18 @@
-# UPSTREAM: swipl-devel src/pl-string.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-prims.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-privitf.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-error.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-text.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-string.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-prims.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-privitf.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-privitf.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-error.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-text.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-text.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-prims.c: ported (statistics keys 7675aa45 e776534b 38281d6b commit 1, backport 8b24de91; compareAtoms 2db0c03a unreachable in the kernel, architecture.md). Also re-cited: pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is owner TH1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-prims.c: ported (statistics keys 7675aa45 e776534b 38281d6b commit 1, backport 8b24de91; compareAtoms 2db0c03a unreachable in the kernel, architecture.md). Also re-cited: pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is in src/os/pl-file.jl.
 # STRING PREDICATES (pl-string.c), since T2 (R2): the strings as text — atom_string/2, string_codes/2,
 # string_chars/2, text_to_string/2, string_code/3, get_string_code/3, split_string/4, string_bytes/3,
 # read_string/3,5 and open_string/2. Also here, from pl-prims.c, because the design names them in T2:
@@ -532,6 +533,19 @@ mutable struct list_ctx
     gstore::Int
 end
 
+# PORT: pl-privitf.h addAtomicList
+# DIVERGES: positions, as `allocList`. Upstream's `addSmallIntList` and `addCharList` are this with `consInt(i)` and `codeToAtom(c)`; their one
+# user, read_pending_input (pl-file.c), builds its list another way here (`read_pending_input`, src/os/pl-file.jl).
+"Add the atomic word `value` to the end of the list `ctx` holds; `allocList` took the room (pl-privitf.h)."
+function addAtomicList(ld::PL_local_data{T}, ctx::list_ctx, value::word)::Nothing where {T}
+    g = ctx.gstore
+    ld.gstack[g] = consPtr(g + 1, TAG_COMPOUND | STG_GLOBAL)    # ctx->gstore[0] = consCompound(&ctx->gstore[1])
+    ld.gstack[g + 1] = ld.functor_dot2                          # ctx->gstore[1] = FUNCTOR_dot2
+    ld.gstack[g + 2] = value                                    # ctx->gstore[2] = value
+    ctx.gstore += 3
+    return nothing
+end
+
 # PORT: pl-privitf.c allocList
 # DIVERGES: a position, not a pointer (the global stack is a vector, `ctx.lp` and `ctx.gstore` are positions in it); the block
 # is taken by `ensureGlobalSpace` and `allocGlobalCells!` (upstream's `allocGlobal`), so a stack overflow is raised and `false` returned
@@ -585,15 +599,16 @@ function unifyDiffList(
 end
 
 # PORT: pl-error.c PL_get_int64_ex
-# DIVERGES: returns the value, or `nothing` with the error raised; `representation_error(int64_t)` as swipl 10.1.19
-# raises it (the kernel's `PL_get_long_ex` names `long`).
+# DIVERGES: returns the value, or `nothing` with the error raised; `representation_error(int64_t(T))`
+# (the kernel's `PL_get_long_ex` names `long`).
+# SYNC: 10.1.21
 # Upstream's `API_STUB` wrapper (pl-error.c:1128) of the same name is the C API's no-LD entry, not a separate function here.
-"The 64-bit integer term reference `t` holds, or `nothing` after raising `representation_error(int64_t)` or `type_error(integer, T)` (pl-error.c)."
+"The 64-bit integer term reference `t` holds, or `nothing` after raising `representation_error(int64_t(T))` or `type_error(integer, T)` (pl-error.c)."
 function PL_get_int64_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     i = PL_get_long(ld, t)
     i === nothing || return i
     if PL_is_integer(ld, t)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int64_t))
+        int_range_error(ld, t, mk_sym(T, :int64_t), false)
         return nothing
     end
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), t)
@@ -917,13 +932,22 @@ end
 function PL_syntax_error(
     ld::PL_local_data{T}, msg::String, in::Union{Nothing, IOSTREAM}
 )::Bool where {T}
+    culprit = PL_new_term_ref(ld)
+    PL_put_atom(ld, culprit, mk_sym(T, Symbol(msg)))        # PL_put_atom_chars(culprit, msg)
+    return PL_syntax_error_term(ld, culprit, in)
+end
+
+# PORT: pl-error.c PL_syntax_error_term
+# SYNC: 10.1.21
+# DIVERGES: the database is an argument (upstream reads it from the engine).
+"Raise `error(syntax_error(Culprit), Loc)`, `Loc` the position in the stream `in` if it is given (pl-error.c; see `PL_syntax_error`)."
+function PL_syntax_error_term(
+    ld::PL_local_data{T}, culprit::term_t, in::Union{Nothing, IOSTREAM}
+)::Bool where {T}
     ex = PL_new_term_ref(ld)
     formal = PL_new_term_ref(ld)
     loc = PL_new_term_ref(ld)
-    PL_cons_functor(
-        ld, formal, _err_functor(ld, :syntax_error, 1),
-        _err_atom(ld, mk_sym(T, Symbol(msg)))
-    )
+    PL_cons_functor(ld, formal, _err_functor(ld, :syntax_error, 1), culprit)
     PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), formal, loc)
     if in !== nothing
         stream = PL_new_term_ref(ld)
@@ -991,7 +1015,7 @@ function PL_text_recode(
         else
             _text_code_points(text)
         end
-        cps === nothing && return false                     # encoding error (upstream: unfindBuffer(b, BUF_STACK))
+        cps isa Int && return false                     # encoding error (upstream: unfindBuffer(b, BUF_STACK))
         findBuffer(ld, BUF_STACK)                           # b = findBuffer(BUF_STACK)
         text.storage = PL_CHARS_STACK
         b = UInt8[]

@@ -19,7 +19,7 @@ const _TAB7 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
     @test f.ord === ord && f.arg == 1
     # table.h tabletag: a file not opened has no mapping (`buffer` NULL) and no descriptor
     t = LK.tabletag{_TAB7}(32635373, nothing, 1, [f], -1, 10, 32, -1, nothing, UInt32(0),
-        nothing, 0, 0, 0, false, C_NULL, -1, -1)
+        nothing, 0, 0, 0, false, C_NULL, -1, -1, C_NULL, C_NULL)
     @test (t.fields[1], t.buffer, t.fd, t.opened) === (f, Ptr{UInt8}(0), -1, false)
     q = LK.querytag{_TAB7}(t, 0, 0, 0,
         [LK.fieldquerytag{_TAB7}(0, UInt8[], 0.0, 0, 0, nothing, 0)])

@@ -332,7 +332,7 @@ end
     LK.PL_unregister_atom(ld.atoms, v)
     proc = LK.PL_predicate(ld, "\$tbl_force_truth_value", 3, "system")
     h = LK.PL_new_term_refs(ld, 3)
-    @test LK.PL_put_integer(ld, h, LK.answer_ref(tr.serial, nid))
+    @test LK.PL_put_pointer(ld, h, LK.answer_ref(tr.serial, nid))
     @test LK.PL_put_atom(ld, h + 1, LK.mk_sym(_T5, Symbol("false")))
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.PL_call_predicate(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, h)

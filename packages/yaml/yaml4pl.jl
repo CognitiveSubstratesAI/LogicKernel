@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/yaml/yaml4pl.c @ 6095ffe54f29
+# UPSTREAM: swipl-devel packages/yaml/yaml4pl.c @ 0ce45ecf6180
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2018-2023, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -213,7 +213,7 @@ end
 #   4. The parser's event is copied into a `yaml_event`: its strings are `String`s, `nothing` for C's NULL.
 #   5. The C functions return a bool and write through pointers: here `yaml_get_string_arg` returns `(ok, string)`, `yaml_get_value`
 #      `(ok, value, tag)`, `yaml_get_bool_arg` the Bool or `nothing`; "false" always has
-#      its exception raised, as in C. A C string ends at its first NUL, so `get_string_arg`'s result is cut there (`_yaml_cstring`).
+#      its exception raised, as in C.
 #   6. Atoms are compared by their text (`sym_text`), where upstream compares the `atom_t`s `MKATOM` made at install time.
 #   7. The numbers of the libyaml enums are counted from /usr/include/yaml.h (libyaml 0.2.5): the enumerators have no initialisers, so
 #      the number is the position. MEASURE ON THE LANE: nothing, they are fixed by the header, but a libyaml port that keeps its own
@@ -277,9 +277,9 @@ function yaml_get_string_arg(
         if PL_is_variable(ld, tmp)
             return (true, nothing)
         end
-        txt = PL_get_text(ld, tmp, CVT_ATOMIC | CVT_EXCEPTION)
-        if txt !== nothing
-            return (true, _yaml_cstring(text_string(txt)))
+        s = PL_get_chars(ld, tmp, CVT_ATOMIC | REP_UTF8 | CVT_EXCEPTION)
+        if s !== nothing
+            return (true, String(copy(s)))
         end
     end
     return (false, nothing)
@@ -648,10 +648,11 @@ end
 _yaml_latin1_sym(s::String)::Symbol = Symbol(String(Char.(codeunits(_yaml_cstring(s)))))
 
 # PORT: yaml4pl.c put_scalar as yaml_put_scalar
+# SYNC: 10.1.21 9e2dd73
 # DIVERGES: see the piece B1 header, 12, 14 and 15. `iskey` is a Bool (C `int`). `t` must be a fresh variable, as the C callers pass one.
 """
 Put the term of the scalar event `event` into `t` (yaml4pl.c): `tag(Tag, Text)` when it has a tag, else (by the classifier of piece 1) a number,
-`null`/`true`/`false`, a special float, or a string (an atom when `iskey`). A number the reader refuses (float overflow) fails.
+`null`/`true`/`false`, a special float, or a string (an atom when `iskey`). A float the reader refuses (overflow) is an infinity.
 """
 function yaml_put_scalar(
     ld::PL_local_data{T}, t::term_t, iskey::Bool, event::yaml_event
@@ -671,8 +672,14 @@ function yaml_put_scalar(
                _yaml_unify_chars(ld, tmp, type, len, s)
     end
 
-    if yaml_is_number(s) != YAML_N_NONE
-        return PL_chars_to_term(ld, s, t)                      # a text the reader refuses: false, its error left in `t`
+    nt = yaml_is_number(s)
+    if nt != YAML_N_NONE
+        PL_put_term_from_chars(ld, t, REP_UTF8 | CVT_EXCEPTION, len, s) && return true
+        if nt == YAML_N_FLOAT                                  # float overflow: YAML wants a float
+            PL_clear_exception(ld)
+            return PL_put_float(ld, t, _yaml_byte(s, 1) == Int('-') ? -Inf : Inf)
+        end
+        return false
     elseif yaml_is_null(s)
         return PL_unify_atom(ld, t, mk_sym(T, :null))
     elseif yaml_is_true(s)
@@ -774,7 +781,7 @@ end
 #      text, copied as well. `yaml_get_version` answers a tuple `(major, minor, patch)` where C writes three `int *`.
 # DIVERGES: libyaml is an OPTIONAL system library, named by soname, where the C build links it (no artifact dependency).
 "The soname of the system libyaml the ccall wrappers below load."
-const libyaml = "libyaml-0.so.2"
+const libyaml = os_library("libyaml-0.so.2", "yaml")
 
 "The libyaml error codes (`yaml_error_type_t`) that the parser and emitter put in `error`; yaml4pl.c hands them to Prolog as `yaml_error(Code, _)`."
 const YAML_NO_ERROR = 0
@@ -1152,7 +1159,7 @@ yaml_emitter_problem(emitter::Ptr{Cvoid})::Union{Nothing, String} =
 # yaml_parse_stream, the emitter blob, yaml_emitter_create, yaml_emit_event and the registration.
 #
 # DIVERGES (drivers):
-#  19. The `void *closure` of a handler is a `yaml_handler_data` (src/pl-global.jl) that holds the stream; an exception a
+#  19. The `void *closure` of a handler is a `yaml_input` or an `emitter_ref` (yaml4pl_types.jl); an exception a
 #      handler meets is kept there and thrown again after libyaml has returned (none may pass through C).
 #  20. The atoms and functors of `install_yaml4pl`'s `MKATOM`/`MKFUNCTOR` are compared and made by their text.
 #  21. libyaml is opened at the call of `yaml_parse_stream` and `yaml_emitter_create`; where it cannot be, the call is
@@ -1171,68 +1178,92 @@ function yaml_library(
     return nothing
 end
 
+# PORT: yaml4pl.c utf8_put_char as yaml_utf8_put_char
+# SYNC: 10.1.21 1ce2eb4
+"Write the character `c` as UTF-8 to `out`, 4 bytes at least; the number of bytes written (yaml4pl.c)."
+function yaml_utf8_put_char(out::Vector{UInt8}, c::Int)::Int
+    if c < 0x80
+        out[1] = c % UInt8
+        return 1
+    elseif c < 0x800
+        out[1] = (0xc0 | (c >> 6)) % UInt8
+        out[2] = (0x80 | (c & 0x3f)) % UInt8
+        return 2
+    elseif c < 0x10000
+        out[1] = (0xe0 | (c >> 12)) % UInt8
+        out[2] = (0x80 | ((c >> 6) & 0x3f)) % UInt8
+        out[3] = (0x80 | (c & 0x3f)) % UInt8
+        return 3
+    else
+        out[1] = (0xf0 | (c >> 18)) % UInt8
+        out[2] = (0x80 | ((c >> 12) & 0x3f)) % UInt8
+        out[3] = (0x80 | ((c >> 6) & 0x3f)) % UInt8
+        out[4] = (0x80 | (c & 0x3f)) % UInt8
+        return 4
+    end
+end
+
+# libyaml wants UTF-8 (or UTF-16) bytes. If the stream is binary or UTF-8 the bytes pass unmodified. Otherwise code points
+# are read and encoded as UTF-8. `pending` holds the tail of a character that did not fit in the previous buffer.
+
 # PORT: yaml4pl.c yaml_read_handler
-# DIVERGES: (19); `Sfread` fills a byte vector that is then copied to libyaml's buffer.
-"Read up to `size` bytes of the stream into `buffer`; 0 on a stream error (yaml4pl.c)."
+# SYNC: 10.1.21 1ce2eb4
+# DIVERGES: (19); the bytes are collected in a byte vector that is then copied to libyaml's buffer.
+"Read up to `size` bytes of UTF-8 from the stream into `buffer`; 0 on a stream error (yaml4pl.c)."
 function yaml_read_handler(
     closure::Ptr{Cvoid}, buffer::Ptr{UInt8}, size::Csize_t, size_read::Ptr{Csize_t}
 )::Cint
-    h = unsafe_pointer_to_objref(closure)::yaml_handler_data
+    input = unsafe_pointer_to_objref(closure)::yaml_input
     try
         chunk = Vector{UInt8}(undef, Int(size))
-        fd = h.stream::IOSTREAM
-        n = Sfread(chunk, 1, Int(size), fd)
+        n = yaml_read_bytes(input, chunk)
         GC.@preserve chunk unsafe_copyto!(buffer, pointer(chunk), n)
         unsafe_store!(size_read, Csize_t(n))
-        return Cint(Sferror(fd) == 0)
+        return Cint(Sferror(input.stream) == 0)
     catch e
         push!(
-            h.thrown,
+            input.thrown,
             e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
         )
         return Cint(0)
     end
 end
 
-# PORT: yaml4pl.c __utf8_get_char
-# DIVERGES: a byte vector and an index in, `(next index, code)` out. A continuation byte
-# past the end of the vector
-# does not match, where the C reads on in its buffer.
-"""
-Decode the UTF-8 character of 2 to 6 bytes at `i`; a byte that starts none is its own code
-(yaml4pl.c).
-"""
-function __utf8_get_char(input::Vector{UInt8}, i::Int)::Tuple{Int, Int}
-    c = Int(input[i])
-    for (n, lead, mask) in (
-        (2, 0xc0, 0xe0),
-        (3, 0xe0, 0xf0),
-        (4, 0xf0, 0xf8),
-        (5, 0xf8, 0xfc),
-        (6, 0xfc, 0xfe)
-    )
-        (input[i] & mask) == lead || continue
-        (
-            i + n - 1 <= length(input) && all(k -> (input[i + k] & 0xc0) == 0x80, 1:(n - 1))
-        ) ||
-            continue
-        chr = c & (0xff >> (n + 1))
-        for k in 1:(n - 1)
-            chr = (chr << 6) | Int(input[i + k] & 0x3f)
-        end
-        return (i + n, chr)
+# ORIGINAL (S13SYNCP): the `switch(in->encoding)` of `yaml_read_handler`, over a byte vector.
+"Fill `buffer` from `input`; the number of bytes stored, less than its length only at the end or on an error."
+function yaml_read_bytes(input::yaml_input, buffer::Vector{UInt8})::Int
+    in = input.stream
+    size = length(buffer)
+    if in.encoding == ENC_OCTET || in.encoding == ENC_ASCII || in.encoding == ENC_UTF8
+        return Sfread(buffer, 1, size, in)
     end
-    return (i + 1, c)                                           # Error
+
+    n = 0
+    while n < size
+        if input.pending_at < input.pending_len
+            input.pending_at += 1
+            n += 1
+            buffer[n] = input.pending[input.pending_at]
+        else
+            c = Sgetcode(in)
+
+            c < 0 && break
+            input.pending_len = yaml_utf8_put_char(input.pending, c)
+            input.pending_at = 0
+        end
+    end
+    return n
 end
 
 # PORT: yaml4pl.c yaml_write_handler
+# SYNC: 10.1.21 1ce2eb4, 4c7fc60
 # DIVERGES: (19).
 "Write `size` bytes of libyaml's UTF-8 output to the stream; 0 on a stream error (yaml4pl.c)."
 function yaml_write_handler(closure::Ptr{Cvoid}, buffer::Ptr{UInt8}, size::Csize_t)::Cint
-    h = unsafe_pointer_to_objref(closure)::yaml_handler_data
+    ref = unsafe_pointer_to_objref(closure)::emitter_ref
+    out = ref.fd
+    out === nothing && return Cint(0)                           # not inside yaml_emit_event()
     try
-        out = h.stream
-        out === nothing && return Cint(0)                   # not inside yaml_emit_event()
         bytes = Vector{UInt8}(undef, Int(size))
         GC.@preserve bytes unsafe_copyto!(pointer(bytes), buffer, Int(size))
         if out.encoding == ENC_OCTET
@@ -1240,19 +1271,14 @@ function yaml_write_handler(closure::Ptr{Cvoid}, buffer::Ptr{UInt8}, size::Csize
         else
             i = 1
             while i <= length(bytes)
-                if bytes[i] & 0x80 != 0     # the macro utf8_get_char
-                    i, c = __utf8_get_char(bytes, i)
-                else
-                    c = Int(bytes[i])
-                    i += 1
-                end
+                _, i, c = _PL__utf8_code_point(bytes, i, length(bytes) + 1)     # PL_utf8_code_point(&s, end, &c)
                 Sputcode(c, out) < 0 && break
             end
         end
         return Cint(Sferror(out) == 0)
     catch e
         push!(
-            h.thrown,
+            ref.thrown,
             e isa Exception ? e : ErrorException(Base.invokelatest(string, e)::String)
         )
         return Cint(0)
@@ -1278,7 +1304,7 @@ end
 # ORIGINAL (S13JETPKG): the loop of `yaml_parse_document` over the events, a function of its own: the block `event` is the caller's.
 "Read the events of one document into `doc`; false with the exception raised."
 function yaml_parse_events(
-    ld::PL_local_data{T}, parser::Ptr{Cvoid}, h::yaml_handler_data, doc::term_t,
+    ld::PL_local_data{T}, parser::Ptr{Cvoid}, input::yaml_input, doc::term_t,
     event::Ptr{Cvoid}
 )::Bool where {T}
     stack = Base.RefValue{Union{Nothing, yaml_node}}(nothing)
@@ -1288,7 +1314,7 @@ function yaml_parse_events(
     type = YAML_NO_EVENT
     while true
         if yaml_parser_parse(parser, event) == 0
-            isempty(h.thrown) || throw(first(h.thrown))
+            isempty(input.thrown) || throw(first(input.thrown))
             return yaml_emit_error(
                 ld, yaml_parser_error(parser),
                 something(yaml_parser_problem(parser), "")
@@ -1343,12 +1369,12 @@ end
 # popping of the stack on an error are the garbage collector's.
 "Parse the one document of `parser` into `doc`; false with the exception raised (yaml4pl.c)."
 function yaml_parse_document(
-    ld::PL_local_data{T}, parser::Ptr{Cvoid}, h::yaml_handler_data, doc::term_t
+    ld::PL_local_data{T}, parser::Ptr{Cvoid}, input::yaml_input, doc::term_t
 )::Bool where {T}
     event = yaml_event_alloc()
     event == C_NULL && return PL_resource_error(ld, "memory")
     rc = try
-        yaml_parse_events(ld, parser, h, doc, event)
+        yaml_parse_events(ld, parser, input, doc, event)
     finally
         yaml_event_delete(event)                                # a deleted event is zero: deleting it again does nothing
         yaml_free(event)
@@ -1373,17 +1399,17 @@ function pl_yaml_parse_stream2_va(
         return FFALSE
     end
 
-    h = yaml_handler_data(fd, Exception[], word(0))
+    input = yaml_input(fd)
     rc = false
     try
-        GC.@preserve h begin
+        GC.@preserve input begin
             yaml_parser_set_input(
                 parser,
                 @cfunction(yaml_read_handler, Cint,
                     (Ptr{Cvoid}, Ptr{UInt8}, Csize_t, Ptr{Csize_t})),
-                pointer_from_objref(h)
+                pointer_from_objref(input)
             )
-            rc = yaml_parse_document(ld, parser, h, PL_copy_term_ref(ld, PL__t0 + 1))
+            rc = yaml_parse_document(ld, parser, input, PL_copy_term_ref(ld, PL__t0 + 1))
         end
     finally
         yaml_parser_delete(parser)
@@ -1392,6 +1418,43 @@ function pl_yaml_parse_stream2_va(
     rc = rc && PL_release_stream(ld, fd)
 
     return rc ? FTRUE : FFALSE
+end
+
+# ORIGINAL: the table of the live emitters belongs to the database, so every thread that makes, uses or reclaims an emitter reads or
+# changes it; the C's blob is the pointer itself and shares nothing. The lock, the database's too, is a leaf: nothing is called while it
+# is held.
+"Add the emitter `ref` to the table of `gd`."
+function yaml_emitter_add!(gd::PL_global_data, ref::emitter_ref)::Nothing
+    lock(gd.yaml_emitters_lock)
+    try
+        gd.yaml_emitters[ref.emitter] = ref
+    finally
+        unlock(gd.yaml_emitters_lock)
+    end
+    return nothing
+end
+
+# ORIGINAL: see above.
+"The emitter whose `yaml_emitter_t` is `bytes`."
+function yaml_emitter_at(gd::PL_global_data, bytes::Vector{UInt8})::emitter_ref
+    lock(gd.yaml_emitters_lock)
+    try
+        return gd.yaml_emitters[bytes]
+    finally
+        unlock(gd.yaml_emitters_lock)
+    end
+end
+
+# ORIGINAL: see above.
+"Take the emitter whose `yaml_emitter_t` is `bytes` out of the table of `gd`."
+function yaml_emitter_drop!(gd::PL_global_data, bytes::Vector{UInt8})::Nothing
+    lock(gd.yaml_emitters_lock)
+    try
+        delete!(gd.yaml_emitters, bytes)
+    finally
+        unlock(gd.yaml_emitters_lock)
+    end
+    return nothing
 end
 
 # PORT: yaml4pl.c write_emitter as yaml_write_emitter
@@ -1410,15 +1473,17 @@ end
 yaml_acquire_emitter(data::D, aref::word) where {D} = nothing
 
 # PORT: yaml4pl.c release_emitter as yaml_release_emitter
-# (as at the revision of the target af9e2e7e: the stream's atom is given back)
-# DIVERGES: the memory is Julia's; the handler's data is dropped with it.
+# SYNC: 10.1.21 1ce2eb4
+# DIVERGES: the memory is Julia's; the `emitter_ref` is dropped with it.
 "Delete the emitter of a reclaimed blob (yaml4pl.c)."
 function yaml_release_emitter(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
     bytes = PL_blob_data(gd.atoms, aref)[1]::Vector{UInt8}
-    GC.@preserve bytes yaml_emitter_delete(Ptr{Cvoid}(pointer(bytes)))
-    h = pop!(gd.yaml_emitters, bytes, nothing)
-    h === nothing || PL_unregister_atom(gd.atoms, h.aref, ld)
+    ref = yaml_emitter_at(gd, bytes)
+
+    GC.@preserve ref bytes yaml_emitter_delete(Ptr{Cvoid}(pointer(bytes)))
+    ref.stream != 0 && PL_unregister_atom(gd.atoms, ref.stream, ld)
+    yaml_emitter_drop!(gd, bytes)
     return true
 end
 
@@ -1454,13 +1519,14 @@ yaml_unify_emitter(ld::PL_local_data{T}, t::term_t, emitter::Vector{UInt8}) wher
     PL_unify_blob(ld, t, emitter, length(emitter), emitter_blob)
 
 # PORT: yaml4pl.c get_emitter as yaml_get_emitter
-# DIVERGES: returns the bytes of the emitter, or `nothing` after the error.
+# DIVERGES: returns the `emitter_ref`, or `nothing` after the error.
 "The emitter `t` holds; else `type_error(yaml_emitter, t)` and `nothing` (yaml4pl.c)."
 function yaml_get_emitter(
     ld::PL_local_data{T}, t::term_t
-)::Union{Nothing, Vector{UInt8}} where {T}
+)::Union{Nothing, emitter_ref} where {T}
     r = PL_get_blob(ld, t)
-    r !== nothing && r[3] === emitter_blob && return r[1]
+    r !== nothing && r[3] === emitter_blob &&
+        return yaml_emitter_at(_query_gd(ld), r[1]::Vector{UInt8})
     PL_type_error(ld, "yaml_emitter", t)
     return nothing
 end
@@ -1472,9 +1538,8 @@ const yaml_emitter_options = (
 )
 
 # PORT: yaml4pl.c yaml_emitter_create as pl_yaml_emitter_create3_va
-# (as at the revision of the target af9e2e7e: the emitter holds the ATOM of its stream, so the atom collector does not close it, and
-# locks the stream only while it emits)
-# DIVERGES: (19), (21). The `yaml_emitter_t` is a zeroed byte vector (the C's `malloc`).
+# SYNC: 10.1.21 1ce2eb4
+# DIVERGES: (19), (21). The `yaml_emitter_t` is a zeroed byte vector (the C's `malloc` and `memset`).
 "`yaml_emitter_create(-Emitter, +Stream, +Options)` (yaml4pl.c)."
 function pl_yaml_emitter_create3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1493,19 +1558,20 @@ function pl_yaml_emitter_create3_va(
         return FFALSE
     end
     gd = _query_gd(ld)
-    h = yaml_handler_data(nothing, Exception[], _atom_word!(ld, sa))
-    gd.yaml_emitters[emitter] = h
+    ref = emitter_ref(emitter, word(0), nothing, Exception[])
+    yaml_emitter_add!(gd, ref)
     yaml_emitter_set_output(
         p, @cfunction(yaml_write_handler, Cint, (Ptr{Cvoid}, Ptr{UInt8}, Csize_t)),
-        pointer_from_objref(h)
+        pointer_from_objref(ref)
     )
 
     if yaml_emitter_settings(ld, p, PL__t0 + 2)
-        PL_register_atom(gd.atoms, h.aref)
+        ref.stream = _atom_word!(ld, sa)
+        PL_register_atom(gd.atoms, ref.stream)
         return yaml_unify_emitter(ld, PL__t0, emitter) ? FTRUE : FFALSE     # blob is reclaimed by AGC
     end
     GC.@preserve emitter yaml_emitter_delete(p)                  # out:
-    delete!(gd.yaml_emitters, emitter)
+    yaml_emitter_drop!(gd, emitter)
     return FFALSE
 end
 
@@ -1533,69 +1599,62 @@ function yaml_emitter_settings(
 end
 
 # PORT: yaml4pl.c yaml_emit_event as pl_yaml_emit_event2_va
-# (as at the revision of the target af9e2e7e)
-# DIVERGES: the stream is released also when an exception a handler met goes through (19).
+# SYNC: 10.1.21 1ce2eb4
+# DIVERGES: the stream is also given back when `yaml_emit` throws.
 "`yaml_emit_event(+Emitter, +Event)` (yaml4pl.c)."
 function pl_yaml_emit_event2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    emitter = yaml_get_emitter(ld, PL__t0)
-    emitter === nothing && return FFALSE
-    h = _query_gd(ld).yaml_emitters[emitter]
-    if h.stream !== nothing
+    ref = yaml_get_emitter(ld, PL__t0)
+    ref === nothing && return FFALSE
+    if ref.fd !== nothing
         PL_permission_error(ld, "emit", "yaml_emitter", PL__t0)     # recursive
         return FFALSE
     end
     st = PL_new_term_ref(ld)
-    PL_put_atom_api(ld, st, h.aref) || return FFALSE
+    PL_put_atom(ld, st, _atom_value(ld, ref.stream)) || return FFALSE
     fd = PL_get_stream(ld, st, SIO_OUTPUT)
     fd === nothing && return FFALSE
+    ref.fd = fd
 
-    h.stream = fd
     rc = false
+    released = false
     try
-        rc = yaml_emit_event1(ld, emitter, h, PL__t0 + 1)
+        rc = yaml_emit(ld, ref, PL__t0 + 1)
     finally
-        h.stream = nothing
-        rc = PL_release_stream(ld, fd) && rc
+        ref.fd = nothing
+        released = PL_release_stream(ld, fd)
     end
-    return rc ? FTRUE : FFALSE
+
+    return released && rc ? FTRUE : FFALSE
 end
 
-# PORT: yaml4pl.c emit_event as yaml_emit_event1
-# (as at the revision of the target af9e2e7e)
+# PORT: yaml4pl.c emit_event as yaml_emit
+# SYNC: 10.1.21 1ce2eb4
 # DIVERGES: `alias/1` with an unbound anchor raises `instantiation_error` (a NULL anchor is not handed to libyaml).
 # The event block is allocated after the arguments are read; a failed `_initialize` is `resource_error(memory)` as in C.
-"Emit the event `Event` on `emitter`, whose handler data is `h`; false with the error raised (yaml4pl.c)."
-function yaml_emit_event1(
-    ld::PL_local_data{T}, emitter::Vector{UInt8}, h::yaml_handler_data, Event::term_t
-)::Bool where {T}
+"Emit the event term `Event` to the emitter of `ref`, whose stream is locked (yaml4pl.c)."
+function yaml_emit(ld::PL_local_data{T}, ref::emitter_ref, Event::term_t)::Bool where {T}
+    emitter = ref.emitter
     event = yaml_event_alloc()
-    if event == C_NULL
-        PL_resource_error(ld, "memory")
-        return false
-    end
+    event == C_NULL && return PL_resource_error(ld, "memory")
     try
         ok = yaml_init_event(ld, event, Event)
         ok === nothing && return false
-        if ok == 0
-            PL_resource_error(ld, "memory")
-            return false
-        end
+        ok == 0 && return PL_resource_error(ld, "memory")
         p = Ptr{Cvoid}(pointer(emitter))
-        written = GC.@preserve emitter h yaml_emitter_emit(p, event)    # libyaml deletes the event itself
-        isempty(h.thrown) || throw(popfirst!(h.thrown))
+        written = GC.@preserve emitter ref yaml_emitter_emit(p, event)  # libyaml deletes the event itself
+        isempty(ref.thrown) || throw(popfirst!(ref.thrown))
         written != 0 && return true
-        GC.@preserve emitter yaml_emit_error(
+        return GC.@preserve emitter yaml_emit_error(
             ld, yaml_emitter_error(p), something(yaml_emitter_problem(p), "")
         )
-        return false
     finally
         yaml_free(event)
     end
 end
 
-# ORIGINAL (S13YAML2): the `if ( name == ATOM_... )` chain of `yaml_emit_event`.
+# ORIGINAL (S13YAML2): the `if ( name == ATOM_... )` chain of `emit_event`.
 "Initialize `event` for the event term `Event`: the answer of `_initialize`, or `nothing` with the exception raised."
 function yaml_init_event(
     ld::PL_local_data{T}, event::Ptr{Cvoid}, Event::term_t
@@ -1679,7 +1738,7 @@ function yaml_init_event(
 end
 
 # PORT: yaml4pl.c install_yaml4pl as yaml4pl_extension
-# (PL_register_foreign of the three predicates, flags 0; PL_register_blob_type is implicit)
+# (PL_register_foreign of the three predicates, flags 0)
 "yaml4pl.c's registration table."
 const yaml4pl_extension = (
     PL_extension("yaml_parse_stream", 2, pl_yaml_parse_stream2_va, PL_FA_VARARGS),
@@ -1693,6 +1752,7 @@ const yaml4pl_extension = (
 function install_yaml4pl(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    PL_register_blob_type(gd.atoms, emitter_blob)
     for (k, e) in enumerate(yaml4pl_extension)
         bindForeign!(
             gd, ld, m, e.predicate_name, e.arity, _EXT_YAML4PL_FIRST + k, e.flags

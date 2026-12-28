@@ -1,5 +1,5 @@
 % The rows of test_s13tab2_swipl.jl: the foreign library table (packages/table/table.c). ONE program for swipl and the
-% kernel; the expected lines of t/2 are test_s13tab2_swipl.out, made by swipl 10.1.20 with the foreign library built
+% kernel; the expected lines of t/2 are test_s13tab2_swipl.out, made by swipl 11.1.0 with the foreign library built
 % from packages/table at 7f46221b8b58 (swipl-ld -shared table.c order.c error.c; a config.h that defines HAVE_MMAP,
 % HAVE_STRERROR and the HAVE_*_H of its includes), one `NAME ANSWER` line per row:
 %   swipl -f none -F none -q -p foreign=DIR -g "consult(test_s13tab2_swipl)" -g 'forall(t(N,A),(write(N),write(' '),write(A),nl))' -t halt
@@ -104,6 +104,9 @@ t(t45, A) :- r((new_table('s13t_missing', [k(atom)], [], H), said(\+ open_table(
 % an empty file is not mapped, and close_table/1 leaves its table open
 t(t46, A) :- r((one('', [k(atom)], [], H), get_table_attribute(H, window, W), close_table(H), patch('abc\n'),
                 get_table_attribute(H, size, S), findall(K, in_table(H, [k(K)], _), L)), W-S-L, A).
+% a number column without a digit is 0 for in_table/3 (the error it raises is dropped, the call succeeds)
+t(t47, A) :- r((one(':\n', [k(atom), v(integer)], [field_separator(0':)], H),
+                findall(K-V, in_table(H, [k(K), v(V)], _), L1), findall(K, in_table(H, [k(K), v(0)], _), L2)), L1-L2, A).
 
 % the version and the build date
 v(v01, A) :- r(table_version(V, D), V-D, A).

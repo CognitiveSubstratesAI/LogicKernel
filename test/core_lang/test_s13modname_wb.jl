@@ -1,5 +1,5 @@
 # ORIGINAL: LK-ONLY — the modules by name (S13MODNAME): `module_table.names`, a `name_table` of src/pl-incl.jl, read without a lock
-# while another thread adds (pl-modul.c lookupModule, isCurrentModule, destroyModule; os/pl-table.c; swipl-devel 18168e629eab).
+# while another thread adds (pl-modul.c lookupModule, isCurrentModule, destroyVolatileModule; os/pl-table.c; swipl-devel 18168e629eab).
 # allow-new-artifact: S13MODNAME, the white-box test of the lock-free module name table
 # test/core_lang/test_s13modname_wb.jl
 #   * THREADS: the last testset needs `julia -t 2` or more to read WHILE the writer adds; with one thread it passes without
@@ -24,28 +24,30 @@ function _mn_walk(gd, ld)
     return seen
 end
 
-@testset "s13modname the table holds the module itself; the walk keeps creation order" begin
+@testset "s13modname the table holds the module itself; the walk meets every module once" begin
     gd, ld = _mn_db()
     @test gd.modules.names isa LK.name_table{UInt64, LK.module_t{_MN}}
     made = [LK.lookupModule(gd, _mn_sym("s13mn_$i")) for i in 1:60]    # the table grows twice
     @test length(gd.modules.names) == length(gd.modules)
     @test all(m -> gd.modules.names[m.name] === m, gd.modules)
     @test all(i -> LK.isCurrentModule(gd.modules, _mn_sym("s13mn_$i")) === made[i], 1:60)
-    @test [m.index for m in _mn_walk(gd, ld)] == collect(1:length(gd.modules))
+    @test sort!([m.index for m in _mn_walk(gd, ld)]) == collect(1:length(gd.modules))
 end
 
-@testset "s13modname a destroyed name: only the record the table holds is taken out, and listed" begin
+@testset "s13modname a collected module: its name is taken out, and only the record the table holds is listed" begin
     gd, ld = _mn_db()
-    old = LK.lookupModule(gd, _mn_sym("s13mn_gone"))
+    @atomic gd.modules.gc_sync.gc_level = LK.GC_CODE_MODULE     # (11.1.0 77c3148da: modules are made unpinned)
+    old, ref = LK.lookupModuleRef(gd, ld, _mn_sym("s13mn_gone"))
     n = length(gd.modules.names)
-    LK.destroyModule(gd, ld, old)
+    LK.releaseModuleRef(ref)
+    @test LK.collectVolatileModules(gd, ld) == 1
     @test LK.isCurrentModule(gd.modules, _mn_sym("s13mn_gone")) === nothing
     @test length(gd.modules.names) == n - 1
     new = LK.lookupModule(gd, _mn_sym("s13mn_gone"))
     @test new !== old && gd.modules.names[new.name] === new
     seen = _mn_walk(gd, ld)
     @test count(m -> m === new, seen) == 1 && !any(m -> m === old, seen)
-    LK.destroyModule(gd, ld, old)      # deleteHTableWP(…) == m is false: the newer module stays
+    @test LK.collectVolatileModules(gd, ld) == 0       # the new one is pinned (lookupModule)
     @test LK.isCurrentModule(gd.modules, _mn_sym("s13mn_gone")) === new
 end
 

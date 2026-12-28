@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/stream_range.c @ 0070431d9b4c
+# UPSTREAM: swipl-devel packages/http/stream_range.c @ 445e5152c5f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2024, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam,
@@ -66,13 +66,14 @@ function Sfilter_read(ctx::range_context, mem::Vector{UInt8}, from::Int, size::I
 
     buf = Vector{UInt8}(undef, max_rd)
     rd = Sfread(buf, 1, max_rd, ctx.stream)
-    if rd >= 0
+    if rd > 0
         copyto!(mem, from, buf, 1, rd)
         ctx.read += rd
         return rd
     end
-
-    return rd
+    Sferror(ctx.stream) != 0 && return -1
+    Sseterr(ctx.range_stream::IOSTREAM, SIO_FERR, "Unexpected end of file in range")
+    return -1
 end
 
 # PORT: stream_range.c range_write as Sfilter_write
@@ -169,7 +170,7 @@ function pl_stream_range_open3_va(
     vals === nothing && return FFALSE
     if vals[1] !== nothing
         size_opt = vals[1]::Int
-        n = PL_get_integer_ex(ld, size_opt)
+        n = PL_get_int64_ex(ld, size_opt)
         n === nothing && return FFALSE
         size = n
         if size < 0
@@ -186,7 +187,10 @@ function pl_stream_range_open3_va(
     end
 
     s = PL_get_stream(ld, org, SIO_INPUT)
-    s === nothing && return FFALSE                          # Error
+    if s === nothing
+        onclose === nothing || PL_erase(ld, onclose)
+        return FFALSE                                       # Error
+    end
     ctx = alloc_range_context(gd, ld, s)
     ctx.size = size
     ctx.onclose = onclose
@@ -204,7 +208,13 @@ function pl_stream_range_open3_va(
         return FTRUE
     end
 
-    PL_instantiation_error(ld, new)
+    hook = ctx.onclose
+    if hook !== nothing                                     # close without calling it;
+        PL_erase(ld, hook)                                  # this restores and releases s
+        ctx.onclose = nothing
+    end
+    Sclose(s2, ld)
+    PL_uninstantiation_error(ld, new)
     return FFALSE
 end
 

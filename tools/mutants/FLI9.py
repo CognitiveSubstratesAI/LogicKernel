@@ -25,8 +25,8 @@ T = [
 TARGETS = T                                    # the baseline's (mutate_ci.py plan reads TARGETS)
 MUTANTS = [
     dict(id='FLI9-GN1 PL_get_nchars: the text is not recoded to UTF-8 (KILL the é rows)', file='src/pl-fli.jl', targets=T,
-         old='rc = txt !== nothing && PL_mb_text(ld, txt, flags) && PL_save_text(ld, txt, flags)',
-         new='rc = txt !== nothing && PL_save_text(ld, txt, flags)'),
+         old='        txt !== nothing &&\n        PL_mb_text(ld, txt, flags) &&\n',
+         new='        txt !== nothing &&\n'),
     dict(id='FLI9-GN2 PL_get_nchars: the length is one too many (KILL the length rows)', file='src/pl-fli.jl', targets=T,
          old='return (length(txt.text), txt.text)',
          new='return (length(txt.text) + 1, txt.text)'),
@@ -61,8 +61,8 @@ MUTANTS = [
          old='    val === nothing && return nothing\n    val < 0 && return nothing',
          new='    val < 0 && return nothing'),
     dict(id='FLI9-PP1 PL_get_pointer: the pointer is one more (KILL the value rows)', file='src/pl-fli.jl', targets=T,
-         old='return p                                                # *ptr = intToPointer((uintptr_t)p)',
-         new='return p + 1                                            # *ptr = intToPointer((uintptr_t)p)'),
+         old='isPtrInt(w) && return Int(valInt(w))                    # if',
+         new='isPtrInt(w) && return Int(valInt(w)) + 1                # if'),
     dict(id='FLI9-CN1 PL_get_compound_name_arity_sz: an atom is a compound (KILL the atom rows)', file='src/pl-fli.jl', targets=T,
          old='if k == DU_WORD && _is_gcompound(w)                     # isTerm(w)\n        f = ld.gstack[valPtr(w)]                            # FunctorDef fd',
          new='if k == DU_WORD                                         # isTerm(w)\n        f = ld.gstack[valPtr(w)]                            # FunctorDef fd'),

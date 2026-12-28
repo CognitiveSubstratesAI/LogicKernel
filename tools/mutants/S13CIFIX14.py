@@ -32,5 +32,5 @@ MUTANTS = [
          new="    a === nothing && return nothing\n    return String(copy(PL_atom_chars(ld, a)))\n"),
     dict(id="S13CIFIX14-6 PL_dlopen does not keep the message (KILL the message is there at the first dlerror)",
          file="src/pl-load.jl", targets=DL,
-         old="    _dlerror_ready()\n    handle = ccall((:dlopen, LIBC)", new="    handle = ccall((:dlopen, LIBC)"),
+         old="        _dlerror_ready()\n        handle = ccall((:dlopen, LIBC)", new="        handle = ccall((:dlopen, LIBC)"),
 ]

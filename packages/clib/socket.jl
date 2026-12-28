@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/clib/socket.c @ 1bf95202fc6b
-# UPSTREAM: swipl-devel packages/clib/sockcommon.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/socket.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sockcommon.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -10,15 +10,16 @@
 # library(socket), registered by `install_socket` when `use_foreign_library(foreign(socket))` runs.
 #
 # DIVERGES (named once here, cited by the functions):
-#   (1) Linux only: the Windows branches are not ported;
+#   (1) the `__WINDOWS__` branches are tests of `Sys.iswindows()` in the functions; Winsock's own part is nonblockio-win.jl;
 #   (2) the predicates use the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) where upstream hands an atom to a parameter that takes a term reference ('\$host_address'/3 with an unknown
-#       `domain` or `type`), the domain error is raised on a term reference holding the atom; the reverse lookup of
-#       '\$host_address'/3 looks up the four bytes of the address (see `pl_host_address3_va`);
+#       `domain` or `type`), the domain error is raised on a term reference holding the atom;
 #   (5) the socket blob's data are the socket's number where upstream stores the pointer; its `acquire` hook gets
 #       the socket record from `tcp_unify_socket`, which puts the atom table in it first (nonblockio.jl (6));
 #   (6) the two `IOFUNCTIONS` records are two `AbstractSfilter` types over `Sfilterfunctions`.
+# NOT PORTED: winpipe.c (`tcp_pipe`, `install_winpipe` and its `create_pipe`, `destroy_pipe`, `write_pipe`, `read_pipe`, `reader_close_pipe`,
+# `writer_close_pipe`), a file that packages/clib/CMakeLists.txt does not compile on any system and no Prolog file loads.
 
 # ── the symbol ────────────────────────────────────────────────────────────────────────────────────
 
@@ -35,7 +36,7 @@ end
 "The `release` hook of the socket blob: close the socket and free its record; true (socket.c)."
 function release_socket_symbol(ld::PL_local_data, aref::word)::Bool
     id = _socket_id(PL_blob_data(ld, aref)[1]::Vector{UInt8})
-    s = get(NBIO_SOCKETS, id, nothing)
+    s = _nbio_find(id)
     s === nothing && return true
     nbio_closesocket(ld, s)                                     # no-op if already done
     freeSocket(s)
@@ -94,7 +95,7 @@ end
 function tcp_get_socket(ld::PL_local_data, handle::term_t)::Union{Nothing, plsocket}
     blob = PL_get_blob(ld, handle)
     if blob !== nothing && blob[3] === socket_blob
-        s = get(NBIO_SOCKETS, _socket_id(blob[1]), nothing)
+        s = _nbio_find(_socket_id(blob[1]))
         if s === nothing || !is_nbio_socket(s)
             PL_existence_error(ld, "socket", handle)
             return nothing
@@ -135,7 +136,9 @@ function pl_setopt2_va(
             _PL_get_arg(ld, 1, opt, v)
             dev = PL_get_chars(ld, v, CVT_ATOM | CVT_EXCEPTION)
             dev === nothing && return FFALSE
-            return nbio_setopt_device(ld, socket, copy(dev)) == 0 ? FTRUE : FFALSE
+            rc = nbio_setopt_device(ld, socket, copy(dev))
+            rc == -2 || return rc == 0 ? FTRUE : FFALSE
+            return PL_domain_error(ld, "socket_option", opt) ? FTRUE : FFALSE    # not_implemented
         elseif _sym_is(a, :nodelay) && arity <= 1
             enable = true
             if arity == 1
@@ -178,7 +181,7 @@ function pl_setopt2_va(
                 nbio_get_ip4(ld, v, address, true) || return FFALSE
             end
             ifindex = 0
-            if arity == 3
+            if arity == 3 && !Sys.iswindows()                       # #ifdef HAVE_IP_MREQN
                 _PL_get_arg(ld, 3, opt, v)
                 i = PL_get_integer(ld, v)
                 i === nothing && return FFALSE
@@ -189,13 +192,15 @@ function pl_setopt2_va(
                     multiaddr[5:8], address[5:8],
                     collect(reinterpret(UInt8, [ifindex % Cint]))
                 )
+                @static Sys.iswindows() && resize!(mreq, 8)          # struct ip_mreq: no interface index
                 opname = add ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP
-                rc = @ccall setsockopt(
-                    nbio_fd(socket)::Cint, IPPROTO_IP::Cint, opname::Cint, mreq::Ptr{UInt8},
+                rc = @nbio_ccall setsockopt(
+                    nbio_fd(socket)::SOCKET, IPPROTO_IP::Cint, opname::Cint,
+                    mreq::Ptr{UInt8},
                     length(mreq)::Cuint
                 )::Cint
                 if rc < 0
-                    return nbio_error(ld, Int(Libc.errno())) ? FTRUE : FFALSE
+                    return nbio_error(ld, nbio_errno()) ? FTRUE : FFALSE
                 end
                 return FTRUE
             end
@@ -307,7 +312,11 @@ function Sfilter_control(
     h::Union{tcp_readFunctions, tcp_writeFunctions}, action::Int, arg
 )::Int
     if action == SIO_GETFILENO
+        @static Sys.iswindows() && return -1
         arg[] = nbio_fd(h.socket)
+        return 0
+    elseif Sys.iswindows() && action == SIO_GETWINSOCK
+        arg[] = nbio_fd(h.socket) % SOCKET
         return 0
     elseif action == SIO_LASTERROR
         s = nbio_last_error(h.socket)
@@ -399,7 +408,7 @@ function pl_close_socket1_va(
     sock = tcp_get_socket(ld, PL__t0)
     sock === nothing && return FFALSE
     nbio_closesocket(ld, sock) < 0 &&
-        return nbio_error(ld, Int(Libc.errno())) ? FTRUE : FFALSE
+        return nbio_error(ld, nbio_errno()) ? FTRUE : FFALSE
     return FTRUE
 end
 
@@ -489,27 +498,21 @@ const udp_receive_options = (
 const udp_send_options = (PL_option_t(:as, OPT_TERM), PL_option_t(:encoding, OPT_TERM))
 
 # PORT: socket.c unify_address
-# DIVERGES: the term of `PL_unify_term` is built and then unified; the `AF_INET` case only, upstream asserting on
-# every other family.
-"Unify `t` with `ip(A,B,C,D):Port` of the `sockaddr_in` bytes `addr` (socket.c)."
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: the term of `PL_unify_term` is built and then unified.
+"Unify `t` with `ip(..):Port` of the `sockaddr_in` or `sockaddr_in6` bytes `addr` (socket.c)."
 function unify_address(
     ld::PL_local_data{T}, t::term_t, addr::Vector{UInt8}
 )::Bool where {T}
     ip = PL_new_term_ref(ld)
     port = PL_new_term_ref(ld)
-    family = reinterpret(UInt16, addr[1:2])[1]
-    if family != AF_INET
-        gd = ld.GD::PL_global_data{T}                   # default: assert(0)
-        __assert_fail(
-            gd, ld, "0", "socket.c", UInt32(556), "unify_address",
-            (l, bt) -> printCrashContext(gd, l, bt)
-        )
-        return false
+    family = os_sockaddr_family(addr)
+    if family != AF_INET && family != AF_INET6
+        ex = PL_new_term_ref(ld)
+        PL_put_integer(ld, ex, Int(family))
+        return PL_domain_error(ld, "socket_address_family", ex)
     end
-    hip =
-        (UInt32(addr[5]) << 24) | (UInt32(addr[6]) << 16) | (UInt32(addr[7]) << 8) |
-        UInt32(addr[8])
-    nbio_unify_ip4(ld, ip, hip) || return false
+    nbio_unify_addr(ld, ip, addr) || return false
     PL_unify_integer(ld, port, (Int(addr[3]) << 8) | Int(addr[4])) || return false
     pair = PL_new_term_ref(ld)
     PL_cons_functor(ld, pair, _err_functor(ld, :(:), 2), ip, port) || return false
@@ -674,12 +677,12 @@ function af_unix_address(
     name = PL_get_file_name(ld, Address, PL_FILE_OSPATH | flags)
     name === nothing && return nothing
     nmlen = ncodeunits(name)
-    if nmlen >= 108                                             # sizeof(sockaddr->sun_path)
+    if nmlen >= UNIX_PATH_SIZE
         PL_representation_error(ld, "af_unix_name")
         return nothing
     end
     sockaddr = zeros(UInt8, 2 + nmlen + 1)
-    sockaddr[1] = AF_UNIX % UInt8
+    os_sockaddr_family!(sockaddr, AF_UNIX, length(sockaddr))
     copyto!(sockaddr, 3, codeunits(name), 1, nmlen)
     return sockaddr
 end
@@ -730,9 +733,8 @@ _c_bytes(p::Ptr{UInt8})::Vector{UInt8} = Vector{UInt8}(unsafe_string(p))
 
 # PORT: socket.c pl_host_address as pl_host_address3_va
 # (PL_register_foreign("$host_address", 3, pl_host_address, 0))
-# DIVERGES: (2) varargs; (4) the domain errors take a term reference; the reverse lookup passes the four bytes of the
-# address to `gethostbyaddr`, where upstream passes the address of a local pointer, so what it looks up there is
-# process memory and cannot be reproduced.
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: (2) varargs; (4) the domain errors take a term reference.
 "`'\$host_address'(?Host, ?Address, +Options)` (socket.c)."
 function pl_host_address3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -750,12 +752,11 @@ function pl_host_address3_va(
         sin = zeros(UInt8, 16)
         nbio_get_ip(ld, AF_INET, Ip, sin) || return FFALSE
         in_addr = sin[5:8]
-        ent = @ccall gc_safe = true gethostbyaddr(
+        ent = @nbio_ccall gc_safe = true gethostbyaddr(
             in_addr::Ptr{UInt8}, 4::Cuint, AF_INET::Cint
         )::Ptr{Ptr{UInt8}}
         if ent == C_NULL
-            herr = unsafe_load(@ccall __h_errno_location()::Ptr{Cint})
-            return nbio_error(ld, Int(herr); herrno=true) ? FTRUE : FFALSE
+            return nbio_error(ld, nbio_h_errno(); herrno=true) ? FTRUE : FFALSE
         end
         return PL_unify_atom_chars(ld, Host, _c_bytes(unsafe_load(ent))) ? FTRUE : FFALSE
     end
@@ -789,7 +790,7 @@ function pl_host_address3_va(
         unsafe_store!(Ptr{Cint}(pointer(hints)), ai_flags)
         unsafe_store!(Ptr{Cint}(pointer(hints) + 4), ai_family)
         unsafe_store!(Ptr{Cint}(pointer(hints) + 8), ai_socktype)
-        @ccall gc_safe = true getaddrinfo(
+        @nbio_ccall gc_safe = true getaddrinfo(
             host::Cstring, C_NULL::Ptr{UInt8}, pointer(hints)::Ptr{UInt8},
             res::Ref{Ptr{addrinfo}}
         )::Cint
@@ -797,7 +798,7 @@ function pl_host_address3_va(
     rc == 0 || return nbio_error(ld, Int(rc); gai=true) ? FTRUE : FFALSE
 
     ok = _unify_addrinfo_list(ld, Ip, res[])
-    @ccall freeaddrinfo(res[]::Ptr{addrinfo})::Cvoid
+    @nbio_ccall freeaddrinfo(res[]::Ptr{addrinfo})::Cvoid
     return ok ? FTRUE : FFALSE
 end
 
@@ -853,22 +854,22 @@ function pl_gethostname1_va(
     hname = GETHOSTNAME_CACHE[]
     if hname === nothing
         buf = zeros(UInt8, 256)
-        if (@ccall gethostname(buf::Ptr{UInt8}, 256::Csize_t)::Cint) != 0
-            return nbio_error(ld, Int(Libc.errno())) ? FTRUE : FFALSE
+        if (@nbio_ccall gethostname(buf::Ptr{UInt8}, 256::os_bufsize_t)::Cint) != 0
+            return nbio_error(ld, nbio_errno()) ? FTRUE : FFALSE
         end
         buf[end] = 0x00
         hints = zeros(UInt8, 48)
         res = Ref{Ptr{addrinfo}}(C_NULL)
         rc = GC.@preserve hints buf begin
             unsafe_store!(Ptr{Cint}(pointer(hints)), AI_CANONNAME)
-            @ccall gc_safe = true getaddrinfo(
+            @nbio_ccall gc_safe = true getaddrinfo(
                 pointer(buf)::Ptr{UInt8}, C_NULL::Ptr{UInt8}, pointer(hints)::Ptr{UInt8},
                 res::Ref{Ptr{addrinfo}}
             )::Cint
         end
         if rc == 0
             hname = _c_bytes(unsafe_load(res[]).ai_canonname)
-            @ccall freeaddrinfo(res[]::Ptr{addrinfo})::Cvoid
+            @nbio_ccall freeaddrinfo(res[]::Ptr{addrinfo})::Cvoid
         else
             hname = buf[1:(findfirst(==(0x00), buf)::Int - 1)]  # `buf[end]` is 0
         end
@@ -922,8 +923,9 @@ function pl_bind2_va(
         fd = nbio_fd(socket)
         addr = zeros(UInt8, 16)
         len = Ref{Cuint}(16)
-        if (@ccall getsockname(fd::Cint, addr::Ptr{UInt8}, len::Ref{Cuint})::Cint) != 0  # getsockname(fd, &addr, &len)
-            return nbio_error(ld, Int(Libc.errno())) ? FTRUE : FFALSE
+        if (@nbio_ccall getsockname(fd::SOCKET, addr::Ptr{UInt8}, len::Ref{Cuint})::Cint) !=
+            0  # getsockname(fd, &addr, &len)
+            return nbio_error(ld, nbio_errno()) ? FTRUE : FFALSE
         end
         port = (Int(addr[3]) << 8) | Int(addr[4])               # ntohs(addr.sin_port)
         return PL_unify_integer(ld, varport[], port) ? FTRUE : FFALSE
@@ -934,8 +936,9 @@ end
 
 # PORT: socket.c pl_accept as pl_accept3_va
 # (PL_register_foreign("tcp_accept", 3, pl_accept, 0))
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (2) varargs.
-"`tcp_accept(+Master, -Slave, -Peer)`: `Peer` is `ip(A,B,C,D)`, or `af_unix` (socket.c)."
+"`tcp_accept(+Master, -Slave, -Peer)`: `Peer` is `ip(A,B,C,D)`, `ip(A,..,H)` or `af_unix` (socket.c)."
 function pl_accept3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
@@ -949,13 +952,10 @@ function pl_accept3_va(
         slave = nbio_accept(ld, master, zeros(UInt8, 110))      # sizeof(struct sockaddr_un)
         slave === nothing && return FFALSE
     else
-        addr = zeros(UInt8, 16)                                 # sockaddr_in, also for inet6
+        addr = zeros(UInt8, 128)                                # struct sockaddr_storage
         slave = nbio_accept(ld, master, addr)
         slave === nothing && return FFALSE
-        hip =
-            (UInt32(addr[5]) << 24) | (UInt32(addr[6]) << 16) | (UInt32(addr[7]) << 8) |
-            UInt32(addr[8])
-        if !nbio_unify_ip4(ld, Peer, hip)
+        if !nbio_unify_addr(ld, Peer, addr)
             nbio_closesocket(ld, slave)
             return FFALSE
         end
@@ -1013,8 +1013,9 @@ function install_socket(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
     PL_register_blob_type(gd.atoms, socket_blob)
-    nbio_init("socket")
+    nbio_init("socket", ld)
     for (k, e) in enumerate(clib_socket_extension)
+        Sys.iswindows() && e.predicate_name == "unix_domain_socket" && continue   # #ifndef __WINDOWS__
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_SOCKET_FIRST + k, e.flags)
     end
     return nothing

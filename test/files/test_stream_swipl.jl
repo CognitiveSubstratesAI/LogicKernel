@@ -132,10 +132,10 @@ end
     # a surrogate, D800, encoded in UTF-8
     @test codes(UInt8[0xed, 0xa0, 0x80, 0x42]) ==
         ([0xfffd, 0x42], ["UTF-8 surrogate code point", nothing])
-    # a truncated sequence at the end of the stream: Sungetc pushes EOF back as the byte 0xff,
-    # which then reads as an illegal start — two U+FFFD, as swipl 10.1.16 reads such a file
-    # (probed: read_stream_to_codes/2 on 41 e6 bc gives [65,65533,65533])
-    @test codes(UInt8[0x41, 0xe6, 0xbc])[1] == [0x41, 0xfffd, 0xfffd]
+    # a truncated sequence at the end of the stream is one U+FFFD (pl-stream.c of 10.1.21: EOF is not pushed back;
+    # swipl 10.1.20 pushes it back as the byte 0xff, a second U+FFFD)
+    @test codes(UInt8[0x41, 0xe6, 0xbc]) ==
+        ([0x41, 0xfffd], [nothing, "Illegal UTF-8 continuation"])
 end
 
 @testset "an unrepresentable character and the encodings refused" begin

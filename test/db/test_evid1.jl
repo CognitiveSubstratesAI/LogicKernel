@@ -186,10 +186,10 @@ end
 @testset "EVID1: the replacing constructs" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
-    # release_clause's global counters: the sum of the per-definition counts (`_statistics_erased`), 0 on a fresh database
+    # release_clause's global counters
     @test LK._statistics_erased(gd) isa NTuple{2, Int}
-    # newClauseRef takes no `references` count: a Clause has no such field (src/pl-incl.jl:742)
-    @test !(:references in fieldnames(LK.Clause{_TL}))
+    # newClauseRef counts a reference to the clause (S13HOLD; test/core_lang/test_s13hold_wb.jl)
+    @test fieldtype(LK.Clause{_TL}, :references) === UInt32
     # initBuildIns! binds the extension tables at once: `extensions_loaded` has no field to wait on
     @test !(:extensions_loaded in fieldnames(LK.PL_global_data{_TL}))
     # prof_clear_stacks: a reset leaves a profile with no nodes and no samples

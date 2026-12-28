@@ -123,6 +123,16 @@ _win32_hi(t::UInt64)::UInt32 = (t >> 32) % UInt32
 "The low `DWORD` of a 64-bit value (`FILETIME.dwLowDateTime`)."
 _win32_lo(t::UInt64)::UInt32 = t % UInt32
 
+# ORIGINAL (S13PLAT3): the members of TIME_ZONE_INFORMATION (<timezoneapi.h>) by their offsets: `Bias` 0, `StandardDate.wMonth` 70,
+# `StandardBias` 84, both biases in minutes. `StandardBias` "is ignored if a value for the StandardDate member is not supplied" (the
+# documentation of the struct): month 0.
+"The seconds west of Greenwich of standard time in the `TIME_ZONE_INFORMATION` bytes `tzi`: the C runtime's `timezone`."
+function _tzi_timezone(tzi::Vector{UInt8})::Int
+    long = o -> Int(reinterpret(Int32, tzi[(o + 1):(o + 4)])[1])
+    month = tzi[71] | tzi[72]
+    return 60 * (long(0) + (month == 0x00 ? 0 : long(84)))
+end
+
 @static if Sys.iswindows()
     # ── handles, processes and the console ───────────────────────────────
 
@@ -172,6 +182,34 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
             (:SetConsoleCtrlHandler, "kernel32"), stdcall, WIN_BOOL, (Ptr{Cvoid}, WIN_BOOL),
             handler, add
         ) != 0
+
+    "`GetHandleInformation(h, &flags)`: the flags, `nothing` where the call fails."
+    function win32_get_handle_information(h::Ptr{Cvoid})::Union{Nothing, UInt32}
+        flags = Ref{UInt32}(0)
+        rc = ccall(
+            (:GetHandleInformation, "kernel32"), stdcall, WIN_BOOL,
+            (Ptr{Cvoid}, Ref{UInt32}),
+            h, flags
+        )
+        return rc == 0 ? nothing : flags[]
+    end
+
+    "`LockFileEx(h, flags, 0, low, 0, &ov)` with a zero `OVERLAPPED`: from the start of the file, `low` bytes."
+    function win32_lock_file(h::Ptr{Cvoid}, flags::UInt32, low::UInt32, high::UInt32)::Bool
+        ov = zeros(UInt8, WIN32_OVERLAPPED_SIZE)
+        return (@ccall gc_safe = true "kernel32".LockFileEx(
+            h::Ptr{Cvoid}, flags::UInt32, 0::UInt32, low::UInt32, high::UInt32,
+            ov::Ptr{UInt8}
+        )::WIN_BOOL) != 0
+    end
+
+    "`UnlockFileEx(h, 0, low, high, &ov)` with a zero `OVERLAPPED`."
+    function win32_unlock_file(h::Ptr{Cvoid}, low::UInt32, high::UInt32)::Bool
+        ov = zeros(UInt8, WIN32_OVERLAPPED_SIZE)
+        return (@ccall "kernel32".UnlockFileEx(
+            h::Ptr{Cvoid}, 0::UInt32, low::UInt32, high::UInt32, ov::Ptr{UInt8}
+        )::WIN_BOOL) != 0
+    end
 
     "`SetHandleInformation(h, mask, flags)`."
     win32_set_handle_information(h::Ptr{Cvoid}, mask::UInt32, flags::UInt32)::Bool =
@@ -517,6 +555,22 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
         return (Int(type[]), data, Int(len[]))
     end
 
+    # pl-prologflag.c setTZPrologFlag: `tzset(); ... timezone`, both the C runtime's (`_tzset`, which looks at the variable `TZ` first, and
+    # the data `_timezone`, a 32-bit `long`; mingw-w64's msvcrt.def.in exports the two). A runtime without them: the system's own answer.
+    "The C runtime's `_timezone` after `_tzset()`: the seconds west of Greenwich of standard time."
+    function win32_timezone_seconds()::Int
+        crt = Base.Libc.Libdl.dlopen("msvcrt")
+        tzset = Base.Libc.Libdl.dlsym(crt, :_tzset; throw_error=false)
+        timezone = Base.Libc.Libdl.dlsym(crt, :_timezone; throw_error=false)
+        if tzset !== nothing && timezone !== nothing
+            ccall(tzset, Cvoid, ())
+            return Int(unsafe_load(Ptr{Int32}(timezone)))
+        end
+        tzi = zeros(UInt8, 172)                                     # sizeof(TIME_ZONE_INFORMATION)
+        rc = @ccall "kernel32".GetTimeZoneInformation(tzi::Ptr{UInt8})::UInt32
+        return rc == typemax(UInt32) ? 0 : _tzi_timezone(tzi)       # TIME_ZONE_ID_INVALID
+    end
+
     # ── the C runtime ───────────────────────────────────────────
 
     "`_get_osfhandle(fd)`."
@@ -526,7 +580,16 @@ _win32_lo(t::UInt64)::UInt32 = t % UInt32
     crt_open_osfhandle(h::Ptr{Cvoid}, flags::Int)::Int =
         Int(ccall(:_open_osfhandle, Cint, (Ptr{Cvoid}, Cint), h, flags))
 
+    # Julia looks a name without a library up in `msvcrt.dll` (julia v1.13.5, src/dlload.c:63, :556). An old one has no `_chsize_s`; then this
+    # does what mingw-w64's own replacement does, which upstream's build links (mingw-w64-crt/secapi/_chsize_s.c): `_chsize`, whose
+    # length is a 32-bit `long`, and EACCES (13, <errno.h>) for a longer one.
     "`_chsize_s(fd, length)`: 0, or the error number."
-    crt_chsize_s(fd::Int, length::Int)::Int =
-        Int(ccall(:_chsize_s, Cint, (Cint, Int64), fd, length))
+    function crt_chsize_s(fd::Int, length::Int)::Int
+        crt = Base.Libc.Libdl.dlopen("msvcrt")
+        f = Base.Libc.Libdl.dlsym(crt, :_chsize_s; throw_error=false)
+        f === nothing || return Int(ccall(f, Cint, (Cint, Int64), fd, length))
+        length > 0x7fffffff && return 13
+        ccall(:_chsize, Cint, (Cint, Int32), fd, length) == 0 && return 0
+        return Int(Base.Libc.errno())
+    end
 end

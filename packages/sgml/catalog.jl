@@ -1,11 +1,11 @@
-# UPSTREAM: swipl-devel packages/sgml/catalog.c @ 8161f403ecdb
-# UPSTREAM: swipl-devel packages/sgml/catalog.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/catalog.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/catalog.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2022, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 #
 # S13SG4 (packages/sgml/catalog.c, catalog.h): the SGML catalogue. Strings are `ichars` (sgmldefs.jl).
-# The Windows branches are not ported; memory is Julia's (no `sgml_nomem`).
+# Memory is Julia's (no `sgml_nomem`). `win` of a function is `__WINDOWS__`.
 #
 # `gripe` is parser.c's: the calls here pass `nothing` for the parser, as catalog.c passes NULL.
 function gripe end
@@ -64,27 +64,34 @@ const _SGML_CATALOG_MUTEX = ReentrantLock()
 const _SGML_FILENAME_MAX = 4096                     # FILENAME_MAX of <stdio.h> (glibc)
 
 # PORT: catalog.c isDirSep
-@inline isDirSep(c::UInt32)::Bool = c == UInt32('/')
+@inline isDirSep(c::UInt32, win::Bool=Sys.iswindows())::Bool =
+    c == UInt32('/') || (win && c == UInt32('\\'))
+
+# PORT: catalog.c DIRSEPSTR
+"The separator a directory name is joined with."
+@inline DIRSEPSTR(win::Bool=Sys.iswindows())::UInt32 = UInt32(win ? '\\' : '/')
 
 _sgml_lit(s::String)::Vector{UInt32} = UInt32[UInt32(c) for c in s]
 
 # PORT: catalog.c DirName as sgml_DirName
-function sgml_DirName(f::ichars)::Vector{UInt32}
+function sgml_DirName(f::ichars, win::Bool=Sys.iswindows())::Vector{UInt32}
     base = 0                                        # 0-based offset in `f`
     p = 0
     while sgml_at(f, p + 1) != 0
-        isDirSep(sgml_at(f, p + 1)) && sgml_at(f, p + 2) != 0 && (base = p)
+        isDirSep(sgml_at(f, p + 1), win) && sgml_at(f, p + 2) != 0 && (base = p)
         p += 1
     end
     if base == 0
-        return isDirSep(sgml_at(f, 1)) ? _sgml_lit("/") : _sgml_lit(".")
+        return isDirSep(sgml_at(f, 1), win) ? UInt32[DIRSEPSTR(win)] : _sgml_lit(".")
     end
     return UInt32[f[i] for i in 1:base]
 end
 
 # PORT: catalog.c is_absolute_path
-function is_absolute_path(name::ichars)::Bool
-    return isDirSep(sgml_at(name, 1))
+# `win` is `__WINDOWS__`, where a drive letter and a colon start one too.
+function is_absolute_path(name::ichars, win::Bool=Sys.iswindows())::Bool
+    return isDirSep(sgml_at(name, 1), win) ||
+           (win && _sgml_iswalpha(sgml_at(name, 1)) && sgml_at(name, 2) == UInt32(':'))
 end
 
 _sgml_iswalpha(c::UInt32)::Bool = ccall(:iswalpha, Cint, (Cuint,), c) != 0   # iswalpha(c)
@@ -106,13 +113,14 @@ function is_url(name::ichars)::Bool
 end
 
 # PORT: catalog.c localpath
-# DIVERGES: C joins in a buffer of PATH_MAX characters without a bounds check; the vector here grows.
-function localpath(ref::Union{Nothing, ichars}, name::ichars)::Vector{UInt32}
-    if ref === nothing || is_absolute_path(name)
-        return istrndup(name, istrlen(name))
+function localpath(
+    ref::Union{Nothing, ichars}, name::ichars, win::Bool=Sys.iswindows()
+)::Vector{UInt32}
+    if ref === nothing || is_absolute_path(name, win)
+        return Vector{UInt32}(@view name[1:istrlen(name)])      # istrdup(name), as the joined path without the NUL
     end
-    buf = sgml_DirName(ref)
-    push!(buf, UInt32('/'))
+    buf = sgml_DirName(ref, win)
+    push!(buf, DIRSEPSTR(win))
     append!(buf, @view name[1:istrlen(name)])
     return buf
 end
@@ -321,8 +329,7 @@ function load_one_catalogue(file::catalog_file)::Nothing
         gripe(nothing, ERC_NO_CATALOGUE, file.file)
         return nothing
     end
-    # sizeof(buffer): C passes the size of `ichar buffer[2*FILENAME_MAX]` in bytes
-    bufsize = 2 * _SGML_FILENAME_MAX * sizeof(Cwchar_t)
+    bufsize = 2 * _SGML_FILENAME_MAX                # `buflen`, the characters of `buffer`
 
     # `base` up to `p`: the directory of the catalogue, or what BASE said
     p = istrlen(file.file)

@@ -76,6 +76,8 @@ end
     ld = _tl_ld(T)
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_variable(ld, t)                            # a cell on the global stack
+    LK._vword!(ld, LK.mk_gnd(T, 1.5))                         # a value on the global stack: its table entry and its box
+    @test !isempty(ld.vtable) && !isempty(ld.vbox)
     LK._trail_push!(ld, UInt64(1))                            # a trail entry
     resize!(ld.astack, 4)
     ld.aTop = 2

@@ -23,46 +23,11 @@
 #   * formatFloat's final `if locale !== nothing` (src/os/pl-fmt.jl, the tail of formatFloat): the locale is always prolog_locale on
 #     the kernel, so localizeDecimalPoint rewrites "." to "." (EQUIVALENT, read not run).
 #   * format_predicate/2 and current_format_predicate/2: refused by name / failing (D9); not exercised by the rows.
-# TARGETS (audit D-0238): the step's own file first (a run stops at the first target that decides). Mutants of the paths every
-# `format("~w", …)` call takes (format_, format_impl, the text conversions, ~w ~d ~n ~s ~a, the arity check) list every other test
-# file that calls format/2,3 or with_output_to (named by a grep of the test tree for a Prolog-level format( or with_output_to call;
-# code_testlib.jl is a library included by those files and not listed); the column, rubber, float and bignum mutants are reached
-# only by the rows of the own file (no other test file names a column, a float directive or a bignum one: the grep above shows
-# only ~w ~d ~n ~s in them). test/core_lang/test_with_output_to_swipl.jl is O1B's file; it is in TO (added in the O1 stack, where both
-# steps are on one branch: it exercises tellString/toldString, the column handling and format/3 into a with_output_to sink).
+# TARGETS (S13R1110R): every row names the own file alone. The 14 rows of paths that every format call takes (B1, B3, B5, B6,
+# B8-B11, D4-D6, D14, D22, E1) named 55 other files too, and the run without a fault was cut at 100 minutes; the case each KILL
+# text names (f.., e..) is asserted in the own file's testset "format/2,3 as swipl's" (each answer equals swipl's pin).
 TF = ["test/core_lang/test_format_swipl.jl"]
-TO = [
-    "test/charset/test_umap_swipl.jl", "test/compile/test_analyse_variables_swipl.jl",
-    "test/compile/test_body_code_swipl.jl", "test/compile/test_compiler_warnings_swipl.jl",
-    "test/compile/test_head_code_swipl.jl", "test/compile/test_portable_smallint_swipl.jl",
-    "test/compile/test_ssu_compile_swipl.jl", "test/core_lang/test_arith_swipl.jl",
-    "test/core_lang/test_at_body_swipl.jl", "test/core_lang/test_attvar_store.jl",
-    "test/core_lang/test_attvar_wakeup.jl", "test/core_lang/test_attvar_words.jl",
-    "test/core_lang/test_between_swipl.jl", "test/core_lang/test_blob.jl",
-    "test/core_lang/test_colon_body_swipl.jl", "test/core_lang/test_compare_swipl.jl",
-    "test/core_lang/test_context_module_swipl.jl", "test/core_lang/test_current_op_swipl.jl",
-    "test/core_lang/test_cyclic_term_swipl.jl", "test/core_lang/test_export_import_swipl.jl",
-    "test/core_lang/test_hash.jl", "test/core_lang/test_head_unify_swipl.jl",
-    "test/core_lang/test_meta_predicate_swipl.jl", "test/core_lang/test_module_swipl.jl",
-    "test/core_lang/test_op_swipl.jl", "test/core_lang/test_prolog_flag_swipl.jl",
-    "test/core_lang/test_read_swipl.jl", "test/core_lang/test_repeat_swipl.jl",
-    "test/core_lang/test_ssu_swipl.jl", "test/core_lang/test_stack_overflow_swipl.jl",
-    "test/core_lang/test_sys_swipl.jl", "test/core_lang/test_unify_swipl.jl",
-    "test/core_lang/test_variant_swipl.jl", "test/core_lang/test_var_identity.jl",
-    "test/core_lang/test_with_output_to_swipl.jl",
-    "test/core_text/test_atom_text_swipl.jl", "test/core_text/test_canonical_readatom_swipl.jl",
-    "test/core_text/test_io.jl", "test/core_text/test_read_term_swipl.jl",
-    "test/core_text/test_roundtrip_swipl.jl", "test/core_text/test_write_family_swipl.jl",
-    "test/core_text/test_write_swipl.jl", "test/db/test_clause_ref_swipl.jl",
-    "test/db/test_clause_swipl.jl", "test/db/test_index_swipl.jl",
-    "test/db/test_nth_clause_swipl.jl", "test/db/test_retractall_swipl.jl",
-    "test/db/test_retract_swipl.jl", "test/db/test_source_file_swipl.jl",
-    "test/files/test_load_swipl.jl", "test/files/test_open_close_swipl.jl",
-    "test/files/test_stream_swipl.jl", "test/foreign/test_builtins_swipl.jl",
-    "test/foreign/test_exceptions_swipl.jl", "test/foreign/test_typetests_swipl.jl",
-]
-TA = TF + TO
-TARGETS = TA   # the baseline's (mutate_ci.py plan reads TARGETS)
+TARGETS = TF   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/os/pl-fmt.jl"
 
 
@@ -122,38 +87,38 @@ end
     m("O1A-B1 format/3 does not close the redirect: the sink is never unified (KILL f01, f13)",
       r'''            rc = closeOutputRedirect(ld, ctx)
 ''', r'''            rc = true
-''', TA),
+'''),
     m("O1A-B2 format_impl takes no code list as the format text (KILL f12)",
       r'''PL_get_text(ld, format, CVT_ATOM | CVT_STRING | CVT_LIST)''',
       r'''PL_get_text(ld, format, CVT_ATOM | CVT_STRING)'''),
     m("O1A-B3 format_impl takes no string as the format text (KILL f01)",
       r'''PL_get_text(ld, format, CVT_ATOM | CVT_STRING | CVT_LIST)''',
-      r'''PL_get_text(ld, format, CVT_ATOM | CVT_LIST)''', TA),
+      r'''PL_get_text(ld, format, CVT_ATOM | CVT_LIST)'''),
     m("O1A-B4 format_impl raises type_error(atom, …) for a text of the wrong type (KILL e22)",
       r'''ERR_TYPE, mk_sym(T, :text), format)''', r'''ERR_TYPE, mk_sym(T, :atom), format)'''),
     m("O1A-B5 format_impl never takes a non-list argument as the one argument (KILL f09, f10)",
       r'''    elseif !PL_is_pair(ld, args)
 ''', r'''    elseif false
-''', TA),
+'''),
     m("O1A-B6 format_impl collects no argument of a proper list (KILL f02, f11)",
       r'''        if argc > 0
 ''', r'''        if argc > 1
-''', TA),
+'''),
     m("O1A-B7 format_impl names the wrong type for a partial list (KILL e15)",
       r'''ERR_TYPE, mk_sym(T, :list), args)   # PL_type_error("list", args)''',
       r'''ERR_TYPE, mk_sym(T, :atom), args)'''),
     m("O1A-B8 format/3 is registered with format/2's body (KILL f13, f72)",
-      r'''PL_extension("format", 3, pl_format3_va,''', r'''PL_extension("format", 3, pl_format2_va,''', TA),
+      r'''PL_extension("format", 3, pl_format3_va,''', r'''PL_extension("format", 3, pl_format2_va,'''),
     m("O1A-B9 format/2 is registered with format/3's body (KILL f72, f73)",
-      r'''PL_extension("format", 2, pl_format2_va,''', r'''PL_extension("format", 2, pl_format3_va,''', TA),
+      r'''PL_extension("format", 2, pl_format2_va,''', r'''PL_extension("format", 2, pl_format3_va,'''),
     m("O1A-B10 a missing argument is not an error (KILL e01)",
       r'''    argc > 0 || (PL_format_error(ld, "not enough arguments"); false)
 ''', r'''    argc > -1 || (PL_format_error(ld, "not enough arguments"); false)
-''', TA),
+'''),
     m("O1A-B11 leftover arguments are not an error (KILL e02)",
       r'''    argc != 0 && return PL_format_error(ld, "too many arguments")
 ''', r'''    nothing
-''', TA),
+'''),
     # ── do_format: the numeric argument ──
     m("O1A-C1 a minus sign without digits is not an error (KILL e21)",
       r'''                isDigitW(c) || return PL_format_error(ld, "invalid argument")
@@ -164,7 +129,7 @@ end
 ''', r'''                        nothing
 '''),
     m("O1A-C3 the digits of a numeric argument are not shifted (KILL f28, f56)",
-      r'''arg2 = arg * 10 + dw''', r'''arg2 = arg * 10'''),
+      r'''arg = arg * 10 + dw''', r'''arg = arg * 10'''),
     m("O1A-C4 `*` leaves the argument it consumed on the list (KILL f26, f08)",
       r'''                argc -= 1                       # SHIFT
 ''', r'''                nothing
@@ -178,7 +143,7 @@ end
 ''', r'''            elseif c == Int('`')
 ''', equivalent="src/os/pl-fmt.jl:485 (do_format's `elseif c == Int('`') && here < flen`) — read, not run: c is `get_chr_from_text(fmt, here)` (the line before the numeric-argument branch), which returns 0 for `here >= length(fmt)` (pl-fmt.jl:316-317), and 0 is no backquote, so c == '`' already implies here < flen; upstream's `here < fmt.length` is the same guard on a NUL-terminated text (pl-fmt.c)"),
     m("O1A-C8 a numeric argument past `int` is not refused: the kernel's raise of format('argument overflow') is gone (KILL k03; swipl 10.1.19 prints 1, flag k)",
-      r'''                        arg2 > typemax(Int32) &&
+      r'''                        arg > div(typemax(Int32) - dw, 10) &&       # INT_MAX
                             return PL_format_error(ld, "argument overflow")
 ''', r'''                        nothing
 '''),
@@ -194,11 +159,11 @@ end
     m("O1A-D3 ~c accepts a code point outside the range (KILL e05)",
       r'''chr !== nothing && VALID_CODE_POINT(chr)''', r'''chr !== nothing'''),
     m("O1A-D4 ~s takes no code list (KILL f04)",
-      r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_ATOM | CVT_STRING)''', TA),
+      r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_ATOM | CVT_STRING)'''),
     m("O1A-D5 ~s takes no string (KILL f05)",
-      r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST)''', TA),
+      r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST)'''),
     m("O1A-D6 ~s takes no atom (KILL e09)",
-      r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_LIST | CVT_STRING)''', TA),
+      r'''PL_get_text(ld, argv, CVT_ATOM | CVT_LIST | CVT_STRING)''', r'''PL_get_text(ld, argv, CVT_LIST | CVT_STRING)'''),
     m("O1A-D8 ~Ns does not cut the text to N characters (KILL f79, f80)",
       r'''                elseif arg < tlen
                     tlen = arg
@@ -231,7 +196,7 @@ end
     m("O1A-D14 ~w writes with writeq/1 (KILL f02, f11)",
       r'''                    pl_write(ld, argv)
 ''', r'''                    pl_writeq(ld, argv)
-''', TA),
+'''),
     m("O1A-D15 ~W passes the term as its own options (KILL f81)",
       r'''pl_write_term3(ld, 0, argv, argv + 1)''', r'''pl_write_term3(ld, 0, argv, argv)'''),
     m("O1A-D16 ~W consumes one argument (KILL f81)",
@@ -260,7 +225,7 @@ end
     m("O1A-D22 ~n prints two newlines by default (KILL f16)",
       r'''                arg == FMT_DEFAULT && (arg = 1)
 ''', r'''                arg == FMT_DEFAULT && (arg = 2)
-''', TA),
+'''),
     m("O1A-D23 ~N prints a newline at column 0 too (KILL f17)",
       r'''                if COLUMN(state) != 0
 ''', r'''                if true
@@ -271,7 +236,7 @@ end
     m("O1A-E1 ~d defaults to one fraction digit (KILL f20)",
       r'''                    arg == FMT_DEFAULT && (arg = 0)
 ''', r'''                    arg == FMT_DEFAULT && (arg = 1)
-''', TA),
+'''),
     m("O1A-E2 ~D with the colon modifier groups with a comma (KILL k01)",
       r'''PL_locale(".", mod_colon ? "_" : ",", Int[3, 0])''', r'''PL_locale(".", ",", Int[3, 0])'''),
     m("O1A-E3 ~I groups by 4 by default (KILL f25)",
@@ -519,24 +484,15 @@ end
       r'''    if _fmt_pow10(arg + 1) == t1
 ''', r'''    if false
 '''),
-    m("O1A-I25 the ~Ng digits are cut, not rounded (KILL f37)",
-      r'''    w = v * _fmt_pow10q(P - 1 - X) + 1 // 2
-''', r'''    w = v * _fmt_pow10q(P - 1 - X)
+    # (I25 to I29 changed the emulation of GMP's mpf; S13PKNAMES put libgmp's calls in its place)
+    m("O1A-I25 ~Ng asks libgmp for a digit less (KILL f37)",
+      r'''    tmp = string("%.", arg, 'F', Char(how))
+''', r'''    tmp = string("%.", arg - 1, 'F', Char(how))
 '''),
-    m("O1A-I26 the ~Ng digits keep the carry's extra digit (KILL f38)",
-      r'''    if ndigits(r) > P
-''', r'''    if false
-'''),
-    m("O1A-I27 ~Ng uses the exponent form from exponent -5 down only (KILL f38)",
-      r'''    if X < -4 || X >= P
-        frac''', r'''    if X < -5 || X >= P
-        frac'''),
     m("O1A-I28 ~Ng prints a lowercase exponent for ~G (KILL f37, f45)",
-      r'''UInt8(how == Int('G') ? 'E' : 'e')''', r'''UInt8('e')'''),
-    m("O1A-I29 ~0g counts as 0 significant digits (KILL f37)",
-      r'''    P = max(arg, 1)
-    neg && push!(out, UInt8('-'))''', r'''    P = arg
-    neg && push!(out, UInt8('-'))'''),
+      r'''    tmp = string("%.", arg, 'F', Char(how))
+''', r'''    tmp = string("%.", arg, "Fg")
+'''),
     # ── formatFloat: the double path (C printf) ──
     m("O1A-J1 the double path prints NaN as inf (KILL f49, f96)",
       r'''s = isnan(f) ? "nan" : "inf"''', r'''s = isnan(f) ? "inf" : "nan"'''),

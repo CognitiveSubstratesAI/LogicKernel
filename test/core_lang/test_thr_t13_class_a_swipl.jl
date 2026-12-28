@@ -117,7 +117,9 @@ end
 function _named(ld, name::String)
     r = _ref_var(ld)
     _put!(ld, r, _rs(name))
-    return LK.get_mutex(ld, r, false)
+    m = LK.get_mutex(ld, r, false)
+    m === nothing || LK.put_mutex(ld, m)                # get_mutex claims the mutex (10.1.21)
+    return m
 end
 _props(res, k::Int) = _R[r[k] for r in res]
 _same(xs::Vector{_R}, ys::Vector{_R}) =
@@ -267,6 +269,7 @@ end
     @test LK.mutex_create1(ld, v)
     am = LK.get_mutex(ld, v, false)
     @test am !== nothing && am.anonymous
+    LK.put_mutex(ld, am)
     @test isempty(_all(ld, _MPROP, v, _rf("alias", _vv())))
     res = _all(ld, _MPROP, v, _vv())
     @test _same(_props(res, 2), _R[_rf("status", _rs("unlocked"))])
@@ -309,7 +312,7 @@ end
         LK.PL_exception(ld, 0) == 0
 end
 
-@testset "THR-T13 r06: mutex_property/2 errors (swipl 10.1.20)" begin
+@testset "THR-T13 r06: mutex_property/2 errors (swipl 10.1.20, 11.1.0)" begin
     gd, ld = _gd_ld()
     @test _run(gd, ld, _rf("mutex_create", _rs("t13e")))
     for p in (_rf("alias", _vv()), _vv())
@@ -326,9 +329,15 @@ end
         @test !_run(gd, ld, _rf("mutex_property", m, _rg(1))) &&
             _formal(ld) == ["type_error", "mutex_property", "<other>"]
     end
+    # swipl 11.1.0 (af9e2e7e): after the calls above t13e still answers when it was destroyed
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13e")))
-    @test !_run(gd, ld, _rf("mutex_property", _rs("t13e"), _rf("alias", _vv()))) &&
-        _formal(ld) == ["existence_error", "mutex", "t13e"]
+    @test _run(gd, ld, _rf("mutex_property", _rs("t13e"), _rf("alias", _rs("t13e"))))
+    # a mutex without such calls does not
+    @test _run(gd, ld, _rf("mutex_create", _rs("t13g")))
+    @test _run(gd, ld, _rf("mutex_property", _rs("t13g"), _rf("alias", _rs("t13g"))))
+    @test _run(gd, ld, _rf("mutex_destroy", _rs("t13g")))
+    @test !_run(gd, ld, _rf("mutex_property", _rs("t13g"), _rf("alias", _vv()))) &&
+        _formal(ld) == ["existence_error", "mutex", "t13g"]
 end
 
 @testset "THR-T13 r07: the owner a thread holds is its alias (hand-written)" begin

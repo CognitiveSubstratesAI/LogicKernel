@@ -1,4 +1,4 @@
-# ORIGINAL: S13PKGACQ — the blob types of bdb, snapshot and crypto have no `acquire` hook: the C
+# ORIGINAL: S13PKGACQ — the blob types of snapshot and crypto have no `acquire` hook: the C
 # hooks (archive4pl.c ar_w_acquire_cb, bdb4pl.c acquire_dbenv/acquire_db, pcre4pl.c acquire_pcre, tipc.c
 # acquire_tipc_symbol, snapshot.c acquire_snapshot, crypto4pl.c acquire_hash_context/acquire_curve) only store the atom,
 # and the record's symbol is set where the blob is made. Where the record has no such field, that is pinned.
@@ -48,8 +48,9 @@ end
         _pka_make(ld, "bdb_env")
         _pka_make(ld, "bdb")
         st = LK._query_gd(ld).bdb
-        @test [e.symbol for e in st.envs if e !== nothing] == [true]
-        @test [d.symbol for d in st.dbs if d !== nothing] == [true]
+        type(w) = LK.fetchAtomArray(ld.atoms, LK.indexAtom(w)).type
+        @test [type(e.symbol) for e in st.envs if e !== nothing] == [LK.dbenv_blob]
+        @test [type(d.symbol) for d in st.dbs if d !== nothing] == [LK.db_blob]
     end
 end
 
@@ -65,11 +66,12 @@ end
 
 @testset "no acquire hook" begin
     for t in (
-        LK.dbenv_blob, LK.db_blob, LK.pcre2_blob, LK.snap_blob,
-        LK.crypto_hash_context_type, LK.crypto_curve_type
+        LK.pcre2_blob, LK.snap_blob, LK.crypto_hash_context_type, LK.crypto_curve_type
     )
         @test t.acquire === nothing
     end
     @test LK.archive_blob.acquire === LK.ar_w_acquire_cb
+    @test LK.dbenv_blob.acquire === LK.acquire_dbenv
+    @test LK.db_blob.acquire === LK.acquire_db
     @test hasfield(LK.crypto_hash_context, :atom)       # read by crypto4pl.c:602-676
 end

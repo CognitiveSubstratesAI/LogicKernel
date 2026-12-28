@@ -8,7 +8,7 @@ B = "packages/jpl/jpl_buffers.jl"
 
 MUTANTS = [
     dict(id="JPL4-1 the stack size differs", file=J, targets=T,
-         old='push!(opt, "-Xss1280k")', new='push!(opt, "-Xss1m")'),
+         old='xss::String="-Xss1280k"', new='xss::String="-Xss1m"'),
     dict(id="JPL4-2 an initialised VM answers 0", file=J, targets=T,
          old='jpl.jvm != C_NULL && return 1 ', new='jpl.jvm != C_NULL && return 0 '),
     dict(id="JPL4-3 the jre directory is not tried", file=J, targets=T,

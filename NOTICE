@@ -113,7 +113,7 @@ https://github.com/SWI-Prolog/packages-plunit
 =====================================================================================================
 
 packages/plunit/ is SWI-Prolog's unit-test package at commit
-bdac3ecf684bb34e1cf8d30f57fa992fcd2b4895 — the commit swipl-devel 8e1bc111 records as its submodule
+5d986bf9e8f22777103f230472505834e28986c8 — the commit swipl-devel a2e497d51 records as its submodule
 packages/plunit (tools/SWIPL_VERSION) — copied READ-ONLY: every file is upstream's, byte for byte
 (test/test_vendored_plunit.jl holds each to upstream's blob id, tools/plunit_blobs.txt). Each source
 file keeps its own header; their copyright lines (plunit.pl indents with tabs):
@@ -131,7 +131,7 @@ file keeps its own header; their copyright lines (plunit.pl indents with tabs):
     All rights reserved.
 
 They are distributed under the Simplified BSD license, whose text is SWI-Prolog's, reproduced
-above. The other files (CMakeLists.txt, plunit.plx, .plrc, .gitignore, examples/) carry no header.
+above. The other files (CMakeLists.txt, .plrc, .gitignore, examples/) carry no header.
 
 =====================================================================================================
 SWI-Prolog's packages — files vendored unchanged
@@ -178,6 +178,12 @@ upstream's, byte for byte (test/test_vendored_packages.jl holds each to upstream
     packages/windows     7b675977619981f162b68eafa45a20dc5bb31410
     packages/yaml        6095ffe54f29dc5dc0afbf59b5335b633d502761
     packages/zlib        866a5e39f7315ae9f26dda15c398c3a240831efb
+
+packages/graphviz (graphviz.pl, test_graphviz.pl) is not a submodule of that commit: it came with swipl-devel 10.1.21, at
+
+    packages/graphviz    339d59372f1e6feb9878bc79486c533886fd9d6e
+
+No source of a manual is copied (swipl-devel's man/ is under CC BY-SA 3.0): the manual is built from upstream's own sources.
 
 Each source file keeps its own header and copyright lines. Where a header states a licence it is the Simplified BSD license,
 reproduced above, except for the files named below; files without a header are copied as upstream has them. Files that upstream

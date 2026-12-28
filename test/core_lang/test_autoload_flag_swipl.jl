@@ -10,7 +10,7 @@
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, evidence/AUTOLOAD1/gen_af_rows.py, two runs byte-identical); with
 #     `swipl` on PATH the live answers are compared with the pins too.
 #   * The rows run on the BOOTED database (`PL_global_data{T}()`, `bootsession` off), as swipl runs them: `set_prolog_flag(autoload, V)` calls
-#     `$autoload:set_autoload/1` (boot/autoload.pl:945-956) for real, so the row of an unbound value (af08) binds it to the current one, as swipl does.
+#     `$autoload:set_autoload/1` (boot/autoload.pl:971-982) for real, so the row of an unbound value (af08) binds it to the current one, as swipl does.
 #     The LK-ONLY testsets at the end state what the kernel alone can state: the mask bit after each value, `PL_set_prolog_flag`, the
 #     propagation skipped in the boot session (an unbound value is an instantiation_error, upstream's `!GD->bootsession`, pl-prologflag.c:990),
 #     and the Q3 error for an undefined predicate in the boot session.
@@ -162,7 +162,7 @@ const _AF_CASES = [
         raw"set_prolog_flag(autoload, false), set_prolog_flag(autoload, explicit), set_prolog_flag(autoload, true), current_prolog_flag(autoload, R)"
     ),
     # `$autoload:set_autoload(false)` prints `Disabled autoloading (loaded N files)` through print_message(informational, ...) in swipl too
-    # (boot/autoload.pl:954, pl-prologflag.c propagateAutoload); the hook of the program records the message term the first time it is printed
+    # (boot/autoload.pl:980, pl-prologflag.c propagateAutoload); the hook of the program records the message term the first time it is printed
     (
         "af26",
         raw"retractall(zz_af_seen(_)), set_prolog_flag(autoload, false), set_prolog_flag(autoload, true), set_prolog_flag(autoload, false), set_prolog_flag(autoload, true), findall(S, zz_af_seen(S), R)"

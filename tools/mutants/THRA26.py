@@ -126,11 +126,11 @@ _ROWS = [
     ("add_wait_for_module: the channel has no module (KILL r03)",
      "    wch.obj = m\n    wch.generation = m.last_modified", "    wch.generation = m.last_modified", None),
     ("add_wait_for_module: the generation is 0 (KILL r03)",
-     "    wch.generation = m.last_modified\n    m.flags |= M_WAITED_FOR", "    wch.generation = gen_t(0)\n    m.flags |= M_WAITED_FOR", None),
+     "    wch.generation = m.last_modified\n    set(m, M_WAITED_FOR)", "    wch.generation = gen_t(0)\n    set(m, M_WAITED_FOR)", None),
     ("add_wait_for_module: the module is not flagged (KILL r03)",
-     "    m.flags |= M_WAITED_FOR\n    return add_wch(ld, wch)", "    return add_wch(ld, wch)", None),
+     "    set(m, M_WAITED_FOR)\n    return add_wch(ld, wch)", "    return add_wch(ld, wch)", None),
     ("add_wait_for_module: the channel is not added (KILL r03)",
-     "    m.flags |= M_WAITED_FOR\n    return add_wch(ld, wch)", "    m.flags |= M_WAITED_FOR\n    return true", None),
+     "    set(m, M_WAITED_FOR)\n    return add_wch(ld, wch)", "    set(m, M_WAITED_FOR)\n    return true", None),
     # ---- thread_wait_preds (r04) ----
     ("thread_wait_preds: a predicate is waited for on assert only (KILL r04)",
      "        wch.flags = TWF_ASSERT | TWF_RETRACT\n", "        wch.flags = TWF_ASSERT\n", None),
@@ -268,8 +268,8 @@ _ROWS = [
      "    updating(ld, m) && return 0\n    wa = m.wait::thread_wait_area\n    done = 0\n    lock_ && lock(wa.mutex)",
      "    wa = m.wait::thread_wait_area\n    done = 0\n    lock_ && lock(wa.mutex)", None),
     ("signal_waiting_threads: the caller never takes the lock (KILL r09)",
-     "    lock_ = twf === nothing || twf.registered === nothing\n\n    updating(ld, m) && return 0",
-     "    lock_ = false\n\n    updating(ld, m) && return 0", None),
+     "    lock_ = twf === nothing || twf.locked !== m         # do we already hold it? (SYNC: 10.1.21)\n",
+     "    lock_ = false\n", None),
     ("signal_waiting_threads: the lock is not taken (KILL r09)",
      "    done = 0\n    lock_ && lock(wa.mutex)\n    try\n        c = wa.w_head",
      "    done = 0\n    try\n        c = wa.w_head", None),
@@ -411,6 +411,15 @@ _ROWS = [
 ]
 
 MUTANTS = [M(i + 1, what, old, new, tg) for i, (what, old, new, tg) in enumerate(_ROWS)]
+# A26-M135 (the outer unregister_waiting) is EQUIVALENT. The one difference it could make is a cell left in `twf.registered` and in the module's chain
+# (read by unregister_waiting, register_waiting, signal_waiting_threads, wakeupThreadsModule's `w_head` test and thread_wait/2's "recursive call" test).
+# The only `register_waiting(gd, module_, ld)` of a module is src/pl-thread.jl:7563, inside the `try` opened after `lock(wa.mutex)` (:7548), whose `finally`
+# already calls unregister_waiting (:7580). A nested thread_wait/2 of the goal is refused while the thread is registered (:7528), and one made before
+# the first registration removes its own cell in that same inner `finally`. So at :7586 `twf.registered` is `nothing` on every path, and unregister_waiting
+# does nothing then (upstream has the same second call, pl-thread.c:6923). The src/pl-tabling.jl calls are another method (a trie, not a module).
+[m for m in MUTANTS if m["id"].startswith("A26-M135 ")][0]["equivalent"] = (
+    "src/pl-thread.jl:7580 — the inner finally has unregistered already on every path to the outer call"
+)
 
 
 # ---- THR-A30: the producer side of the wait-area (THR-A29): `setLastModifiedPredicate!` (src/pl-proc.jl), its callers' flags, the transaction commit
@@ -474,8 +483,8 @@ _ROWS30 = [
      "        transaction_set_last_modified(ld, def, gen, flags)",
      "        nothing", PRODUCER),
     ("assert: the wake carries the retract flag (KILL c01 minus_assert, a02)", PROC,
-     "setLastModifiedPredicate!(gd, ld, def, clause.generation_created, TWF_ASSERT)\n",
-     "setLastModifiedPredicate!(gd, ld, def, clause.generation_created, TWF_RETRACT)\n", PRODUCER),
+     "setLastModifiedPredicate!(gd, ld, def, created, TWF_ASSERT)\n",
+     "setLastModifiedPredicate!(gd, ld, def, created, TWF_RETRACT)\n", PRODUCER),
     ("retract: the wake carries the assert flag (KILL c01 plus_retract)", PROC,
      "setLastModifiedPredicate!(gd, ld, def, clause.generation_erased, TWF_RETRACT)",
      "setLastModifiedPredicate!(gd, ld, def, clause.generation_erased, TWF_ASSERT)", PRODUCER),

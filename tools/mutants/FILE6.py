@@ -77,11 +77,11 @@ MUTANTS = [
       F, SEEOLD, "    nothing", ALL),
     m("FM11 see/1 does not take an alias (row t27)",
       F, "get_stream_handle(ld, a, SH_ALIAS | SH_UNLOCKED)", "get_stream_handle(ld, a, SH_UNLOCKED)", T,
-      equivalent="get_stream_handle (src/os/pl-file.jl:450-529) and check_stream_mode (:420-437) never read SH_ALIAS, as upstream's (pl-file.c:836-962): an alias is looked up with any flags. "
-                 "Only not_a_stream (:379) reads it, for the text of an error see/1 does not ask for (no SH_ERRORS)."),
+      equivalent="get_stream_handle (src/os/pl-file.jl:461-556) and check_stream_mode (:431-448) never read SH_ALIAS, as upstream's (pl-file.c:1013-1143): an alias is looked up with any flags. "
+                 "Only not_a_stream (:393) reads it, for the text of an error see/1 does not ask for (no SH_ERRORS)."),
     m("FM12 see(user) makes the user's output the current input (KILL: row t23)",
-      F, "ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)   # Scurin = Suser_input",
-      "ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_output(ld)   # Scurin = Suser_input", ALL),
+      F, "            setStandardStream(ld, SNO_CURRENT_INPUT, Suser_input(ld))\n",
+      "            setStandardStream(ld, SNO_CURRENT_INPUT, Suser_output(ld))\n", ALL),
     m("FM13 seen/0 does not close the stream (KILL: rows t27, t29)",
       F, "    s !== nothing && return closeStream(ld, s)\n\n    return symbol_no_stream(ld, mk_sym(T, :current_input))",
       "    s !== nothing && return true\n\n    return symbol_no_stream(ld, mk_sym(T, :current_input))", ALL),

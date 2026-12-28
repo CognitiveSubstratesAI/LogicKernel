@@ -162,3 +162,97 @@ t(t73, Ln) :- r((rdf_compare(D1, literal(a), literal(b)), rdf_compare(D2, b, a),
 t(t74, Ln) :- r((retractall(seen(_)), rdf_monitor(mon, []), rdf_assert(a,p,b,g), rdf_retractall(a,p,b),
                  rdf_monitor(mon, [-all]), rdf_assert(c,p,d), findall(E, seen(E), Es)), Es, Ln).
 mon(E) :- assertz(seen(E)).
+
+% --- a corrupt database file: rows t75 and up are printed by the rdf_db.c of 10.1.21 (packages-semweb b8907ab), run in swipl
+% 10.1.20. The answer is the message of the I/O error, and the triples there are after it.
+bytes([], []).
+bytes([A,B|T], [X|Xs]) :- char_type(A, xdigit(H)), char_type(B, xdigit(L)), X is H*16+L, bytes(T, Xs).
+load_hex(Hex, R-Ts) :-
+    atom_chars(Hex, Cs), bytes(Cs, Bs),
+    F = 'lk_s13rdf32_c.db',
+    setup_call_cleanup(open(F, write, S, [type(binary)]), forall(member(X, Bs), put_byte(S, X)), close(S)),
+    (   catch(rdf_load_db(F), error(E, C), true)
+    ->  (   var(E) -> R = loaded
+        ;   E = io_error(Op, _), C = context(_, Msg) -> R = io_error(Op, Msg)
+        ;   R = E
+        )
+    ;   R = failed
+    ),
+    all3(Ts).
+% a whole file, each kind of object
+t(t75, Ln) :- r(load_hex('5244462d64756d700a035441016150410162524101634101670054580058004c4101785803005458005800580058030054580058006c4102656e4c41017958030054580058004907580300545800580046000000000000f83f58030045', R), R, Ln).
+% no end mark
+t(t76, Ln) :- r(load_hex('5244462d64756d700a03', R), R, Ln).
+% no end mark after a triple
+t(t77, Ln) :- r(load_hex('5244462d64756d700a0354410161504101625241016341016700', R), R, Ln).
+% atom references
+t(t78, Ln) :- r(load_hex('5244462d64756d700a03545809', R), R, Ln).
+% an atom reference below 0
+t(t79, Ln) :- r(load_hex('5244462d64756d700a0354583f', R), R, Ln).
+% no atom
+t(t80, Ln) :- r(load_hex('5244462d64756d700a035451', R), R, Ln).
+% the end where an atom starts
+t(t81, Ln) :- r(load_hex('5244462d64756d700a0354', R), R, Ln).
+% a negative length
+t(t82, Ln) :- r(load_hex('5244462d64756d700a0354413f', R), R, Ln).
+% a wide text longer than the memory
+t(t83, Ln) :- r(load_hex('5244462d64756d700a035457c84000000000000000', R), R, Ln).
+% a negative wide length
+t(t84, Ln) :- r(load_hex('5244462d64756d700a0354573f', R), R, Ln).
+% an integer of 9 bytes
+t(t85, Ln) :- r(load_hex('5244462d64756d700a035441c9000000000000000001', R), R, Ln).
+% a text cut short
+t(t86, Ln) :- r(load_hex('5244462d64756d700a035441056162', R), R, Ln).
+% a wide text cut short
+t(t87, Ln) :- r(load_hex('5244462d64756d700a03545702e282ac', R), R, Ln).
+% no predicate
+t(t88, Ln) :- r(load_hex('5244462d64756d700a035441016151', R), R, Ln).
+% a predicate reference
+t(t89, Ln) :- r(load_hex('5244462d64756d700a03544101615805', R), R, Ln).
+% a predicate without a name
+t(t90, Ln) :- r(load_hex('5244462d64756d700a03544101615051', R), R, Ln).
+% no resource
+t(t91, Ln) :- r(load_hex('5244462d64756d700a0354410161504101625251', R), R, Ln).
+% no literal
+t(t92, Ln) :- r(load_hex('5244462d64756d700a03544101615041016251', R), R, Ln).
+% a literal reference
+t(t93, Ln) :- r(load_hex('5244462d64756d700a0354410161504101625805', R), R, Ln).
+% a literal without text
+t(t94, Ln) :- r(load_hex('5244462d64756d700a0354410161504101624c51', R), R, Ln).
+% a float cut short
+t(t95, Ln) :- r(load_hex('5244462d64756d700a03544101615041016246000000', R), R, Ln).
+% a term whose record says another length
+t(t96, Ln) :- r(load_hex('5244462d64756d700a03544101615041016254037605074101670045', R), R, Ln).
+% a term cut short
+t(t97, Ln) :- r(load_hex('5244462d64756d700a0354410161504101625405ff', R), R, Ln).
+% a term of a negative length
+t(t98, Ln) :- r(load_hex('5244462d64756d700a035441016150410162543f', R), R, Ln).
+% a language that is no atom
+t(t99, Ln) :- r(load_hex('5244462d64756d700a0354410161504101626c51', R), R, Ln).
+% a type that is no atom
+t(t100, Ln) :- r(load_hex('5244462d64756d700a0354410161504101627451', R), R, Ln).
+% a type without a value
+t(t101, Ln) :- r(load_hex('5244462d64756d700a03544101615041016274410174', R), R, Ln).
+% no graph
+t(t102, Ln) :- r(load_hex('5244462d64756d700a0354410161504101625241016351', R), R, Ln).
+% a line of 9 bytes
+t(t103, Ln) :- r(load_hex('5244462d64756d700a03544101615041016252410163410167c945', R), R, Ln).
+% the graph name is no atom
+t(t104, Ln) :- r(load_hex('5244462d64756d700a025351', R), R, Ln).
+% the source is no atom
+t(t105, Ln) :- r(load_hex('5244462d64756d700a02534101674651', R), R, Ln).
+% a time cut short
+t(t106, Ln) :- r(load_hex('5244462d64756d700a0253410167740000', R), R, Ln).
+% version 2: no predicate
+t(t107, Ln) :- r(load_hex('5244462d64756d700a025441016151', R), R, Ln).
+% version 2: a literal reference
+t(t108, Ln) :- r(load_hex('5244462d64756d700a02544101614101625800', R), R, Ln).
+% bytes between the records are passed over
+t(t109, Ln) :- r(load_hex('5244462d64756d700a0301025441016150410162524101634101670045', R), R, Ln).
+% a term is read back
+t(t110, Ln) :- r((rdf_assert(a,p,literal(f(x,"s",1.5))), rdf_save_db('lk_s13rdf32_d.db'), rdf_reset_db,
+                rdf_load_db('lk_s13rdf32_d.db'), all3(L)), L, Ln).
+% object(Object) that changes nothing, and one that is no object
+t(t111, Ln) :- r((rdf_assert(a,p,literal(lang(en,x))), rdf_update(a,p,literal(lang(en,x)), object(literal(lang(en,x)))),
+                all3(L)), L, Ln).
+t(t112, Ln) :- r((rdf_assert(a,p,b), rdf_update(a,p,b, object(f(x)))), true, Ln).

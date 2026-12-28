@@ -495,7 +495,8 @@ wb_var(x, y).
 const _SS_WB = [
     ("wb_atom", 1, "H_ATOM"), ("wb_int", 1, "H_SMALLINT"), ("wb_nil", 1, "H_NIL"),
     ("wb_float", 1, "H_FLOAT"), ("wb_mpz", 1, "H_MPZ"), ("wb_mpq", 1, "H_MPQ"),
-    ("wb_string", 1, "H_STRING"), ("wb_functor", 1, "H_FUNCTOR"), ("wb_list", 1, "H_LIST"),
+    ("wb_string", 1, "H_STRING"), ("wb_functor", 1, "H_RFUNCTOR"),
+    ("wb_list", 1, "H_RLIST"),
     ("wb_var", 2, "H_VAR")
 ]
 

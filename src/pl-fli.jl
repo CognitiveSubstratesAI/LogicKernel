@@ -1,16 +1,16 @@
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-text.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1996-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-fli.c: access-only (d755bdc4), the validate_api flag ported; PL_get_arg_values, PL_get_list_slice and the validateAPI gate are owner FLI1 (docs/architecture.md, deferred owners); pl-fli.h: the validate_api flag ported; the validateAPI macros are owner FLI1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-fli.c: access-only (d755bdc4), the validate_api flag ported; PL_get_arg_values, PL_get_list_slice and the validateAPI gate are in src/pl-fli.jl; pl-fli.h: the validate_api flag ported; validateAPI is in src/pl-fli.jl.
 # THE TERM REFERENCES of SWI-Prolog's foreign language interface (pl-fli.c): a `term_t` is a
 # position on the local stack (src/pl-incl.jl § the local stack), allocated at `lTop` inside the
 # innermost foreign frame, which counts them. Since V5a2, the `PL_*` functions the first built-ins
@@ -183,6 +183,7 @@ function PL_cons_list(
 end
 
 # PORT: pl-fli.c PL_cons_list_v
+# SYNC: 11.1.0 f9f5f6231
 # DIVERGES: on the CELLS, as `PL_cons_list`: the
 # `count` list cells at `gTop`, each head laid in by `bindConsVal` from the consecutive term
 # references `elems`, `elems+1`, …, the last tail `[]`. `list` is set after the heads are read, so
@@ -191,14 +192,12 @@ end
 function PL_cons_list_v(
     ld::PL_local_data{T}, list::term_t, count::Int, elems::term_t
 )::Bool where {T}
-    valid_term_t(ld, list)                              # valid_term_t(list)
     if count > 0
         ensureGlobalSpace(ld, 3 * count) || return false        # ensureGlobalSpace(3*count, ALLOW_GC); no collection here (docs/g1gc_safe_points.md)
         p = allocGlobalCells!(ld, 3 * count)                    # p = gTop; (3*count cells)
         for i in 0:(count - 1)
             q = p + 3 * i
             ld.gstack[q] = ld.functor_dot2                      # p[0] = FUNCTOR_dot2
-            valid_term_t(ld, elems + i)                         # valid_term_t(elems)
             bindConsVal(ld, q + 1, elems + i + 1)               # bindConsVal(&p[1], valHandleP(elems))
             ld.gstack[q + 2] =
                 i + 1 < count ? consPtr(q + 3, TAG_COMPOUND | STG_GLOBAL) : ld.atom_nil_w
@@ -239,6 +238,7 @@ end
 PL_unify_nil(ld::PL_local_data{T}, l::term_t) where {T} = PL_unify_atom(ld, l, mk_nil(T))
 
 # PORT: pl-fli.c PL_skip_list
+# SYNC: 11.1.0 f9f5f6231
 # DIVERGES: returns `(type, length)` where upstream writes the length through `len`; on the WORDS (L1e e2:
 # `skip_list_cells`, L1d step 9). `tail` is 0 for none, as upstream. The tests of `*t` come after `tail` is unified, as upstream: a list
 # that is itself an unbound local variable is then a reference to a new global one, so its type is `PL_NOT_A_LIST` with a `tail`
@@ -247,10 +247,8 @@ PL_unify_nil(ld::PL_local_data{T}, l::term_t) where {T} = PL_unify_atom(ld, l, m
 function PL_skip_list(
     ld::PL_local_data{T}, list::term_t, tail::term_t=0
 )::Tuple{Int, Int} where {T}
-    valid_term_t(ld, list)                              # valid_term_t(list)
     length, k, w, t = skip_list_cells(ld, -(list + 1))                # length = skip_list(l, &t)
     if tail != 0
-        valid_user_term_t(ld, tail)                                   # valid_user_term_t(tail)
         ld.slots[tail + 1] = word(0)                                  # setVar(*t2)
         unify_ptrs_cells(ld, -(tail + 1), t)                          # unify_ptrs(t2, t, 0)
         k == DU_CELL && !isVar(t > 0 ? ld.gstack[t] : ld.slots[-t]) &&
@@ -266,7 +264,8 @@ end
 # PORT: pl-fli.c PL_unify_functor
 # `flags` (G1-B, default 0): as `PL_unify_compound`'s.
 # DIVERGES: the functor is its name and arity. A term that `canBind` (unbound,
-# or since AV1b an attributed variable: `bindConst`) is bound to `name` of `arity` fresh variables.
+# or since AV1b an attributed variable: `bindConst`) is bound to `name` of `arity` fresh variables. So the functor word is made here, where
+# upstream's caller has it: volatile, as `functor/3`'s (SYNC: 10.1.21 8783a5bd8), and only the new term keeps it; the check makes none.
 "Unify term reference `t` with a term `name/arity` — binding it to one of fresh variables, or checking its functor (pl-fli.c)."
 function PL_unify_functor(
     ld::PL_local_data{T}, t::term_t, name::T, arity::Int, flags::Int=0
@@ -278,13 +277,13 @@ function PL_unify_functor(
             return bindConst(ld, q, nw, flags)              # return bindConst(p, name)
         else                                                # *a = f; setVar(*++a)…
             ensureGlobalSpace(ld, 1 + arity) || return false    # ensureGlobalSpace(needed, ALLOW_GC); the collection is the caller's (docs/g1gc_safe_points.md)
-            a = _alloc_compound!(ld, lookupFunctorDef(ld.functors, nw, arity), arity)
+            a = _alloc_compound!(ld, lookupVolatileFunctor(ld, nw, arity), arity)
             return bindConst(ld, q, consPtr(a, TAG_COMPOUND | STG_GLOBAL), flags)   # return bindConst(p, to)
         end
     end
     arity == 0 && return k == DU_WORD && w == nw            # *p == nameFunctor(f)
     return k == DU_WORD && _is_gcompound(w) &&              # hasFunctor(*p, f)
-           ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, nw, arity)
+           ld.gstack[valPtr(w)] == isCurrentFunctor(ld.functors, nw, arity)
 end
 
 # PORT: pl-fli.c PL_unify_compound
@@ -361,9 +360,9 @@ function PL_put_bool(ld::PL_local_data{T}, t::term_t, val::Bool)::Bool where {T}
 end
 
 # PORT: pl-fli.c PL_put_nil
+# SYNC: 11.1.0 f9f5f6231
 "Make term reference `l` hold `[]` (pl-fli.c)."
 function PL_put_nil(ld::PL_local_data{T}, l::term_t)::Bool where {T}
-    valid_user_term_t(ld, l)                            # valid_user_term_t(l)
     return PL_put_atom(ld, l, mk_nil(T))                # setHandle(l, ATOM_nil)
 end
 
@@ -457,14 +456,13 @@ function PL_cons_functor(
 end
 
 # PORT: pl-fli.c PL_cons_functor_v
+# SYNC: 11.1.0 f9f5f6231
 # DIVERGES: the functor is a functor WORD, as `PL_cons_functor`'s. The arguments are the consecutive term references `a0`, `a0+1`, …, each laid in by
 # `bindConsVal`.
 "Make term reference `h` hold a new compound of functor word `fd` whose arguments are the term references `a0`… (pl-fli.c)."
 function PL_cons_functor_v(
     ld::PL_local_data{T}, h::term_t, fd::word, a0::term_t
 )::Bool where {T}
-    valid_term_t(ld, h)                                 # valid_term_t(h)
-    valid_functor_t(ld, fd)                             # valid_functor_t(fd)
     arity = arityFunctor(ld.functors, fd)                       # size_t arity = arityFunctor(fd)
     if arity == 0
         ld.slots[h + 1] = nameFunctor(ld.functors, fd)          # setHandle(h, nameFunctor(fd))
@@ -755,12 +753,18 @@ PL_unify_list_chars(
     PL_unify_list_nchars(ld, l, _c_strlen(chars), chars)
 
 # PORT: pl-fli.c PL_put_pointer
-# DIVERGES: a pointer is the integer the kernel hands out in its place (`PL_get_pointer_ex`'s: no C address exists), so
-# `pointerToInt` (the identity on a 64-bit machine) is the identity.
-"Make term reference `t` hold the pointer `ptr`, an integer (pl-fli.c)."
+# (pl-fli.c af9e2e7e:3392-3408)
+# DIVERGES: a pointer is the integer the kernel hands out in its place (no C address exists), so `pointerToInt` is the identity.
+"Make term reference `t` hold the pointer integer of `ptr`; `representation_error(address)` for one that does not fit the tagged word (pl-fli.c)."
 function PL_put_pointer(ld::PL_local_data{T}, t::term_t, ptr::Int)::Bool where {T}
     valid_user_term_t(ld, t)                            # valid_user_term_t(t)
-    return PL_put_int64(ld, t, ptr)                         # i = pointerToInt(ptr); PL_put_int64(t, (int64_t)i)
+    w = consPtrInt(ptr)
+    if valInt(w) == ptr
+        ld.slots[t + 1] = w                             # setHandle(t, w)
+        return true
+    end
+    PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :address))   # return PL_representation_error("address")
+    return false
 end
 
 # PORT: pl-fli.c PL_put_list
@@ -1110,16 +1114,16 @@ end
 # PORT: pl-fli.c PL_cvt_i_uint
 # (pl-fli.c:1252-1263 at the pin, since MOD4)
 # DIVERGES: returns the value, or `nothing` after the error, where upstream writes it through `c`;
-# `PL_representation_error("uint")` is its `PL_error(..., ERR_REPRESENTATION, ATOM uint)` (pl-error.c:866-872).
+# SYNC: 10.1.21 (`int_range_error`).
 """
-The C `unsigned int` term reference `t` holds, or `nothing` after raising `representation_error(uint)`
-(an integer out of range) or `type_error(integer, T)` (pl-fli.c).
+The C `unsigned int` term reference `t` holds, or `nothing` after raising `representation_error(uint(T))`
+(an integer above the range), `domain_error(not_less_than_zero, T)` or `type_error(integer, T)` (pl-fli.c).
 """
 function PL_cvt_i_uint(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     c = PL_get_uint(ld, t)
     c === nothing || return c                               # if ( PL_get_uint(t, c) ) return true
     if PL_is_integer(ld, t)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :uint))  # PL_representation_error("uint")
+        int_range_error(ld, t, mk_sym(T, :uint), true)
         return nothing
     end
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), t)
@@ -1179,9 +1183,6 @@ PL_cvt_i_atom(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_atom_ex(ld, t)
 # PORT: pl-fli.c PL_cvt_i_address
 # DIVERGES: returns the address (an integer: see `PL_get_pointer_ex`), or `nothing` after the error, where upstream
 # writes a `void *` through `address`.
-# DIVERGES (TAG1, Q1(a), deferred): upstream's `PL_get_pointer` (pl-fli.c af9e2e7e:2554-2580), which this reaches through `PL_get_pointer_ex`
-# (pl-fli.c:1416), takes a pointer integer only; `PL_put_pointer` (:3392) and `PL_unify_pointer` (:3940) build `consPtrInt(i)`. The kernel has
-# no pointer-integer term, so there is no `PL_put_pointer`/`PL_unify_pointer` here and the reader takes any int64 (see `PL_get_pointer_ex`).
 # The reader holds no cell across the call: a second thread and GC are not involved.
 "The address term reference `t` holds, or `nothing` after the error of `PL_get_pointer_ex` (pl-fli.c)."
 PL_cvt_i_address(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_pointer_ex(ld, t)
@@ -1239,8 +1240,8 @@ function _PL_cvt_i_char(
     end
 
     if PL_is_integer(ld, p)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, mn < 0 ? :char : :uchar))
-        return nothing                                      # PL_representation_error(mn < 0 ? "char" : "uchar")
+        int_range_error(ld, p, mk_sym(T, mn < 0 ? :char : :uchar), mn == 0)     # SYNC: 10.1.21
+        return nothing
     end
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), p)
     return nothing
@@ -1248,7 +1249,7 @@ end
 
 # PORT: pl-fli.c PL_cvt_i_schar
 # DIVERGES: returns the `Int8`, or `nothing` after the error, where upstream writes it through `c`.
-"The C `signed char` term reference `p` holds, or `nothing` after `representation_error(char)` or `type_error(integer, P)` (pl-fli.c)."
+"The C `signed char` term reference `p` holds, or `nothing` after `representation_error(char(P))` or `type_error(integer, P)` (pl-fli.c)."
 function PL_cvt_i_schar(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Int8} where {T}
     b = _PL_cvt_i_char(ld, p, -128, 127)                    # SCHAR_MIN, SCHAR_MAX
     b === nothing && return nothing
@@ -1256,9 +1257,9 @@ function PL_cvt_i_schar(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Int8} w
 end
 
 # PORT: pl-fli.c PL_cvt_i_uchar
-# DIVERGES: returns the `UInt8`, or `nothing` after the error, where upstream writes it through `c`; the error is
-# `representation_error(uchar)`.
-"The C `unsigned char` term reference `p` holds, or `nothing` after `representation_error(uchar)` or `type_error(integer, P)` (pl-fli.c)."
+# DIVERGES: returns the `UInt8`, or `nothing` after the error, where upstream writes it through `c`; the error of an
+# integer above the range is `representation_error(uchar(P))`.
+"The C `unsigned char` term reference `p` holds, or `nothing` after `representation_error(uchar(P))`, `domain_error(not_less_than_zero, P)` or `type_error(integer, P)` (pl-fli.c)."
 function PL_cvt_i_uchar(ld::PL_local_data{T}, p::term_t)::Union{Nothing, UInt8} where {T}
     return _PL_cvt_i_char(ld, p, 0, 255)                    # 0, UCHAR_MAX
 end
@@ -1286,8 +1287,8 @@ function _PL_cvt_i_short(
     end
 
     if PL_is_integer(ld, p)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, mn < 0 ? :short : :ushort))
-        return nothing                                      # PL_representation_error(mn < 0 ? "short" : "ushort")
+        int_range_error(ld, p, mk_sym(T, mn < 0 ? :short : :ushort), mn == 0)   # SYNC: 10.1.21
+        return nothing
     end
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), p)
     return nothing
@@ -1295,7 +1296,7 @@ end
 
 # PORT: pl-fli.c PL_cvt_i_short
 # DIVERGES: returns the `Int16`, or `nothing` after the error, where upstream writes it through `s`.
-"The C `short` term reference `p` holds, or `nothing` after `representation_error(short)` or `type_error(integer, P)` (pl-fli.c)."
+"The C `short` term reference `p` holds, or `nothing` after `representation_error(short(P))` or `type_error(integer, P)` (pl-fli.c)."
 function PL_cvt_i_short(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Int16} where {T}
     i = _PL_cvt_i_short(ld, p, -32768, 32767)               # SHORT_MIN, SHORT_MAX
     i === nothing && return nothing
@@ -1304,7 +1305,7 @@ end
 
 # PORT: pl-fli.c PL_cvt_i_ushort
 # DIVERGES: returns the `UInt16`, or `nothing` after the error, where upstream writes it through `s`.
-"The C `unsigned short` term reference `p` holds, or `nothing` after `representation_error(ushort)` or `type_error(integer, P)` (pl-fli.c)."
+"The C `unsigned short` term reference `p` holds, or `nothing` after `representation_error(ushort(P))`, `domain_error(not_less_than_zero, P)` or `type_error(integer, P)` (pl-fli.c)."
 function PL_cvt_i_ushort(ld::PL_local_data{T}, p::term_t)::Union{Nothing, UInt16} where {T}
     i = _PL_cvt_i_short(ld, p, 0, 65535)                    # 0, USHORT_MAX
     i === nothing && return nothing
@@ -1509,36 +1510,73 @@ function PL_put_wchars(
     return PL_put_variable(ld, t) && PL_unify_wchars_diff(ld, t, 0, flags, len, s)
 end
 
+# PORT: pl-fli.c nul_terminated_text
+# SYNC: 10.1.21
+# DIVERGES: the call of `PL_free_text`, which frees nothing here, is left away.
+"""
+Whether `text` has no 0 code, so that it may be passed as a 0-terminated string. If it has one the answer is false, with
+`representation_error(nul_terminated_string(Culprit))` raised under `CVT_EXCEPTION` (pl-fli.c).
+"""
+function nul_terminated_text(
+    ld::PL_local_data{T}, culprit::term_t, text::PL_chars_t, flags::UInt32
+)::Bool where {T}
+    nul = if text.encoding === ENC_WCHAR
+        any(iszero, reinterpret(UInt32, text.text))         # while(w < e && *w) w++; nul = (w < e)
+    else
+        any(iszero, text.text)                              # memchr(text->text.t, 0, text->length) != NULL
+    end
+    nul || return true
+    (flags & CVT_EXCEPTION) != 0 && return PL_error(
+        ld, ERR_REPRESENTATION_CULPRIT, mk_sym(T, :nul_terminated_string), culprit
+    )
+    return false
+end
+
 # PORT: pl-fli.c PL_get_wchars
+# SYNC: 10.1.21
 # DIVERGES: returns the wide characters (`UInt32`, a `pl_wchar_t` is 32 bits), or `nothing` where upstream returns false (the
 # error raised under `CVT_EXCEPTION`, as `PL_get_text`), where upstream writes `*length` and `*s`; the vector is the caller's own.
+# `len` says whether the C's call passes a `length` pointer: false is upstream's NULL, and the text may hold no 0 code.
 "The text term reference `l` holds, as `flags` (`CVT_*`) allow it, as wide characters; `nothing` if it holds none (pl-fli.c)."
 function PL_get_wchars(
-    ld::PL_local_data{T}, l::term_t, flags::UInt32
+    ld::PL_local_data{T}, l::term_t, flags::UInt32, len::Bool=true
 )::Union{Nothing, Vector{UInt32}} where {T}
     valid_term_t(ld, l)                                 # valid_term_t(l)
     mark = PL_STRINGS_MARK_IF_MALLOC(ld, flags)
     text = PL_get_text(ld, l, flags)
-    rc = text !== nothing && PL_promote_text(ld, text) && PL_save_text(ld, text, flags)
+    rc =
+        text !== nothing &&
+        PL_promote_text(ld, text) &&
+        (len || nul_terminated_text(ld, l, text, flags)) &&
+        PL_save_text(ld, text, flags)
     PL_STRINGS_RELEASE_IF_MALLOC(ld, mark)
     (text === nothing || !rc) && return nothing
     return Vector{UInt32}(reinterpret(UInt32, text.text))   # *length = text.length; *s = text.text.w
 end
 
 # PORT: pl-fli.c PL_get_list_nchars
+# SYNC: 10.1.21
 # DIVERGES: returns the ISO Latin-1 bytes (their number is upstream's `*length`), or `nothing` where upstream returns false,
 # where upstream writes `*length` and `*s`; the string buffer `flags` (`BUF_*`) names is taken and, for `BUF_MALLOC`, given back as
 # upstream's, but the bytes are a vector of the caller's own (`codes_or_chars_to_buffer`): no `PL_malloc` copy.
+# `len` says whether the C's call passes a `length` pointer: false is upstream's NULL, and the list may hold no 0 code.
 "The ISO Latin-1 bytes of the code or character list term reference `l` holds, or `nothing` (pl-fli.c)."
 function PL_get_list_nchars(
-    ld::PL_local_data{T}, l::term_t, flags::UInt32=UInt32(BUF_DISCARDABLE)
+    ld::PL_local_data{T}, l::term_t, flags::UInt32=UInt32(BUF_DISCARDABLE), len::Bool=true
 )::Union{Nothing, Vector{UInt8}} where {T}
     valid_term_t(ld, l)                                 # valid_term_t(l)
     b, _ = codes_or_chars_to_buffer(ld, l, Int(flags), false)   # b = codes_or_chars_to_buffer(l, flags, false, &result)
     b === nothing && return nothing
-    if (flags & BUF_MALLOC) != 0                            # *s = PL_malloc(len+1); memcpy(*s, r, len+1)
+    nul = !len && any(iszero, b)                            # memchr(baseBuffer(b, char), 0, len)
+    if nul || (flags & BUF_MALLOC) != 0                     # *s = PL_malloc(len+1); memcpy(*s, r, len+1)
         sb = currentBuffer(ld.fli.string_buffers)           # b, where `flags` has `BUF_STACK` too
         sb === nothing || unfindBuffer(ld.fli, sb.buf, Int(flags))  # unfindBuffer(b, flags)
+    end
+    if nul
+        (flags & CVT_EXCEPTION) != 0 && PL_error(
+            ld, ERR_REPRESENTATION_CULPRIT, mk_sym(T, :nul_terminated_string), l
+        )
+        return nothing
     end
     return b                                                # *s = r; NUL not kept
 end
@@ -1549,7 +1587,7 @@ end
 function PL_get_list_chars(
     ld::PL_local_data{T}, l::term_t, flags::UInt32=UInt32(BUF_DISCARDABLE)
 )::Union{Nothing, Vector{UInt8}} where {T}
-    return PL_get_list_nchars(ld, l, flags)             # PL_get_list_nchars(l, NULL, s, flags)
+    return PL_get_list_nchars(ld, l, flags, false)      # PL_get_list_nchars(l, NULL, s, flags)
 end
 
 # PORT: pl-fli.c PL_quote
@@ -1892,19 +1930,25 @@ function PL_get_nil(ld::PL_local_data{T}, l::term_t)::Bool where {T}
 end
 
 # PORT: pl-fli.c PL_get_nchars
+# SYNC: 10.1.21
 # (pl-fli.c:2184 at the pin)
 # DIVERGES: returns `(length, text)`, or `nothing`, where upstream writes `*length` and `*s`; the text is UTF-8 bytes, without a
 # terminating NUL, and `length` their count (an `ENC_UTF8` text of `PL_get_text` counts its own `length` in characters, so the
 # byte count is read from the vector). The target is the one `flags` names (`REP_UTF8`, `REP_MB`,
-# else ISO Latin-1).
+# else ISO Latin-1). `len` says whether the C's call passes a `length` pointer: false is upstream's NULL, and the text may hold
+# no 0 code.
 "The `(length, bytes)` of the text term reference `l` holds, as `flags` (`CVT_*`, with `REP_UTF8`) allow it, or `nothing` (pl-fli.c)."
 function PL_get_nchars(
-    ld::PL_local_data{T}, l::term_t, flags::UInt32
+    ld::PL_local_data{T}, l::term_t, flags::UInt32, len::Bool=true
 )::Union{Nothing, Tuple{Int, Vector{UInt8}}} where {T}
     valid_term_t(ld, l)                                 # valid_term_t(l)
     mark = PL_STRINGS_MARK_IF_MALLOC(ld, flags)
     txt = PL_get_text(ld, l, flags)                         # PL_get_text(l, &text, flags)
-    rc = txt !== nothing && PL_mb_text(ld, txt, flags) && PL_save_text(ld, txt, flags)
+    rc =
+        txt !== nothing &&
+        PL_mb_text(ld, txt, flags) &&
+        (len || nul_terminated_text(ld, l, txt, flags)) &&
+        PL_save_text(ld, txt, flags)
     PL_STRINGS_RELEASE_IF_MALLOC(ld, mark)
     (txt === nothing || !rc) && return nothing
     return (length(txt.text), txt.text)                     # *length = text.length; *s = text.text.t
@@ -1916,7 +1960,7 @@ end
 function PL_get_chars(
     ld::PL_local_data{T}, t::term_t, flags::UInt32
 )::Union{Nothing, Vector{UInt8}} where {T}
-    r = PL_get_nchars(ld, t, flags)                         # PL_get_nchars(t, NULL, s, flags)
+    r = PL_get_nchars(ld, t, flags, false)                  # PL_get_nchars(t, NULL, s, flags)
     r === nothing && return nothing
     return r[2]
 end
@@ -1963,15 +2007,14 @@ function PL_get_uintptr(ld::PL_local_data{T}, t::term_t)::Union{Nothing, UInt} w
 end
 
 # PORT: pl-fli.c PL_get_pointer
-# (pl-fli.c:2461 at the pin)
-# DIVERGES: returns the integer, or `nothing`, where upstream writes `*ptr`; the kernel's "pointers" are integers (see
-# `PL_get_pointer_ex`), so `intToPointer((uintptr_t)p)` is the identity; the 32-bit mask (`SIZEOF_VOIDP == 4`) has no branch
-# here.
-"The pointer (an int64) term reference `t` holds, or `nothing` (pl-fli.c)."
+# (pl-fli.c af9e2e7e:2562-2582)
+# DIVERGES: returns the integer, or `nothing`, where upstream writes `*ptr`; `intToPointer` is the identity. The O_BIG_ADDRESS
+# arm (64-bit Android: a pointer that is a plain indirect integer) has no branch here.
+"The pointer (an int64) of the pointer integer term reference `t` holds, or `nothing`: a plain integer is no pointer (pl-fli.c)."
 function PL_get_pointer(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
-    p = PL_get_int64(ld, t)                                 # if ( PL_get_int64(t, &p) )
-    p === nothing && return nothing
-    return p                                                # *ptr = intToPointer((uintptr_t)p)
+    _, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)
+    isPtrInt(w) && return Int(valInt(w))                    # if ( isPtrInt(w) ) *ptr = intToPointer(valInt(w))
+    return nothing
 end
 
 # PORT: pl-fli.c PL_get_compound_name_arity_sz
@@ -2122,7 +2165,7 @@ function _arg_value(
         end
         if (flags & CVT_EXCEPTION) != 0
             if type == PL_INTEGER
-                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int64_t))
+                int_range_error(ld, a, mk_sym(T, :int64_t), false)  # SYNC: 10.1.21
             else
                 PL_error(ld, ERR_TYPE, mk_sym(T, :integer), a)
             end
@@ -2372,11 +2415,42 @@ function PL_atom_wchars(
 end
 
 # PORT: pl-fli.c PL_new_functor
-# DIVERGES: the functor is its word, as `PL_new_functor_sz`'s.
-"As `PL_new_functor_sz`, for an `int` arity; a negative one is a fatal error (pl-fli.c)."
+# SYNC: 10.1.21
+# DIVERGES: the functor is its word, as `PL_new_functor_sz`'s. Upstream's public `(PL_new_functor_sz)`, which this calls, adds a reference
+# (`lookupFunctorRef`); the kernel's own `PL_new_functor_sz` makes the functor permanent, and has the one Julia name.
+"As `PL_new_functor_sz`, with a reference that `PL_unregister_functor` gives back, for an `int` arity; a negative one is a fatal error (pl-fli.c)."
 function PL_new_functor(ld::PL_local_data{T}, f::T, arity::Int)::UInt64 where {T}
-    arity >= 0 && return PL_new_functor_sz(ld, f, arity)    # if ( arity >= 0 ) return PL_new_functor_sz(f, arity)
+    arity >= 0 && return lookupFunctorRef(ld.functors, _atom_word!(ld, f), arity, ld)   # if ( arity >= 0 ) return (PL_new_functor_sz)(f, arity)
     fatalError_noreturn(ld, "Arity out of range: $arity")                # fatalError("Arity out of range: %d", arity)
+end
+
+# PORT: pl-fli.c PL_register_functor
+# DIVERGES: `valid_functor_t` (a fatal error upstream) is a test: a word that is no functor of the table is left alone.
+"Add a reference to the functor `f` (pl-fli.c)."
+function PL_register_functor(ld::PL_local_data, f::UInt64)::Nothing
+    _valid_functor_t(ld.functors, f) && acquireFunctor(ld.functors, f)
+    return nothing
+end
+
+# PORT: pl-fli.c PL_unregister_functor
+# DIVERGES: as `PL_register_functor`.
+"Give a reference of the functor `f` back (pl-fli.c)."
+function PL_unregister_functor(ld::PL_local_data, f::UInt64)::Nothing
+    _valid_functor_t(ld.functors, f) && releaseFunctor(ld.functors, f)
+    return nothing
+end
+
+# ORIGINAL: the test behind upstream's `valid_functor_t` (`check_functor_t`), as an answer.
+"Whether `f` is the word of a functor of the table."
+function _valid_functor_t(functors::functors_t, f::UInt64)::Bool
+    isFunctor(f) || return false
+    index = Int(indexFunctor(f))
+    1 <= index < functors.highest || return false
+    idx = MSB(index)
+    b = functors.array[idx + 1]
+    b === nothing && return false
+    fd = b[index - (1 << idx) + 1]
+    return fd !== nothing && FUNCTOR_IS_VALID(fd.flags) && fd.functor == f
 end
 
 # PORT: pl-fli.c PL_same_compound
@@ -2483,7 +2557,24 @@ end
     return nothing
 end
 
+# PORT: pl-fli.c pinnedContextModule
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: the database and the local data are arguments; `fr` is a frame's position, 0 for upstream's NULL.
+"The context module of `fr`, pinned as foreign code may keep it (see module GC); `user` without a frame (pl-fli.c)."
+function pinnedContextModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, fr::Int
+)::module_t{T} where {T}
+    m = fr != 0 ? gd.modules[contextModule(gd, ld, fr)] : MODULE_user(gd)   # fr ? contextModule(fr) : MODULE_user
+
+    if (@atomic m.gc_flags) & MG_PINNED == 0                # if ( unlikely(!(m->gc_flags&MG_PINNED)) )
+        m = pinModulePtr(m)
+    end
+
+    return m
+end
+
 # PORT: pl-fli.c PL_strip_module_flags as PL_strip_module
+# SYNC: 11.1.0 77c3148da
 # DIVERGES: as `PL_strip_module_ex` — the module an index into `gd`'s table, passed in and returned
 # (0 for upstream's NULL), an unqualified term getting the context module when none is given (since MOD2;
 # `user` outside a frame); no `flags`
@@ -2504,16 +2595,42 @@ function PL_strip_module(
         _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
         return (true, m2)
     end
-    if m == 0                                   # if ( *m == NULL )
-        # *m = environment_frame ? contextModule(environment_frame) : MODULE_user   (since MOD2)
+    if m == 0                                               # if ( *m == NULL )
+        m = pinnedContextModule(gd, ld, ld.environment_frame).index # *m = pinnedContextModule(environment_frame)
+    end
+    raw != plain && _slot_link_loc!(ld, plain + 1, (k, w, q))   # needsRef(*p) ? makeRefG(p) : *p
+    return (true, m)
+end
+
+# PORT: pl-fli.c PL_strip_module_ref
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: as `PL_strip_module`; `*ref` is the third value. `raw == plain` writes nothing; `linkValG` cannot run out of memory here.
+"""
+    PL_strip_module_ref(gd, ld, raw, m, plain, flags) -> (ok, m, ref)
+
+As `PL_strip_module` with `flags` (`SM_*`), but do not pin the module (pl-fli.c); the caller calls `releaseModuleRef(ref)`. See
+`stripModuleRef_cells`.
+"""
+function PL_strip_module_ref(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, raw::term_t, m::Int, plain::term_t,
+    flags::Int
+)::Tuple{Bool, Int, Union{Nothing, module_t{T}}} where {T}
+    k, w, q = _deref_loc(ld, -(raw + 1))                    # p = valTermRef(raw); deRef(p)
+    if _is_colon2_word(ld, k, w)                            # hasFunctor(*p, FUNCTOR_colon2)
+        ok, rc, m2, ref = stripModuleRef_cells(gd, ld, -(raw + 1), flags)
+        ok || return (false, m2, nothing)
+        _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
+        return (true, m2, ref)
+    end
+    if m == 0                                               # if ( *m == NULL )
         m = if ld.environment_frame != 0
             contextModule(gd, ld, ld.environment_frame)
         else
             MODULE_user(gd).index
         end
     end
-    raw != plain && _slot_link_loc!(ld, plain + 1, (k, w, q))   # needsRef(*p) ? makeRefG(p) : *p
-    return (true, m)
+    raw != plain && _slot_link_loc!(ld, plain + 1, (k, w, q))
+    return (true, m, nothing)
 end
 
 # PORT: pl-fli.c charCode
@@ -2550,6 +2667,7 @@ function cleanupCodeToAtom()::Nothing
 end
 
 # PORT: pl-fli.c PL_strip_module_ex
+# SYNC: 11.1.0 77c3148da
 # DIVERGES: the module is an INDEX into `gd`'s table (0 for upstream's NULL), passed in and returned
 # with the result; with none given, an unqualified term gets the context module (since MOD2; see
 # `stripModule_cells`). `globalizeTermRef` is `linkValG`'s and
@@ -2576,8 +2694,39 @@ function PL_strip_module_ex(
         _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
         return (true, m2)
     end
-    if m == 0                                   # if ( *m == NULL )
-        # *m = environment_frame ? contextModule(environment_frame) : MODULE_user   (since MOD2)
+    if m == 0                                               # if ( *m == NULL )
+        m = pinnedContextModule(gd, ld, ld.environment_frame).index # *m = pinnedContextModule(environment_frame)
+    end
+    linkValG(ld, plain + 1, (k, w, q))                      # setHandle(plain, linkValG(p))
+    return (true, m)
+end
+
+# No code: pl-fli.c's `linkVal` (`#if 0`: `linkValI` and `linkValNoG` took its place).
+# PORT: pl-fli.c PL_strip_module_ex_ref
+# SYNC: 11.1.0 77c3148da
+# DIVERGES: as `PL_strip_module_ex`; `*ref` is the third value. Upstream's `strip_module_ex` is the shared body of both functions.
+"""
+    PL_strip_module_ex_ref(gd, ld, raw, m, plain) -> (ok, m, ref)
+
+As `PL_strip_module_ex`, but do not pin the module. The caller must call `releaseModuleRef(ref)` (pl-fli.c).
+"""
+function PL_strip_module_ex_ref(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, raw::term_t, m::Int, plain::term_t
+)::Tuple{Bool, Int, Union{Nothing, module_t{T}}} where {T}
+    k, w, q = _deref_loc(ld, -(raw + 1))                    # p = valTermRef(raw); deRef(p)
+    if _is_colon2_word(ld, k, w)                            # hasFunctor(*p, FUNCTOR_colon2)
+        ok, rc, m2, ref = stripModuleRef_cells(gd, ld, -(raw + 1), 0)
+        ok || return (false, m2, nothing)
+        if _is_colon2_word(ld, rc[1], rc[2])                # hasFunctor(*p, FUNCTOR_colon2)
+            a1 = _deref_loc(ld, valPtr(rc[2]) + 1)          # Word a1 = argTermP(*p, 0); deRef(a1)
+            _slot_link_loc!(ld, plain + 1, a1)
+            releaseModuleRef(ref)
+            return (PL_type_error(ld, "module", plain), m2, nothing)
+        end
+        _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
+        return (true, m2, ref)
+    end
+    if m == 0                                               # if ( *m == NULL )
         m = if ld.environment_frame != 0
             contextModule(gd, ld, ld.environment_frame)
         else
@@ -2585,7 +2734,7 @@ function PL_strip_module_ex(
         end
     end
     linkValG(ld, plain + 1, (k, w, q))                      # setHandle(plain, linkValG(p))
-    return (true, m)
+    return (true, m, nothing)
 end
 
 # PORT: pl-fli.c has_emergency_space as has_emergency_space_local
@@ -2762,16 +2911,16 @@ end
 # bindings; each then asks pl-data.h's test (src/pl-incl.jl).
 
 # PORT: pl-fli.c PL_is_integer
+# SYNC: 11.1.0 f9f5f6231
 # DIVERGES: on the WORDS (`valHandle(t)`, `_deref_loc`; L1d step 7b — the FLI readers the writer calls, L1e
 # done early): a tagged integer, or a value-table word whose entry is an integer
 # (upstream's indirect).
 "Whether term reference `t` holds an integer (pl-fli.c)."
 function PL_is_integer(ld::PL_local_data{T}, t::term_t)::Bool where {T}
-    valid_term_t(ld, t)                                 # valid_term_t(t)
     return @inline _isInteger_p(ld, t)
 end
 
-# ORIGINAL: isInteger on the variable at a position. `PL_is_integer` (after `valid_term_t`) and the `TYPE_TEST` instruction
+# ORIGINAL: isInteger on the variable at a position. `PL_is_integer` and the `TYPE_TEST` instruction
 # (pl-vmi.c: `deRef(p); if ( isInteger(*p) )`) share it: a frame slot is not a term reference, so the check stays out.
 "Whether the dereferenced value at position `t` passes pl-incl.h `isInteger`."
 function _isInteger_p(ld::PL_local_data{T}, t::Int)::Bool where {T}
@@ -3087,7 +3236,7 @@ function current_blob(
                 if ATOM_IS_VALID(refs) && btype !== ATOM_TYPE_INVALID &&
                     (!have_type || tname == btype.name) &&
                     at.atom != ATOM_garbage_collected &&
-                    bump_atom_references(atoms, at, refs)
+                    bump_scanned_references(atoms, at, refs, btype, ld)     # SYNC: 10.1.21
                     if type !== nothing
                         if !have_type &&
                             !PL_unify_atom(ld, type, mk_sym(T, Symbol(btype.name)))
@@ -3224,6 +3373,7 @@ function _agc_run(
         forThreadLocalDataUnsuspended(ld, (e, _) -> markAtomsOnStacks(e), nothing)
         markAtomsMessageQueues(gd)
         markAtomsInTries(gd)                        # after the stacks
+        collectFunctors(gd, ld)                     # unregisters their names (SYNC: 10.1.21)
         reclaimed = collectAtoms(
             atoms, atoms.invalid_atoms, nothing, w -> _agc_may_free(ld, atoms, w),
             invalid -> clear_atom_holders!(atoms, gd.atom_symbols, invalid), gd
@@ -3264,6 +3414,8 @@ function pl_garbage_collect_atoms(
 
     gd.halt_cleaning != CLN_NORMAL && return true       # Cleaning up
 
+    ld.atoms_local.live != 0 && collectLocalAtoms(ld)   # SYNC: 10.1.21. our own thread-local blobs
+
     _agc_claim!(gd) || return true                      # COMPARE_AND_SWAP_INT(&GD->atoms.gc_active, false, true)
 
     rc = try
@@ -3279,11 +3431,11 @@ end
 
 # PORT: pl-atom.c pl_garbage_collect_atoms as pl_garbage_collect_atoms0
 # (FRG("garbage_collect_atoms", 0, pl_garbage_collect_atoms, 0), pl-ext.c:170)
-# DIVERGES: the database is the query's (`_query_gd`); `pl_garbage_collect_atoms` is the Julia function. The words above `lTop` are cleared
-# first (`clear_free_cells!`): what dead frames left there is mostly overwritten by the headers of later ones upstream, and never here.
+# DIVERGES: the database is the query's (`_query_gd`); `pl_garbage_collect_atoms` is the Julia function. The words of the local stack no one
+# reads are cleared first (`_clear_unread_words!`, src/pl-gcdriver.jl).
 "`garbage_collect_atoms`: run the atom garbage collector (pl-atom.c)."
 function pl_garbage_collect_atoms0(ld::PL_local_data{T})::foreign_t where {T}
-    clear_free_cells!(ld)
+    _clear_unread_words!(ld)
     return pl_garbage_collect_atoms(_query_gd(ld), ld) ? FTRUE : FFALSE
 end
 
@@ -3621,7 +3773,7 @@ function pl_set_blob_type2_va(
     _PL_get_arg(ld, 1, A2, arg)
 
     if !(is_blob(pname) || is_reserved_symbol(pname)) && sym_text(pname) == "gc_margin"
-        margin = PL_get_size_ex(ld, arg)
+        margin = _get_size_bits(ld, arg)
         margin === nothing && return FFALSE
         reg.gc_margin = margin
         return FTRUE
@@ -3639,7 +3791,7 @@ function PL_register_atom(ld::PL_local_data{T}, a::T)::Nothing where {T}
     if index >= ld.atoms.builtin
         p = fetchAtomArray(ld.atoms, index)
 
-        register_atom(ld.atoms, p)
+        register_atom(ld.atoms, p, true, ld)
     end
     return nothing
 end
@@ -3659,11 +3811,12 @@ function PL_unregister_atom(ld::PL_local_data{T}, a::T)::Nothing where {T}
 end
 
 # ORIGINAL: `PL_register_atom` of an atom WORD, for the holders that keep the word (upstream's `atom_t`).
+# `ld` is the local data where there is one: a local atom of its own that is promoted here no longer counts as live (`promoted_atom`).
 "Take one more reference on the atom of word `a`; a built-in atom is not counted."
-function PL_register_atom(atoms::atoms_t, a::word)::Nothing
+function PL_register_atom(atoms::atoms_t, a::word, ld::L=nothing)::Nothing where {L}
     index = indexAtom(a)
     if index >= atoms.builtin
-        register_atom(atoms, fetchAtomArray(atoms, index))
+        register_atom(atoms, fetchAtomArray(atoms, index), true, ld)
     end
     return nothing
 end
@@ -3704,7 +3857,7 @@ function _PL_debug_register_atom(
 
     @assert i >= 0 && i < mx
     if i >= ld.atoms.builtin
-        register_atom(ld.atoms, fetchAtomArray(ld.atoms, i))
+        register_atom(ld.atoms, fetchAtomArray(ld.atoms, i), true, ld)
     end
     return nothing
 end
@@ -3771,6 +3924,143 @@ function pl_atom_references2_va(
     return FFALSE
 end
 
+# PORT: pl-atom.c local_test_blob
+# SYNC: 10.1.21
+"The blob type of `'\$local_test_blob'/1` (pl-atom.c)."
+const local_test_blob = PL_blob_t(PL_BLOB_LOCAL, "local_test")
+
+# ORIGINAL: `static int64_t serial` of `$local_test_blob/1`, and the stand-in for the address `malloc` answers in `$local_unique_test_blob/2`.
+# The number of the last test blob made (a comment: a docstring would keep a second binding to the value).
+const _LOCAL_TEST_SERIAL = Threads.Atomic{Int64}(0)
+
+# PORT: pl-atom.c $local_test_blob as pl_local_test_blob1_va
+# (PRED_IMPL("$local_test_blob", 1, local_test_blob, 0))
+# SYNC: 10.1.21
+"`'\$local_test_blob'(-Blob)` (pl-atom.c): make a thread-local blob for testing the local sweep."
+function pl_local_test_blob1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    n = Threads.atomic_add!(_LOCAL_TEST_SERIAL, Int64(1)) + Int64(1)    # ATOMIC_INC(&serial)
+    bytes = Vector{UInt8}(reinterpret(UInt8, [n]))
+
+    return PL_unify_blob(ld, PL__t0, bytes, length(bytes), local_test_blob) ? FTRUE : FFALSE
+end
+
+# PORT: pl-atom.c release_local_unique_test
+# SYNC: 10.1.21
+# DIVERGES: the object is the byte vector of the atom: Julia's GC frees it once the atom no longer holds it.
+"Release the object of a `local_unique_test` blob (pl-atom.c): true."
+release_local_unique_test(ld::PL_local_data, a::word)::Bool = true
+
+# PORT: pl-atom.c write_local_unique_test
+# SYNC: 10.1.21
+# DIVERGES: the `%p` of the object is the atom word, as in the other blob writers (`scanLiveBlobs` selects on it).
+"Write a `local_unique_test` blob as `<local_unique_test>(0x...)` (pl-atom.c)."
+function write_local_unique_test(
+    ld::PL_local_data, s::IOSTREAM, a::word, flags::Int
+)::Bool
+    return Sfputs("<local_unique_test>(0x" * string(a; base=16) * ")", s) >= 0
+end
+
+# PORT: pl-atom.c local_unique_test_blob
+# SYNC: 10.1.21
+"The blob type of `'\$local_unique_test_blob'/2` (pl-atom.c)."
+const local_unique_test_blob = PL_blob_t(
+    PL_BLOB_UNIQUE | PL_BLOB_NOCOPY | PL_BLOB_LOCAL,
+    "local_unique_test",
+    release_local_unique_test,
+    nothing,                                                # compare
+    write_local_unique_test,
+    nothing,
+    nothing,
+    nothing
+)
+
+# PORT: pl-atom.c $local_unique_test_blob as pl_local_unique_test_blob2_va
+# (PRED_IMPL("$local_unique_test_blob", 2, local_unique_test_blob, 0))
+# SYNC: 10.1.21
+# DIVERGES: the object is a new byte vector, whose identity is its address (`same_name`). It starts with its number and is as long as `Units` says,
+# because the hash of a blob reads its `len` bytes; upstream's object is one `int64_t`. No memory to be had is Julia's error.
+"""
+`'\$local_unique_test_blob'(+Units, -Blob)` (pl-atom.c): make a blob as foreign code that references external objects does. `Units` is the length
+of the blob, which counts towards the `gc_margin` of its type.
+"""
+function pl_local_unique_test_blob2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    units = PL_get_size_ex(ld, A1)
+    units === nothing && return FFALSE
+    obj = zeros(UInt8, max(sizeof(Int64), units))           # malloc(sizeof(*obj))
+    n = Threads.atomic_add!(_LOCAL_TEST_SERIAL, Int64(1)) + Int64(1)
+    copyto!(obj, reinterpret(UInt8, [n]))
+
+    return PL_unify_blob(ld, A2, obj, units, local_unique_test_blob) ? FTRUE : FFALSE
+end
+
+# PORT: pl-atom.c $local_atom as pl_local_atom1_va
+# (PRED_IMPL("$local_atom", 1, local_atom, 0))
+# SYNC: 10.1.21
+"`'\$local_atom'(@Atom)` (pl-atom.c): `Atom` is a local atom."
+function pl_local_atom1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    if PL_get_blob(ld, A1) !== nothing                      # PL_get_atom(A1, &a)
+        _, a, _ = _deref_loc(ld, -(A1 + 1))
+        if indexAtom(a) >= ld.atoms.builtin
+            refs = @atomic atomValue(ld.atoms, a).references
+            return ATOM_IS_LOCAL(refs) ? FTRUE : FFALSE
+        end
+    end
+
+    return FFALSE
+end
+
+# PORT: pl-atom.c $local_atoms as pl_local_atoms2_va
+# (PRED_IMPL("$local_atoms", 2, local_atoms, 0))
+# SYNC: 10.1.21; 11.1.0 d0eb49aa2: the keys `slots`, `empty` and `empty_slots`.
+"""
+`'\$local_atoms'(+Key, -Value)` (pl-atom.c): the statistics of the local atoms: `live`, `collected`, `sweeps`, `chunks`, `units` (of types with a
+`gc_margin`), `slots` (the slots of its chunks), `empty` (chunks without local atoms) and `empty_slots` (the slots of these) for the calling thread,
+`pool`, the number of chunks in the global pool, and `highest`, the size of the atom array.
+"""
+function pl_local_atoms2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    s = PL_get_chars(ld, A1, CVT_ATOM | CVT_EXCEPTION)
+    s === nothing && return FFALSE
+    key = String(copy(s))
+    al = ld.atoms_local
+    v = if key == "live"
+        al.live
+    elseif key == "collected"
+        al.collected
+    elseif key == "sweeps"
+        al.sweeps
+    elseif key == "chunks"
+        length(al.chunks)
+    elseif key == "units"
+        al.units
+    elseif key == "slots"
+        countLocalSlots(ld.atoms, ld).slots
+    elseif key == "empty"
+        countLocalSlots(ld.atoms, ld).empty
+    elseif key == "empty_slots"
+        countLocalSlots(ld.atoms, ld).empty_slots
+    elseif key == "pool"
+        length(ld.atoms.local_pool)
+    elseif key == "highest"
+        Int(@atomic ld.atoms.highest)
+    else
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :local_atoms_key), A1)   # PL_domain_error("local_atoms_key", A1)
+        return FFALSE
+    end
+
+    return PL_unify_integer(ld, A2, v) ? FTRUE : FFALSE
+end
+
 # PORT: pl-atom.c track_atom as pl_track_atom2_va
 # (PRED_IMPL("$track_atom", 2, track_atom, 0), pl-atom.c:1108-1131 at the pin)
 # DIVERGES: compiled upstream only with `O_DEBUG_ATOMGC`, a debug build: the function is here and, as in a release build,
@@ -3824,6 +4114,12 @@ const PL_predicates_from_atom = (
     PL_extension("blob", 2, pl_blob2_va, PL_FA_VARARGS),
     PL_extension("blob_released", 1, pl_blob_released1_va, PL_FA_VARARGS),
     PL_extension("\$atom_references", 2, pl_atom_references2_va, PL_FA_VARARGS),     # CLAATOM
+    PL_extension("\$local_test_blob", 1, pl_local_test_blob1_va, PL_FA_VARARGS),     # SYNC: 10.1.21, with the next three
+    PL_extension(
+        "\$local_unique_test_blob", 2, pl_local_unique_test_blob2_va, PL_FA_VARARGS
+    ),
+    PL_extension("\$local_atom", 1, pl_local_atom1_va, PL_FA_VARARGS),
+    PL_extension("\$local_atoms", 2, pl_local_atoms2_va, PL_FA_VARARGS),
     PL_extension("\$atom_completions", 2, pl_atom_completions2_va, PL_FA_VARARGS),
     PL_extension("\$complete_atom", 3, pl_complete_atom3_va, PL_FA_VARARGS)
 )
@@ -3976,10 +4272,19 @@ PL_unify_int64_ex(ld::PL_local_data{T}, t::term_t, i::Int) where {T} =
     unify_int64_ex(ld, t, i, true)
 
 # PORT: pl-fli.c PL_unify_pointer
+# (pl-fli.c af9e2e7e:3940-3955)
 # DIVERGES: as `PL_put_pointer`: the pointer is an integer, `pointerToInt` the identity.
-"Unify the term `t` references with the pointer `ptr`, an integer (pl-fli.c)."
-PL_unify_pointer(ld::PL_local_data{T}, t::term_t, ptr::Int) where {T} =
-    unify_int64_ex(ld, t, ptr, false)                       # i = pointerToInt(ptr); unify_int64_ex(t, (int64_t)i, false)
+"Unify the term `t` references with the pointer integer of `ptr`; `representation_error(address)` for one that does not fit the tagged word (pl-fli.c)."
+function PL_unify_pointer(ld::PL_local_data{T}, t::term_t, ptr::Int)::Bool where {T}
+    pw = consPtrInt(ptr)
+    if valInt(pw) != ptr
+        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :address))   # return PL_representation_error("address")
+        return false
+    end
+    k, w, p = _deref_loc(ld, -(t + 1))                      # PL_unify_atomic(t, w)
+    (k == DU_CELL || k == DU_ATTVAR) && return bindConst(ld, p, pw)
+    return w == pw
+end
 
 # PORT: pl-fli.c PL_unify_uint64
 # DIVERGES: `i` is a `UInt64`; a value past `Int64` is the big integer `put_uint64` makes (`PL_unify_atomic` of the term),
@@ -4050,10 +4355,9 @@ function PL_put_intptr(ld::PL_local_data{T}, t::term_t, i::Int)::Bool where {T}
 end
 
 # PORT: pl-fli.c PL_compare
+# SYNC: 11.1.0 f9f5f6231
 "The standard order of the terms `t1` and `t2` reference: -1, 0, 1 or `CMP_ERROR` (pl-fli.c `PL_compare`)."
 function PL_compare(ld::PL_local_data{T}, t1::term_t, t2::term_t)::Int where {T}
-    valid_term_t(ld, t1)                                # valid_term_t(t1)
-    valid_term_t(ld, t2)                                # valid_term_t(t2)
     return compareStandard_cells(ld, -(t1 + 1), -(t2 + 1), false)    # on the cells (L1d step 1)
 end
 
@@ -4175,9 +4479,10 @@ end
 # PORT: pl-fli.c input_on_stream
 # DIVERGES: the local data is an argument; the three standard streams hold no descriptor of their own (FILENO1): where `Sfileno` has
 # none, theirs is `_std_fileno`'s, 0, 1 or 2. A stream with no descriptor is -1, as upstream, which poll(2) skips (no event: false).
-# Only the `HAVE_POLL` body is ported (the `select` body is the `#else`, `win_input_ready` the Windows one).
+# Of the bodies of a Unix build only the `HAVE_POLL` one is ported (the `select` body is its `#else`).
 "Whether the input stream `in` has input to read now, or its descriptor reports an event (pl-fli.c)."
 function input_on_stream(ld::PL_local_data, in::IOSTREAM)::Bool
+    @static Sys.iswindows() && return win_input_ready(in)
     fd = Sfileno(in)                                    # int fd = Sfileno(in)
     fd < 0 && (fd = _std_fileno(ld, in))
     return _poll_input_ready(fd)
@@ -4200,6 +4505,16 @@ function free_foreign_state!(pool::foreign_state_pool, i::Int)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13ORDER2): `freeTableEnum(e)` for the walk at index `c` of `ld.table_enums`.
+"End the table walk `c` and give its record back."
+function _free_table_walk(ld::PL_local_data, c::Int)::Nothing
+    s = ld.table_enums.states[c]
+    freeTableEnum(s.e)
+    s.e = nothing
+    free_foreign_state!(ld.table_enums, c)
+    return nothing
+end
+
 # ORIGINAL (NF1; audit D-0136 Q8): tests only, not exported — a leaked state (a missing
 # `FRG_CUTTED`, an exception after a redo) shows as a count that does not return to 0.
 "How many states of the non-deterministic built-ins are live in `ld` (a white-box count)."
@@ -4207,6 +4522,8 @@ live_states(ld::PL_local_data)::Int =
     ld.between_states.live + ld.retract_contexts.live + ld.clause_contexts.live +
     ld.op_enums.live +
     ld.prolog_flag_enums.live + ld.module_enums.live + ld.gvar_enums.live +
+    ld.table_enums.live +
+    ld.queue_enums.live +
     ld.recorded_states.live + ld.cur_pred_enums.live + ld.cur_enums.live +
     ld.uniname_iters.live +
     ld.trie_gens.live + ld.transaction_enums.live +
@@ -4343,6 +4660,7 @@ function PL_open_resource(
 end
 
 # PORT: pl-fli.c resolveModule
+# SYNC: 11.1.0 77c3148da
 # DIVERGES: the database and local data are arguments; the module named is created by `lookupModule` (upstream
 # `PL_new_module(PL_new_atom(module))`, the same table); `initModules()` before `PL_initialise()` has no case (the database
 # exists); `HAS_LD` is always true. Returns the module table's record.
@@ -4351,8 +4669,7 @@ function resolveModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, module_::Union{Nothing, String}
 )::module_t{T} where {T}
     module_ === nothing || return lookupModule(gd, mk_sym(T, Symbol(module_)))
-    env = ld.environment_frame
-    return env != 0 ? gd.modules[contextModule(gd, ld, env)] : MODULE_user(gd)
+    return pinnedContextModule(gd, ld, ld.environment_frame)
 end
 
 # PORT: pl-fli.c PL_new_nil_ref
@@ -4518,6 +4835,19 @@ function lookupUCSAtom(
     return first(lookupBlob(atoms, bytes, len * sizeof(UInt32), ucs_atom, nothing, ld))
 end
 
+# PORT: pl-fli.c lookupLocalUCSAtom
+# SYNC: 10.1.21
+# DIVERGES: as `lookupUCSAtom`. See `textToLocalAtom` for its callers.
+"As `lookupUCSAtom`, creating a local atom of the engine `ld` (pl-fli.c). See `lookupLocalAtom`."
+function lookupLocalUCSAtom(
+    atoms::atoms_t, s::AbstractVector{UInt32}, len::Int, ld::L
+)::UInt64 where {L}
+    bytes = Vector{UInt8}(reinterpret(UInt8, Vector{UInt32}(view(s, 1:len))))
+    return first(
+        lookupBlobEx(atoms, bytes, len * sizeof(UInt32), ucs_atom, nothing, ld, true)
+    )
+end
+
 # PORT: pl-fli.c initUCSAtoms
 # DIVERGES: the table is an argument (`GD->atoms`); upstream's caller is `initForeign`, below.
 "Register the blob type of the wide-character text atoms in the atom table `atoms` (pl-fli.c)."
@@ -4559,6 +4889,15 @@ end
 # DIVERGES: the bytes are a vector, indexed from 1 (`utf8_strlen(b, 1, len)`).
 "The number of characters in the first `len` UTF-8 bytes of `s` (pl-fli.c)."
 PL_utf8_strlen(s::AbstractVector{UInt8}, len::Int)::Int = utf8_strlen(s, 1, len)
+
+# PORT: pl-fli.c _PL_utf8_code_point
+# SYNC: 11.1.0 f9f297f26
+# DIVERGES: the bytes are a vector and `i`, `e` are indices into it (`e` 0 for upstream's NULL), as in `_PL__utf8_code_point`, whose answer this
+# is: `(n, next, cp)` where upstream moves `*in` and writes `*cp`. The inline form of SWI-Prolog.h (`PL_utf8_code_point`, ASCII decoded in
+# the header) is C for foreign code; the function decodes ASCII too.
+"Decode the UTF-8 sequence at index `i` of `b`, not reading at or beyond index `e`, as Prolog does (pl-fli.c)."
+_PL_utf8_code_point(b::AbstractVector{UInt8}, i::Int, e::Int)::Tuple{Int, Int, Int} =
+    _PL__utf8_code_point(b, i, e)
 
 # PORT: pl-fli.c _PL_cons_small_int
 # DIVERGES: returns the tagged-integer word (a `word`, upstream's `atom_t` cast of it), 0 where `v` does not fit
@@ -4933,7 +5272,7 @@ end
 
 # ORIGINAL (FLI-API): pl-error.c `PL_get_uint64_ex`, which the kernel has not written; as `PL_get_size_ex` above it
 # with the range of `uint64_t`: a non-negative integer up to `typemax(UInt64)`, else the error.
-"The `uint64_t` term reference `t` holds, or `nothing` after `domain_error(not_less_than_zero, T)`, `representation_error(uint64_t)` or `type_error(integer, T)`."
+"The `uint64_t` term reference `t` holds, or `nothing` after `domain_error(not_less_than_zero, T)`, `representation_error(uint64_t(T))` or `type_error(integer, T)`."
 function _fli_get_uint64_ex(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, UInt64} where {T}
@@ -4955,7 +5294,7 @@ function _fli_get_uint64_ex(
         PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
         return nothing
     elseif v > typemax(UInt64)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :uint64_t))
+        int_range_error(ld, t, mk_sym(T, :uint64_t), true)  # SYNC: 10.1.21
         return nothing
     end
     return UInt64(v)
@@ -5505,12 +5844,12 @@ end
 # Reached from a static extension's install function (src/pl-load.jl).
 # PORT: pl-fli.c notify_registered_foreign
 # DIVERGES: `_PL_predicate` would make the hook's procedure where there is none and the call then fails ("note that the hook may not be
-# defined"); here such a call is skipped. `GD->initialised` is not tested: `gd.initialised` is false in a copy of the booted template
-# (src/os/pl-file.jl, `initIO`), which registers foreign predicates too; upstream has no such database.
+# defined"); here such a call is skipped. `GD->initialised` is `_system_initialised(gd)` (src/pl-init.jl).
 "Call `system:'\$foreign_registered'(Module, Head)` for the foreign predicate `name/arity` bound in `m` (pl-fli.c)."
 function notify_registered_foreign(
     gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, arity::Int, m::module_t{T}
 )::Nothing where {T}
+    _system_initialised(gd) || return nothing                   # if ( GD->initialised )
     sys = MODULE_system(gd)
     proc = isCurrentProcedure(sym_key(mk_sym(T, Symbol("\$foreign_registered"))), 2, sys)
     proc === nothing && return nothing
@@ -5518,7 +5857,7 @@ function notify_registered_foreign(
     cid == 0 && return nothing
     argv = PL_new_term_refs(ld, 2)
     PL_put_atom(ld, argv, m.atom)                               # PL_put_atom(argv+0, m->name)
-    fd = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)
+    fd = lookupVolatileFunctor(ld, _atom_word!(ld, name), arity)    # def->functor->functor: `argv + 1` keeps it
     PL_put_functor(ld, argv + 1, fd) &&
         PL_call_predicate(gd, ld, sys, PL_Q_NODEBUG, proc, argv)    # failure ignored
     PL_discard_foreign_frame(ld, cid)
@@ -5592,12 +5931,11 @@ function bindExtensions(
 end
 
 # PORT: pl-fli.c PL_context
+# SYNC: 11.1.0 77c3148da
 # DIVERGES: the database is `_query_gd(ld)`'s; the module is the module table's record (`resolveModule`'s answer for no name).
 "The context module of the running frame (the module `user` outside a frame) (pl-fli.c)."
 function PL_context(ld::PL_local_data{T})::module_t{T} where {T}
-    gd = _query_gd(ld)
-    env = ld.environment_frame
-    return env != 0 ? gd.modules[contextModule(gd, ld, env)] : MODULE_user(gd)   # environment_frame ? contextModule(environment_frame) : MODULE_user
+    return pinnedContextModule(_query_gd(ld), ld, ld.environment_frame)
 end
 
 # PORT: pl-fli.c PL_new_module
@@ -6705,6 +7043,69 @@ function PL_unify_api(ld::PL_local_data{T}, t1::term_t, t2::term_t) where {T}
     valid_term_t(ld, t1)                                # valid_term_t(t1)
     valid_term_t(ld, t2)                                # valid_term_t(t2)
     return PL_unify(ld, t1, t2)
+end
+
+# PORT: pl-fli.c PL_compare as PL_compare_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-fli.c:1479 at the target, `API_STUB(int)(PL_compare)(term_t t1, term_t t2)`.)
+# DIVERGES: as `PL_reset_term_refs_api`.
+"`PL_compare` as a foreign caller reaches it: `t1` and `t2` are checked as term references when `validate_api` is set (pl-fli.c)."
+function PL_compare_api(
+    ld::PL_local_data{T}, t1::term_t, t2::term_t
+)::Int where {T}
+    valid_term_t(ld, t1)                                # valid_term_t(t1)
+    valid_term_t(ld, t2)                                # valid_term_t(t2)
+    return PL_compare(ld, t1, t2)
+end
+
+# PORT: pl-fli.c PL_cons_functor_v as PL_cons_functor_v_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-fli.c:1604 at the target, `API_STUB(bool)(PL_cons_functor_v)(term_t h, functor_t fd, term_t a0)`.)
+# DIVERGES: as `PL_reset_term_refs_api`.
+"`PL_cons_functor_v` as a foreign caller reaches it: `h` is checked as a term reference and `fd` as a functor when `validate_api` is set (pl-fli.c)."
+function PL_cons_functor_v_api(
+    ld::PL_local_data{T}, h::term_t, fd::word, a0::term_t
+)::Bool where {T}
+    valid_term_t(ld, h)                                 # valid_term_t(h)
+    valid_functor_t(ld, fd)                             # valid_functor_t(fd)
+    return PL_cons_functor_v(ld, h, fd, a0)
+end
+
+# PORT: pl-fli.c PL_skip_list as PL_skip_list_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-fli.c:2881 at the target, `API_STUB(int)(PL_skip_list)(term_t list, term_t tail, size_t *len)`.)
+# DIVERGES: as `PL_reset_term_refs_api`; the result is `(type, length)`, as `PL_skip_list`'s.
+"`PL_skip_list` as a foreign caller reaches it: `list` and, unless 0, `tail` are checked as term references when `validate_api` is set (pl-fli.c)."
+function PL_skip_list_api(
+    ld::PL_local_data{T}, list::term_t, tail::term_t=0
+)::Tuple{Int, Int} where {T}
+    valid_term_t(ld, list)                              # valid_term_t(list)
+    tail != 0 && valid_user_term_t(ld, tail)            # if ( tail ) valid_user_term_t(tail)
+    return PL_skip_list(ld, list, tail)
+end
+
+# PORT: pl-fli.c PL_is_integer as PL_is_integer_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-fli.c:2986 at the target, `API_STUB(bool)(PL_is_integer)(term_t t)`.)
+# DIVERGES: as `PL_reset_term_refs_api`.
+"`PL_is_integer` as a foreign caller reaches it: `t` is checked as a term reference when `validate_api` is set (pl-fli.c)."
+function PL_is_integer_api(
+    ld::PL_local_data{T}, t::term_t
+)::Bool where {T}
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_is_integer(ld, t)
+end
+
+# PORT: pl-fli.c PL_put_nil as PL_put_nil_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-fli.c:3474 at the target, `API_STUB(bool)(PL_put_nil)(term_t l)`.)
+# DIVERGES: as `PL_reset_term_refs_api`.
+"`PL_put_nil` as a foreign caller reaches it: `l` is checked as the user's term reference when `validate_api` is set (pl-fli.c)."
+function PL_put_nil_api(
+    ld::PL_local_data{T}, l::term_t
+)::Bool where {T}
+    valid_user_term_t(ld, l)                            # valid_user_term_t(l)
+    return PL_put_nil(ld, l)
 end
 
 # PORT: pl-fli.c PL_strip_module as PL_strip_module_api

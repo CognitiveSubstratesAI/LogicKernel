@@ -3,7 +3,7 @@
 #   * THE DATA: src/pl-atom.jl's generated region is exactly what tools/gen_atoms.jl makes of
 #     src/ATOMS AT THE PIN (`git show <commit>:src/ATOMS`) wherever a checkout is found; without
 #     one, the test asserts there is none, so it cannot skip silently;
-#   * the built-ins: 1066 atoms (`defatom` writes `ATOM("")` first, then the 1065 `A` lines),
+#   * the built-ins: 1081 atoms (`defatom` writes `ATOM("")` first, then the 1080 `A` lines),
 #     index 1 the empty atom, `.` registered as `[|]`, every built-in found again by lookup;
 #   * lookup: one atom per (bytes, length, type) — the character 0 is part of the text, so `a\0b`,
 #     `a`, `""` and `"\0"` are four atoms (a C-string comparison would merge them);
@@ -62,22 +62,37 @@ function _at_inchain(atoms, w::UInt64)
     return false
 end
 
+# PLVERSION (what `version`, `version_data` and `statistics` answer) is written in src/os/pl-prologflag.jl by hand, the pin in
+# tools/SWIPL_VERSION: a sync must move both.
+@testset "PLVERSION is the version tools/SWIPL_VERSION names" begin
+    pin = joinpath(@__DIR__, "..", "..", "tools", "SWIPL_VERSION")
+    named = String[]
+    for l in eachline(pin)
+        m = match(r"^version:\s*(\d+\.\d+\.\d+)\s*$", l)
+        m === nothing || push!(named, String(m[1]))
+    end
+    @test length(named) == 1                             # the file's side is non-empty, and one
+    @test LK.PLVERSION >= 100000                         # and the kernel's side
+    major, minor, patch = parse.(Int, split(only(named), '.'))
+    @test LK.PLVERSION == major * 10000 + minor * 100 + patch   # pl-version.h's formula
+end
+
 if isdir(joinpath(_AT_CHECKOUT, ".git"))
     @testset "src/pl-atom.jl's built-in atoms are src/ATOMS at the pin (tools/gen_atoms.jl)" begin
         m = Module(:GenAtomsCheck)
         Base.include(m, joinpath(pkgdir(LogicKernel), "tools", "gen_atoms.jl"))
-        commit = Base.invokelatest(m.pinned_commit, pkgdir(LogicKernel))
+        commit = Base.invokelatest(m.atoms_commit, pkgdir(LogicKernel))
         ids, texts = Base.invokelatest(m.atoms_at_pin, _AT_CHECKOUT, commit)
         dst = joinpath(pkgdir(LogicKernel), "src", "pl-atom.jl")
         reg = Base.invokelatest(m.region, ids, texts, commit)
         @test Base.invokelatest(m.rewrite, dst, reg) == read(dst, String)
         @test Tuple(texts) == LK._BUILTIN_ATOMS && Tuple(ids) == LK._BUILTIN_ATOM_IDS
         # defatom.c numbers both from 1: `int atom=1; int functor=1;` — the empty atom is index 1;
-        # the 336 functors (stage B) each name an atom of the table
+        # the 340 functors (stage B) each name an atom of the table
         src = read(`git -C $_AT_CHECKOUT show $commit:src/ATOMS`, String)
         fs = Base.invokelatest(m.parse_functors, src)
-        @test length(fs) == 336 && all(f -> f[1] in ids, fs)
-        @test count(l -> startswith(l, 'A'), split(src, '\n')) == 1065 == length(texts) - 1
+        @test length(fs) == 340 && all(f -> f[1] in ids, fs)
+        @test count(l -> startswith(l, 'A'), split(src, '\n')) == 1080 == length(texts) - 1
         # the generator refuses an escape it does not handle, and reads `\\` as one backslash
         @test_throws ErrorException Base.invokelatest(m.c_unescape, "a\\nb", "fixture")
         @test Base.invokelatest(m.c_unescape, "\\\\=", "fixture") == "\\="
@@ -89,14 +104,14 @@ else
     end
 end
 
-@testset "the built-in atoms: 1066, index 1 the empty atom, `.` as `[|]`" begin
+@testset "the built-in atoms: 1081, index 1 the empty atom, `.` as `[|]`" begin
     atoms = _at_table()
-    @test length(LK._BUILTIN_ATOMS) == 1066 == length(LK._BUILTIN_ATOM_IDS)
+    @test length(LK._BUILTIN_ATOMS) == 1081 == length(LK._BUILTIN_ATOM_IDS)
     @test LK._BUILTIN_ATOMS[1] == "" && LK._BUILTIN_ATOM_IDS[1] == ""
     @test LK._BUILTIN_ATOMS[2] == "UTF-8" && LK._BUILTIN_ATOM_IDS[2] == "UTF_8"
-    @test (@atomic atoms.highest) == 1067 && atoms.builtin == 1067 &&
-        atoms.no_hole_before == 1067
-    @test (@atomic atoms.statistics_atoms) == 1066        # no atom made at start-up beyond the built-ins
+    @test (@atomic atoms.highest) == 1082 && atoms.builtin == 1082 &&
+        atoms.no_hole_before == 1082
+    @test (@atomic atoms.statistics_atoms) == 1081        # no atom made at start-up beyond the built-ins
     dot = LK.builtin_atom("dot")
     @test _at_atom(atoms, dot).name == _at_bytes("[|]")          # SWI-7: not "."
     @test LK.lookupAtom(atoms, _at_bytes("[|]")) == dot
@@ -335,7 +350,7 @@ end
     atoms = _at_table()
     @test LK.ATOM_STRUCT_SIZE == 48 && LK.ATOM_POINTER_SIZE == 8
     @test LK.atom_space(atoms) == _at_space(atoms) > 0
-    # one new atom of a 21-byte name, no block boundary (highest 1067 -> 1068 stays in 1024..2047) and no rehash
+    # one new atom of a 21-byte name, no block boundary (highest 1082 -> 1083 stays in 1024..2047) and no rehash
     name = "lk_atom_space_probe_ab"
     before = LK.atom_space(atoms)
     buckets = (@atomic atoms.table).buckets
@@ -414,10 +429,10 @@ end
         total += n === nothing ? 0 : n
     end
     @test allmatch                                                  # each N is that bucket's chain length
-    # every atom of a unique blob type is on a chain (a database's start-up may add atoms beyond the 1066 built-ins and
+    # every atom of a unique blob type is on a chain (a database's start-up may add atoms beyond the 1081 built-ins and
     # the 50 above, hence no literal total)
     @test total == _at_chained(atoms) &&
-        1066 + 50 <= total <= (@atomic atoms.statistics_atoms)
+        1081 + 50 <= total <= (@atomic atoms.statistics_atoms)
     # out of range and not an integer: fail (swipl 10.1.20: -1 fails, `a` fails)
     for put in (t -> LK.PL_put_integer(ld, t, -1), t -> LK.PL_put_integer(ld, t, buckets),
         t -> LK.PL_put_atom(ld, t, mk_sym(T, :a)))

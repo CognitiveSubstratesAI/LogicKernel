@@ -102,7 +102,7 @@ end
         @test _d4_true(gd, ld, g)
         m = LK.isCurrentModule(gd.modules, lk_sym(_D4, :s13tm))
         @test LK.sym_key(m.class) == LK.sym_key(lk_sym(_D4, :temporary))
-        @test m.references == 0
+        @test (@atomic m.gc_references) == 0
     end
 end
 

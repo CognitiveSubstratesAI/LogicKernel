@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-trie.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-trie.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-indirect.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-tabling.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-table.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-trie.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-indirect.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2016-2025, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -36,9 +36,10 @@
 # nothing is compiled upstream);
 # `grow_codes`, `start_trie_code` and `clean_trie_compile_state` are the buffer half of the two-pass compile (see `trie_compile_state`:
 # one pass into growing vectors, so there is no code buffer to grow, start or free);
+# `trie_clause_cref` (pl-trie.h) finds the clause reference that is allocated behind the code of a compiled trie: here it is a record of its own;
 # `move_buffer` (:4048) moves the three `TmpBuffer`s of a `trie_gen_state` to the heap copy made at the first retry: here the state is
 # a record of `ld.trie_gens` from the first call (`alloc_foreign_state!`, `trie_gen_raw`) and its buffers are Vectors, so nothing moves.
-# Refused by name: O_PLMT regions (owner TH1). TAB1 batch 3 ported `trie_discard_nodes` (tabling calls it on every completed table) and with it
+# TAB1 batch 3 ported `trie_discard_nodes` (tabling calls it on every completed table) and with it
 # `trie_restore_nodes` (`get_trie_nodes` restores a discarded trie by running its clause). The compiled clause is TR4's
 # (`compile_trie`, `trie_discard_clause`, the database an argument of every function that can discard it).
 
@@ -204,14 +205,17 @@ end
 # PORT: pl-trie.c release_trie_value
 # (pl-trie.c:2451-2461 at the pin: a `TRIE_LOCAL` trie goes to `release_local_trie`, one with a symbol is `PL_unregister_atom`ed,
 # any other is `trie_destroy`ed)
-# DIVERGES: the database is an argument (`trie_destroy` takes it). `TRIE_LOCAL` is set only by the threaded branch of pl-tabling.c (a
-# private answer trie owned by a thread-local symbol; the kernel has no such symbols), so no trie here carries it and
-# `release_local_trie` has no caller: that branch is left out. The symbol's reference is dropped: the atom collector destroys the trie
+# DIVERGES: the database is an argument (`trie_destroy` takes it). The symbol's reference is dropped: the atom collector destroys the trie
 # when nothing else names it (`release_trie_ref`).
+# SYNC: 10.1.21 (`TRIE_LOCAL`)
 "Release the reference of a variant table node to the answer trie `t`: a trie with a symbol is left to the atom collector, any other is destroyed (pl-trie.c `release_trie_value`)."
 function release_trie_value(
     gd::PL_global_data{T}, t::trie{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
+    if t.flags & TRIE_LOCAL != 0
+        release_local_trie(gd, t, ld)
+        return nothing
+    end
     symbol = t.symbol
 
     if symbol != 0
@@ -220,6 +224,33 @@ function release_trie_value(
         trie_destroy(gd, t, ld)
     end
     return nothing
+end
+
+# PORT: pl-trie.c release_local_trie
+# SYNC: 10.1.21
+# DIVERGES: as `release_trie_value`; the compare and swap of `symbol` is `_trie_symbol_cas!`.
+"""
+As `release_trie_value` for a private answer trie (pl-trie.c). If the trie has a symbol, the symbol now owns it: the owner's sweep or the atom
+collector destroys the trie when the symbol is reclaimed. Otherwise the trie is destroyed, after making sure no other thread installs a
+symbol for it.
+"""
+function release_local_trie(
+    gd::PL_global_data{T}, t::trie{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Nothing where {T}
+    set(t, TRIE_ORPHANED)
+
+    while true
+        symbol = t.symbol
+
+        if symbol != 0
+            disownBlob(gd.atoms, symbol, ld)
+            return nothing
+        end
+        if _trie_symbol_cas!(gd, t, word(0), ATOM_nil)
+            trie_destroy(gd, t, ld)
+            return nothing
+        end
+    end
 end
 
 # PORT: pl-trie.c release_value
@@ -299,10 +330,10 @@ function trie_discard_nodes(
 )::Nothing where {T}
     @assert tr.clause != 0 && (@atomic tr.references) == 0
 
-    tr.flags &= ~TRIE_DISCARDABLE
+    clear(tr, TRIE_DISCARDABLE)
     trie_clause_refers_to_nodes(gd, tr) && return nothing
     trie_clear_nodes(gd, tr, ld)
-    tr.flags |= TRIE_DISCARDED
+    set(tr, TRIE_DISCARDED)
     return nothing
 end
 
@@ -329,7 +360,7 @@ function trie_restore_nodes(
     values = tr.value_count
     rc = false
     @assert dbref != 0 && (tr.flags & TRIE_ISMAP) == 0
-    tr.flags &= ~TRIE_DISCARDED
+    clear(tr, TRIE_DISCARDED)
     tr.value_count = 0
 
     fid = PL_open_foreign_frame(ld)
@@ -350,7 +381,7 @@ function trie_restore_nodes(
             n = tr.nodes[nid]
             if n.value == 0                     # not set_trie_value_word(): keep the clause
                 n.value = ATOM_trienode
-                n.flags |= TN_PRIMARY
+                set(n, TN_PRIMARY)
                 tr.value_count += 1
             end
         end
@@ -363,7 +394,7 @@ function trie_restore_nodes(
     if !rc
         trie_clear_nodes(gd, tr, ld)
         tr.value_count = values
-        tr.flags |= TRIE_DISCARDED
+        set(tr, TRIE_DISCARDED)
     end
 
     return rc
@@ -424,7 +455,7 @@ function empty_trie(
     if (@atomic tr.references) == 0
         clear_nodes(gd, tr, vt, ld)
         tr.value_count = 0
-        tr.flags &= ~(TRIE_DISCARDABLE | TRIE_DISCARDED)
+        clear(tr, TRIE_DISCARDABLE | TRIE_DISCARDED)
         return true
     end
     return false
@@ -1029,12 +1060,13 @@ end
 function new_trie_node(
     tr::trie{T}, key::word, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Int where {T}
+    ld !== nothing && isFunctor(key) && permanentFunctor(ld.functors, key)  # see src/pl-funct.jl (SYNC: 10.1.21)
     r = alloc_trie_node(tr, ld)
     r === nothing && return 0
     id, c, bump = r
     TRIE_COUNT_INC(tr, Val(:node_count))
     if c === nothing
-        ld === nothing || acquire_key(ld.atoms, key)
+        ld === nothing || acquire_key(ld.atoms, key, ld)
         n = trie_node(UInt64(0), key, 0, 0, UInt32(0), nothing)
     else
         idx = if bump
@@ -1047,20 +1079,20 @@ function new_trie_node(
         )
         if bump
             c.keys[idx + 1] = key
-            ld === nothing || mark_new_key(ld.atoms, key)
+            ld === nothing || mark_new_key(ld.atoms, key, ld)
             @atomic :release c.used = UInt32(idx + 1)           # publish after initialising
         elseif ld !== nothing && chunk_is_full(c)               # may be registered
             @lock _query_gd(ld).trie_chunks.mutex begin
                 if (c.flags & CHUNK_REGISTERED) != 0
-                    acquire_key(ld.atoms, key)                  # an unregistered key here is neither scanned nor counted
+                    acquire_key(ld.atoms, key, ld)                  # an unregistered key here is neither scanned nor counted
                 else
-                    mark_new_key(ld.atoms, key)
+                    mark_new_key(ld.atoms, key, ld)
                 end
                 c.keys[idx + 1] = key
             end
         else
             c.keys[idx + 1] = key
-            ld === nothing || mark_new_key(ld.atoms, key)
+            ld === nothing || mark_new_key(ld.atoms, key, ld)
         end
     end
     if id == 0
@@ -1072,6 +1104,9 @@ function new_trie_node(
 end
 
 # PORT: pl-trie.c free_trie_node
+# DIVERGES: the node of an id that was freed stays a node, with its key, until the id is given out again, where the C frees its memory
+# (pl-trie.c `free_trie_node`, reached by `trie_delete` through `prune_node`, pl-trie.c:1485-1497 at af9e2e7e). Effect: a thread that
+# still has the id reads a node. The order of a deletion is the C's. Pinned in test/core_lang/test_s13ruled1_wb.jl.
 # DIVERGES: the node is an id; an individual node's id goes on `free_ids`. Here and in the three functions below `gd` is the database that
 # holds the chunk list and the atom table (upstream's `GD`); without it (no caller in the kernel) the chunks of `tr` are in no list.
 "Free the node `nid` of `tr` (pl-trie.c)."
@@ -1263,7 +1298,7 @@ function clear_node(
             end
         else
             n.children = 0
-            n.flags &= ~(TN_PRIMARY | TN_SECONDARY)
+            clear(n, TN_PRIMARY | TN_SECONDARY)
         end
         children == 0 && return nothing
         if is_single_child(children)
@@ -1436,6 +1471,7 @@ new_indirect_table(::Type{T}) where {T} =
 
 # PORT: pl-indirect.c destroy_indirect_table
 # DIVERGES: nothing is freed (Julia's garbage collector): the trie drops the table.
+# `clean_block`, which frees the data of every slot of a block, goes with it.
 "Drop the table of interned indirects of `tr` (pl-indirect.c `destroy_indirect_table`)."
 function destroy_indirect_table(tr::trie{T})::Nothing where {T}
     tr.indirects = nothing
@@ -1501,6 +1537,7 @@ end
 # DIVERGES: the table holds the values themselves (see `indirect_table`): found by `gnd_key` and `gnd_equal` where upstream hashes the
 # bytes and compares header and data; all of it under `tab.mutex`, where upstream walks its buckets without a lock (a `Dict` that
 # another thread changes cannot be read); no reference counts (the handle is the index of the value, 1-based as upstream's).
+# So `bump_ref`, which counts one more user of a slot unless the slot was freed meanwhile, has no code.
 "The handle of the indirect `v` in `tab`: its index with the extended tag `tx`; a new one if `create`, else 0 when it is not there (pl-indirect.c)."
 function intern_indirect(tab::indirect_table{T}, v::T, create::Bool)::word where {T}
     lock(tab.mutex)
@@ -1574,6 +1611,7 @@ function trie_intern_indirect(tr::trie{T}, v::T, add::Bool)::word where {T}
             tab = tr.indirects                                  # another thread may have come first
             if tab === nothing
                 tab = new_indirect_table(T)
+                MEMORY_RELEASE()                                # COMPARE_AND_SWAP_PTR(&trie->indirects, NULL, newtab): a reader takes no lock
                 tr.indirects = tab
             end
         finally
@@ -2029,7 +2067,7 @@ end
 # PORT: pl-trie.c initTries
 # DIVERGES: two methods, as the database is made in two halves: this one, with the database's atom table, registers the blob
 # type, called by the database's constructor in pl-setup.c's order; the method with `gd` is the tail (the two procedures of
-# trie_gen_compiled/2,3), called by `setupProlog` once the database exists. The mutex stripes are O_PLMT (owner TH1).
+# trie_gen_compiled/2,3), called by `setupProlog` once the database exists. The mutex stripes are made with the database (`tries_stripes`).
 "Register the trie blob type in `atoms` (pl-trie.c `initTries`)."
 function initTries!(atoms::atoms_t)::Nothing
     PL_register_blob_type(atoms, trie_blob)
@@ -2089,13 +2127,84 @@ end
 # WORD (`unify_trie` makes the blob term of it). The blob term is recorded in `gd.atom_symbols` with the first symbol: the
 # callers put the raw word in term slots, the global stack and node values, and `_atom_value` reads it back from the record
 # (the payload of a trie blob holds zero bytes, so it cannot be made from the atom's text).
+# SYNC: 10.1.21. `ld` is the calling engine. Without it a private answer trie (`TRIE_LOCAL`) gets, or its symbol becomes, a shared atom, as for a call by
+# another thread: only a caller that puts the word on the stacks, or registers it, at once may give `ld`.
 "The atom (handle) of `tr`, created on first use (pl-trie.c)."
-function trie_symbol(gd::PL_global_data{T}, tr::trie{T})::word where {T}
+function trie_symbol(
+    gd::PL_global_data{T}, tr::trie{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::word where {T}
+    tr.flags & TRIE_LOCAL != 0 && return local_trie_symbol(gd, tr, ld)
     tr.symbol != 0 && return tr.symbol
     bytes = _trie_bytes(trie_serial!(gd, tr))   # a table's trie is registered without a symbol first (TB1)
-    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), trie_blob)
+    w = newSharedBlob(gd.atoms, bytes, length(bytes), trie_blob, nothing)
     _blob_term!(gd.atoms, gd.atom_symbols, T, w)        # once per trie, before `symbol` is set: every holder of the word can read it as a term
     return _trie_symbol_set!(gd, tr, w)
+end
+
+# PORT: pl-trie.c local_trie_symbol
+# SYNC: 10.1.21
+# DIVERGES: the data of the blob is the trie's number, so the vector the atom holds is compared with the number's bytes before `shareLocalBlob`
+# tests that the atom still holds that vector; `GET_LD` is the argument `ld`, `nothing` for a caller that is not known to be the owner.
+"""
+The symbol of a private answer trie (`TRIE_LOCAL`) (pl-trie.c). Its owner creates a local blob without a reference. Another thread, for example one
+that follows an IDG edge into the tables of the owner, needs a shared symbol: it promotes the owner's symbol or creates a shared one, which
+holds the reference of the trie. Meanwhile the owner's sweep may reclaim the symbol and reuse its slot, so the other thread validates
+the atom and tries again. If the trie was destroyed its symbol is `ATOM_nil` and the answer is a discarded blob.
+"""
+function local_trie_symbol(
+    gd::PL_global_data{T}, t::trie{T}, ld::Union{Nothing, PL_local_data{T}}
+)::word where {T}
+    atoms = gd.atoms
+    owner = ld !== nothing && t.alloc_pool === ld.tabling.node_pool
+
+    while true
+        symbol = t.symbol
+
+        if symbol == ATOM_nil
+            bytes = _trie_bytes(t.serial)
+            a = newSharedBlob(atoms, bytes, length(bytes), trie_blob, nothing, ld)
+            _blob_term!(atoms, gd.atom_symbols, T, a)
+            discardBlob(atoms, a)
+            PL_unregister_atom(atoms, a, ld)
+            return a
+        elseif symbol != 0
+            owner && return symbol
+            name = fetchAtomArray(atoms, indexAtom(symbol)).name
+            if name == _trie_bytes(t.serial) &&
+                shareLocalBlob(atoms, symbol, trie_blob, name, ld) && t.symbol == symbol
+                return symbol
+            end
+            GC.safepoint()
+        else                                            # see release_local_trie()
+            bytes = _trie_bytes(trie_serial!(gd, t))
+            a = if owner
+                newLocalBlob(atoms, bytes, length(bytes), trie_blob, nothing, ld)
+            else
+                newSharedBlob(atoms, bytes, length(bytes), trie_blob, nothing, ld)
+            end
+            _blob_term!(atoms, gd.atom_symbols, T, a)   # before `symbol` is set, as in `trie_symbol`
+
+            _trie_symbol_cas!(gd, t, word(0), a) && return a
+            discardBlob(atoms, a)
+            owner || PL_unregister_atom(atoms, a, ld)   # the reference of the trie
+        end
+    end
+end
+
+# ORIGINAL: `COMPARE_AND_SWAP_ATOM(&trie->symbol, old, new)`: `symbol` is a plain field, so the test and the store are one step under the lock of
+# `gd.tries`. A release hook takes that lock: nothing that makes or releases an atom runs under it.
+"Make `new` the symbol of `tr` if it is `old`; whether it was."
+function _trie_symbol_cas!(
+    gd::PL_global_data{T}, tr::trie{T}, old::word, new::word
+)::Bool where {T}
+    lock(gd.tries.lock)
+    try
+        tr.symbol == old || return false
+        tr.symbol = new
+        return true
+    finally
+        unlock(gd.tries.lock)
+    end
 end
 
 # ORIGINAL: the compare-and-swap of `trie_symbol` (`symbol` is a plain field: the test and the store are one step under the lock of `gd.tries`)
@@ -2111,11 +2220,7 @@ function _trie_symbol_set!(gd::PL_global_data{T}, tr::trie{T}, w::word)::word wh
     finally
         unlock(gd.tries.lock)
     end
-    x = atomValue(gd.atoms, w)                          # Atom x = atomValue(a)
-    reg = _blob_registration(gd.atoms, x.type)
-    reg === nothing || PL_blob_gc_released(reg, x)      # PL_blob_gc_released(x)
-    x.length = 0
-    x.name = UInt8[]                                    # x->name = NULL (`blob_name_is_null`)
+    discardBlob(gd.atoms, w)                            # SYNC: 10.1.21
     PL_unregister_atom(gd.atoms, w)                     # PL_unregister_atom(a)
     return tr.symbol
 end
@@ -2134,7 +2239,7 @@ end
 function unify_trie(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, tr::trie{T}
 )::Bool where {T}
-    a = _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, tr))
+    a = _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, tr, ld))
     return PL_unify_atomic(ld, t, a)
 end
 
@@ -2186,7 +2291,7 @@ function trie_trie_error(
     t = PL_new_term_ref(ld)
     return t != 0 &&
            PL_put_atom(
-               ld, t, _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, tr))
+               ld, t, _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, tr, ld))
            ) &&
            trie_error(ld, rc, t)
 end
@@ -2318,9 +2423,9 @@ function set_trie_value_word(
     if n.value != 0
         if !equal_value(tr, n.value, val)
             old = n.value
-            acquire_key(gd.atoms, val)
+            acquire_key(gd.atoms, val, ld)
             n.value = val
-            n.flags |= TN_PRIMARY
+            set(n, TN_PRIMARY)
             release_value(gd, tr, old, ld)
             trie_discard_clause(gd, tr, ld)
             return true
@@ -2328,9 +2433,9 @@ function set_trie_value_word(
             return false
         end
     else
-        acquire_key(gd.atoms, val)
+        acquire_key(gd.atoms, val, ld)
         n.value = val
-        n.flags |= TN_PRIMARY
+        set(n, TN_PRIMARY)
         TRIE_COUNT_INC(tr, Val(:value_count))
         trie_discard_clause(gd, tr, ld)
         return true
@@ -2369,7 +2474,7 @@ function trie_delete(
     n = tr.nodes[nid]
     if n.value != 0
         (n.flags & TN_PRIMARY) != 0 && TRIE_COUNT_DEC(tr, Val(:value_count))
-        n.flags &= ~(TN_PRIMARY | TN_SECONDARY)
+        clear(n, TN_PRIMARY | TN_SECONDARY)
         if prune && (@atomic tr.references) == 0
             prune_node(gd, tr, nid, ld)
         else
@@ -2543,11 +2648,7 @@ function unify_key(ld::PL_local_data{T}, st::ukey_state{T}, key::word)::boolex_t
         else
             _unify_const_loc(ld, p, v) || return BOOLEX_FALSE
         end
-        # DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's unify_key lists `case TAG_INTEGER:` and `case TAGEX_PTRINT:` together
-        # with the atom (pl-trie.c af9e2e7e:3320-3321); `isTaggedIntW` ignores the variant bit, so a pointer-integer key would take this arm too and
-        # `w != key` keeps it apart from the plain integer. No trie key is a pointer integer here (no kernel term is one), so the arm is exercised
-        # by plain integers only. The key is a word of the trie, not of a stack, and the arm writes or binds one cell by position, as every other arm of
-        # this function does: a pointer integer asks nothing of a second thread (its own `st`) or of GC beyond what a plain integer already does.
+        # `isTaggedIntW` holds a pointer integer too (`case TAGEX_PTRINT:`); `w != key` keeps it apart from the plain integer.
     elseif isAtomW(key) || isTaggedIntW(key)
         isAtomW(key) && pushVolatileAtom(ld, key)               # case TAG_ATOM
         if st.write
@@ -2702,7 +2803,7 @@ function trie_insert(
     tr === nothing && return (false, 0)
 
     if (tr.flags & (TRIE_ISMAP | TRIE_ISSET)) == 0
-        tr.flags |= Value != 0 ? TRIE_ISMAP : TRIE_ISSET
+        set(tr, Value != 0 ? TRIE_ISMAP : TRIE_ISSET)
     elseif (Value != 0 && (tr.flags & TRIE_ISMAP) == 0) ||
         (Value == 0 && (tr.flags & TRIE_ISSET) == 0)
         PL_error(ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :insert), mk_sym(T, :trie), Trie)
@@ -2718,9 +2819,9 @@ function trie_insert(
         if update
             if !equal_value(tr, n.value, val)
                 old = n.value
-                acquire_key(gd.atoms, val)
+                acquire_key(gd.atoms, val, ld)
                 n.value = val
-                n.flags |= TN_PRIMARY
+                set(n, TN_PRIMARY)
                 release_value(gd, tr, old, ld)
                 trie_discard_clause(gd, tr, ld)
             elseif isRecord(val)
@@ -2738,9 +2839,9 @@ function trie_insert(
             return (false, nid)
         end
     end
-    acquire_key(gd.atoms, val)
+    acquire_key(gd.atoms, val, ld)
     n.value = val
-    n.flags |= TN_PRIMARY
+    set(n, TN_PRIMARY)
     TRIE_COUNT_INC(tr, Val(:value_count))
     trie_discard_clause(gd, tr, ld)
     return (true, nid)
@@ -2763,7 +2864,7 @@ function pl_trie_new1_va(
 )::foreign_t where {T}
     gd = _query_gd(ld)
     tr = trie_create(T)
-    tr.flags |= TRIE_CONCURRENT
+    set(tr, TRIE_CONCURRENT)
     symbol = trie_symbol(gd, tr)
     rc = unify_trie(gd, ld, PL__t0, tr)
     PL_unregister_atom(gd.atoms, symbol, ld)                 # PL_unregister_atom(symbol): the reference of `trie_symbol`'s lookup
@@ -2860,7 +2961,7 @@ function pl_trie_insert4_va(
     rc, nid = trie_insert(gd, ld, A1, A2, A3, false, nothing)
     rc || return FFALSE
     tr = get_trie_noex(gd, ld, A1)::trie{T}
-    return PL_unify_integer(ld, A4, trie_node_handle(tr, nid)) ? FTRUE : FFALSE
+    return PL_unify_pointer(ld, A4, trie_node_handle(tr, nid)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-trie.c trie_delete as pl_trie_delete3_va
@@ -3704,13 +3805,13 @@ end
 
 # PORT: pl-table.h sizeofTablePP
 # (os/pl-table.c sizeofTable)
-# DIVERGES: upstream's is `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)` (32, 40 and 16 bytes at the pin);
-# the kernel's table is an `IdDict` that keeps no `kvs->len`, so the capacity is modelled: `newHTablePP(4)` (pl-tabling.c:8267, :10117), doubled
+# DIVERGES: upstream's is `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)` (32, 48 and 16 bytes at af9e2e7e);
+# the kernel's table is a `name_table` whose slots differ from `kvs->len`, so the capacity is modelled: `newHTablePP(4)` (pl-tabling.c:8267, :10117), doubled
 # while the table holds more than half of it; upstream's `len` follows its resize and reprobe history (os/pl-table.c:259-272 `htable_resize`, :334 and
-# :380 the reprobe limit), the kernel's follows the rule above. The ONE row that compares it with swipl's pins a table of one entry, 136 bytes
+# :380 the reprobe limit), the kernel's follows the rule above. The ONE row that compares it with swipl's pins a table of one entry, 144 bytes
 # (test/core_lang/test_trie_property_idg_swipl.jl tp05): beyond one entry no row compares the number.
 "`sizeofTablePP(ht)`: the bytes a pointer table takes, with the capacity modelled (pl-table.h)."
-function sizeofTablePP(ht::IdDict)::Int
+function sizeofTablePP(ht::name_table)::Int
     len = 4
     while 2 * length(ht) > len
         len <<= 1
@@ -3844,9 +3945,9 @@ function pl_trie_insert_insert3_va(
     if rc == 1
         rc, node = trie_lookup(ld, tr, root, -(A3 + 1), true, vars)
         if rc == 1
-            tr.nodes[root].flags |= TN_PRIMARY                  # set(root, TN_PRIMARY)
+            set(tr.nodes[root], TN_PRIMARY)                  # set(root, TN_PRIMARY)
             tr.nodes[root].value = ATOM_trienode
-            tr.nodes[node].flags |= TN_SECONDARY                # set(node, TN_SECONDARY)
+            set(tr.nodes[node], TN_SECONDARY)                # set(node, TN_SECONDARY)
             tr.nodes[node].value = ATOM_trienode
             return FTRUE
         end
@@ -3989,8 +4090,16 @@ end
 add_indirect!(st::trie_compile_state{T}, op::code, v::T) where {T} =
     add_vmi_d!(st, op, add_literal!(st, v))
 
-# DIVERGES (TAG1, Q1(a), deferred): upstream's `add_int` (pl-trie.c af9e2e7e:4752-4759) emits `T_PTRINT` for a pointer integer and the
-# small-integer instruction otherwise; the kernel declares no `T_PTRINT`, so every integer word takes the `add_smallint!` path below.
+# PORT: pl-trie.c add_int
+# (pl-trie.c af9e2e7e:4752-4759)
+# DIVERGES: the operand is the tagged word, as `add_smallint!`'s.
+"Add the integer word `w`: a pointer integer as `T_PTRINT`, else a small integer (pl-trie.c `add_int`)."
+function add_int!(st::trie_compile_state, w::word)::Nothing
+    isPtrInt(w) && return add_vmi_d!(st, T_PTRINT, code(w))
+    add_smallint!(st, T_SMALLINT, T_SMALLINT, w)
+    return nothing
+end
+
 # PORT: pl-trie.c add_smallint
 # DIVERGES: CODES_PER_WORD == 1, so always `c1` (`c2`, the W form, is never emitted: the kernel declares no T_SMALLINTW); the operand
 # is the TAGGED word `w` (as H_SMALLINT's, see the OPERANDS note in src/pl-vmi.jl), where upstream writes `valInt(w)`.
@@ -4097,7 +4206,7 @@ function compile_trie_value(
         elseif isAtomW(w)                                       # TBD: register
             add_vmi_d!(st, T_ATOM, code(w))
         elseif isTaggedIntW(w)
-            add_smallint!(st, T_SMALLINT, T_SMALLINT, w)
+            add_int!(st, w)
         else
             error("compile_trie_value: no trie value word: $w")
         end
@@ -4205,10 +4314,12 @@ function compile_trie_node(
                 else
                     add_vmi_d!(st, T_ATOM, code(key))
                 end
-                # DIVERGES (TAG1, Q1(a), deferred): upstream's `case TAGEX_PTRINT:` emits `T_TRY_PTRINT` (with `try`) or `add_int`, whose `isPtrInt(w)`
-                # arm emits `T_PTRINT` with `valInt(key)` (pl-trie.c af9e2e7e:5084-5089, 4752-4759); no kernel key is a pointer integer, so neither
-                # instruction is declared and a pointer-integer key would be emitted as `T_SMALLINT` (the same operand word, the variant bit kept).
-                # The compile reads the key and the code array of this thread's `st`: a second thread and GC are not involved.
+            elseif isPtrInt(key)                               # case TAGEX_PTRINT
+                if st.try_
+                    add_vmi_else_d!(st, T_TRY_PTRINT, code(key))
+                else
+                    add_int!(st, key)
+                end
             elseif isTaggedIntW(key)
                 if st.try_
                     add_vmi_else_i!(st, T_TRY_SMALLINT, T_TRY_SMALLINT, key)
@@ -4254,7 +4365,7 @@ function compile_trie_node(
                     if isAtomW(v)
                         add_vmi_d!(st, T_ATOM, code(v))
                     else
-                        add_smallint!(st, T_SMALLINT, T_SMALLINT, v)
+                        add_int!(st, v)
                     end
                 else
                     t2 = PL_new_term_ref(ld)
@@ -4283,8 +4394,7 @@ end
 
 # PORT: pl-trie.c create_trie_clause
 # DIVERGES: the database is an argument (for its atom table); the clause is made from the state's code and literals (no buffer to take over); created at generation 0 and never
-# erased as `initVM`'s clause, the generations are set by `assertDefinition!`, which counts `GD->statistics.codes` too when it lists the
-# clause (`considerClauseGC!`, src/pl-proc.jl); `GD->statistics.clauses` is counted from the tables when asked (src/pl-prims.jl).
+# erased as `initVM`'s clause, the generations are set by `assertDefinition!`.
 "The unit clause of `def` holding the compiled trie code of `st` (pl-trie.c `create_trie_clause`)."
 function create_trie_clause(
     gd::PL_global_data{T}, def::Definition{T}, st::trie_compile_state{T}
@@ -4303,7 +4413,12 @@ function create_trie_clause(
         UInt32(0), UInt32(0), UInt32(0),  # no source
         clsize_t(0)                     # no shared slots
     )
-    forAtomsInClause(a -> register_trie_clause_atom(a, gd.atoms), gd, cl)
+    forAtomsAndFunctorsInClause(                        # SYNC: 10.1.21; 11.1.0: no `pfunc` and `mfunc` (NULL, NULL): unit clause
+        a -> register_trie_clause_atom(a, gd.atoms), gd, cl,
+        f -> acquireFunctor(gd.functors, f)
+    )
+    ATOMIC_ADD(gd, Val(:statistics_codes), length(cl.codes))    # ATOMIC_ADD(&GD->statistics.codes, cl->code_size)
+    ATOMIC_ADD(gd, Val(:statistics_clauses), 1)                 # ATOMIC_INC(&GD->statistics.clauses)
     return cl
 end
 
@@ -4341,7 +4456,7 @@ function compile_trie(
             cl = create_trie_clause(gd, def, st)
             cref = assertDefinition!(gd, ld, def, cl, CL_END)
             if cref !== nothing
-                dbref = blob_handle(lookup_clref(gd, cl))
+                dbref = blob_handle(lookup_shared_clref(gd, cl, ld))    # SYNC: 10.1.21
                 if !COMPARE_AND_SWAP_ATOM(tr, Val(:clause), word(0), dbref)
                     PL_unregister_atom(gd.atoms, dbref, ld)     # another thread published its clause first: drop ours
                     retractClauseDefinition!(gd, ld, def, cl, false)
@@ -4446,8 +4561,8 @@ end
 # PORT: pl-trie.c acquire_key
 # DIVERGES: the atom table is an argument; `!isBuiltInAtom` is the test of `PL_register_atom`.
 "Take a reference on the key or value `key` when it is an atom that is not built in (pl-trie.c)."
-function acquire_key(atoms::atoms_t, key::word)::Nothing
-    isAtomW(key) && PL_register_atom(atoms, key)
+function acquire_key(atoms::atoms_t, key::word, ld::L=nothing)::Nothing where {L}
+    isAtomW(key) && PL_register_atom(atoms, key, ld)
     return nothing
 end
 
@@ -4461,9 +4576,18 @@ end
 
 # PORT: pl-trie.c mark_new_key
 # DIVERGES: the atom table is an argument (also of the two functions below).
-"Mark the key `key` of a new chunk node when it is an atom and atom-GC is active (pl-trie.c)."
-@inline function mark_new_key(atoms::atoms_t, key::word)::Nothing
-    (@atomic atoms.gc_active) && isAtomW(key) && markAtom(atoms, key)
+# SYNC: 10.1.21 (`promoteAtomIfLocal`)
+"""
+Mark the key `key` of a new chunk node when it is an atom and atom-GC is active (pl-trie.c). Such a key is not registered: the collector marks it,
+but the local sweep of a thread does not, so a local atom is promoted.
+"""
+@inline function mark_new_key(
+    atoms::atoms_t, key::word, ld::L=nothing
+)::Nothing where {L}
+    if isAtomW(key)
+        promoteAtomIfLocal(atoms, key, ld)
+        (@atomic atoms.gc_active) && markAtom(atoms, key)
+    end
     return nothing
 end
 
@@ -4599,12 +4723,20 @@ end
 
 # PORT: pl-trie.c release_trie_ref
 # DIVERGES: the database is an argument; `trie_destroy(gd, tr)` empties the entry of `gd.tries` where the C frees the struct.
+# SYNC: 10.1.21 (`TRIE_LOCAL`: a symbol that does not own its trie is forgotten, `trie_symbol` makes a new one on demand)
 "Destroy the trie of the blob `aref`, as the atom garbage collector does upstream (pl-trie.c `release_trie_ref`)."
 function release_trie_ref(
     gd::PL_global_data{T}, aref::word, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Bool where {T}
     t = trie_of_word(gd, aref)::trie{T}                         # trie *t = PL_blob_data(aref, NULL, NULL)
-    trie_destroy(gd, t, ld)
+    if t.flags & TRIE_LOCAL == 0
+        trie_destroy(gd, t, ld)
+    elseif t.flags & TRIE_ORPHANED != 0
+        t.symbol = ATOM_nil                                     # see local_trie_symbol()
+        trie_destroy(gd, t, ld)
+    else
+        _trie_symbol_cas!(gd, t, aref, word(0))
+    end
     return true
 end
 
@@ -4642,10 +4774,16 @@ function release_trie_ref(ld::PL_local_data{T}, aref::word)::Bool where {T}
 end
 
 # PORT: pl-trie.c trie_blob
-# `compare` and `acquire` are NULL upstream.
+# `compare` and `acquire` are NULL upstream. SYNC: 10.1.21 (`PL_BLOB_LOCAL|PL_BLOB_OWNED`)
 "The blob type of a trie (pl-trie.c `trie_blob`): not unique (one atom per trie, made by `trie_symbol`), non-text, named `trie`."
 const trie_blob = PL_blob_t(
-    PL_BLOB_NOCOPY, "trie", release_trie_ref, nothing, write_trie_ref, nothing, save_trie,
+    PL_BLOB_LOCAL | PL_BLOB_OWNED | PL_BLOB_NOCOPY,
+    "trie",
+    release_trie_ref,
+    nothing,
+    write_trie_ref,
+    nothing,
+    save_trie,
     load_trie
 )
 
@@ -4658,7 +4796,7 @@ const trie_blob = PL_blob_t(
 function unify_node_id(
     ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int, ctx::Nothing
 )::Bool where {T}
-    return PL_unify_int64(ld, t, trie_node_handle(tr, nid))
+    return PL_unify_pointer(ld, t, trie_node_handle(tr, nid))
 end
 
 # ---- THE COMPILE STATE'S TWO ENDS (pl-trie.c :4542-4563) ----

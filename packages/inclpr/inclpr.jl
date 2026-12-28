@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/inclpr/inclpr.c @ 3c7a2c7064a7
+# UPSTREAM: swipl-devel packages/inclpr/inclpr.c @ 7080a5569784
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011, K.U. Leuven
 #

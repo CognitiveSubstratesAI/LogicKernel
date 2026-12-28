@@ -113,8 +113,11 @@ const _G_REQ = Dict{String, Vector{Symbol}}(
     "g49" => [:tbl_set_delay_list, :answer_update_delay_list],
     "g50" => [:set_idg_current, :put_supervisor_goal],     # S13TAB8: an incremental table over a dynamic predicate
     "g51" => [:put_supervisor_goal],                        # S13TAB8: a call that is not flat to a complete table
-    "g52" => [:unify_position, :position_list],             # S13READ4: the reader's position terms
-    "g53" => [:unify_position, :read_dict_key]
+    "g52" => [:new_position, :unify_position, :position_list],             # S13READ4: the reader's position terms
+    "g53" => [:new_position, :read_dict_key],
+    "g54" => [:btree_avl_put],                              # S13TGTA: the insertion of put_assoc/4
+    "g55" => [:undo1],                                      # S13UPROWS2: the cell of the undo list
+    "g56" => [:prolog_frame_attribute]                      # S13RULE1R: argument(N) of a frame
 )
 
 # sites of functions that only foreign code calls (no predicate of the kernel): the white-box set "S13DIVSTR8" reaches them
@@ -174,10 +177,10 @@ const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE
     vs = src_vm_sites(joinpath(_G_ROOT, "src"))
     @test length(unique(first.(vs))) == 25                            # the names of the macro calls in pl-wam.jl, each a SITE line
     @test all(v -> v in ds, unique(vs))
-    # the rows: Table A has the 130 upstream sites; B and C have rows of their own; each row has one verdict word
+    # the rows: Table A has the 131 upstream sites; B and C have rows of their own; each row has one verdict word
     a = split(text, "## Table A")[2]
     arows = filter(l -> startswith(l, "| pl-"), split(first(split(a, "## Table B")), '\n'))
-    @test length(arows) == 130
+    @test length(arows) == 131
     @test all(l -> occursin(_G_VERDICT, l), arows)
     rows = filter(
         l -> startswith(l, "| ") && !occursin("| verdict |", l) && !startswith(l, "|---"),
@@ -287,21 +290,29 @@ function _tp_row(
 end
 
 # every row on a fresh kernel (`force` = ld.gc_force, set after the program is loaded): the lines (`ok`, then each row), each row's recorded
-# sites, the heap's size after each row (the global stack's top, the trail's and the value table's lengths), and the number of collections that ran
-function run_rows(path::String, names::Vector{String}; force::Bool)
+# sites, the heap's size after each row (the global stack's top, the trail's and the value table's lengths), the number of collections that ran
+# and how many of them were minor. `gen`: collect by generations, with upstream's check of the barrier on (the topic MSG_GC_GEN_VERIFY: a
+# missing old-to-young pointer is a system error)
+function run_rows(path::String, names::Vector{String}; force::Bool, gen::Bool=false)
     gd, ld, st = _tp_load(_GP, path)
+    if gen
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_GC_GENERATIONAL)
+        push!(gd.debug_topics, LK.MSG_GC_GEN_VERIFY)
+    end
     ld.gc_force = force
     lines = String[st]
     hits = Vector{Vector{Symbol}}()
     heap = Vector{Tuple{Int, Int, Int}}()
     ncoll = Int(ld.gc.stats.totals.collections)
+    nminor = Int(ld.gc.stats.totals.minor_collections)
     for name in names
         empty!(ld.gc_safe_hits)
         push!(lines, _tp_row(gd, ld, name))
         push!(hits, copy(ld.gc_safe_hits))
         push!(heap, (ld.gTop, length(ld.trail), length(ld.vtable)))
     end
-    return lines, hits, heap, Int(ld.gc.stats.totals.collections) - ncoll
+    return lines, hits, heap, Int(ld.gc.stats.totals.collections) - ncoll,
+    Int(ld.gc.stats.totals.minor_collections) - nminor
 end
 
 # the driver swipl runs to print its lines (the .out is its output; the text of test_trie_gen_swipl.jl's DRIVER)
@@ -351,7 +362,7 @@ end
     names = _g_names()
     expected = String.(readlines(_G_OUT))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_G_DOC, String)))
-    @test length(names) == 53 && Set(keys(_G_REQ)) == Set(names)
+    @test length(names) == 56 && Set(keys(_G_REQ)) == Set(names)
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test !any(l -> occursin(r"export-error|undefined| exception$", l), expected)
@@ -397,6 +408,18 @@ end
     else
         @test swipl_lines(_G_PL, names) == expected
     end
+end
+
+# S13BIGT2: the rows a third time, a minor collection at the safe points that allow one (25ebf765d), the barrier checked at each.
+@testset "G1-GC: the rows under the generational collector with its check on answer as swipl" begin
+    names = _g_names()
+    expected = String.(readlines(_G_OUT))
+    lines, _, _, ncoll, nminor = run_rows(_G_PL, names; force=true, gen=true)
+    @test length(lines) == length(expected) == length(names) + 1
+    for i in eachindex(expected)
+        @test (i, lines[i]) == (i, expected[i])
+    end
+    @test ncoll >= nminor > 0                                   # minor collections ran: the check was not idle
 end
 
 # The kill rows: single rows, each fails on its own when the one thing it names breaks.

@@ -28,6 +28,10 @@ S = "src/pl-supervisor.jl"
 E = "src/pl-error.jl"
 V = "src/pl-vmi.jl"
 B = "boot/init.jl"
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     # ── pl-comp.c is_neck / get_head_and_body_clause / assert_term ──
     dict(id="SSU1-N1 `=>` read as `?=>` (KILL c15, c16, c17, v01)", file=C, targets=TA,
@@ -43,7 +47,7 @@ MUTANTS = [
     dict(id="SSU1-H1 head_unify without the SSU_CHOICE term: a dynamic `?=>` does not move (KILL a13c, a13r)", file=C, targets=TA,
          old="        (flags & SSU_CHOICE_CLAUSE) != 0 || (\n",
          new="        false || (\n"),
-    dict(id="SSU1-H2 head_unify without the !SSU_COMMIT term: a static `=>` moves (KILL c25, v08)", file=C, targets=TA,
+    dict(id="SSU1-H2 head_unify without the !SSU_COMMIT term: a static `=>` moves (KILL c25, v08)", file=C, targets=BOOT + TA,
          old="            (flags & SSU_COMMIT_CLAUSE) == 0 && (def.flags & P_DYNAMIC) == 0 &&\n",
          new="            (def.flags & P_DYNAMIC) == 0 &&\n"),
     dict(id="SSU1-C1 `I_CHP` not emitted (KILL v01-v10)", file=C, targets=TA,
@@ -98,7 +102,7 @@ MUTANTS = [
     dict(id="SSU1-A2 a normal clause is added to an SSU predicate (KILL a02, a14)", file=P, targets=TA,
          old="                clear(def, P_SSU_DET)\n            else\n                return PL_error(ld, ERR_PERMISSION_SSU_DEF, def)\n",
          new="                clear(def, P_SSU_DET)\n            else\n                return true\n"),
-    dict(id="SSU1-A3 the first SSU clause does not set P_SSU_DET (KILL a06, the S_SSU_DET supervisor rows, the call's refusal)", file=P, targets=TA + TB,
+    dict(id="SSU1-A3 the first SSU clause does not set P_SSU_DET (KILL a06, the S_SSU_DET supervisor rows, the call's refusal)", file=P, targets=BOOT + TA + TB,
          old="                set(def, P_SSU_DET)\n",
          new="                nothing\n"),
     dict(id="SSU1-E1 the mixing error names `modify` (KILL a02, a03)", file=E, targets=TA,
@@ -106,7 +110,13 @@ MUTANTS = [
          new="        _err_atom(ld, mk_sym(T, :modify)), _err_atom(ld, mk_sym(T, :procedure)), pi\n"),
     dict(id="SSU1-T1 retract/1 without the CLAUSE_SSU_FLAGS test: `retract((F => true))` removes the fact F (KILL a22, a23, a24)", file=P, targets=TA,
          old="            (clause.flags & CLAUSE_SSU_FLAGS) == (flags & CLAUSE_SSU_FLAGS) && if cl_is_head\n",
-         new="            true && if cl_is_head\n"),
+         new="            true && if cl_is_head\n",
+         # The equality is implied by the second operand. `UNIT_CLAUSE` is set only without SSU flags (pl-comp.jl `compileClause`: the
+         # `elseif ssu != 0` branch before the fact branch; `vm_compile_instruction`, I_EXITFACT, sets no SSU flag; pl-qlf.jl reads back what
+         # was written). A fact clause: `neck_ok` wants `flags` without SSU bits (pl-proc.jl `pl_retract1_va`). Another clause: `neck_ok`
+         # compares `clause_functor` of both, one functor for each of the three SSU values (pl-comp.jl `clause_functor`). `cl_is_head`:
+         # `flags` has no SSU bit and only a `UNIT_CLAUSE` is decompiled. Where the flags differ, neither side calls a decompiler.
+         equivalent="the flags equality is implied by neck_ok and by the UNIT_CLAUSE test of the bare head"),
     # SSU1-T2 (retract/1 without the neck test) is retired with BP2 (upstream ea1b569bd): `cl` takes the neck of the call's
     # flags, so the neck test is implied by the flags equality above it (tools/mutants/BP2r.py, BP2-Q9c/Q9d).
     # ── pl-supervisor.c chainPredicateSupervisor ──

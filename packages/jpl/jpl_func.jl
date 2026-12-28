@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -44,7 +44,7 @@ function jni_func_1_plc(
     r = false                                               # Prolog exit/fail outcome
     if n == 6
         if (ch1 = jni_term_to_charP(jpl, ld, ta1)) !== nothing
-            x = ccall(
+            x = @jni_waits ccall(
                 jni_function(env, jni_env_slot.FindClass), Ptr{Cvoid},
                 (Ptr{Cvoid}, Ptr{UInt8}),
                 env, [ch1; 0x00]

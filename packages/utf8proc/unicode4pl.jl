@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/utf8proc/unicode4pl.c @ 670634305216
+# UPSTREAM: swipl-devel packages/utf8proc/unicode4pl.c @ a110320c7181
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2026, VU University, Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -82,11 +82,13 @@ const category_map = _pmaps(
 )
 # `CAT(CN)` is last in the list and has code 0
 # PORT: unicode4pl.c bidi_map
+# SYNC: 10.1.21 8fca2af
 const bidi_map = _pmaps(
     1,
     (
         "L", "LRE", "LRO", "R", "AL", "RLE", "RLO", "PDF", "EN", "ES", "ET", "AN", "CS",
-        "NSM", "BN", "B", "S", "WS", "ON")
+        "NSM", "BN", "B", "S", "WS", "ON",
+        "LRI", "RLI", "FSI", "PDI")
 )
 # PORT: unicode4pl.c decomp_map
 const decomp_map = _pmaps(
@@ -109,6 +111,7 @@ const boundclass_map = _pmaps(
 const indic_conjunct_break_map = _pmaps(0, ("NONE", "LINKER", "CONSONANT", "EXTEND"))
 
 # PORT: unicode4pl.c unify_symbol
+# (SYNC: 10.1.21 8fca2af changes the search of the table, which is `findfirst` here)
 # DIVERGES: (1), (3), (4). `UNIFY_SYMBOL(t, c, map)` is the call with the map itself.
 "Unify `arg` with the atom of the value `code` of `map`; a category also matches its first letter (unicode4pl.c)."
 function unify_symbol(
@@ -280,7 +283,8 @@ function _utf8proc_map(utf8::Vector{UInt8}, mask::Int)::Tuple{Int, Vector{UInt8}
 end
 
 # PORT: unicode4pl.c unicode_map as pl_unicode_map3_va
-# DIVERGES: (1); a length of 0 from a non-empty text takes upstream's `default` branch, and the answer is false.
+# SYNC: 10.1.21 8fca2af
+# DIVERGES: (1).
 "unicode_map(+In, -Out, +Options): map the text `In` with utf8proc (unicode4pl.c)."
 function pl_unicode_map3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -302,7 +306,7 @@ function pl_unicode_map3_va(
     end
 
     len_out, utf8_out = _utf8proc_map(utf8_in, mask)
-    if len_out > 0
+    if len_out >= 0                         # 0: e.g., all input is ignored
         rc = PL_unify_chars(ld, out, Int(PL_ATOM | REP_UTF8), len_out, utf8_out)
         return rc ? FTRUE : FFALSE
     end
@@ -314,6 +318,8 @@ function pl_unicode_map3_va(
         PL_domain_error(ld, "unicode_string", inp)
     elseif len_out == UTF8PROC_ERROR_INVALIDOPTS
         PL_domain_error(ld, "unicode_map_options", options)
+    else
+        PL_domain_error(ld, "unicode_string", inp)
     end
     return FFALSE
 end
@@ -506,9 +512,11 @@ const unicode4pl_extension = (
 )
 
 # PORT: unicode4pl.c install_unicode4pl
+# (SYNC: 10.1.21 2e5d937, e6db83e: `utf8proc_normalize_cb` may give a text longer than its input; `_normalize_hook` returns a
+# new string, so its length was never bounded by the input's)
 # DIVERGES: (2), (3). The hook that upstream installs is `utf8proc_normalize_cb` (utf8proc's NFC, `STABLE|COMPOSE`); the kernel
-# has one hook type, and its `_normalize_hook` is that same NFC of the same library, so it is the one installed.
-# `uninstall_unicode4pl` has no caller: a static extension is not unloaded.
+# has one hook type, and its `_normalize_hook` (src/pl-atom.jl) is that same NFC of the same library, so it is the one installed.
+# C's static `old_hook` is a field of the database's atom table (`unicode4pl_old_hook`).
 "Register the predicates of unicode4pl.c in the module `m`, and the atom normalisation hook."
 function install_unicode4pl(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
@@ -518,6 +526,16 @@ function install_unicode4pl(
             gd, ld, m, e.predicate_name, e.arity, _EXT_UNICODE4PL_FIRST + k, e.flags
         )
     end
-    PL_atom_normalize_hook(gd, ld, _normalize_hook)
+    gd.atoms.unicode4pl_old_hook = PL_atom_normalize_hook(gd, ld, _normalize_hook)
+    return nothing
+end
+
+# PORT: unicode4pl.c uninstall_unicode4pl
+# DIVERGES: the database and the engine are arguments; nothing unloads a static extension, so the kernel does not call it.
+"Put back the atom normalisation hook that `install_unicode4pl` replaced (unicode4pl.c)."
+function uninstall_unicode4pl(
+    gd::PL_global_data{T}, ld::PL_local_data{T}
+)::Nothing where {T}
+    PL_atom_normalize_hook(gd, ld, gd.atoms.unicode4pl_old_hook)
     return nothing
 end

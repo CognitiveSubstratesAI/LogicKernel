@@ -14,14 +14,10 @@ include("package_files.jl")
 const _VK_ROOT = joinpath(@__DIR__, "..")
 # files under packages/ that are neither Julia nor on the list: the two CHR files chrc writes in upstream's build, jquery.pl.in configured,
 # test_ssl.pl, which is not the pin's blob (its three test keys are made at test time: docs/divergence_audit.md),
-# three tables tools/gen_*.py write, the text of a test, and filesex.pl, which is not the pin's
-# blob 03b29b0fcf936c3584734f77efdf6cb95d5f941b (packages-clib 1bf95202fc6b) but the sync target's, 9d5f97c9833ac8804e316bfcd0f84fa4446b5788
-# (packages-clib 5b42736): a named difference that ends with the move of the pin
+# and three tables tools/gen_*.py write
 const _VK_OURS = [
     "packages/chr/chr_translate.pl",
     "packages/chr/guard_entailment.pl",
-    "packages/clib/filesex.pl",
-    "packages/cpp/test_cpp_part4.jl.txt",
     "packages/http/jquery.pl",
     "packages/semweb/unicode_map.txt",
     "packages/ssl/test_ssl.pl",
@@ -30,35 +26,64 @@ const _VK_OURS = [
 ]
 # upstream's files that have no row on the list and are in every tree, each held to its blob here
 const _VK_NOROW = [
+    "packages/chr/Examples/bool.chr" => "fdc8e3b2b7fce14a2e7e50724e52aecba3a01f36",
+    "packages/chr/Examples/chrdif.chr" => "fe248ae9c30c5b06c38a43e40222fa164126d241",
+    "packages/chr/Examples/chrfreeze.chr" => "ad297c947f6a4605f22c4380e2800c5b4ccad076",
+    "packages/chr/Examples/family.chr" => "c15b2c394e95f9b6ce350966e60b539e29110b33",
+    "packages/chr/Examples/fib.chr" => "1ddaf7f285ca959beb2c840619a1d72a9b72013b",
+    "packages/chr/Examples/fibonacci.chr" => "16eb37a2428ab8ec65b44a03292a5e70f9c40cb1",
+    "packages/chr/Examples/gcd.chr" => "4406c19e6f3951c4297b233458805b98518f01ef",
+    "packages/chr/Examples/leq.chr" => "5002679a31d6737c997852962cf964bc7d58883f",
+    "packages/chr/Examples/listdom.chr" => "09978c0a648eeeb13f6268a3b1c3b2bb0f86be9e",
+    "packages/chr/Examples/primes.chr" => "7fa0ffb7af3f0d599472b4480f09f0b88737f1ec",
+    "packages/chr/Tests/sandbox_debug.chr" => "8a46a30e695ed060f7860a0175a2bc264c9ea392",
     "packages/clib/cgi.pl" => "f8912d703838c4fe4537ac5b35951af12c54f4e4",
-    "packages/clib/crypt.pl" => "de001bd7037a651899ef42c5a200e6ad116591d0",
+    "packages/clib/crypt.pl" => "8ba51c75632fc595a77c3a9a1a5d8342a5014f3d",
     "packages/clib/desktop.pl" => "7a476ece65edff7135e082153a7be3d3154cf8a7",
+    "packages/clib/filesex.pl" => "9d5f97c9833ac8804e316bfcd0f84fa4446b5788",
     "packages/clib/hash_stream.pl" => "4a8883e88eb6644b502c317d93a38c17cb88a4c0",
     "packages/clib/mallocinfo.pl" => "7bb9e062b9aa624023df6e0f61b3298e730006c7",
     "packages/clib/md5.pl" => "40295924dbfe483408e1e0c2a0fc3cb8e7784351",
     "packages/clib/memfile.pl" => "3745a0c061e6e1c91ae341062c62f34e8bde740f",
     "packages/clib/process.pl" => "08bceb712867abb05727d9a9910bb721e66d4fa2",
-    "packages/clib/prolog_server.pl" => "628ee51b70cc2115a10ba8f54af5aa5ca0187a2b",
+    "packages/clib/prolog_server.pl" => "56e64766a3d89e75b6956a3272861cd28ee7efe8",
     "packages/clib/prolog_stream.pl" => "55e4b5ce63bedb62eabb185c2468fbedbdfae4e9",
     "packages/clib/rlimit.pl" => "504a250b4be1c5769f8db5d81cee8a3d9a095af8",
     "packages/clib/sched.pl" => "8731a897dbf6aebe76cf1ea710f2ba3a0762e8ca",
     "packages/clib/sha.pl" => "a542fc1e55c3b2910bc3bd77ec85e612106c78ac",
-    "packages/clib/socket.pl" => "538a5fa90ac0101bfd88b62e30cce0ae444e4b33",
+    "packages/clib/socket.pl" => "ad42b973976e61df8dc9a5d81500c340d366b6bc",
     "packages/clib/streaminfo.pl" => "9cb49ba5ed1b68b049289f09c61b7f95f10e5840",
     "packages/clib/streampool.pl" => "ab24df5050c49f3d3c8eede5698d65778d1082a0",
     "packages/clib/syslog.pl" => "20e1e80487d0fa8621f56f0084973269b9d107f6",
     "packages/clib/time.pl" => "134e1c746a8da218969646daf03abefa23eb8ff9",
-    "packages/clib/udp_broadcast.pl" => "f41e276e5d48d8d510a086ab7a608cb2f834f764",
-    "packages/clib/uid.pl" => "bde30f810a33f38a9d48b274eb4c8c86d497bc6d",
-    "packages/clib/unix.pl" => "55f6acb0dae47417f14bcd4d66131fef6cbaefe6",
+    "packages/clib/udp_broadcast.pl" => "a5ee44855f3cbc3f0341c14da8d4a2a7c260384c",
+    "packages/clib/uid.pl" => "bb750132e387dabced2976293519c3b818b2987e",
+    "packages/clib/unix.pl" => "356b325f409bb88acb2668ea3d15b44b098a8fc5",
     "packages/clib/uri.pl" => "2936f214b9311742fa2e83e158bbd155686f1195",
-    "packages/clib/uuid.pl" => "979f8d73cc9fc30aada77f57ce09d22ec0fbdcac"
+    "packages/clib/uuid.pl" => "8a5ec5c30da3a2ac92f271bb8c3bd2a1f584e086",
+    "packages/graphviz/graphviz.pl" => "1f1d2e89e7ff03b8f09d21bc7797ac97b0081a0a",
+    "packages/graphviz/test_graphviz.pl" => "61f1e45cbbde34002111ab6a4dcde4dc090d453e",
+    "packages/jpl/jpl_config.pl" => "679cd59b8ac11d6aff1b78ee2b64301a23d64e5a",
+    "packages/pldoc/test_doc_access.pl" => "024ca44f0fe4f5437fbeaf2986fce0df4595e501",
+    "packages/stomp/test_stomp.pl" => "0f17e1cb38ae5ecdd1d4ad0ec4a80da31f8aca61"
 ]
 const _VK_ROW = r"^(100644|100755) blob ([0-9a-f]{40})\t(packages/[^\t]+)(?:\t(packages/[^\t]+))?$"
 
-"The commit tools/SWIPL_VERSION pins, or `\"\"`."
+# NO SOURCE OF A MANUAL IS IN THIS REPOSITORY (the guard below). These rows of tools/package_blobs.txt name files that are upstream's
+# and are NOT here; the rows stay because tools/githooks/dterm.sh pins the list's SHA-256.
+const _VK_MANUAL = [
+    "packages/cql/cql.plx",
+    "packages/pldoc/pldoc.plx",
+    "packages/redis/redis.plx",
+    "packages/semweb/rdflib.plx",
+    "packages/semweb/semweb.plx",
+    "packages/ssl/crypto.plx",
+    "packages/ssl/ssl.plx"
+]
+
+"The commit the vendored files were copied from (vendor/swipl-devel/PIN, as tools/vendor_packages.sh reads it), or `\"\"`."
 function _vk_pin()::String
-    for l in eachline(joinpath(_VK_ROOT, "tools", "SWIPL_VERSION"))
+    for l in eachline(joinpath(_VK_ROOT, "vendor", "swipl-devel", "PIN"))
         startswith(l, "commit:") && return String(strip(l[(length("commit:") + 1):end]))
     end
     return ""
@@ -131,8 +156,10 @@ end
     @test !isempty(rows) && !isempty(links)
     @test allunique(r[4] for r in rows)
     @test Set(keys(links)) == Set(join(split(r[3], '/')[1:2], '/') for r in rows)
-    got = _vk_blobs(String[joinpath(_VK_ROOT, r[4]) for r in rows])
-    for (r, g) in zip(rows, got)
+    @test issubset(_VK_MANUAL, String[r[4] for r in rows])
+    rows_here = filter(r -> !(r[4] in _VK_MANUAL), rows)
+    got = _vk_blobs(String[joinpath(_VK_ROOT, r[4]) for r in rows_here])
+    for (r, g) in zip(rows_here, got)
         @test (r[4], g) == (r[4], r[2])                 # a missing file gives "" and fails here too
     end
     # a row with a second path: the file lies at that path here (its blob is checked above, its upstream path below);
@@ -142,7 +169,7 @@ end
         "packages/pengines/web/js/pengines.js", "packages/pengines/http/web/js/pengines.js"
     ) in moved
     @test ("packages/swipy/janus/janus.pl", "packages/swipy/janus.pl") in moved
-    listed = String[r[4] for r in rows]
+    listed = String[r[4] for r in rows_here]
     @test isempty(intersect(listed, _VK_OURS))
     # the indexes upstream's build writes: packages/plunit's is test/test_vendored_plunit.jl's
     indexes = filter(!startswith("packages/plunit/"), collect(keys(_vk_indexes())))
@@ -206,7 +233,7 @@ end
     indexes = _vk_indexes()
     # an entry may name a pending file of a tree without them (the testset above: all of them or none)
     gone = pk_pending_missing()
-    @test length(indexes) == 31
+    @test length(indexes) == 32                     # 31 at 10.1.20, and packages/graphviz's
     paths = sort!(collect(keys(indexes)))
     @test _vk_blobs(String[joinpath(_VK_ROOT, p) for p in paths]) ==
         String[indexes[p] for p in paths]
@@ -245,6 +272,14 @@ if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
             pin = _vk_pin()
             _, links, rows = _vk_manifest()
             tree = Set{String}()
+            # a package without a row on the list (packages/graphviz) has no line there: its commit is the pin's
+            alone = setdiff(
+                Set(join(split(up, '/')[1:2], '/') for (up, _) in _VK_NOROW), keys(links)
+            )
+            @test alone == Set(["packages/graphviz"])
+            for p in alone
+                links[p] = String(split(readchomp(`git -C $_VK_UP ls-tree $pin $p`))[3])
+            end
             for (p, id) in links
                 link = split(readchomp(`git -C $_VK_UP ls-tree $pin $p`))
                 @test length(link) >= 3 && link[2] == "commit" && link[3] == id
@@ -269,4 +304,72 @@ if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
 else
     @info "test_vendored_packages: no swipl-devel checkout here (a local run) — the blob ids are " *
         "checked, the list is not compared with upstream's tree (it is in CI)"
+end
+
+# THE GUARD (the decision of 27 December 2026): no source of a manual and no built manual is a tracked file.
+# swipl-devel's man/ is under CC BY-SA 3.0 and this repository under BSD, and the kernel needs none of them at run time.
+const _VK_GUARD_TEXT = "a source of a manual is in the repository: swipl-devel's man/ is under CC BY-SA 3.0 and this repository under BSD, and the kernel needs no manual source at run time. tools/build_doc.jl reads them from a checkout of upstream and builds the manual on the user's machine."
+
+# a manual source a Prolog program reads at run time, path => reason
+const _VK_GUARD_READ = Dict(
+    "packages/pldoc/pldoc.sty" => "PlDoc's LaTeX back end and latex2html read its \\urldef lines at run time (library('pldoc/pldoc.sty'))"
+)
+# a man/ folder that may be tracked, directory => reason
+const _VK_GUARD_MAN = Dict(
+    "packages/xpce/man/refmanual" => "read at run time by XPCE's manual tools; waits for the owner"
+)
+
+"The paths of `tracked` that are a manual source or a built manual."
+function _vk_manual_files(tracked::Vector{String})::Vector{String}
+    bad(p) =
+        !haskey(_VK_GUARD_READ, p) && (
+            occursin(r"\.(plx|doc|tex|bib|sty)$", p) ||
+            startswith(p, "vendor/swipl-devel/man/") ||
+            (
+                occursin(r"(^|/)man/", p) &&
+                !any(d -> startswith(p, d * "/"), keys(_VK_GUARD_MAN))
+            ) ||
+            occursin(r"(^|/)doc/Manual(/|$)|(^|/)manindex\.db$", p)
+        )
+    return filter(bad, tracked)
+end
+
+"The files git tracks below `root`."
+_vk_tracked(root::String)::Vector{String} =
+    String.(split(read(`git -C $root ls-files -z`, String), '\0'; keepempty=false))
+
+@testset "no source of a manual is tracked" begin
+    tracked = _vk_tracked(_VK_ROOT)
+    @test length(tracked) > 1000 && "packages/pldoc/pldoc.sty" in tracked
+    found = _vk_manual_files(tracked)
+    isempty(found) || println(stderr, _VK_GUARD_TEXT, "\n  ", join(found, "\n  "))
+    @test found == String[]
+    # the guard sees a planted file of each kind, in a repository of its own
+    planted = sort!([
+        "packages/x/x.plx",
+        "packages/x/x.doc",
+        "packages/x/x.tex",
+        "packages/x/pl.bib",
+        "packages/x/pl.sty",
+        "vendor/swipl-devel/man/intro.md",
+        "man/x.html",
+        "packages/x/man/y.md",
+        "build/doc/Manual/index.html",
+        "doc/manindex.db"
+    ])
+    kept = sort!([
+        "packages/pldoc/pldoc.sty",
+        "packages/xpce/man/refmanual/x.md",
+        "packages/x/x.pl",
+        "packages/x/README.md"
+    ])
+    mktempdir() do dir
+        run(`git -C $dir init -q`)
+        for p in vcat(planted, kept)
+            mkpath(dirname(joinpath(dir, p)))
+            write(joinpath(dir, p), "x")
+        end
+        run(`git -C $dir add -f -A`)
+        @test sort!(_vk_manual_files(_vk_tracked(dir))) == planted
+    end
 end

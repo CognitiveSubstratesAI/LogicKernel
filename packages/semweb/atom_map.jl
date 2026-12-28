@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/atom_map.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/atom_map.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -22,8 +22,6 @@ const AM_MAGIC = 0x6ab19e8e
 # PORT: atom_map.c datum
 const datum = UInt64
 
-# PORT: atom_map.c ATOM_TAG_BITS
-const ATOM_TAG_BITS = 7
 # PORT: atom_map.c ATOM_TAG
 const ATOM_TAG = datum(0x1)
 # PORT: atom_map.c EMPTY as AM_EMPTY
@@ -44,16 +42,13 @@ isAtomDatum(d::datum)::Bool = (d & ATOM_TAG) != 0
 # PORT: atom_map.c isIntDatum
 isIntDatum(d::datum)::Bool = !isAtomDatum(d)
 
-# PORT: atom_map.c init_datum_store as atom_mask
-# DIVERGES: C takes the low bits of the word of `[]`; every atom word here ends in the same tag bits.
-"The low bits every atom word shares."
-const atom_mask = TAG_ATOM & ((UInt64(1) << (ATOM_TAG_BITS - 1)) - 1)
-
 # PORT: atom_map.c atom_from_datum
+# SYNC: 10.1.21 (packages-semweb b8907ab): a datum is an atom's index, or an integer, shifted left by one. The C's
+# `init_datum_store` is empty now and has no twin.
 # DIVERGES: (3).
-"The atom word of the atom datum `d`."
+"The atom word of the atom datum `d` (`PL_atom_from_index`)."
 function atom_from_datum(ld::PL_local_data, d::datum)::word
-    a = ((d & ~UInt64(0x1)) << (ATOM_TAG_BITS - 1)) | atom_mask
+    a = MK_ATOM(d >> 1)
     rdf_debuglevel(ld) >= 9 &&
         _rdf_dprintf(ld, "0x%lx --> %s\n", d % Int, _rdf_atom_chars(ld, a))
     return a
@@ -65,9 +60,9 @@ integer_from_datum(d::datum)::Int64 = (d % Int64) >> 1
 
 # PORT: atom_map.c atom_to_datum
 # DIVERGES: (3).
-"The datum of the atom word `a`."
+"The datum of the atom word `a` (`PL_atom_index`)."
 function atom_to_datum(ld::PL_local_data, a::word)::datum
-    v = (a >> (ATOM_TAG_BITS - 1)) | ATOM_TAG
+    v = (datum(indexAtom(a)) << 1) | ATOM_TAG
     rdf_debuglevel(ld) >= 9 &&
         _rdf_dprintf(ld, "Atom %s --> 0x%lx\n", _rdf_atom_chars(ld, a), v % Int)
     return v

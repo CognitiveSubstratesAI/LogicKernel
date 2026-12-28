@@ -483,8 +483,8 @@ end
     @test arch_text == LK.PLARCH * "\n"
     @test arch_text == string(Sys.ARCH, "-", lowercase(string(Sys.KERNEL)), "\n")   # the expression the `arch` flag has
     ver_text = _lb7_user_output_of(LK.version, _LB7)
-    @test ver_text == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
-    @test LK.PLVERSION == 100120 && isempty(LK.PLVERSION_TAG)
+    @test ver_text == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"
+    @test LK.PLVERSION == 110100 && isempty(LK.PLVERSION_TAG)
     @test count(==('\n'), ver_text) == 1 && count(==('\n'), arch_text) == 1
     @test ver_text != arch_text
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
@@ -678,7 +678,7 @@ end
         (["-z"], ["-z"]),
         (["-q", "-z"], ["-z"]),
         (["--foo"], ["--foo"]),                       # an unknown long option stays for argv_prolog_files (swipl: `$usage` there, exit 1)
-        (["-d", "topic", "-q"], String[]),            # DIVERGES (ruling Q7): `-d topic` takes its word and is ignored
+        (["-d", "0", "-q"], String[]),                # swipl 11.1.0: `-d 0` runs on, `-d topic` halts with status 1 (test_s13thin3_swipl.jl)
         (["-c"], String[]),
         (["-x", "s"], String[]),
         (["--home=/x"], String[]),
@@ -913,6 +913,25 @@ function _lb7_stream_text(f, ::Type{T}, sno::Int) where {T}
     return (r, b === nothing ? "" : String(b[1:sizep[]]))
 end
 
+# The Windows forms (pl-init.c:586-591 ENVA, :1191-1194 win_app, :1744-1746 the usage line), read from the C: no swipl on Windows here.
+@testset "the Windows option, usage line and home source (pl-init.c)" begin
+    o = LK.pl_options_t()
+    @test !LK._win_app_option!(o, "win-ap") && !o.win_app
+    @test LK._win_app_option!(o, "win-app") && o.win_app
+    o = LK.pl_options_t()
+    @test LK._win_app_option!(o, "win-apps") && o.win_app        # optcmp (:127-145) takes a longer word too, as `--homes` for `--home` on Linux
+    o = LK.pl_options_t()
+    @test LK._win_app_option!(o, "win_app") && o.win_app
+    lines = split(LK.usage_text(true), '\n')
+    at = findfirst(==("    --win-app\t\t  Behave as Windows application"), lines)
+    @test at !== nothing && startswith(lines[at - 1], "    --pldoc[=port]") &&
+        lines[at + 1] == ""
+    @test deleteat!(lines, at) == split(LK.usage_text(false), '\n')
+    @test LK._home_env_source(true) == "environment %SWI_HOME_DIR% or %SWIPL%"
+    @test LK._home_env_source(false) == "environment \$SWI_HOME_DIR or \$SWIPL"
+    @test ("win_app" in first.(LK.OPTDEFS)) == Sys.iswindows()
+end
+
 @testset "giveVersionInfo (pl-init.c)" begin
     gd = LK.PL_global_data{_LB7}()
     ld = LK.PL_local_data{_LB7}(gd)
@@ -925,7 +944,7 @@ end
     r, txt = _lb7_stream_text(
         l -> LK.giveVersionInfo(l, "--version"), _LB7, LK.SNO_USER_OUTPUT
     )
-    @test r === true && txt == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
+    @test r === true && txt == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"
     # `is_longopt` accepts `-` for `_`, and only the whole word: `--arch=x` leaves a rest, so it is no `--arch`
     r, txt = _lb7_stream_text(
         l -> LK.giveVersionInfo(l, "--arch=x"), _LB7, LK.SNO_USER_OUTPUT
@@ -1177,6 +1196,7 @@ end
 @testset "cleanupPaths!" begin
     gd = LK.PL_global_data{_LB7}()
     o = gd.options
+    gd.paths_executable = "/bin/x"
     gd.defaults_home = "/h"
     o.systemInitFile = "sif"
     o.config = "keep"                                      # not touched by cleanupPaths
@@ -1188,6 +1208,7 @@ end
     @test o.compileOut == "a.out" && o.topLevel == "default" && o.saveclass == "none"
     @test o.on_error == "print" && o.on_warning == "print"
     @test LK.cleanupPaths!(gd) === nothing
+    @test gd.paths_executable === nothing
     @test gd.defaults_home === nothing && o.systemInitFile === nothing
     @test o.compileOut === nothing && o.topLevel === nothing && o.initFile === nothing
     @test o.saveclass === nothing && o.on_error === nothing && o.on_warning === nothing
@@ -1292,7 +1313,7 @@ end
 end
 
 # pl-init.c:1778-1795 version, :1826-1832 arch: the text goes to Soutput; captured on a memory stream.
-# Expected values from the source: the kernel's PLVERSION is 10.1.20 (the pin's `swipl --version` says 10.1.20-1-g18168e62 with a git
+# Expected values from the source: the kernel's PLVERSION is 11.1.0 (the pin's `swipl --version` says 11.1.0-10-gaf9e2e7e with a git
 # describe suffix this build does not add; PLVERSION_TAG is "" in the pin's build). The architecture is the flag `arch`'s.
 @testset "version, arch" begin
     gd = LK.PL_global_data{_LB7}()
@@ -1315,8 +1336,8 @@ end
         return (b === nothing || sizep[] == 0) ? "" : String(b[1:sizep[]])
     end
     v = captured(LK.version)
-    @test v == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
-    @test LK.PLVERSION == 100120 && LK.PLVERSION_TAG == ""
+    @test v == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"
+    @test LK.PLVERSION == 110100 && LK.PLVERSION_TAG == ""
     @test captured(LK.arch) == LK.PLARCH * "\n"
     f = LK.current_prolog_flag(gd, "arch")
     @test f !== nothing && sym_text(f.a) * "\n" == captured(LK.arch)   # both sides non-empty
@@ -1491,6 +1512,14 @@ end
     wait(t)                                                  # a timer that fires here ends this test process
     gd.halt_exit = false
     @test gd.halt_exited == [134, 134]
+    # the timer fires while this thread hangs in C, as SIGALRM does (S13MODGC; one Julia thread cannot show it)
+    if Threads.nthreads() > 1
+        empty!(gd.halt_exited)
+        t = LK.set_cleanup_timeout(gd, 1)
+        @ccall gc_safe = true usleep(3_000_000::Cuint)::Cint
+        @test gd.halt_exited == [134]                        # read before this task gives its thread away
+        wait(t)
+    end
 end
 
 # pl-init.c:2417-2440 `$run_state/1`: normal, cleanup_prolog, cleanup_foreign; the later stages fail (assert(0) is compiled out)
@@ -1706,7 +1735,11 @@ end
     out = _lb7_err(ld) do ld
         @test LK.fatalNoResources(gd, ld) === nothing
     end
-    @test out == "FATAL: could not find SWI-Prolog home\n" && gd.halt_exited == [1]
+    # the line, then searchHome(GD->paths.executable, true); its lines are compared in test_s13rule1i_wb.jl
+    @test startswith(
+        out, "FATAL: could not find SWI-Prolog home\n  Tried source: environment "
+    )
+    @test gd.halt_exited == [1]
     gd.defaults_home = "/x/home"
     out = _lb7_err(ld) do ld
         LK.fatalNoResources(gd, ld)

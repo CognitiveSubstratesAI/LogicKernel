@@ -30,7 +30,9 @@ if !(@isdefined lk_test_files)
 end
 
 "The programs a job's runner has: the image's (ubuntu-24.04), and `swipl` where the job builds the oracle."
-const LK_CI_PROGRAMS = ("addr2line", "cc", "getconf", "java", "openssl", "swipl")
+const LK_CI_PROGRAMS = (
+    "addr2line", "cc", "getconf", "java", "localedef", "openssl", "swipl"
+)
 
 "The workflows every gate branch runs."
 const LK_GATE_WORKFLOWS = ("CI.yml", "evidence.yml")

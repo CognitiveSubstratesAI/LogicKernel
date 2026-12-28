@@ -1,10 +1,12 @@
-# ORIGINAL: a differential of library(sgml) (packages/sgml/sgml2pl.c, parser.c, error.c) against swipl 10.1.20
+# ORIGINAL: a differential of library(sgml) (packages/sgml/sgml2pl.c, parser.c, error.c) against swipl 11.1.0
 # test/library/test_s13divsgml_swipl.jl — one program (test_s13divsgml_swipl.pl: rows t(Name, Line), each row printing
-# its own answer), the kernel's lines compared with test_s13divsgml_swipl.out, written from swipl: the option and domain
+# its own answer), the kernel's lines compared with test_s13divsgml_swipl.out, written from swipl (t60 and t74 on: from
+# the C of 10.1.21, packages-sgml 13697a6fb, first asked with that C in swipl 10.1.20, now of 11.1.0): the option and domain
 # errors with their contexts, the messages of the parser, name spaces, positions, white space modes, marked sections,
 # short references, entities and the DTD properties. The other testsets are ours: the error ids that no predicate
 # reaches, and the name of a location that is not a file.
 # NOT RUN on the kernel when written (edit-only, S13DIVSGML): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -15,7 +17,7 @@ const _SGD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
 
 const _SGD_PL = joinpath(@__DIR__, "test_s13divsgml_swipl.pl")
 const _SGD_OUT = joinpath(@__DIR__, "test_s13divsgml_swipl.out")
-const _SGD_NROWS = 77
+const _SGD_NROWS = 125
 
 "The kernel's lines `NAME ANSWER` of the rows, in a fresh database."
 function _sgd_kernel(::Type{T}) where {T}
@@ -53,7 +55,7 @@ end
     want = readlines(_SGD_OUT)
     # non-vacuity: every row answered, answers and errors among them
     @test length(want) == _SGD_NROWS
-    @test count(contains(" yes("), want) == 44 && count(contains(" ex("), want) == 33
+    @test count(contains(" yes("), want) == 89 && count(contains(" ex("), want) == 35
     got = _sgd_kernel(_SGD)
     for i in 1:max(length(got), length(want))
         g = get(got, i, "(none)")
@@ -61,6 +63,51 @@ end
         g == w || println(stderr, "  kernel: ", g, "\n  want:   ", w)
     end
     @test got == want
+end
+
+@testset "S13SYNCS: on_entity_ calls the entity call-back; an open_dtd parser is not a live parser" begin
+    gd = LK.PL_global_data{_SGD}()
+    ld = LK.PL_local_data{_SGD}(gd)
+    # parser.c never calls `on_entity`, so no program reaches these (sgml2pl.c on_entity_)
+    p = LK.new_dtd_parser(LK.parser_data{_SGD}, nothing)
+    pd = LK.new_parser_data(gd, ld, p)
+    fail = LK.PL_predicate(ld, "fail", 0, "system")
+    @test LK.on_entity_(p, nothing, 65)                     # no call-back, no document
+    pd.on_entity = fail
+    pd.on_end = nothing
+    @test !LK.on_entity_(p, nothing, 65)
+    @test LK.PL_exception(ld, 0) == 0
+    # the document term gets entity(Name) with the name as text, or entity(Code)
+    pd.on_entity = nothing
+    list = LK.new_term_ref(ld)
+    pd.tail = LK.PL_copy_term_ref(ld, list)
+    e = LK.dtd_entity()
+    e.name = LK.dtd_add_symbol(p.dtd, UInt32[0x20ac, 0x4e2d])
+    @test LK.on_entity_(p, e, 0) && LK.on_entity_(p, nothing, 65)
+    @test LK.PL_unify_nil(ld, pd.tail)
+    @test String(copy(LK.PL_get_chars(ld, list, UInt32(LK.CVT_WRITEQ | LK.REP_UTF8)))) ==
+        "[entity('\u20ac\u4e2d'),entity(65)]"
+
+    # free_env_stack pops down to `upto`
+    a = LK.env(0, nothing)
+    b = LK.env(0, a)
+    pd.stack = LK.env(0, b)
+    LK.free_env_stack(pd, a)
+    @test pd.stack === a
+    LK.free_env_stack(pd, nothing)
+    @test pd.stack === nothing
+
+    # with max_errors 0 the frame of the error is closed, and the error stays
+    pd.max_errors = 0
+    top = LK.PL_new_term_ref(ld)
+    er = LK.dtd_error()
+    er.severity = LK.ERS_ERROR
+    er.plain_message = UInt32[UInt32(c) for c in "bad"]
+    pd.tail = 0
+    @test !LK.on_error_(p, er)
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test LK.PL_new_term_ref(ld) == top + 1
 end
 
 @testset "S13DIVSGML: sgml2pl_error, every id" begin

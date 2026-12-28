@@ -46,6 +46,9 @@ _TRIE = ["test/core_lang/test_trie_swipl.jl", "test/core_lang/test_trie_gen_swip
 STACK_TARGETS = list(TARGETS)
 G1D4_TARGETS = STACK_TARGETS + _COPY + _DICT + _FACT + _TRIE
 WAM_GROW = ["test/core_lang/test_s13mut13.jl"]      # one call over a full stack
+# rows named to the one file whose testset asserts what they break: with STACK_TARGETS the run without a fault was cut at 100 minutes
+DRIVER = ["test/core_lang/test_gc_driver.jl"]       # "tight, shiftTightStacks!": the sizes and the trail shift count
+G1D4_ROWS = ["test/core_lang/test_g1d_swipl.jl"]    # "G1-D4: ... '$factorize_term' ... grow past the modelled global size"
 TARGETS = G1D4_TARGETS + WAM_GROW
 G = "src/pl-gc.jl"
 A = "src/pl-alloc.jl"
@@ -162,17 +165,17 @@ MUTANTS = [
       "            lsize = lsize_b ÷ 8                      # ROUND(lsize, 4096)\n"),
     m("G1D-grow-trail-size-kept", G,
       "        ld.trail_size = tsize                       # LD->stacks.trail.max\n",
-      "        nothing                                     # LD->stacks.trail.max\n"),
+      "        nothing                                     # LD->stacks.trail.max\n", DRIVER),
     m("G1D-grow-trail-shift-uncounted", G,
       """    if t                                            # tsize = stack_nrealloc(tb, tsize)
         ld.shift_status.trail_shifts += 1
 """,
       """    if t                                            # tsize = stack_nrealloc(tb, tsize)
         nothing
-"""),
+""", DRIVER),
     m("G1D-grow-global-size-kept", G,
       "        ld.global_size = gsize                      # LD->stacks.global.max\n",
-      "        nothing                                     # LD->stacks.global.max\n"),
+      "        nothing                                     # LD->stacks.global.max\n", DRIVER),
     # growStacks: include_spare_stack, reenable_spare_stack
     m("G1D-growStacks-no-spare-request", G,
       "            request += _spare_gap(ld, which)        #   *request += s->def_spare - s->spare;\n",
@@ -236,7 +239,7 @@ MUTANTS = [
       "        !ensureGlobalSpace(ld, 1 + 2 + pairs * 6, ALLOW_GC, :build_attvar) &&", G1D4_TARGETS),
     m("G1D4-factorize-no-retry", P,
       "        makeMoreStackSpace(ld, rc, ALLOW_GC | ALLOW_SHIFT) || return false\n",
-      "        return false\n", G1D4_TARGETS),
+      "        return false\n", G1D4_ROWS),
     m("G1D4-unify-trie-term-no-retry", TR,
       "        makeMoreStackSpace(ld, rcu, ALLOW_GC) || return (false, parent)   #",
       "        return (false, parent)   #", G1D4_TARGETS),
@@ -253,7 +256,7 @@ MUTANTS = [
         clear_unused_stack""",
       """        return growStacks(ld, 0, g, t)
     else
-        clear_unused_stack"""),
+        clear_unused_stack""", DRIVER),
     # statistics/2's sizes
     m("G1D-size-stack-global-vector", P,
       "        _globalMax(ld) + ld.gblob       # gMax - gBase (the blobs' room is part of the size)\n",

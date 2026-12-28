@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of library(crypt) and library(hash_stream) (packages/clib/crypt.c, md5passwd.c,
 # hash_stream.c) against swipl at the pin
 # test/library/test_s13ccry_swipl.jl — one program (test_s13ccry_swipl.pl: rows t(Name, Line), each row printing its own
-# answer), the kernel's lines compared with test_s13ccry_swipl.out, written from swipl 10.1.20. Rows t33..t39 use the
-# SHA algorithms of packages/clib/sha.jl. The hash rows write a file in the working directory: a temporary one.
+# answer), the kernel's lines compared with test_s13ccry_swipl.out: rows t01..t39 written from swipl 10.1.20, rows t40..t55 by
+# the crypt.c and hash_stream.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20. Rows t33..t43 use the SHA
+# algorithms of packages/clib/sha.jl. The hash rows write a file in the working directory: a temporary one.
 # NOT RUN when written (edit-only, S13CCRY): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -14,7 +15,8 @@ const _CR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _CR_PL = joinpath(@__DIR__, "test_s13ccry_swipl.pl")
 const _CR_OUT = joinpath(@__DIR__, "test_s13ccry_swipl.out")
-const _CR_NROWS = 39
+const _CR_NROWS = 55
+const _CR_NPIN = 39                              # the rows 10.1.20 answers in the same way
 const _CR_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
@@ -74,8 +76,8 @@ end
     want = readlines(_CR_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _CR_NROWS
-    @test count(contains(" yes("), want) >= 20
-    @test count(endswith(" no"), want) >= 4
+    @test count(contains(" yes("), want) >= 32
+    @test count(endswith(" no"), want) >= 7
     @test count(contains(" ex("), want) >= 8
     cd(mktempdir()) do
         _cr_same(_cr_kernel(_CR), want)
@@ -84,7 +86,8 @@ end
 
 @testset "S13CCRY oracle: swipl prints the .out again" begin
     # the inert-testset guard (audit D-0411 item 8): an assertion without swipl too
-    @test length(readlines(_CR_OUT)) == _CR_NROWS
+    pinned = readlines(_CR_OUT)[1:_CR_NPIN]
+    @test length(pinned) == _CR_NPIN
     if _CR_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: test_s13ccry_swipl.out)"
     else
@@ -93,7 +96,7 @@ end
         cd(mktempdir()) do
             cmd = `$(_CR_SWIPL) -f none -q -g main -t halt $drv -- $(_CR_PL)`
             text = read(pipeline(cmd; stdin=devnull, stderr=devnull), String)
-            _cr_same(String.(split(chomp(text), '\n')), readlines(_CR_OUT))
+            _cr_same(String.(split(chomp(text), '\n')), pinned)
         end
     end
 end
