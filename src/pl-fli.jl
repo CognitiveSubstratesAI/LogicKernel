@@ -3217,6 +3217,7 @@ function _agc_run(
     try
         t = CpuTime(ld, CPU_USER)
         unmarkAtoms(atoms)
+        clear_header_cells!(ld)                     # (upstream's stack holds the headers)
         markAtomsOnStacks(ld)
         markAtomsHostEngines(gd, ld)                # see DIVERGES (3)
         markAtomsCreatedThreads(ld)                 # see DIVERGES (2)
@@ -3278,10 +3279,13 @@ end
 
 # PORT: pl-atom.c pl_garbage_collect_atoms as pl_garbage_collect_atoms0
 # (FRG("garbage_collect_atoms", 0, pl_garbage_collect_atoms, 0), pl-ext.c:170)
-# DIVERGES: the database is the query's (`_query_gd`); `pl_garbage_collect_atoms` is the Julia function.
+# DIVERGES: the database is the query's (`_query_gd`); `pl_garbage_collect_atoms` is the Julia function. The words above `lTop` are cleared
+# first (`clear_free_cells!`): what dead frames left there is mostly overwritten by the headers of later ones upstream, and never here.
 "`garbage_collect_atoms`: run the atom garbage collector (pl-atom.c)."
-pl_garbage_collect_atoms0(ld::PL_local_data{T}) where {T} =
-    pl_garbage_collect_atoms(_query_gd(ld), ld) ? FTRUE : FFALSE
+function pl_garbage_collect_atoms0(ld::PL_local_data{T})::foreign_t where {T}
+    clear_free_cells!(ld)
+    return pl_garbage_collect_atoms(_query_gd(ld), ld) ? FTRUE : FFALSE
+end
 
 # PORT: pl-atom.c current_atom as pl_current_atom1_va
 # (PRED_IMPL("current_atom", 1, current_atom, PL_FA_NONDETERMINISTIC))

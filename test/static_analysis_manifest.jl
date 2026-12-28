@@ -10656,6 +10656,9 @@ _manifest_s13ctime(T) = begin
         (LK.cleanup_thread, Tuple{GD, LD, Nothing}, false),
         (LK.nextEvent, Tuple{S}, false),
         (LK.alarm_loop, Tuple{LD, S}, false),
+        (LK._alarm_notify, Tuple{S}, false),
+        (LK._alarm_thread, Tuple{LD}, false),
+        (LK._start_alarm_loop, Tuple{LD, S}, false),
         (LK.Pause, Tuple{LD, Float64}, false),
         (LK.on_alarm, Tuple{GD, LD, Int}, false),
         (LK.installEvent, Tuple{LD, EV}, false),
@@ -10687,7 +10690,9 @@ end
 _manifest_s13ctime_plain() = (
     (LK._time_now_us, Tuple{}, false),
     (LK._time_us, Tuple{Float64}, false),
-    (LK._alarm_timedwait, Tuple{Threads.Condition, Float64}, false)
+    (LK._alarm_wake_init!, Tuple{LK.alarm_wake}, false),    # S13UP8: the scheduler is a thread of the system
+    (LK._alarm_signal, Tuple{LK.alarm_wake}, false),
+    (LK._alarm_timedwait, Tuple{LK.alarm_wake, Float64}, false)
 )
 _manifest_filesex_plain() = (
     # S13CURI — library(uri) (packages/clib/uri.jl)
@@ -12664,6 +12669,9 @@ _manifest_mark1(::Type{T}) where {T} = (
     (LK.markAtomsOnLocalStack, Tuple{LK.PL_local_data{T}}, false),
     (LK.markAtomsOnStacks, Tuple{LK.PL_local_data{T}}, false),
     (LK.markAtomsOnReadTerms, Tuple{LK.PL_local_data{T}}, false),                              # S13AGM6
+    (LK.clear_header_cells!, Tuple{LK.PL_local_data{T}}, false),                               # S13UP7
+    (LK.clear_free_cells!, Tuple{LK.PL_local_data{T}}, false),                                 # S13UP7
+    (LK._clear_cells!, Tuple{Vector{LK.word}, Int, Int}, false),                               # S13UP7
     (LK.update_wpointer, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.update_gpointer, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.update_lgpointer, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),

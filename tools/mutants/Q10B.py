@@ -99,8 +99,8 @@ MUTANTS = [
         0,'''),
     # ---- pl-atom.c: garbage_collect_atoms/0
     dict(id="Q10B-G1 garbage_collect_atoms/0 fails (KILL ga01-ga05, ga07: the call answers false)", file=FL, targets=TB,
-         old='''    pl_garbage_collect_atoms(_query_gd(ld), ld) ? FTRUE : FFALSE''',
-         new='''    pl_garbage_collect_atoms(_query_gd(ld), ld) ? FFALSE : FFALSE'''),
+         old='''    return pl_garbage_collect_atoms(_query_gd(ld), ld) ? FTRUE : FFALSE''',
+         new='''    return pl_garbage_collect_atoms(_query_gd(ld), ld) ? FFALSE : FFALSE'''),
     dict(id="Q10B-G2 garbage_collect_atoms/0 is not registered (KILL ga01: the procedure is undefined; boot image)", file=EX, targets=TBI,
          old='''    PL_extension("garbage_collect_atoms", 0, pl_garbage_collect_atoms0, 0x00),     # Q10 (pl-ext.c:170)
 ''',

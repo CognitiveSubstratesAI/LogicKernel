@@ -3218,7 +3218,8 @@ end
 # FUNCTOR word, applying it to the pooled numbers (`ld.arith_numbers`, upstream's `arg_stack`). A
 # leaf is read on its word: a tagged integer by `valInt`, a value-table word by its stored number (a
 # string through `getCharExpression`), an atom by its symbol — no export; an export is made only for
-# an error's culprit. Not ported: signals; the ported functions only
+# an error's culprit. Every 1024 compounds a pending signal is handled; when that moved the global stack
+# (a collection) the walk starts again (upstream's `signalled`). The ported functions only
 # (`isCurrentArithFunction`, by the name's key). A kernel-only `$expr/n` compound (Q-AR5) is
 # evaluated as the term walk evaluates it — its arguments after the head (argument 1), the last
 # first, each on the cells, then `'$expr'/(n-1)` is not evaluable (f3b-4: no export). An error's
@@ -3237,6 +3238,8 @@ function _evalExpression_walk(
     walk_ref = false
     known_acyclic = false
     pushed = 0
+    @label retry                                            # retry:
+    signalled = false
     k, w, p = _deref_loc(ld, -(expr + 1))                   # p = valTermRef(expr); deRef(p)
     p == 0 && (p = -(expr + 1))                             # a word in the slot itself
     start = p
@@ -3307,6 +3310,14 @@ function _evalExpression_walk(
         else
             arith_pushForMark(stack, p, walk_ref)           # pushForMark(&term_stack, p, walk_ref)
             pushed += 1
+            if pushed % 1024 == 0 && is_signalled(ld)
+                ogtop = ld.gTop
+                PL_handle_signals(ld) < 0 && @goto error
+                if ogtop != ld.gTop                         # gc or stack shift
+                    signalled = true
+                    @goto error
+                end
+            end
             if pushed % 1024 == 0 && pushed > 1000 && !known_acyclic
                 if is_acyclic_cells(ld, start)
                     known_acyclic = true
@@ -3389,6 +3400,12 @@ function _evalExpression_walk(
     @label error
     resize!(stack, sbase)                                   # clearSegStack(&term_stack)
     ld.arith_top = mark                                     # popSegStack(&arg_stack, …)
+    if signalled                                            # interrupt in valueExpression() shifted stacks; restarting
+        n_tmp = _number_alloc!(ld)                          # (given back with the rest)
+        n = result
+        walk_ref = false
+        @goto retry
+    end
     return false
 end
 

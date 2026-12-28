@@ -424,7 +424,8 @@ function end_sub_format(ld::PL_local_data{T}, state::sub_state, rc::Bool)::Bool 
         toldString(ld)
         if rc
             c0 = COLUMN(state.fstate)
-            rc = oututf8(state.fstate, state.bufp[]::Vector{UInt8}, 1, state.sizep[] + 1)
+            buf = state.bufp[]                          # nothing: the call-back wrote no byte (upstream's `state->buf`, size 0)
+            buf === nothing || (rc = oututf8(state.fstate, buf, 1, state.sizep[] + 1))
             state.fstate.pos.linepos = c0 + lp
         end
     end

@@ -792,8 +792,8 @@ const AGC_LOCAL_MARGIN = SIZEOF_LOCALFRAME + MAXARITY
 
 # PORT: pl-gc.c markAtomsOnLocalStack
 # DIVERGES: the cells are `ld.slots`, 1-based (`lTop` is the number of positions in use); a frame's header is a record of
-# `ld.frames` and its positions here hold what an earlier frame left (a mark too many, as upstream allows) or 0, an unbound
-# variable, no atom. A cell that is `SLOT_VALUE` has a grounded value in `ld.slot_values`: no atom (see above).
+# `ld.frames` and its positions here hold what an earlier frame left (a mark too many, as upstream allows; `clear_header_cells!`) or 0, an
+# unbound variable, no atom. A cell that is `SLOT_VALUE` has a grounded value in `ld.slot_values`: no atom (see above).
 "Mark every atom on the local stack of `ld`, up to `AGC_LOCAL_MARGIN` words above its top (pl-gc.c)."
 function markAtomsOnLocalStack(ld::PL_local_data{T})::Nothing where {T}
     ltop = ld.lTop
@@ -824,6 +824,44 @@ function markAtomsOnReadTerms(ld::PL_local_data)::Nothing
             w = _scan_word(words, i)
             isAtomW(w) && markAtom(ld.atoms, w)
         end
+    end
+    return nothing
+end
+
+# ORIGINAL: upstream writes the header of a frame, a choice point, a foreign frame and a query over the words an earlier frame left at its
+# place; here the header is a record beside the stack (src/pl-incl.jl), so those words stay for as long as the record lives, and a scan of the
+# local stack marks their atoms. The engine that collects clears them on its own stack first; on the stack of a running thread they are read
+# as before (a mark too many, which is allowed).
+"Clear the positions of the local stack of `ld` that the headers of its live records span; `ld` is the calling engine."
+function clear_header_cells!(ld::PL_local_data)::Nothing
+    slots = ld.slots
+    for i in 1:ld.nframes
+        _clear_cells!(slots, ld.frames[i].base, SIZEOF_LOCALFRAME)
+    end
+    for i in 1:ld.nchoices
+        _clear_cells!(slots, ld.choices[i].base, SIZEOF_CHOICE)
+    end
+    for i in 1:ld.nfliframes
+        _clear_cells!(slots, ld.fliframes[i].base, SIZEOF_FLIFRAME)
+    end
+    for i in 1:ld.nqueries
+        _clear_cells!(slots, ld.queries[i].base, SIZEOF_QUERYFRAME)
+    end
+    return nothing
+end
+
+# ORIGINAL: see `clear_header_cells!`. Only for a foreign predicate the engine itself calls: its frame is complete and below `lTop`, so what lies
+# above is free for the next frame. NOT for a signal's handler (`agc_handler`): the call port may be filling a frame there.
+"Clear the part of the local stack above `lTop` that a scan for atoms reads (`AGC_LOCAL_MARGIN`)."
+function clear_free_cells!(ld::PL_local_data)::Nothing
+    _clear_cells!(ld.slots, ld.lTop, AGC_LOCAL_MARGIN)
+    return nothing
+end
+
+"Set `n` words of the local stack to 0, from position `base` on."
+@inline function _clear_cells!(slots::Vector{word}, base::Int, n::Int)::Nothing
+    for i in (base + 1):min(base + n, length(slots))
+        slots[i] = word(0)
     end
     return nothing
 end

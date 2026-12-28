@@ -5,9 +5,9 @@ F = 'packages/clib/time_types.jl'
 
 MUTANTS = [
     dict(id='S13LEAFM2-time-1 a new schedule says its scheduler runs', file=F, targets=T,
-         old='nothing, nothing, false, Threads.Condition(), false, nothing', new='nothing, nothing, false, Threads.Condition(), true, nothing'),
+         old='nothing, nothing, false, Threads.Condition(), false, UInt(0)', new='nothing, nothing, false, Threads.Condition(), true, UInt(0)'),
     dict(id='S13LEAFM2-time-2 a new schedule is stopped', file=F, targets=T,
-         old='nothing, nothing, false, Threads.Condition(), false, nothing', new='nothing, nothing, true, Threads.Condition(), false, nothing'),
+         old='nothing, nothing, false, Threads.Condition(), false, UInt(0)', new='nothing, nothing, true, Threads.Condition(), false, UInt(0)'),
     dict(id='S13LEAFM2-time-3 a new schedule prints its messages', file=F, targets=T,
          old='Union{Nothing, clib_event{T}}[], false, 0\n', new='Union{Nothing, clib_event{T}}[], false, 1\n'),
     dict(id='S13LEAFM2-time-4 a copy is not remembered', file=F, targets=T,

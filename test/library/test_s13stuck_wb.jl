@@ -67,8 +67,13 @@ end
         @test _sk_ends_without_loop(
             held(() -> LK.cv_timedwait(ld, nothing, cond, nothing, 30.0)), wake
         )
-        # the wait of the alarm scheduler
-        @test _sk_ends_without_loop(held(() -> LK._alarm_timedwait(cond, 30.0)), wake)
+        # the sleep of the alarm scheduler (a thread of the system since S13UP8)
+        w = LK.alarm_wake()
+        LK._alarm_wake_init!(w)
+        @test _sk_ends_without_loop(() -> LK._alarm_signal(w)) do started
+            started[] = true
+            LK._alarm_timedwait(w, 30.0)
+        end
         # the wait of a mutex with a deadline
         sm = LK.sys_mutex()
         @test LK.sys_mutex_trylock(sm)

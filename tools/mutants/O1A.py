@@ -572,7 +572,7 @@ end
 ''', r'''        nothing
 '''),
     m("O1A-K5 a call-back's string output is dropped (KILL f97)",
-      r'''            rc = oututf8(state.fstate, state.bufp[]::Vector{UInt8}, 1, state.sizep[] + 1)
+      r'''            buf === nothing || (rc = oututf8(state.fstate, buf, 1, state.sizep[] + 1))
 ''', r'''            nothing
 '''),
 ]
