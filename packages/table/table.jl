@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/table/table.c @ 7f46221b8b58
-# UPSTREAM: swipl-devel packages/table/table.h @ 7f46221b8b58
+# UPSTREAM: swipl-devel packages/table/table.c @ 377d072b7790
+# UPSTREAM: swipl-devel packages/table/table.h @ 377d072b7790
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2025, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -7,7 +7,7 @@
 #
 # S13TAB2: external tables: all of table.c, in its order. The records are in table_types.jl, order tables in order.jl,
 # the warnings in error.jl. The differences from upstream:
-# (1) the file is mapped as upstream's HAVE_MMAP branch does (no Windows branch); a read outside the mapping answers
+# (1) the file is mapped as upstream's HAVE_MMAP branch does, on Windows as its branch does; a read outside the mapping answers
 #     the NUL; `char` is signed there, so a byte above 127 never equals a separator or the escape, kept here;
 # (2) the handle of a table and the redo context of a query are indices into the lists of `table_statics`;
 # (3) the foreign predicates are varargs with the engine as an argument;
@@ -323,7 +323,7 @@ function pl_new_table4_va(
     arg = PL_new_term_ref(ld)
     table = tabletag{T}(
         0, nothing, 0, fields, -1, 0, 0, -1, nothing, REP_ISO_LATIN_1, nothing, 0, 0, 0,
-        false, C_NULL, 0, -1
+        false, C_NULL, 0, -1, C_NULL, C_NULL
     )
     table.file = PL_get_atom(ld, file)
     table.file === nothing &&
@@ -428,7 +428,7 @@ function pl_new_table4_va(
             v === nothing && return opterr()
             table.field_sep = v
         elseif _tbl_is(name, :functor)
-            fn = PL_get_functor(ld, arg)
+            fn = PL_get_name_arity(ld, arg)         # SYNC: 10.1.21 (packages-table 61ff314); C's PL_new_functor() of it
             fn === nothing && return opterr()
             table.record_name, table.record_arity = fn
         elseif _tbl_is(name, :encoding)
@@ -508,12 +508,68 @@ function _open_table_errio(ld::PL_local_data, table::tabletag)::Bool
     return error_func(ld, TABLE_ERR_IO, "open_table/1", errno, nothing)
 end
 
+@static if Sys.iswindows()
+    # ORIGINAL (S13PLAT4): the `__WINDOWS__` arm of `open_table` (table.c:652-709), and its label `errio`. `CreateFile` and
+    # `CreateFileMapping` are the ANSI functions, as the C calls them. As there, only a handle of 0 is an error of `CreateFile`; the
+    # size is the low half of the file's (`nFileSizeLow`, at byte 36 of the 52 of BY_HANDLE_FILE_INFORMATION, <fileapi.h>:36-47).
+    "Map the file of `table` for reading; false with the warning when a call fails."
+    function _open_table_nt(ld::PL_local_data{T}, table::tabletag{T})::Bool where {T}
+        name = _win32_z(_zip_cstr(copy(PL_atom_chars(ld, table.file::T))))
+        table.hfile = ccall(                            # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+            (:CreateFileA, "kernel32"), stdcall, Ptr{Cvoid},
+            (Ptr{UInt8}, UInt32, UInt32, Ptr{Cvoid}, UInt32, UInt32, Ptr{Cvoid}),
+            name, 0x80000000, 0x1, C_NULL, 3, 0x80, C_NULL
+        )
+        table.hfile == C_NULL && return _open_table_errio_nt(ld, table)
+        info = zeros(UInt8, 52)
+        ccall(
+            (:GetFileInformationByHandle, "kernel32"), stdcall, Cint,
+            (Ptr{Cvoid}, Ptr{UInt8}), table.hfile, info
+        ) == 0 && return _open_table_errio_nt(ld, table)
+
+        table.size = Int(_win32_dword(info[37:40]))
+        if table.size > 0
+            table.hmap = ccall(                         # PAGE_READONLY
+                (:CreateFileMappingA, "kernel32"), stdcall, Ptr{Cvoid},
+                (Ptr{Cvoid}, Ptr{Cvoid}, UInt32, UInt32, UInt32, Ptr{UInt8}),
+                table.hfile, C_NULL, 0x02, 0, table.size, C_NULL
+            )
+            table.hmap == C_NULL && return _open_table_errio_nt(ld, table)
+            table.buffer = ccall(                       # FILE_MAP_READ
+                (:MapViewOfFile, "kernel32"), stdcall, Ptr{UInt8},
+                (Ptr{Cvoid}, UInt32, UInt32, UInt32, UInt), table.hmap, 0x0004, 0, 0, 0
+            )
+            table.buffer == C_NULL && return _open_table_errio_nt(ld, table)
+        end
+
+        table.window = 0
+        table.window_size = table.size
+        table.opened = true
+        return true
+    end
+
+    "Undo a half done `_open_table_nt` and report the last error."
+    function _open_table_errio_nt(ld::PL_local_data, table::tabletag)::Bool
+        id = win32_get_last_error()
+        table.hmap != C_NULL && win32_close_handle(table.hmap)
+        table.hfile != C_NULL && win32_close_handle(table.hfile)
+        table.buffer = C_NULL
+        table.window = 0
+        table.hfile = C_NULL
+        table.hmap = C_NULL
+        return error_func(ld, TABLE_ERR_IO, "open_table/1", id, nothing)
+    end
+end
+
 # PORT: table.c open_table
 # DIVERGES: (1); `goto errio` is `_open_table_errio`; the system calls are the wrappers of src/pl-zip.jl, and so is
 # `_zip_cstr` (the file name is a `char *`, which ends at its first NUL).
 "Map the file of the table, if it is not open."
 function open_table(ld::PL_local_data{T}, table::tabletag{T})::Bool where {T}
     if !table.opened
+        @static if Sys.iswindows()
+            return _open_table_nt(ld, table)
+        end
         table.fd = _mapfile_open(String(_zip_cstr(copy(PL_atom_chars(ld, table.file::T)))))
         table.fd < 0 && return _open_table_errio(ld, table)
         size = _mapfile_fstat(table.fd)
@@ -708,8 +764,18 @@ function _close_table(ld::PL_local_data, handle::term_t)::Bool
     table = get_table_ex(ld, handle)
     table === nothing && return false
     if table.buffer != C_NULL
-        _mapfile_munmap(table.buffer, table.size)
-        table.fd >= 0 && _mapfile_close(table.fd)
+        @static if Sys.iswindows()
+            ccall(
+                (:UnmapViewOfFile, "kernel32"), stdcall, Cint, (Ptr{UInt8},), table.buffer
+            )
+            table.hmap != C_NULL && win32_close_handle(table.hmap)
+            table.hfile != C_NULL && win32_close_handle(table.hfile)
+            table.hfile = C_NULL
+            table.hmap = C_NULL
+        else
+            _mapfile_munmap(table.buffer, table.size)
+            table.fd >= 0 && _mapfile_close(table.fd)
+        end
         table.fd = -1
 
         table.size = -1
@@ -1294,8 +1360,7 @@ function match_field(
         end
         if digits == 0
             (f.flags & FIELD_ALLOWBADNUM) != 0 && return (MATCH_NE, next)
-            format_error(ld, "match_record", a, f)
-            return (MATCH_NORECORD, next)
+            format_error(ld, "match_record", a, f)          # no return: the value is 0, as upstream
         end
         if (q.flags & QUERY_READ) != 0
             return (PL_unify_integer(ld, q.term, l) ? MATCH_EQ : MATCH_ERROR, next)
@@ -1633,7 +1698,8 @@ function pl_in_table3_va(
         end
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(PL__ctx)
-        q = _query_gd(ld).table_handles.queries[k]::querytag{T}
+        st = _query_gd(ld).table_handles
+        q = (@lock st.lock st.queries[k])::querytag{T}      # `queries` may grow in another thread
         rebind_query_vars(ld, q, spec)
     else
         free_query(ld, PL_foreign_context_address(PL__ctx))

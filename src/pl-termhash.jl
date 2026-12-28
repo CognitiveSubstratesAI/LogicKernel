@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-termhash.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-termhash.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-termhash.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-termhash.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -16,8 +16,8 @@
 #
 # DIVERGES (file-wide):
 #   1. ATOMIC DATA is swipl's: an atom contributes its name's 32-bit MurmurHash (term_hash) or its length, name bytes
-#      and type name (variant digests); a number or string contributes its bytes as swipl lays them out (an integer
-#      from TH_MININLINEINT to TH_MAXINLINEINT as one int64, any other integer and a rational as GMP words, a float as
+#      and type name (variant digests); a number or string contributes its bytes as swipl hashes them (an integer
+#      of 64 bits as one int64, a larger one as sign, size and magnitude, a rational as two such integers, a float as
 #      its double, a string as Latin-1 or, when a code exceeds 0xff, UTF-8 in term_hash and UCS-4 in a variant digest),
 #      so the VALUES equal swipl's (the pins of test/core_lang/test_term_hash_pred_swipl.jl). The terms whose bytes the
 #      term interface does not give keep the term TYPE's own keys (src/term_interface.jl): a BLOB atom contributes
@@ -28,14 +28,11 @@
 #      does, that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
 #      kernel; lazy monotonic body re-run counts can differ from swipl 10.1.20 (kernel 22, swipl 30 in FIND/fn04 of
 #      test/core_lang/test_tabling_tb7rows_swipl.jl: a named consequence of this divergence, audit D-0894).
-#   1b. POINTER INTEGERS (TAG1, docs/tag1_design.md Q1(a), deferred). Upstream's `number_hash_data` and term_hash take `isTaggedInt(w)` and
-#      hash `valInt(w)` (pl-termhash.c af9e2e7e:138-139, 221-224), so a pointer integer hashes as the plain integer of its value; no kernel
-#      term is a pointer integer, so the value path is the same function. DIVERGES (named): the hashes
-#      stay those of the pin 10.1.20 while the cells have the layout of af9e2e7e (8 mask bits), until the pin moves. The variant digest
-#      of a variable hashes the word `(i << 7) | 1 << 5`, the marked cell of 10.1.20's layout, and an integer is hashed as an int64 in
-#      10.1.20's inline range, +-2^56 (`TH_MININLINEINT`, `TH_MAXINLINEINT`): both are written as literals here because they no longer
-#      follow from the cell constants. af9e2e7e hashes the number `i` alone (`HASH_VAR`) and numbers by value (7ee122f5): the pin move
-#      ports that. evidence/TAG1M/termhash_pins.tsv has the rows that differ.
+#   1b. SYNC: 10.1.21. Numbers are hashed by value (`number_hash_data`), a variable of a variant digest by its number alone (`HASH_VAR`),
+#      a text as its length in characters and its characters (`hash_text`, `hash_wide_text`), so the values no longer depend on the cell
+#      layout. The installed swipl is 10.1.20: the tests take the values that differ from the C of 10.1.21. A pointer integer hashes as
+#      the plain integer of its value there.
+#      `le32` and `le64` of 11.1.0 swap the bytes on a big-endian machine only; Julia supports none, so the values are taken as they are.
 #      The state (`state.vars`, the bytes) is the call's own: a second thread computing a digest has
 #      its own, and the numbers `i` are the call's counter, not a cell that GC could move.
 #   2. HEADS. A compound whose first child is not a symbol has the functor `$expr/n` (Q2,
@@ -213,7 +210,7 @@ function _sym_text_murmur(p, seed::UInt32)::UInt32
 end
 
 """
-The MurmurHash2 from `hval` of the bytes term_hash hashes for the string `s` (`_string_hash_bytes`): its Latin-1
+The MurmurHash2 from `hval` of the bytes term_hash hashes for the string `s`: its Latin-1
 bytes streamed, or its UTF-8 code units when a code exceeds `0xff`.
 """
 function _string_murmur(s::String, hval::UInt32)::UInt32
@@ -237,134 +234,59 @@ What a variant digest writes after `A` for the atom `p` (pl-termhash.c `variant_
 and its type's name — `text`, `ucs_text` (a wide text) or `reserved_symbol` (`[]`); a blob atom: the 8
 bytes of its `sym_hash` and its blob type's name.
 """
-function _atom_payload(p)::Tuple{Vector{UInt8}, String}
+function _atom_payload(p)::Tuple{Vector{UInt8}, String, Int}
     if is_blob(p)
         b = UInt8[]
         _push_le!(b, sym_hash(p), 8)
-        return (b, string(blob_type(p)))
+        return (b, string(blob_type(p)), length(b))
     end
     b, wide = _atom_text_bytes(sym_text(p))
-    return (b, is_reserved_symbol(p) ? "reserved_symbol" : (wide ? "ucs_text" : "text"))
+    tname = is_reserved_symbol(p) ? "reserved_symbol" : (wide ? "ucs_text" : "text")
+    return (b, tname, wide ? length(b) ÷ 4 : length(b))
 end
 
-"The 64-bit limbs of `|v|`, least significant first (GMP's `mpz_t` limbs)."
-function _limbs(v::BigInt)::Vector{UInt64}
-    a = abs(v)
-    out = UInt64[]
-    while !iszero(a)
-        push!(out, a % UInt64)
-        a >>= 64
-    end
-    return out
+# PORT: pl-termhash.c add_mpz_hash_data
+# SYNC: 10.1.21
+# DIVERGES: the buffer `b` is a `Vector{UInt8}`; `mpz_export` with the most significant byte first is `digits` in base 256, reversed.
+"Add the integer `mpz` to `b`: its sign, the number of bytes of its magnitude and the magnitude in big-endian bytes (pl-termhash.c)."
+function add_mpz_hash_data(mpz::BigInt, b::Vector{UInt8})::Nothing
+    p = reverse!(digits(UInt8, abs(mpz); base=256))
+    push!(b, UInt8(mpz < 0 ? '-' : '+'))
+    _push_le!(b, UInt64(length(p)), 8)                      # lebytes
+    append!(b, p)
+    return nothing
 end
 
-"The int64 `i` as an unsigned word (two's complement)."
-_signed_word(i::Int)::UInt64 = reinterpret(UInt64, Int64(i))
-
-"The words swipl stores for an integer outside the inline range: `2*s` for the signed limb count `s`, then the limbs."
-function _mpz_words(v::BigInt)::Vector{UInt64}
-    l = _limbs(v)
-    s = v < 0 ? -length(l) : length(l)
-    return vcat(UInt64[_signed_word(2 * s)], l)
-end
-
-"The words swipl stores for a rational: `(2*sn)|1` and `(2*sd)|1` for the signed numerator and the denominator's limb counts, then both limb lists."
-function _mpq_words(q::Rational{BigInt})::Vector{UInt64}
-    ln = _limbs(numerator(q))
-    ld = _limbs(denominator(q))
-    sn = numerator(q) < 0 ? -length(ln) : length(ln)
-    return vcat(
-        UInt64[_signed_word((2 * sn) | 1), _signed_word((2 * length(ld)) | 1)], ln, ld
-    )
-end
-
-"The little-endian bytes of the words `w`."
-function _words_bytes(w::Vector{UInt64})::Vector{UInt8}
-    b = UInt8[]
-    for x in w
-        _push_le!(b, x, 8)
-    end
-    return b
-end
-
+# PORT: pl-termhash.c number_hash_data
+# SYNC: 10.1.21
+# DIVERGES: the number is a grounded value of the term interface; returns the integer (upstream: true and `*ip`), or `nothing` where upstream
+# returns false after adding the data to `b`.
 """
-The data of a string in a variant digest (pl-termhash.c `variant_sha1`, a `TAG_STRING` indirect): `B` and the
-Latin-1 bytes, or `W`, three zero bytes and the UCS-4 codes, zero-padded to a whole number of words — `(len+8)÷8` of
-them, `len` the bytes before the padding, so there is always at least one zero byte.
+The number `w` when it is an integer that fits in 64 bits. Otherwise `nothing`, and the data to hash is added to `b`: a larger integer as
+its sign and magnitude, a rational as its numerator and denominator, a float as its double (pl-termhash.c).
 """
-function _string_data(s::AbstractString)::Vector{UInt8}
-    if _text_is_latin1(s)
-        b = UInt8[0x42]
-        for c in s
-            push!(b, UInt8(UInt32(c)))
-        end
-    else
-        b = UInt8[0x57, 0x00, 0x00, 0x00]
-        for c in s
-            _push_le!(b, UInt32(c), 4)
-        end
-    end
-    lw = (length(b) + 8) ÷ 8
-    append!(b, zeros(UInt8, lw * 8 - length(b)))
-    return b
-end
-
-"The bytes term_hash hashes for a string: its Latin-1 bytes, or UTF-8 when a code exceeds `0xff` (pl-termhash.c `primitiveHashValue`)."
-function _string_hash_bytes(s::AbstractString)::Vector{UInt8}
-    if _text_is_latin1(s)
-        return UInt8[UInt8(UInt32(c)) for c in s]
-    end
-    return Vector{UInt8}(codeunits(s))
-end
-
-"The tag `I` and the GMP words swipl hashes for an integer outside the inline range (`nk` NUM_INTEGER) or a rational."
-function _gnd_big_data(p, nk::NumKind)::Tuple{Char, Vector{UInt8}}
-    nk === NUM_RATIONAL && return ('I', _words_bytes(_mpq_words(rational_value(p))))
-    return ('I', _words_bytes(_mpz_words(bigint_value(p))))
-end
-
-# DIVERGES: 10.1.20's `isInlineInt` range (7 mask bits), a literal until the pin moves (file header 1b).
-"The smallest integer term_hash and the variant digest hash as an int64."
-const TH_MININLINEINT = -(Int64(1) << 56)
-"The largest integer term_hash and the variant digest hash as an int64."
-const TH_MAXINLINEINT = (Int64(1) << 56) - 1
-
-"""
-The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `TH_MININLINEINT`
-to `TH_MAXINLINEINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
-string's data — the variant form (`_string_data`) when `variant`, else term_hash's (`_string_hash_bytes`). `nothing`
-for a value of kind NUM_OTHER (the term type's `gnd_key` stands for it).
-"""
-function _gnd_data(p, variant::Bool)::Union{Nothing, Tuple{Char, Vector{UInt8}}}
-    nk = number_kind(p)
+function number_hash_data(w, b::Vector{UInt8})::Union{Nothing, Int64}
+    nk = number_kind(w)
     if nk === NUM_INTEGER
-        if integer_is_int64(p)
-            v = int64_value(p)
-            if TH_MININLINEINT <= v <= TH_MAXINLINEINT
-                b = UInt8[]
-                _push_le!(b, reinterpret(UInt64, v), 8)
-                return ('i', b)
-            end
-        end
-        return _gnd_big_data(p, nk)
+        integer_is_int64(w) && return int64_value(w)
+        add_mpz_hash_data(bigint_value(w), b)
     elseif nk === NUM_RATIONAL
-        return _gnd_big_data(p, nk)
-    elseif nk === NUM_FLOAT
-        b = UInt8[]
-        _push_le!(b, reinterpret(UInt64, float_value(p)), 8)
-        return ('F', b)
-    elseif nk === NUM_STRING
-        s = string_value(p)
-        return ('S', variant ? _string_data(s) : _string_hash_bytes(s))
+        q = rational_value(w)
+        add_mpz_hash_data(numerator(q), b)                  # mpq_numref
+        add_mpz_hash_data(denominator(q), b)                # mpq_denref
+    else                                                    # V_FLOAT
+        _push_le!(b, reinterpret(UInt64, float_value(w)), 8)
     end
     return nothing
 end
+
 # PORT: pl-termhash.c primitiveHashValue
+# SYNC: 10.1.21
 # DIVERGES: a blob atom adds the 4 low bytes of its `sym_hash`, and a grounded value of kind NUM_OTHER the 8
 # bytes of its `gnd_key` (0 when it has none): the term interface gives neither's bytes (file header 1).
 """
 Fold the atomic term `term` into `hval`; `nothing` for a variable (pl-termhash.c). An atom adds the
-4 bytes of its name's hash (`_atom_hash`), a number or string its bytes (`_gnd_data`).
+4 bytes of its name's hash (`_atom_hash`), a number its value's bytes (`number_hash_data`), a string its text.
 """
 function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
     k = kind(term)
@@ -374,8 +296,8 @@ function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
         return MurmurHashAligned2((UInt64(_atom_hash(term)),), 4, hval)
     end
     @assert k === GND                       # upstream: default: assert(0)
-    # The bytes of `_gnd_data(term, false)` hashed WITHOUT building them (allocation-free): a tagged integer and a
-    # float are one word, a string is streamed; the GMP words of a big integer or a rational are built (they allocate).
+    # Allocation-free where the C hashes one word (an int64, a float) or a text (streamed); the bytes of a larger integer or a rational
+    # are built.
     nk = number_kind(term)
     if nk === NUM_FLOAT
         return MurmurHashAligned2((reinterpret(UInt64, float_value(term)),), 8, hval)
@@ -384,11 +306,10 @@ function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
     elseif nk === NUM_INTEGER || nk === NUM_RATIONAL
         if nk === NUM_INTEGER && integer_is_int64(term)
             v = int64_value(term)
-            if TH_MININLINEINT <= v <= TH_MAXINLINEINT
-                return MurmurHashAligned2((reinterpret(UInt64, v),), 8, hval)
-            end
+            return MurmurHashAligned2((reinterpret(UInt64, v),), 8, hval)
         end
-        b = _gnd_big_data(term, nk)[2]
+        b = UInt8[]
+        number_hash_data(term, b)
         return MurmurHashAligned2(b, length(b), hval)
     end
     g = gnd_key(term)
@@ -989,12 +910,41 @@ function _HASH_word!(state::sha1_state, w::UInt64)::Nothing
     return HASH!(state, state.word, 8)
 end
 
+# PORT: pl-termhash.c HASH_VAR
+# SYNC: 10.1.21
+# DIVERGES: `vnum` is the number `sha1_state.vars` gave the variable (upstream: `valTagged` of its marked cell).
+"Add a numbered variable: `V` and its number (pl-termhash.c)."
+function HASH_VAR!(state::sha1_state, vnum::Int)::Nothing
+    _HASH_char!(state, 'V')
+    return _HASH_word!(state, UInt64(vnum))
+end
+
+# PORT: pl-termhash.c hash_text
+# SYNC: 10.1.21
+# DIVERGES: one function with `hash_wide_text`: `s` holds the bytes of the `len` characters, one or four (little-endian) each.
+"Add a text: its length in characters, then the characters (pl-termhash.c)."
+function hash_text!(state::sha1_state, s::Vector{UInt8}, len::Int)::Nothing
+    _HASH_word!(state, UInt64(len))
+    return _HASH_bytes!(state, s)
+end
+
+# PORT: pl-termhash.c hash_atom_text
+# SYNC: 10.1.21
+# DIVERGES: returns the name of the atom's blob type, which upstream reads from the atom after the call.
+"Add the text of an atom (pl-termhash.c)."
+function hash_atom_text!(state::sha1_state, a)::String
+    bytes, tname, len = _atom_payload(a)
+    hash_text!(state, bytes, len)
+    return tname
+end
+
 # PORT: pl-termhash.c variant_sha1 as variant_sha1_walk
+# SYNC: 10.1.21
 # DIVERGES: a blob atom writes the 8 bytes of its `sym_hash` as its name bytes, and a grounded value of kind NUM_OTHER
 # `G` and its `gnd_key` (or `g` alone when it has none); a compound whose head is not a symbol writes `C` and its child
-# count where upstream writes `T`, name and arity. Everything else is upstream's bytes: a variable `V` and its numbered
-# word; an atom `A`, its length, name bytes and type name; an integer `i` + int64 or `I` + GMP words; a float `F` +
-# double; a string `S` + data; a compound `T`, its name's length and bytes, and its arity (as a word).
+# count where upstream writes `T`, name and arity. Everything else is upstream's bytes: a variable `V` and its
+# number; an atom `A`, its text and type name; an integer `i` + int64 or `I` + sign, size and magnitude; a rational `I` + two of those; a
+# float `F` + double; a string `S` + text; a compound `T`, its name's text, and its arity (as a word).
 "Write the serialisation of every subterm the agenda walks into the digest (pl-termhash.c)."
 function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothing where {T}
     while true
@@ -1006,21 +956,29 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
             if i == state.var_count[]       # isVar(w): the first occurrence, numbered now
                 state.var_count[] += 1
             end
-            _HASH_char!(state, 'V')
-            _HASH_word!(state, (UInt64(i) << 7) | (UInt64(1) << 5))
+            HASH_VAR!(state, i)
         elseif k === SYM
             _HASH_char!(state, 'A')
-            bytes, tname = _atom_payload(p)
-            _HASH_word!(state, UInt64(length(bytes)))       # av->length
-            _HASH_bytes!(state, bytes)                      # av->name
+            tname = hash_atom_text!(state, p)
             # HASH(av->type->name, strlen(…)): the blob type's name, so `[]` (reserved_symbol)
             # and `'[]'` (text) — one text — still hash apart, as in swipl
             _HASH_str!(state, tname)
         elseif k === GND
-            d = _gnd_data(p, true)
-            if d !== nothing
-                _HASH_char!(state, d[1])
-                _HASH_bytes!(state, d[2])
+            nk = number_kind(p)
+            if nk === NUM_STRING
+                bytes, wide = _atom_text_bytes(string_value(p))
+                _HASH_char!(state, 'S')
+                hash_text!(state, bytes, wide ? length(bytes) ÷ 4 : length(bytes))
+            elseif nk === NUM_INTEGER || nk === NUM_RATIONAL || nk === NUM_FLOAT
+                b = UInt8[]
+                val = number_hash_data(p, b)
+                if val !== nothing
+                    _HASH_char!(state, 'i')
+                    _HASH_word!(state, reinterpret(UInt64, val))
+                else
+                    _HASH_char!(state, nk === NUM_FLOAT ? 'F' : 'I')
+                    _HASH_bytes!(state, b)
+                end
             else
                 g = gnd_key(p)
                 if g === nothing
@@ -1033,10 +991,8 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
         else
             off, arity = ac_pushTermAgenda(agenda, p)
             if off == 2
-                bytes, _ = _atom_payload(child(p, 1))
                 _HASH_char!(state, 'T')
-                _HASH_word!(state, UInt64(length(bytes)))   # fn->length
-                _HASH_bytes!(state, bytes)                  # fn->name
+                hash_atom_text!(state, child(p, 1))
             else
                 _HASH_char!(state, 'C')
             end
@@ -1176,7 +1132,8 @@ function pl_variant_sha1_2_va(
     r === nothing && return FFALSE
     t, prefix = r
 
-    return if PL_unify_atom(ld, A2, mk_sym(T, Symbol(pl_variant_sha1(t; prefix))))
+    hex = _local_atom!(ld, mk_sym(T, Symbol(pl_variant_sha1(t; prefix))))     # PL_unify_chars(A2, PL_ATOM|REP_ISO_LATIN_1, ...)
+    return if PL_unify_atom(ld, A2, hex)
         FTRUE
     else
         FFALSE

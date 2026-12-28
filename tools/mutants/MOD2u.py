@@ -46,7 +46,9 @@ TSTD = ["test/files/test_open_close_swipl.jl", "test/core_lang/test_blob.jl", "t
         "test/foreign/test_exceptions_swipl.jl", "test/core_lang/test_context_module_swipl.jl",
         "test/core_text/test_read_positions_swipl.jl", "test/core_text/test_canonical_readatom_swipl.jl",
         "test/core_lang/test_write_cells.jl", "test/core_lang/test_numbervars_cells.jl"]
-TARGETS = TS + TD + TC + TK + TF + TA + TQ + TW + TP + TB + TL + TR + [t for t in TSTD if t not in TS]   # the baseline's (mutate_ci.py plan reads TARGETS)
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + TS + TD + TC + TK + TF + TA + TQ + TW + TP + TB + TL + TR + [t for t in TSTD if t not in TS]   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 I = "src/pl-incl.jl"
 M = "src/pl-modul.jl"
@@ -67,10 +69,10 @@ MUTANTS = [
          old="    fr.flags |= FR_CONTEXT                          # setLocal(fr, FR_CONTEXT)\n",
          new="    nothing\n"),
     # ── pl-vmi.c I_DEPART ──
-    dict(id="MOD2-D1 I_DEPART's transparent branch never taken (KILL c06: user)", file=W, targets=RUN,
+    dict(id="MOD2-D1 I_DEPART's transparent branch never taken (KILL c06: user)", file=W, targets=BOOT + RUN,
          old="        if (DEF.flags & P_TRANSPARENT) != 0         # ison(DEF, P_TRANSPARENT)\n            id_f.context = contextModule(gd, ld, FR)    # FR->context = contextModule(FR)\n",
          new="        if false\n            id_f.context = contextModule(gd, ld, FR)    # FR->context = contextModule(FR)\n"),
-    dict(id="MOD2-D2 design H4: I_DEPART reads the context AFTER setFramePredicate (KILL c06: the walk passes the frame)", file=W, targets=RUN,
+    dict(id="MOD2-D2 design H4: I_DEPART reads the context AFTER setFramePredicate (KILL c06: the walk passes the frame)", file=W, targets=BOOT + RUN,
          old="            id_f.context = contextModule(gd, ld, FR)    # FR->context = contextModule(FR)\n",
          new="            setFramePredicate(id_f, DEF)\n            id_f.context = contextModule(gd, ld, FR)    # FR->context = contextModule(FR)\n"),
     # ── pl-vmi.c I_LCALL ──
@@ -85,7 +87,7 @@ MUTANTS = [
          old="    next.flags = fr.flags & ~(FR_LCO_CLEAR | FR_CLEAR_ALWAYS)\n",
          new="    next.flags = fr.flags & ~(FR_LCO_CLEAR | FR_DETGUARD_SET)\n"),
     # ── pl-vmi.c mcall_cont, pl-comp.c compileClause (goal clause) ──
-    dict(id="MOD2-M1 mcall_cont does not set a transparent predicate's context (KILL c02, c03)", file=W, targets=RUN,
+    dict(id="MOD2-M1 mcall_cont does not set a transparent predicate's context (KILL c02, c03)", file=W, targets=BOOT + RUN,
          old="    if (DEF.flags & P_TRANSPARENT) != 0             # ison(DEF, P_TRANSPARENT)\n        setContextModule!(ld.frames[NFR], mc_mi)    # setContextModule(NFR, module)\n",
          new="    if false\n        setContextModule!(ld.frames[NFR], mc_mi)    # setContextModule(NFR, module)\n"),
     dict(id="MOD2-G1 the goal clause's frame gets no context (KILL c07: system)", file=W, targets=RUN,
@@ -110,7 +112,7 @@ MUTANTS = [
     dict(id="MOD2-S3 PL_strip_module_ex: an unqualified term gets user (KILL c15, c16)", file=F, targets=TS + TP + TB,
          old="        m = if ld.environment_frame != 0\n            contextModule(gd, ld, ld.environment_frame)\n        else\n            MODULE_user(gd).index\n        end\n    end\n    linkValG",
          new="        m = MODULE_user(gd).index\n    end\n    linkValG"),
-    dict(id="MOD2-F1 get_module: an unqualified head is looked up in user (KILL c34)", file=P, targets=TS + TL,
+    dict(id="MOD2-F1 get_module: an unqualified head is looked up in user (KILL c34)", file=P, targets=BOOT + TS + TL,
          old="    if ld.environment_frame != 0                        # environment_frame ? contextModule(…) : MODULE_user\n        return gd.modules[",
          new="    if false                                            # environment_frame ? contextModule(…) : MODULE_user\n        return gd.modules["),
     dict(id="MOD2-U1 '$suspend'/3 qualifies with user (KILL c33)", file=A, targets=TS + TA,

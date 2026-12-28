@@ -15,7 +15,7 @@ t014 no
 t015 no
 t016 ex(type_error(integer,a))
 t017 ex(instantiation_error)
-t018 ex(representation_error(int))
+t018 ex(representation_error(int(4294967296)))
 t019 yes(x)
 t020 no
 t021 yes([latin])

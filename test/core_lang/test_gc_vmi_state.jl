@@ -438,7 +438,7 @@ end
 end
 
 # ---- the walk, over compiled clauses ----
-# the second implementation: the pin's rule table, written here from the `setStartOfVMI` text, over the clause's own `stepPC`
+# the second implementation: the rule table of 10.1.21, written here from the `setStartOfVMI` text, over the clause's own `stepPC`
 const _GV_ONE_ARG = (
     LK.H_STRING, LK.H_MPZ, LK.H_MPQ, LK.H_LIST_FF, LK.H_FIRSTVAR, LK.H_VAR, LK.H_ATOM,
     LK.H_SMALLINT, LK.H_NIL, LK.H_FLOAT, LK.H_VOID
@@ -467,14 +467,21 @@ function _gv_expect(cl, base::Int, pc::Int)
             ad += 1
         elseif op == LK.B_FUNCTOR || op == LK.B_LIST
             ad += 1
+        elseif op == LK.H_RFUNCTOR || op == LK.H_RLIST
+            if ad == 0                                               # a compound in the last head argument: no H_POP follows
+                a0 = ap
+                ap += 1
+                ad = LK.GC_NO_ADEPTH
+            end
         elseif op == LK.H_POP || op == LK.B_POP
             ad -= 1
             ad == 0 && (a0 = 0)
         elseif op == LK.I_ENTER || op == LK.I_SSU_COMMIT || op == LK.I_SSU_CHOICE
             body = true
+            ad = 0
+            a0 = 0
         end
-        # H_RFUNCTOR/H_RLIST/B_RFUNCTOR/B_RLIST: NO case in the pin's setStartOfVMI (18168e62:src/pl-gc.c:3608-3690, the switch lists H_FUNCTOR/H_LIST/B_FUNCTOR/B_LIST
-        # only): neither adepth nor argp changes, they have no H_POP/B_POP. The union's H1 changes the R-form rule for the LAST head argument: this table then gets its branches.
+        # B_RFUNCTOR/B_RLIST, and H_RFUNCTOR/H_RLIST below the top level: no case in the C of 10.1.21, neither adepth nor argp changes
     end
     return (0, ad, ap, a0, body)
 end
@@ -499,6 +506,10 @@ end
             db, _rf("w1", _rf("f", _rs("a"), B), _rs("c"), D), nothing
         ),
         "void run" => _radd!(db, _rf("w2", _rv(1), _rv(2), _rv(3), _rs("a")), nothing),
+        # a compound in the last head argument is H_RFUNCTOR (no H_POP): adepth NO_ADEPTH to the end of the head, argp0 its slot
+        "last-argument compound, rule" => _radd!(
+            db, _rf("w5", _rs("a"), _rf("f", B, _rf("g", D, _rs("c")))), _rf("q", B)
+        ),
         "list head, body" => _radd!(
             db,
             _rf("w3", A, _rcons(B, D)),
@@ -542,6 +553,7 @@ end
     # the table covers the rules: each family of the pin's switch is reached by one of the clauses
     @test LK.H_FUNCTOR in seen && LK.H_POP in seen && LK.I_ENTER in seen
     @test LK.H_VOID_N in seen
+    @test LK.H_RFUNCTOR in seen
     # a body unify and its body compound: `B = f(A, g(A))` on a first-occurrence B gives B_UNIFY_FIRSTVAR, B_FUNCTOR (the root) and B_RFUNCTOR (the last-argument
     # compound, src/pl-comp.jl:1752-1754); `A = f(B, g(B))` on a seen A gives B_UNIFY_VAR and the head-style H_FUNCTOR/H_RFUNCTOR
     @test LK.B_UNIFY_FIRSTVAR in seen && LK.B_FUNCTOR in seen && LK.B_RFUNCTOR in seen

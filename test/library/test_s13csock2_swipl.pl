@@ -135,3 +135,25 @@ t(t71, L) :- r(( tcp_socket(S), tcp_open_socket(S, In, Out), in_thread(( put_byt
 
 % tcp_debug/1 (O_DEBUG): what is no integer fails
 t(t72, L) :- r(( socket:tcp_debug(0), ( socket:tcp_debug(foo) -> A = yes ; A = no ) ), A, L).
+
+% nonblockio.c, socket.c of 10.1.21: port ranges, a socket that would be connected to itself, the peers and senders of
+% IPv6, an address for a socket that has none, the error of a stream
+t(t73, L) :- r(( tcp_socket(S), tcp_bind(S, '127.0.0.1':70000) ), x, L).
+t(t74, L) :- r(( tcp_socket(S), tcp_connect(S, ip(127,0,0,1):(-1)) ), x, L).
+t(t75, L) :- r(( tcp_socket(S), tcp_bind(S, 65536) ), x, L).
+t(t76, L) :- r(( udp_socket(S), udp_send(S, x, ip(127,0,0,1):65535, []), tcp_close_socket(S) ), ok, L).
+t(t77, L) :- r(( tcp_socket(S), tcp_bind(S, '127.0.0.1':P), tcp_connect(S, '127.0.0.1':P) ), x, L).
+t(t78, L) :- r(( socket_create(S, [domain(inet6)]), tcp_bind(S, '::1':P), tcp_connect(S, '::1':P) ), x, L).
+t(t79, L) :- r(( socket_create(S, [domain(inet6), type(dgram)]), tcp_bind(S, '::1':P), udp_send(S, hi, '::1':P, []),
+                 udp_receive(S, D, A:Q, []), ( P == Q -> E = same ; E = P-Q ), tcp_close_socket(S) ), D-A-E, L).
+t(t80, L) :- r(( unix_domain_socket(S), udp_send(S, x, ip(127,0,0,1):9, []) ), x, L).
+t(t81, L) :- r(( host_address(H, ip(127,0,0,1), []), H == localhost ), H, L).
+t(t82, L) :- r(( tcp_socket(M), tcp_bind(M, '127.0.0.1':P), tcp_listen(M, 5), tcp_setopt(M, nonblock), tcp_socket(C),
+                 tcp_connect(C, '127.0.0.1':P), tcp_accept(M, S, _), tcp_open_socket(S, SI, SO), tcp_open_socket(C, CI, CO),
+                 put_char(CO, a), flush_output(CO), get_char(SI, X), put_char(SO, b), flush_output(SO), get_char(CI, Y),
+                 close(CO), close(CI), get_char(SI, Z), close(SI), close(SO), tcp_close_socket(M) ), X-Y-Z, L).
+t(t83, L) :- r(( pair(_, In, Out, SIn, SOut), tcp_getopt(SIn, file_no(F)), integer(F), close(SIn), close(SOut), close(In),
+                 catch(( between(1, 200, _), put_char(Out, a), flush_output(Out), fail ), error(E, _), true),
+                 E = io_error(write, W), W == Out, catch(close(Out), _, true) ), io_error, L).
+t(t84, L) :- r(( tcp_socket(S), tcp_open_socket(S, In, _), catch(get_byte(In, _), error(E, C), true), E = io_error(read, R), R == In,
+                 C = context(_, M) ), M, L).

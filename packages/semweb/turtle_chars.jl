@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/turtle_chars.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/turtle_chars.pl @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/turtle_chars.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/turtle_chars.pl @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2013, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

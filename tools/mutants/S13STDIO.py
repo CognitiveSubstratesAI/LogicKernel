@@ -72,7 +72,7 @@ MUTANTS = [
          old="    cleanupEvents(gd, ld)\n    cleanupTabling(gd, ld)\n", new="    cleanupEvents(gd, ld)\n"),
     dict(id="S13STDIO-C2 cleanupTabling leaves the pool of the shared tries (KILL the set of the shared tables)",
          file="src/pl-tabling.jl", targets=["test/core_lang/test_s13clean1_swipl.jl", "test/core_lang/test_tabgap1_swipl.jl"],
-         old="        free_alloc_pool(pool)\n        gd.tabling_node_pool = nothing\n", new=""),
+         old="        free_alloc_pool(pool)\n        @atomic gd.tabling_node_pool = nothing\n", new=""),
     m("F1 a closed process stream stays closed (KILL the last set)",
       "(ld.S__iob[k] = _new_process_stream(ld, k - 1))", "(ld.S__iob[k] = s)"),
 ]

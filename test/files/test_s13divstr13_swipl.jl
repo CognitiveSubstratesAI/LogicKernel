@@ -1,6 +1,8 @@
 # ORIGINAL: no upstream file; LogicKernel's own rows for src/os/pl-file.jl (S13DIVSTR13).
-# The expected lines of the first set are swipl 10.1.20's: `swipl -q -f none -F none -g "all(T),write(T),halt" test_s13divstr13_swipl.pl`.
+# The expected lines of the first set are swipl 11.1.0's: `swipl -q -f none -F none -g "all(T),write(T),halt" test_s13divstr13_swipl.pl`.
+# The row of an incomplete UTF-8 character at the end of the file is in test_sync10121_stream.jl (st04): 10.1.21 changed its answer.
 # NOT RUN when written.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
@@ -43,7 +45,7 @@ function _ds13_compare(got::String, want::Vector{<:AbstractString}, n::Int)
 end
 
 @testset "S13DIVSTR13: stream attributes, pending input and wait_for_input/3" begin
-    _ds13_compare(_ds13_text(:all), split(chomp(read(_DS13_OUT, String)), '\n'), 59)
+    _ds13_compare(_ds13_text(:all), split(chomp(read(_DS13_OUT, String)), '\n'), 58)
 end
 
 # The differences that stand, each at its `# DIVERGES:` line of pl-file.jl: peek_string/3 on UTF-16, an IRI whose hook fails

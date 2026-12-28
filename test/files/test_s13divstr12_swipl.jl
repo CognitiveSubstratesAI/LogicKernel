@@ -1,6 +1,7 @@
 # ORIGINAL: no upstream file; LogicKernel's own rows for src/os/pl-file.jl and src/os/pl-os.jl (S13DIVSTR12).
-# The expected lines of the first set are swipl 10.1.20's: `swipl -q -f none -F none -g "all(T),write(T),halt" test_s13divstr12_swipl.pl`.
+# The expected lines of the first set are swipl 11.1.0's: `swipl -q -f none -F none -g "all(T),write(T),halt" test_s13divstr12_swipl.pl`.
 # NOT RUN when written.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
@@ -106,8 +107,8 @@ end
     name, file = LK.TemporaryFile(ld, "ds12", "txt", true)
     close(file)
     @test isfile(name)
-    @test LK.free_tmp_name(name) && !isfile(name)
-    @test !LK.free_tmp_name(name)
+    @test LK.free_tmp_name(name, LK.TMP_FILE) && !isfile(name)
+    @test !LK.free_tmp_name(name, LK.TMP_FILE)
 end
 
 # The difference that stands: `%p` of a stream blob is the stream's number in the table, not an address.

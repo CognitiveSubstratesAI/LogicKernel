@@ -36,8 +36,8 @@ MUTANTS = [
         return FTRUE''',
          new='''        return FTRUE'''),
     dict(id="NF2-R2 a redo does not answer a clause erased meanwhile", file=P, targets=TR,
-         old='''               PL_foreign_control(PL__ctx) != FRG_FIRST_CALL''',
-         new='''               false'''),
+         old="            if erased || PL_foreign_control(PL__ctx) != FRG_FIRST_CALL\n",
+         new="            if erased || false\n"),
     dict(id="NF2-R3 the last candidate keeps a state", file=P, targets=TR,
          old='''                if ctx.chp.cref === nothing             # deterministic last one''',
          new='''                if false                                # deterministic last one'''),
@@ -45,8 +45,8 @@ MUTANTS = [
          old='''                    k = alloc_retract_context!(ld, ctx)''',
          new='''                    k = k'''),
     dict(id="NF2-R5 a failed attempt is not rewound", file=P, targets=TR,
-         old='''        PL_rewind_foreign_frame(ld, fid)''',
-         new='''        nothing'''),
+         old="\n        PL_rewind_foreign_frame(ld, fid)\n        cref = nextClause!(",
+         new="\n        nothing\n        cref = nextClause!("),
     dict(id="NF2-R6 the search generation is not stored in the frame", file=P, targets=TR,
          old='''        ld.frames[fr].generation = dref.generation      # setGenerationFrameVal(environment_frame, dref->generation)''',
          new='''        nothing                                         # setGenerationFrameVal(environment_frame, dref->generation)''',
@@ -57,16 +57,14 @@ MUTANTS = [
          old='''        PL_exception(ld, 0) != 0 && break''',
          new='''        nothing'''),
     dict(id="NF2-R8 an undefined procedure is not made dynamic", file=P, targets=TR,
-         old='''            setDynamicDefinition!(gd, def, true)        # implicit''',
-         new='''            nothing                                     # implicit'''),
+         old="            elseif !setDynamicDefinition_unlocked!(gd, ld, def, true)\n",
+         new="            elseif false\n"),
     dict(id="NF2-R9 a retry returns true instead of its context", file=P, targets=TR,
          old='''                return PL_retry_address(k)              # ForeignRedoPtr(ctx)''',
          new='''                return FTRUE                            # ForeignRedoPtr(ctx)'''),
-    dict(id="NF2-R10 a static predicate with clauses is retracted from", file=P, targets=TR,
-         old='''            if isDefinedProcedure(gd, proc)
-                return PL_error(ld, ERR_MODIFY_STATIC_PROC, proc) ? FTRUE : FFALSE''',
-         new='''            if false
-                return PL_error(ld, ERR_MODIFY_STATIC_PROC, proc) ? FTRUE : FFALSE'''),
+    dict(id="NF2-R10 a static predicate with clauses is made dynamic, no permission error", file=P, targets=TR,
+         old="            if isDefinedProcedure(gd, proc)\n                rc = false\n",
+         new="            if false\n                rc = false\n"),
     # ---- clause/2 (src/pl-comp.jl clause_ndet, unify_head, unify_atom_compound; src/pl-proc.jl get_procedure_find)
     dict(id="NF2-C1 FRG_CUTTED does not pop the predicate access", file=C, targets=TC,
          old='''        popPredicateAccess!(ld, def)
@@ -92,8 +90,8 @@ MUTANTS = [
          old='''            PL_rewind_foreign_frame(ld, fid)''',
          new='''            nothing'''),
     dict(id="NF2-C7 a foreign predicate's clauses are readable", file=C, targets=TC,
-         old='''        protected_predicate(gd, ld, def) && return FFALSE''',
-         new='''        nothing'''),
+         old="        if protected_predicate(gd, ld, def)\n",
+         new="        if false\n"),
     dict(id="NF2-C8 GP_FIND creates the procedure", file=P, targets=TC,
          old='''    elseif hm == GP_FIND
         visibleProcedure(gd, name, arity, m)''',
@@ -119,14 +117,16 @@ MUTANTS = [
          equivalent="src/pl-inline.jl next_generation!: a counter bump creates no clause; the frame stores the access object's (bumped) "
                     "generation, so every clause keeps its visibility (src/pl-proc.jl pl_retract1_va); the assert that broke it is gone"),
     dict(id="NF2-G2 clause: a generation is created before the predicate access", file=C, targets=TC,
-         old='''        dref = pushPredicateAccessObj!(ld, gd, def)
-        dref.predicate === nothing && return FFALSE         # if ( !(dref=pushPredicateAccessObj(def)) ) return false
-
-        chp_null = true''',
-         new='''        next_generation!(gd, def)
-        dref = pushPredicateAccessObj!(ld, gd, def)
-
-        chp_null = true''',
+         old=(
+             "        dref = pushPredicateAccessObj!(ld, gd, def)\n"
+             "        releaseProcedureRef(proc)                           # def is now accessed (or there is no access: the same release)\n"
+             "        dref.predicate === nothing && return FFALSE         # if ( !(dref=pushPredicateAccessObj(def)) ) return false\n"
+         ),
+         new=(
+             "        next_generation!(gd, def)\n"
+             "        dref = pushPredicateAccessObj!(ld, gd, def)\n"
+             "        releaseProcedureRef(proc)                           # def is now accessed (or there is no access: the same release)\n"
+         ),
          equivalent="src/pl-inline.jl next_generation!: a counter bump creates no clause; the frame stores the access object's (bumped) "
                     "generation, so every clause keeps its visibility (src/pl-comp.jl clause_ndet); the assert that broke it is gone"),
 ]

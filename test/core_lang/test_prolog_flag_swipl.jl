@@ -208,7 +208,6 @@ end
 const _BOOT_PL = "boot/toplevel.pl creates it inside '\$initialise' (set_toplevel :547, init_debug_flags :549), which the booted template does not run (src/pl-qlf.jl boot_global_data); a PL_initialise!d database has it (test_s13flg2_swipl.jl)"
 const _SCRIPT_PL = "boot/toplevel.pl sets it only while a script file starts the toplevel (win_associated_files, :472)"
 const _REPL_PL = "boot/toplevel.pl sets it only in a thread's start and in the query loop (:282, :1222-1225)"
-const _TOOLCHAIN = "pl-prologflag.c:2594: boot/syspred.pl and library(shlib) take their branch for static extensions, the kernel's packages, from its absence"
 const _RCDB = "pl-init.c:1611, the path of the resource database: the kernel opens none (openResourceDB is written and called by nothing)"
 # Since LB4 b2 the kernel is the booted copy, and twelve of the flags the boot files create left this list: compile_meta_arguments,
 # debug_term_position, debugger_goal_links, emulated_dialect, file_search_cache_time, message_context, message_language, qcompile,
@@ -217,7 +216,6 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
     "answer_write_options" => _BOOT_PL,
     "associated_file" => _SCRIPT_PL,
     "debugger_write_options" => _BOOT_PL,
-    "open_shared_object" => _TOOLCHAIN,
     "print_write_options" => _BOOT_PL,
     "prompt_alternatives_on" => _BOOT_PL,
     "resource_database" => _RCDB,
@@ -232,15 +230,11 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
 # KNOWN DIFFERENCE (step S13G1B removes it): the default of `agc_margin` is 10000 in swipl and 0 here, no atom collection starts by itself.
 # The key and the start of its answer as the program writes them; the .out beside the program stays swipl's.
 const _PF_AGC_MARGIN = "a[97,103,99,95,109,97,114,103,105,110],c[114]/3("
-# KNOWN DIFFERENCE (the sync to af9e2e7e removes it): a word has 8 mask bits here, as at af9e2e7e (pl-data.h:167 LMASK_BITS), and 7 in the swipl
-# of the pin 18168e629eab (pl-data.h:152), so a tagged integer has one bit less.
-const _PF_TAGGED = (
-    "(i72057594037927935," => "(i36028797018963967,",      # max_tagged_integer
-    "(i-72057594037927936," => "(i-36028797018963968,"     # min_tagged_integer
-)
-"The kernel's line for swipl's line `l`: the same, but for the default of `agc_margin` and the range of the tagged integers."
-_pf_kernel_line(l::AbstractString)::String =
-    replace(l, _PF_AGC_MARGIN * "i10000," => _PF_AGC_MARGIN * "i0,", _PF_TAGGED...)
+# The .out is swipl 11.1.0's.
+"The kernel's line for swipl's line `l`: the same, but for the default of `agc_margin`."
+function _pf_kernel_line(l::AbstractString)::String
+    return replace(l, _PF_AGC_MARGIN * "i10000," => _PF_AGC_MARGIN * "i0,")
+end
 
 @testset "current_prolog_flag/2, '\$current_prolog_flag'/5 == live swipl, through a program; no state leaked" begin
     if _SWIPL === nothing
@@ -254,7 +248,8 @@ _pf_kernel_line(l::AbstractString)::String =
         for i in eachindex(names)
             @test (names[i], kl[i + 1]) == (names[i], _pf_kernel_line(sw[i + 1]))
         end
-        @test count(l -> _pf_kernel_line(l) != l, sw) == 1              # in t_defaults only
+        @test [first(split(l, ' ')) for l in sw if _pf_kernel_line(l) != l] ==
+            ["t_defaults"]
         # not a vacuous agreement: swipl's own lines hold the kinds of answer the rows ask for (one extractor, on swipl's lines)
         @test count(l -> startswith(l, "t_defaults "), sw) == 1
         @test length(first(filter(l -> startswith(l, "t_defaults "), sw))) > 5000               # one answer per portable flag
@@ -269,7 +264,8 @@ _pf_kernel_line(l::AbstractString)::String =
         if get(ENV, "LOGICKERNEL_WRITE_OUT", "") == "1"
             write(_OUT_FILE, join(sw, '\n') * "\n")
         end
-        @test sw == String.(split(chomp(read(_OUT_FILE, String)), '\n'; keepempty=false))
+        out = String.(split(chomp(read(_OUT_FILE, String)), '\n'; keepempty=false))
+        @test sw == out
     end
 end
 
@@ -373,7 +369,14 @@ t_o6(R) :- catch((set_prolog_flag(shared_table_space, -1), R = yes), error(E, _)
     if _SWIPL !== nothing
         sw = swipl_lines(prog, names)
         @test length(sw) == length(names) + 1
+        # t_o6: domain_error(not_less_than_zero, -1) (pl-prologflag.c, int_range_error)
         @test kl == sw
+        @test kl[end] == rowline(
+            "t_o6",
+            mk_expr(
+                _TL, _TL[_tls("domain_error"), _tls("not_less_than_zero"), lk_gnd(_TL, -1)]
+            )
+        )
     end
 end
 
@@ -402,7 +405,7 @@ end
 # the flags library(qsave) reads on the `swipl -c` path (qsave.pl:267 system_specific_join/2 reads `executable_format`; make_header reads
 # `executable` and `posix_shell`): `executable_format` is read-only `elf` (pl-prologflag.c:2557-2559, EXEC_FORMAT of a Linux build), `posix_shell`
 # is writable '/bin/sh' (POSIX_SHELL), `executable` is read-only. KNOWN DIFFERENCE, `executable`: swipl's value is its own binary
-# (pl-prologflag.c:2560 GD->paths.executable), the kernel's is the Julia binary (joinpath(Sys.BINDIR, Base.julia_exename())), so the row asks
+# (pl-prologflag.c:2560 GD->paths.executable), the kernel's is the file of the running process, Julia's binary (`_running_program`), so the row asks
 # the KIND of the value (an atom, not empty): both sides answer `atom-read-atom`, the path itself is a machine value and is not compared.
 # The two set_prolog_flag rows: a read-only flag raises permission_error(modify, flag, Key) in both (swipl 10.1.20).
 @testset "executable_format, posix_shell and executable == live swipl (the qsave flags)" begin
@@ -604,7 +607,7 @@ end
     end
 end
 
-@testset "the mask (D3): 36 bits, the table's Booleans, a new local data copies the database's" begin
+@testset "the mask (D3): 38 bits, the table's Booleans, a new local data copies the database's" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     bits = [
@@ -622,10 +625,10 @@ end
         LK.PLFLAG_MITIGATE_SPECTRE, LK.PLFLAG_TABLE_INCREMENTAL, LK.PLFLAG_TABLE_SHARED,
         LK.PLFLAG_RATIONAL, LK.PLFLAG_DEBUG_ON_INTERRUPT, LK.PLFLAG_OPTIMISE_UNIFY,
         LK.PLFLAG_SHIFT_CHECK, LK.PLFLAG_AGC_CLOSE_STREAMS, LK.PLFLAG_EPILOG,
-        LK.PLFLAG_VALIDATE_API
+        LK.PLFLAG_VALIDATE_API, LK.PLFLAG_GC_GENERATIONAL
     ]
-    @test sort(bits) == collect(1:37)                            # pl-incl.h enum plflag: the bit number plus one
-    @test LK.prologFlagMask(1) == UInt64(1) && LK.prologFlagMask(37) == UInt64(1) << 36
+    @test sort(bits) == collect(1:38)                            # pl-incl.h enum plflag: the bit number plus one
+    @test LK.prologFlagMask(1) == UInt64(1) && LK.prologFlagMask(38) == UInt64(1) << 37
 
     # the mask holds the value of every Boolean flag that owns a bit (the compiler and the VM read these bits since R2 F1b)
     owned = Int[]
@@ -674,7 +677,7 @@ end
     ld = LK.PL_local_data{_TL}(gd)
     tab = gd.prolog_flag
     n0 = length(tab.entries)
-    @test length(tab.names) == n0 && length(tab.slot) == n0 &&
+    @test length(tab.names) == n0 && length(tab.table) == n0 &&
         all(f -> f !== nothing, tab.entries)
 
     f = LK.current_prolog_flag(gd, "iso")
@@ -709,9 +712,9 @@ end
     @test (wn.flags & LK.FF_ACCESSED) != 0                       # `current_prolog_flag` is a lookup
     LK.setPrologFlag(gd, "zz_wn2", LK.FT_INTEGER | LK.FF_WARN_NOT_ACCESSED, 1)
     key2 = LK._atom_word!(gd.atoms, gd.atom_symbols, _tls("zz_wn2"))
-    @test (tab.entries[tab.slot[key2]].flags & LK.FF_ACCESSED) == 0
+    @test (tab.table[key2].flags & LK.FF_ACCESSED) == 0
     @test LK.lookupFlag(gd, key2) !== nothing
-    @test (tab.entries[tab.slot[key2]].flags & LK.FF_ACCESSED) != 0
+    @test (tab.table[key2].flags & LK.FF_ACCESSED) != 0
     # each type
     LK.setPrologFlag(gd, "zz_int64", LK.FT_INT64 | LK.FF_READONLY, typemax(Int64))
     z = LK.current_prolog_flag(gd, "zz_int64")
@@ -720,14 +723,14 @@ end
     @test_throws ErrorException LK.setPrologFlag(gd, "zz_bad2", LK.FT_ATOM, true, 0)
 
     # deleting leaves a hole the enumeration skips, and the flag can be defined again (a new slot)
-    nlive = length(tab.slot)
+    nlive = length(tab.table)
     key = LK._atom_word!(gd.atoms, gd.atom_symbols, _tls("zz_keep"))
     @test LK.deletePrologFlag!(gd, key)
     @test !LK.deletePrologFlag!(gd, key)
     @test LK.current_prolog_flag(gd, "zz_keep") === nothing
-    @test length(tab.slot) == nlive - 1 && count(f -> f === nothing, tab.entries) == 1
+    @test length(tab.table) == nlive - 1 && count(f -> f === nothing, tab.entries) == 1
     keys1 = kernel_keys(ld)
-    @test !("zz_keep" in keys1) && length(keys1) == length(tab.slot) - 8    # eight defined flags do not answer (six before V10.1.20; max_incomplete_subgoals and max_scc_subgoals are two more unlimited sizes)
+    @test !("zz_keep" in keys1) && length(keys1) == length(tab.table) - 8    # eight defined flags do not answer (six before V10.1.20; max_incomplete_subgoals and max_scc_subgoals are two more unlimited sizes)
     LK.setPrologFlag(gd, "zz_keep", LK.FT_ATOM, "again")
     @test sym_text(LK.current_prolog_flag(gd, "zz_keep").a) == "again"
     @test "zz_keep" in kernel_keys(ld) && count(f -> f === nothing, tab.entries) == 1
@@ -897,7 +900,7 @@ end
     @test LK.PL_current_prolog_flag(gd, ld, _tls("version_data"), t)
     vd = lk_answers(ld, t)[1]
     @test sym_text(child(vd, 1)) == "swi" && nchildren(vd) == 5
-    @test [lk_value(child(vd, i)) for i in 2:4] == [10, 1, 20] && is_nil(child(vd, 5))
+    @test [lk_value(child(vd, i)) for i in 2:4] == [11, 1, 0] && is_nil(child(vd, 5))
     @test !LK.PL_current_prolog_flag(gd, ld, _tls("iso"), t)                  # not a term flag
     @test !LK.PL_current_prolog_flag(gd, ld, _tls("nosuchflag"), t)
     LK.PL_close_foreign_frame(ld, fid)

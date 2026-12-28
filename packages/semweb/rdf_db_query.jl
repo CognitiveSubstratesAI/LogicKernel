@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -13,8 +13,8 @@
 
 # ORIGINAL: C's state is `q->state.search`; here it is a record of `db.search_states`, its index the context.
 "The pool of the search states of `db`."
-function _search_states(db::rdf_db)::foreign_state_pool{search_state}
-    return db.search_states::foreign_state_pool{search_state}
+function _search_states(db::rdf_db)::rdf_state_pool{search_state}
+    return db.search_states::rdf_state_pool{search_state}
 end
 
 # PORT: rdf_db.c rdf
@@ -42,7 +42,7 @@ function rdf(
 
         k = alloc_foreign_state!(pool)
         state = search_state()                          # memset() of the rest
-        pool.states[k] = state
+        rdf_set_state!(pool, k, state)
         state.context = k
         state.query = q
         state.db = db
@@ -59,11 +59,11 @@ function rdf(
         end
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(h)
-        state = pool.states[k]
+        state = rdf_state(pool, k)
         @assert state.subject == subject
     else                                                # FRG_CUTTED
         k = PL_foreign_context_address(h)
-        free_search_state(ld, pool.states[k])
+        free_search_state(ld, rdf_state(pool, k))
         free_foreign_state!(pool, k)
         return FTRUE
     end
@@ -162,7 +162,7 @@ function rdf_estimate_complexity(
     end
 
     ok = PL_unify_int64(ld, complexity, c)
-    free_triple(ld, db, t, false)
+    free_unallocated_triple(ld, db, t)
 
     return ok ? FTRUE : FFALSE
 end
@@ -189,7 +189,7 @@ function rdf_current_literal(
     ctl = PL_foreign_control(PL__ctx)
     if ctl == FRG_FIRST_CALL
         k = alloc_foreign_state!(db.cl_states)
-        state = db.cl_states.states[k]
+        state = rdf_state(db.cl_states, k)
         state.indexed = false                           # memset()
         state.lit = new_literal(db)
         state.lit_ex = literal_ex(state.lit, rdf_atom_info(word(0)))
@@ -214,11 +214,11 @@ function rdf_current_literal(
         end
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(PL__ctx)
-        state = db.cl_states.states[k]
+        state = rdf_state(db.cl_states, k)
         data = skiplist_find_next(state.sl_state)
     else                                                # FRG_CUTTED
         k = PL_foreign_context_address(PL__ctx)
-        free_literal(ld, db, db.cl_states.states[k].lit)    # cleanup:
+        free_literal(ld, db, rdf_state(db.cl_states, k).lit)    # cleanup:
         free_foreign_state!(db.cl_states, k)
         return FTRUE
     end

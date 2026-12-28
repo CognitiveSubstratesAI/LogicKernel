@@ -21,6 +21,7 @@ module LogicKernel
 # tools/port_check.jl enforces all of it.
 include("term_interface.jl")   # ORIGINAL — the term interface (settled 2026-10-02)
 include("default_term.jl")     # ORIGINAL — Term{G}, the reference implementation
+include("os/pl-osnum.jl")        # ORIGINAL — the numbers of the C headers on Linux and macOS (S13PLAT)
 include("pl-hash.jl")          # swipl-devel src/pl-hash.c — MurmurHash2
 include("defatom.jl")         # swipl-devel src/defatom.c — cmp_file, the build tool's file comparison (ONES)
 include("os/pl-utf8.jl")       # swipl-devel src/os/pl-utf8.c — UTF-8 over a byte buffer
@@ -33,6 +34,7 @@ include("../packages/clib/time_types.jl")   # swipl-devel packages/clib/time.c �
 include("../packages/table/table_types.jl")  # swipl-devel packages/table/order.h — the order table record (S13TAB)
 include("../packages/bdb/bdb4pl_types.jl")   # swipl-devel packages/bdb/bdb4pl.h — the database and environment records (S13BDB)
 include("../packages/pcre/pcre4pl_types.jl")   # swipl-devel packages/pcre/pcre4pl.c — the compiled pattern records
+include("../packages/yaml/yaml4pl_types.jl")   # swipl-devel packages/yaml/yaml4pl.c — what libyaml hands to the handlers (S13SYNCP)
 include("../packages/utf8proc/uniname_types.jl")   # swipl-devel packages/utf8proc/uniname.h — the enumeration record
 include("../packages/jpl/jpl_types.jl")   # swipl-devel packages/jpl/src/main/c/jpl.c — the records and statics (S13JPL1)
 include("SWI-Prolog.jl")       # swipl-devel src/SWI-Prolog.h — query flags and return codes
@@ -111,7 +113,7 @@ include("pl-bag.jl")           # swipl-devel src/pl-bag.c — the bags of findal
 include("pl-gvar.jl")          # swipl-devel src/pl-gvar.c — global variables: b_setval, nb_setval, nb_current …
 include("pl-list.jl")          # swipl-devel src/pl-list.c — is_list/1, '$length'/2, sort/2, msort/2, keysort/2
 include("pl-dict.jl")          # swipl-devel src/pl-dict.c — is_dict/1,2, dict_create/3, put_dict/3, select_dict/3, get_dict/3
-include("pl-btree.jl")         # swipl-devel src/pl-btree.c — '$btree_find_node'/5, the AVL search of library(assoc) (DICT-REC)
+include("pl-btree.jl")         # swipl-devel src/pl-btree.c — '$btree_avl_put'/4, '$btree_avl_get'/3: the AVL trees of library(assoc) in the kernel
 include("pl-tabling.jl")       # swipl-devel src/pl-tabling.c — '$tbl_trienode'/1, '$tbl_is_trienode'/1 (TAB1-min)
 include("pl-wrap.jl")          # swipl-devel src/pl-wrap.c — the closure blob, '$c_wrap_predicate'/5 (TAB1-min)
 include("pl-trie.jl")          # swipl-devel src/pl-trie.c — the trie, its children blocks, node chunks and blob (TAB1 TR1)
@@ -136,7 +138,9 @@ include("os/windows/uxnt.jl")      # swipl-devel src/os/windows/uxnt.c, utf8.c, 
 include("os/windows/win32.jl")     # ORIGINAL — the Win32 API as typed foreign calls, behind Sys.iswindows() (S13WIN0)
 include("os/windows/win32_nt.jl")  # ORIGINAL — the Win32 API calls of pl-nt.c, pl-stream.c and pl-main.c, behind Sys.iswindows() (S13WIN1)
 include("os/windows/uxnt-win.jl")  # swipl-devel src/os/windows/uxnt.c — its Win32 and CRT calls, behind Sys.iswindows() (S13WIN1)
+include("os/windows/pl-files-win.jl")   # swipl-devel src/os/pl-files.c — the O_XOS branches, and the POSIX names of uxnt.h (S13PLAT7)
 include("os/windows/pl-stream-win.jl")   # swipl-devel src/os/pl-stream.c — the Windows names: Swinhandle, Swinsock, ... (S13WIN1)
+include("os/windows/pl-ntconsole-win.jl")   # swipl-devel src/pl-ntconsole.c — its Win32 calls and the standard streams, behind Sys.iswindows() (S13PLAT5)
 include("os/windows/pl-os-win.jl") # swipl-devel src/os/pl-os.c — the O_XOS and O_HASDRIVES branches (S13WIN1)
 include("../packages/clib/error.jl")   # swipl-devel packages/clib/error.c — pl_error, ERR_ERRNO only (FILESEX-1)
 include("../packages/clib/win_error.jl")   # swipl-devel packages/clib/win_error.c — WinError, win_error, behind Sys.iswindows() (S13REST1)
@@ -315,19 +319,30 @@ include("../packages/sweep/sweep.jl")   # packages/sweep/sweep.c — the Emacs m
 include("../packages/chr/chr_support.jl")   # packages/chr/chr_support.c — memberchk_eq, lookup_ht1 (S13CHR)
 # swipl-devel packages/libedit: libedit4pl (S13EDIT1-3): library(editline) (before pl-load.jl)
 include("../packages/libedit/libedit4pl.jl")   # packages/libedit/libedit4pl.c — the el_context table, el_wrapped, el_unwrap, el_source, el_bind
+# swipl-devel packages/graphviz: library(graphviz) (S13GVIZ) (before pl-load.jl)
+include("../packages/graphviz/graphviz_offsets.jl")   # the structure offsets of the one Graphviz version that is accepted
+include("../packages/graphviz/graphviz4pl.jl")   # packages/graphviz/graphviz4pl.c — graphviz_layout_dot/4, engines/1, has_engine/1
 # swipl-devel packages/PDT: library(pdt_console) (S13PDT) (before pl-load.jl)
 include("../packages/PDT/pdt_console.jl")   # packages/PDT/pdt_console.c — the console wrapper of user_input/user_output
 include("../packages/PDT/pdt_console_install.jl")   # packages/PDT/pdt_console.c install_pdt_console
 # swipl-devel packages/windows: library(registry), built on Windows only (S13WIN0) (before pl-load.jl)
 include("../packages/windows/plregtry.jl")   # packages/windows/plregtry.c — the registry predicates over a seam
+include("../packages/libedit/winconsole4pl.jl")   # packages/libedit/winconsole4pl.c — the win_console_* predicates of a Windows build with LIBEDIT_DEBUG (S13PKNAMES)
 include("../packages/windows/plregtry_install.jl")   # packages/windows/plregtry.c install_plregtry and its Win32 calls, behind Sys.iswindows()
-# swipl-devel packages/cpp: the test plugin test_ffi (S13CPPX) (before pl-load.jl)
+# swipl-devel packages/cpp: the C++ interface, the test plugins test_ffi and test_cpp (S13CPPX) (before pl-load.jl)
 include("../packages/cpp/SWI-cpp2.jl")   # packages/cpp/SWI-cpp2.h, SWI-cpp2.cpp — the C++ interface (S13CPPX2)
 include("../packages/cpp/SWI-cpp2-flags.jl")   # packages/cpp/SWI-cpp2-flags.h — PlOptionsFlag (S13CPPX3)
 include("../packages/cpp/SWI-cpp2-atommap.jl")   # packages/cpp/SWI-cpp2-atommap.h — AtomMap (S13CPPX3)
 include("../packages/cpp/test_ffi.jl")   # packages/cpp/test_ffi.c
+include("../packages/cpp/test_cpp.jl")   # packages/cpp/test_cpp.cpp — the test plugin of the C++ interface (S13CPPT)
+include("../packages/cpp/likes.jl")   # packages/cpp/likes.cpp — the example program of the C++ interface (S13CPPT)
+include("os/windows/pl-thread-win.jl")   # swipl-devel src/pl-thread.c — its __WINDOWS__ arms (S13PLAT2)
 include("pl-nt-win.jl")        # swipl-devel src/pl-nt.c — its Win32 calls and the predicates of a Windows build, behind Sys.iswindows() (S13WIN1)
+include("os/pl-apple.jl")      # swipl-devel src/os/pl-apple.c — apple_current_locale_identifier/1, registered behind Sys.isapple() (S13PLAT7)
 include("pl-dde-win.jl")       # swipl-devel src/pl-dde.c — DDEML and the dde predicates of a Windows build, behind Sys.iswindows() (S13WIN1)
+include("../packages/clib/process-win.jl")   # swipl-devel packages/clib/process.c — its Windows arm (S13PLAT)
+include("../packages/clib/nonblockio-win.jl")   # packages/clib/nonblockio.c — its Windows arm (S13PLAT, S13PLAT2)
+include("../packages/libedit/libedit4pl-win.jl")   # packages/libedit/libedit4pl.c — its Windows arm (S13PLAT, S13PLAT2)
 include("pl-load.jl")          # swipl-devel src/pl-load.c — '$activate_static_extension'/1 and bindForeign (FILESEX-1)
 include("zlib4pl.jl")          # packages/zlib/zlib4pl.c — the carrier binding: the typed ccall wrappers of libz (Zlib_jll), the z_stream/gz_header records (ZLIB1 piece Z1; reusable by the zip port; no UPSTREAM header: packages/zlib is a gitlink)
 include("minizip/ioapi.jl")    # swipl-devel src/minizip/ioapi.c, ioapi.h and the three archive sources of src/pl-zip.c — the IO layer of the minizip hand port (ZIP1-1)
@@ -357,6 +372,7 @@ export sym_text, sym_first_byte
 export NumKind, NUM_NONE, NUM_INTEGER, NUM_RATIONAL, NUM_FLOAT, NUM_STRING, NUM_OTHER
 export number_kind,
     integer_is_int64, int64_value, bigint_value, rational_value, float_value,
+    is_pointer_integer, mk_pointer,
     string_value
 # the standard order of terms — SWI-Prolog's name (src/pl-prims.jl) — and the leaf comparisons an
 # implementation's `atomic_compare` is built from (it alone can see names and values)

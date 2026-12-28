@@ -47,6 +47,7 @@ _at_texts(ld, from::Int) = String[_at_text(m) for m in ld.messages[(from + 1):en
 function _at_db()::_RDB
     db = _RDB()
     LK.setDynamicDefinition!(_at_proc(db, :called, 1).definition, true)
+    LK.clearPrologFlagMask!(db.ld, LK.PLFLAG_DEBUG_ON_ERROR)     # else a warning switches the tracer on, as in swipl
     LK.PL_open_foreign_frame(db.ld)
     return db
 end

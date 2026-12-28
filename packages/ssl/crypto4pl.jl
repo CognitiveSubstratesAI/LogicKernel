@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/crypto4pl.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/crypto4pl.c @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -34,12 +34,14 @@ function pl_crypto_n_random_bytes(
 )::foreign_t where {T}
     len = PL_get_size_ex(ld, tn)
     len === nothing && return FFALSE
-    buffer = Libc.malloc(len % Csize_t)
+    len > typemax(Cint) &&
+        return PL_domain_error(ld, "random_bytes_length", tn) ? FTRUE : FFALSE
+    buffer = Libc.malloc((len != 0 ? len : 1) % Csize_t)
     if buffer == C_NULL
         PL_resource_error(ld, "memory")
         return FFALSE
     end
-    if ccall((:RAND_bytes, libcrypto), Cint, (Ptr{UInt8}, Cint), buffer, len % Cint) == 0
+    if ccall((:RAND_bytes, libcrypto), Cint, (Ptr{UInt8}, Cint), buffer, len % Cint) != 1
         Libc.free(buffer)
         raise_ssl_error(ld, ERR_get_error())
         return FFALSE
@@ -69,8 +71,8 @@ mutable struct crypto_hash_context <: AbstractSfilter
     mac::Ptr{Cvoid}                             # EVP_MAC *
     mac_ctx::Ptr{Cvoid}                         # EVP_MAC_CTX *
     mac_key::Union{Nothing, Vector{UInt8}}
-    atom::word                                  # atom_t of its latest blob
-    atoms::Union{Nothing, atoms_t}              # ORIGINAL: the atom table of `atom` while a hash stream holds it (`hash_close` has no engine)
+    atom::word                                  # atom_t of its blob
+    atoms::Union{Nothing, atoms_t}              # the table of `atom`, for the stream's close
 end
 
 # ORIGINAL: the C's `malloc` and `memset` of a context, and the finalizer that stands for its release (3).
@@ -163,8 +165,9 @@ end
 # PORT: crypto4pl.c acquire_hash_context
 # DIVERGES: (4): the context is the argument.
 "Note in `c` the atom of its blob (crypto4pl.c)."
-function acquire_hash_context(c::crypto_hash_context, atom::word)::Nothing
+function acquire_hash_context(c::crypto_hash_context, atoms::atoms_t, atom::word)::Nothing
     c.atom = atom
+    c.atoms = atoms
     return nothing
 end
 
@@ -196,7 +199,7 @@ const crypto_hash_context_type = PL_blob_t(
 
 # PORT: crypto4pl.c unify_hash_context
 # DIVERGES: (3).
-"Unify `tcontext` with a blob for `context`; else `uninstantiation_error` (crypto4pl.c)."
+"Unify `tcontext` with a blob for `context`; else free it and `uninstantiation_error` (crypto4pl.c)."
 function unify_hash_context(
     ld::PL_local_data{T}, tcontext::term_t, context::crypto_hash_context
 )::Bool where {T}
@@ -204,9 +207,13 @@ function unify_hash_context(
     n = crypto_handle_add!(gd.crypto_hash_contexts, context)
     bytes = collect(reinterpret(UInt8, UInt64[hton(UInt64(n))]))
     if PL_unify_blob(ld, tcontext, bytes, length(bytes), crypto_hash_context_type)
-        acquire_hash_context(context, _deref_loc(ld, -(tcontext + 1))[2])
+        acquire_hash_context(context, ld.atoms, _deref_loc(ld, -(tcontext + 1))[2])
         return true
     end
+
+    crypto_handle_release!(gd.crypto_hash_contexts, n)
+    free_crypto_hash_context(context)
+
     if PL_exception(ld, 0) == 0
         return PL_uninstantiation_error(ld, tcontext)
     end
@@ -377,25 +384,30 @@ function pl_crypto_hash_context_copy(
     out.algorithm = cin.algorithm
     key = cin.mac_key
     key === nothing || (out.mac_key = copy(key))
+    rc = false                                          # no copy yet: neither a digest nor a MAC
     if cin.ctx != C_NULL
         out.ctx = ccall((:EVP_MD_CTX_new, libcrypto), Ptr{Cvoid}, ())
         ccall(
             (:EVP_DigestInit_ex, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
             out.ctx, out.algorithm, C_NULL
         ) == 0 && return FFALSE
-        ccall(
-            (:EVP_MD_CTX_copy_ex, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}),
-            out.ctx, cin.ctx
-        )
+        rc =
+            ccall(
+                (:EVP_MD_CTX_copy_ex, libcrypto), Cint, (Ptr{Cvoid}, Ptr{Cvoid}),
+                out.ctx, cin.ctx
+            ) != 0
     end
     out.mac = cin.mac
-    cin.mac == C_NULL || ccall((:EVP_MAC_up_ref, libcrypto), Cint, (Ptr{Cvoid},), cin.mac)
+    if cin.mac != C_NULL
+        ccall((:EVP_MAC_up_ref, libcrypto), Cint, (Ptr{Cvoid},), cin.mac)
+        rc = true
+    end
     if cin.mac_ctx != C_NULL
         out.mac_ctx = ccall(
             (:EVP_MAC_CTX_dup, libcrypto), Ptr{Cvoid}, (Ptr{Cvoid},), cin.mac_ctx
         )
     end
-    return unify_hash_context(ld, tout, out) ? FTRUE : FFALSE
+    return unify_hash_context(ld, tout, out) && rc ? FTRUE : FFALSE
 end
 
 # PORT: crypto4pl.c hash_append as crypto_hash_append
@@ -485,18 +497,13 @@ function Sfilter_read(
 end
 
 # PORT: crypto4pl.c hash_write as Sfilter_write
-# DIVERGES: each call writes what is left of the `size` bytes.
 "Hash the bytes and write them to the original stream (crypto4pl.c)."
 function Sfilter_write(
     ctx::crypto_hash_context, mem::Vector{UInt8}, from::Int, size::Int
 )::Int
-    written = 0
     crypto_hash_append(ctx, mem[from:(from + size - 1)], size)
-    while written < size
-        wr = Sfwrite(mem, from + written, 1, size - written, ctx.parent_stream::IOSTREAM)
-        wr >= 0 || return wr
-        written += wr
-    end
+    written = Sfwrite(mem, from, 1, size, ctx.parent_stream::IOSTREAM)
+    written == size || return -1                            # error on parent stream
     return size
 end
 
@@ -509,8 +516,6 @@ function Sfilter_control(ctx::crypto_hash_context, op::Int, arg)::Int
 end
 
 # PORT: crypto4pl.c hash_close as Sfilter_close
-# (as at 5c57311a, the revision of the target af9e2e7e)
-# DIVERGES: the atom table is the one `pl_crypto_open_hash_stream` noted; none noted: no reference was taken.
 "Restore the original stream, and close it with `close_parent` (crypto4pl.c)."
 function Sfilter_close(ctx::crypto_hash_context)::Int
     rc = 0
@@ -521,8 +526,7 @@ function Sfilter_close(ctx::crypto_hash_context)::Int
     ctx.parent_stream = nothing                             # context is owned by its blob
     ctx.hash_stream = nothing
     atoms = ctx.atoms
-    ctx.atoms = nothing
-    atoms === nothing || PL_unregister_atom(atoms, ctx.atom)    # see pl_crypto_open_hash_stream()
+    atoms === nothing || PL_unregister_atom(atoms, ctx.atom)    # see pl_crypto_open_hash_stream
     return rc
 end
 
@@ -532,7 +536,6 @@ const CRYPTO_COPY_FLAGS =
     SIO_INPUT | SIO_OUTPUT | SIO_TEXT | SIO_REPXML | SIO_REPPL | SIO_RECORDPOS
 
 # PORT: crypto4pl.c pl_crypto_open_hash_stream
-# (as at 5c57311a, the revision of the target af9e2e7e)
 # DIVERGES: (1). `Snew` does not fail.
 "`'_crypto_open_hash_stream'(+OrgStream, -HashStream, +Context)`: a filter stream that hashes (crypto4pl.c)."
 function pl_crypto_open_hash_stream(
@@ -553,23 +556,20 @@ function pl_crypto_open_hash_stream(
         PL_release_stream(ld, s)
         # Increase atom reference count so that the context is not GCd until this session is complete
         PL_register_atom(ld.atoms, context.atom)
-        context.atoms = ld.atoms
         return FTRUE
     end
     close_parent = context.close_parent
-    context.close_parent = false                            # hash_close() restores s and
+
+    context.close_parent = false                            # Sfilter_close restores s and
     PL_register_atom(ld.atoms, context.atom)                # unregisters the context atom
-    context.atoms = ld.atoms
-    Sclose(s2, ld)
+    Sclose(s2)
     context.close_parent = close_parent
     PL_release_stream(ld, s)
-    PL_uninstantiation_error(ld, new)
-    return FFALSE
+    return PL_uninstantiation_error(ld, new) ? FTRUE : FFALSE
 end
 
 # PORT: crypto4pl.c pl_crypto_stream_hash_context
-# DIVERGES: (1); a stream that is no hash stream of this library raises `domain_error(hash_stream, Stream)`, as
-# `stream_hash/2` of packages/clib does.
+# DIVERGES: (1).
 "`'_crypto_stream_hash_context'(+Stream, -Context)`: the context of a hash stream (crypto4pl.c)."
 function pl_crypto_stream_hash_context(
     ld::PL_local_data{T}, stream::term_t, tcontext::term_t
@@ -580,13 +580,18 @@ function pl_crypto_stream_hash_context(
     ctx = s.functions == Sfilterfunctions && f !== nothing ? f[] : nothing
     if !(ctx isa crypto_hash_context)
         PL_release_stream(ld, s)
-        PL_domain_error(ld, "hash_stream", stream)
+        PL_type_error(ld, "hash_stream", stream)
         return FFALSE
     end
-    rc = unify_hash_context(ld, tcontext, ctx)
+    rc = PL_unify_atom(ld, tcontext, _atom_value(ld, ctx.atom))
     PL_release_stream(ld, s)
     return rc ? FTRUE : FFALSE
 end
+
+# PORT: crypto4pl.c PBKDF2_MAX_ITERATIONS
+const PBKDF2_MAX_ITERATIONS = 1 << 24                       # about 4 sec on a 2025 machine
+# PORT: crypto4pl.c BCRYPT_MAX_COST
+const BCRYPT_MAX_COST = 18                                  # about 15 sec on a 2025 machine
 
 # PORT: crypto4pl.c pl_crypto_password_hash_pbkdf2
 # DIVERGES: (1).
@@ -604,14 +609,21 @@ function pl_crypto_password_hash_pbkdf2(
     iter === nothing && return FFALSE
     pwlen, pwbytes = pw
     saltlen, saltbytes = salt
+    if iter < 1 || iter > PBKDF2_MAX_ITERATIONS
+        return PL_domain_error(ld, "pbkdf2_iterations", titer) ? FTRUE : FFALSE
+    end
+    if pwlen > typemax(Cint) || saltlen > typemax(Cint)
+        return PL_representation_error(ld, "length") ? FTRUE : FFALSE
+    end
     digest = zeros(UInt8, PBKDF2_DIGEST_LEN)
     md = ccall((:EVP_sha512, libcrypto), Ptr{Cvoid}, ())
-    ccall(
+    rc = ccall(
         (:PKCS5_PBKDF2_HMAC, libcrypto), Cint,
         (Ptr{UInt8}, Cint, Ptr{UInt8}, Cint, Cint, Ptr{Cvoid}, Cint, Ptr{UInt8}),
         pwbytes, pwlen % Cint, saltbytes, saltlen % Cint, iter % Cint, md,
         PBKDF2_DIGEST_LEN, digest
     )
+    rc == 1 || return raise_ssl_error(ld, ERR_get_error()) ? FTRUE : FFALSE
     return PL_unify_list_ncodes(ld, tdigest, PBKDF2_DIGEST_LEN, digest) ? FTRUE : FFALSE
 end
 
@@ -631,6 +643,15 @@ function pl_crypto_password_hash_bcrypt(
     setting === nothing && return FFALSE
     pwlen, pwbytes = pw
     settinglen, settingbytes = setting
+    if any(iszero, view(pwbytes, 1:pwlen))                  # bcrypt stops at the first NUL
+        return PL_domain_error(ld, "bcrypt_password", tpw) ? FTRUE : FFALSE
+    end
+    digit = i -> UInt8('0') <= settingbytes[i] <= UInt8('9')
+    if settinglen >= 7 && settingbytes[1] == UInt8('$') && settingbytes[2] == UInt8('2') &&
+        settingbytes[4] == UInt8('$') && digit(5) && digit(6) &&
+        (settingbytes[5] - 0x30) * 10 + (settingbytes[6] - 0x30) > BCRYPT_MAX_COST
+        return PL_domain_error(ld, "bcrypt_cost", tsetting) ? FTRUE : FFALSE
+    end
     ret = _crypt_blowfish_rn(pwbytes[1:pwlen], settingbytes[1:settinglen])
     ret === nothing &&
         return PL_domain_error(ld, "setting", tsetting) ? FTRUE : FFALSE
@@ -866,8 +887,12 @@ function recover_rsa_params(
         (:EVP_PKEY_CTX_new_from_name, libcrypto), Ptr{Cvoid},
         (Ptr{Cvoid}, Cstring, Ptr{Cvoid}), C_NULL, "RSA", C_NULL
     )
-    ctx == C_NULL && return nothing
-    bld = ccall((:OSSL_PARAM_BLD_new, libcrypto), Ptr{Cvoid}, ())
+    bld = ctx == C_NULL ? C_NULL : ccall((:OSSL_PARAM_BLD_new, libcrypto), Ptr{Cvoid}, ())
+    if bld == C_NULL
+        ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
+        raise_ssl_error(ld, ERR_get_error())
+        return nothing
+    end
     if !(
             OSSL_PARAM_BLD_push_BN(bld, "n", n) && OSSL_PARAM_BLD_push_BN(bld, "e", e) &&
             OSSL_PARAM_BLD_push_BN(bld, "d", d)
@@ -896,6 +921,7 @@ function recover_rsa_params(
     ccall((:OSSL_PARAM_BLD_free, libcrypto), Cvoid, (Ptr{Cvoid},), bld)
     if params == C_NULL
         ccall((:EVP_PKEY_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
+        raise_ssl_error(ld, ERR_get_error())
         return nothing
     end
     key = EVP_PKEY_fromdata_(ctx, Int(EVP_PKEY_KEYPAIR), params)
@@ -1686,21 +1712,16 @@ end
 #                  *           CIPHERS          *
 #                  ******************************
 
-# ORIGINAL: evp.h `EVP_CTRL_AEAD_GET_TAG`, `EVP_CTRL_AEAD_SET_TAG`, `EVP_MAX_KEY_LENGTH`, `EVP_MAX_IV_LENGTH`.
-const EVP_CTRL_AEAD_GET_TAG = 0x10
-const EVP_CTRL_AEAD_SET_TAG = 0x11
-const EVP_MAX_KEY_LENGTH = 64
-const EVP_MAX_IV_LENGTH = 16
+# ORIGINAL: evp.h `EVP_CTRL_AEAD_SET_IVLEN`, `EVP_CTRL_AEAD_GET_TAG`, `EVP_CTRL_AEAD_SET_TAG`, `EVP_MAX_BLOCK_LENGTH`,
+# `EVP_CIPH_VARIABLE_LENGTH`, `EVP_CIPH_FLAG_AEAD_CIPHER`; limits.h `INT_MAX`.
+const EVP_CTRL_AEAD_SET_IVLEN = Int(0x9)
+const EVP_CTRL_AEAD_GET_TAG = Int(0x10)
+const EVP_CTRL_AEAD_SET_TAG = Int(0x11)
+const EVP_MAX_BLOCK_LENGTH = 32
+const EVP_CIPH_VARIABLE_LENGTH = Int(0x8)
+const EVP_CIPH_FLAG_AEAD_CIPHER = Int(0x200000)
 # PORT: crypto4pl.c MAX_AUTHLEN
 const MAX_AUTHLEN = 256
-
-# ORIGINAL: the bytes of a key or IV as a buffer of at least `n`: libcrypto reads as many as the cipher needs, and a
-# shorter value is extended with zero bytes.
-function crypto_padded(bytes::Vector{UInt8}, n::Int)::Vector{UInt8}
-    out = zeros(UInt8, max(n, length(bytes) + 1))
-    copyto!(out, bytes)
-    return out
-end
 
 # ORIGINAL: `EVP_CIPHER_CTX_free` of libcrypto.
 function EVP_CIPHER_CTX_free(ctx::Ptr{Cvoid})::Nothing
@@ -1713,29 +1734,122 @@ function EVP_get_cipherbyname(name::Vector{UInt8})::Ptr{Cvoid}
     return ccall((:EVP_get_cipherbyname, libcrypto), Ptr{Cvoid}, (Ptr{UInt8},), text)
 end
 
-# ORIGINAL: the callback of `ERR_print_errors_cb`: one line of the error queue is added to the vector `u` points at.
-function crypto_error_line(str::Ptr{UInt8}, len::Csize_t, u::Ptr{Cvoid})::Cint
-    lines = unsafe_pointer_to_objref(u)::Vector{UInt8}
-    append!(lines, unsafe_wrap(Vector{UInt8}, str, Int(len)))
-    return Cint(1)
+# ORIGINAL: `EVP_CipherInit_ex(ctx, cipher, NULL, key, iv, enc)` and `EVP_CIPHER_CTX_ctrl` of libcrypto.
+function EVP_CipherInit_ex(
+    ctx::Ptr{Cvoid}, cipher::Ptr{Cvoid}, key::Union{Ptr{Cvoid}, Vector{UInt8}},
+    iv::Union{Ptr{Cvoid}, Vector{UInt8}}, enc::Int
+)::Cint
+    return ccall(
+        (:EVP_CipherInit_ex, libcrypto), Cint,
+        (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}, Cint),
+        ctx, cipher, C_NULL, key, iv, enc
+    )
+end
+function EVP_CIPHER_CTX_ctrl(
+    ctx::Ptr{Cvoid}, type::Int, arg::Int, ptr::Union{Ptr{Cvoid}, Vector{UInt8}}
+)::Cint
+    return ccall(
+        (:EVP_CIPHER_CTX_ctrl, libcrypto), Cint, (Ptr{Cvoid}, Cint, Cint, Ptr{UInt8}),
+        ctx, type, arg, ptr
+    )
 end
 
-# ORIGINAL: `ERR_print_errors_fp(stderr)` of libcrypto, which takes a `FILE *`: the lines are collected and then go to
-# Julia's `stderr`. As in the C the error queue is empty afterwards.
-"Print the errors libcrypto has queued for this thread, and forget them."
-function ERR_print_errors_fp()::Nothing
-    lines = UInt8[]
-    line = @cfunction(crypto_error_line, Cint, (Ptr{UInt8}, Csize_t, Ptr{Cvoid}))
-    GC.@preserve lines ccall(
-        (:ERR_print_errors_cb, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), line,
-        pointer_from_objref(lines)
-    )
-    isempty(lines) || write(_std_io(Base.stderr, 2), lines)
-    return nothing
+# ORIGINAL: `EVP_CIPHER_flags(cipher) & flag` of libcrypto.
+function EVP_CIPHER_has_flag(cipher::Ptr{Cvoid}, flag::Int)::Bool
+    flags = ccall((:EVP_CIPHER_get_flags, libcrypto), Culong, (Ptr{Cvoid},), cipher)
+    return (flags & (flag % Culong)) != 0
+end
+
+# PORT: crypto4pl.c init_cipher
+# DIVERGES: (1).
+"""
+Initialise `ctx` for `cipher` with the key and the IV of `key_t` and `iv_t`. The key must have the key length of the
+cipher unless the cipher supports variable key lengths. The IV must have the IV length of the cipher, except for AEAD
+ciphers, where the IV length is set. The IV is ignored for ciphers that do not use one (crypto4pl.c).
+"""
+function init_cipher(
+    ld::PL_local_data{T}, ctx::Ptr{Cvoid}, cipher::Ptr{Cvoid}, key_t::term_t, iv_t::term_t,
+    enc::Int
+)::Bool where {T}
+    cvt_flags = UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
+    k = PL_get_nchars(ld, key_t, cvt_flags)
+    k === nothing && return false
+    v = PL_get_nchars(ld, iv_t, cvt_flags)
+    v === nothing && return false
+    keylen, key = k
+    ivlen, iv = v
+
+    if EVP_CipherInit_ex(ctx, cipher, C_NULL, C_NULL, enc) != 1
+        return raise_ssl_error(ld, ERR_get_error())
+    end
+
+    if keylen !=
+        ccall((:EVP_CIPHER_CTX_get_key_length, libcrypto), Cint, (Ptr{Cvoid},), ctx)
+        if !EVP_CIPHER_has_flag(cipher, EVP_CIPH_VARIABLE_LENGTH) ||
+            keylen > typemax(Cint) ||
+            ccall(
+                (:EVP_CIPHER_CTX_set_key_length, libcrypto), Cint, (Ptr{Cvoid}, Cint), ctx,
+                keylen
+            ) != 1
+            return PL_domain_error(ld, "cipher_key_length", key_t)
+        end
+    end
+
+    civlen = ccall((:EVP_CIPHER_CTX_get_iv_length, libcrypto), Cint, (Ptr{Cvoid},), ctx)
+    if civlen != 0 && ivlen != civlen
+        if !EVP_CIPHER_has_flag(cipher, EVP_CIPH_FLAG_AEAD_CIPHER) || ivlen == 0 ||
+            ivlen > typemax(Cint) ||
+            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, ivlen, C_NULL) != 1
+            return PL_domain_error(ld, "cipher_iv_length", iv_t)
+        end
+    end
+
+    if EVP_CipherInit_ex(ctx, C_NULL, key, civlen == 0 ? C_NULL : iv, enc) != 1
+        return raise_ssl_error(ld, ERR_get_error())
+    end
+
+    return true
+end
+
+# PORT: crypto4pl.c raise_decrypt_failed
+# DIVERGES: (1).
+"""
+Raise the same error for all failures to finalize decryption (bad padding, bad authentication tag) such that the error
+does not reveal the reason (crypto4pl.c).
+"""
+function raise_decrypt_failed(ld::PL_local_data{T})::Bool where {T}
+    ccall((:ERR_clear_error, libcrypto), Cvoid, ())
+    ex = PL_new_term_ref(ld)
+    return ex != 0 &&
+           PL_unify_termv(
+               _query_gd(ld), ld, ex,
+               (PL_FUNCTOR_CHARS, codeunits("error"), 2,
+                   PL_FUNCTOR_CHARS, codeunits("ssl_error"), 4,
+                   PL_CHARS, codeunits("decrypt"),
+                   PL_CHARS, codeunits("crypto"),
+                   PL_CHARS, codeunits("crypto_data_decrypt"),
+                   PL_CHARS, codeunits("decryption failed"),
+                   PL_VARIABLE)
+           ) &&
+           PL_raise_exception(ld, ex)
+end
+
+# PORT: crypto4pl.c is_aead_cipher
+is_aead_cipher(cipher::Ptr{Cvoid})::Bool =
+    EVP_CIPHER_has_flag(cipher, EVP_CIPH_FLAG_AEAD_CIPHER)
+
+# ORIGINAL: the block `term_t ex; ... PL_existence_error("option", ex)` that both cipher predicates have.
+"Raise `existence_error(option, tag)`."
+function crypto_no_tag_error(ld::PL_local_data{T})::foreign_t where {T}
+    ex = PL_new_term_ref(ld)
+    rc =
+        ex != 0 && PL_put_atom_chars(ld, ex, codeunits("tag")) &&
+        PL_existence_error(ld, "option", ex)
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: crypto4pl.c pl_crypto_data_decrypt
-# DIVERGES: (1), (5) (AEAD tags are there); a key or IV shorter than the cipher needs is extended with zero bytes.
+# DIVERGES: (1); the context is freed on one way out, after the body in `crypto_decrypt_with`.
 "`'_crypto_data_decrypt'(+CipherText, +Algorithm, +Key, +IV, +TagBytes, -PlainText, +Options)` (crypto4pl.c)."
 function pl_crypto_data_decrypt(
     ld::PL_local_data{T}, ciphertext_t::term_t, algorithm_t::term_t, key_t::term_t,
@@ -1745,45 +1859,46 @@ function pl_crypto_data_decrypt(
     opts = parse_options(ld, options_t, EVP_MODE, Int(REP_UTF8), 1)
     opts === nothing && return FFALSE
     rep, padding = opts
-    key = PL_get_chars(ld, key_t, cvt_flags)
-    key === nothing && return FFALSE
-    iv = PL_get_chars(ld, iv_t, cvt_flags)
-    iv === nothing && return FFALSE
     s = PL_get_nchars(ld, ciphertext_t, cvt_flags)
     s === nothing && return FFALSE
     cipher_length, ciphertext = s
     algorithm = PL_get_chars(ld, algorithm_t, cvt_flags)
     algorithm === nothing && return FFALSE
+    cipher_length > typemax(Cint) &&
+        return PL_representation_error(ld, "cipher_length") ? FTRUE : FFALSE
     cipher = EVP_get_cipherbyname(algorithm)
     cipher == C_NULL &&
         return PL_domain_error(ld, "cipher", algorithm_t) ? FTRUE : FFALSE
+    tag = PL_get_nchars(ld, authtag_t, UInt32(CVT_LIST | CVT_EXCEPTION))
+    tag === nothing && return FFALSE
+    is_aead_cipher(cipher) && tag[1] == 0 && return crypto_no_tag_error(ld)
     ctx = ccall((:EVP_CIPHER_CTX_new, libcrypto), Ptr{Cvoid}, ())
-    ctx == C_NULL && return FFALSE
-    ccall((:EVP_CIPHER_CTX_reset, libcrypto), Cint, (Ptr{Cvoid},), ctx)
-    ccall(
-        (:EVP_DecryptInit_ex, libcrypto), Cint,
-        (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}), ctx, cipher, C_NULL,
-        crypto_padded(key, EVP_MAX_KEY_LENGTH), crypto_padded(iv, EVP_MAX_IV_LENGTH)
-    )
-    tag = PL_get_nchars(ld, authtag_t, UInt32(CVT_LIST))
-    if tag !== nothing && tag[1] > 0
-        authlen, authtag = tag
-        if ccall(
-            (:EVP_CIPHER_CTX_ctrl, libcrypto), Cint, (Ptr{Cvoid}, Cint, Cint, Ptr{UInt8}),
-            ctx, EVP_CTRL_AEAD_SET_TAG, authlen, authtag
-        ) == 0
-            EVP_CIPHER_CTX_free(ctx)
-            raise_ssl_error(ld, ERR_get_error())
-            return FFALSE
-        end
-    end
-    ccall(
-        (:EVP_CIPHER_CTX_set_padding, libcrypto),
-        Cint,
-        (Ptr{Cvoid}, Cint),
-        ctx,
+    ctx == C_NULL && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE
+    rc = crypto_decrypt_with(
+        ld, ctx, cipher, key_t, iv_t, tag, ciphertext, cipher_length, plaintext_t, rep,
         padding::Int
     )
+    EVP_CIPHER_CTX_free(ctx)
+    return rc ? FTRUE : FFALSE
+end
+
+# ORIGINAL: `pl_crypto_data_decrypt` from `init_cipher` to the label `out:`.
+function crypto_decrypt_with(
+    ld::PL_local_data{T}, ctx::Ptr{Cvoid}, cipher::Ptr{Cvoid}, key_t::term_t, iv_t::term_t,
+    tag::Tuple{Int, Vector{UInt8}}, ciphertext::Vector{UInt8}, cipher_length::Int,
+    plaintext_t::term_t, rep::Int, padding::Int
+)::Bool where {T}
+    authlen, authtag = tag
+    init_cipher(ld, ctx, cipher, key_t, iv_t, 0) || return false
+
+    if authlen > 0
+        if authlen > typemax(Cint) ||
+            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, authlen, authtag) == 0
+            return raise_ssl_error(ld, ERR_get_error())
+        end
+    end
+
+    ccall((:EVP_CIPHER_CTX_set_padding, libcrypto), Cint, (Ptr{Cvoid}, Cint), ctx, padding)
     block = ccall((:EVP_CIPHER_get_block_size, libcrypto), Cint, (Ptr{Cvoid},), cipher)
     plaintext = zeros(UInt8, cipher_length + block)
     plain_length = Ref{Cint}(0)
@@ -1792,30 +1907,22 @@ function pl_crypto_data_decrypt(
         (Ptr{Cvoid}, Ptr{UInt8}, Ref{Cint}, Ptr{UInt8}, Cint),
         ctx, plaintext, plain_length, ciphertext, cipher_length
     ) == 1
-        last_chunk = Ref{Cint}(plain_length[])
+        last_chunk = Ref{Cint}(0)
         rc = GC.@preserve plaintext ccall(
             (:EVP_DecryptFinal_ex, libcrypto), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Cint}),
             ctx, pointer(plaintext) + plain_length[], last_chunk
         )
-        EVP_CIPHER_CTX_free(ctx)
-        if rc == 0
-            raise_ssl_error(ld, ERR_get_error())
-            return FFALSE
-        end
-        ERR_print_errors_fp()
-        ok = PL_unify_chars(
+        rc != 1 && return raise_decrypt_failed(ld)
+
+        return PL_unify_chars(
             ld, plaintext_t, rep | PL_STRING, Int(plain_length[] + last_chunk[]), plaintext
         )
-        return ok ? FTRUE : FFALSE
     end
-    EVP_CIPHER_CTX_free(ctx)
-    raise_ssl_error(ld, ERR_get_error())
-    return FFALSE
+    return raise_ssl_error(ld, ERR_get_error())
 end
 
 # PORT: crypto4pl.c pl_crypto_data_encrypt
-# DIVERGES: (1), (5) (AEAD tags are there); a key or IV shorter than the cipher needs is extended with zero bytes; the
-# context is freed on each way out.
+# DIVERGES: (1); the context is freed on one way out, after the body in `crypto_encrypt_with`.
 "`'_crypto_data_encrypt'(+PlainText, +Algorithm, +Key, +IV, +TagLength, -TagBytes, -CipherText, +Options)` (crypto4pl.c)."
 function pl_crypto_data_encrypt(
     ld::PL_local_data{T}, plaintext_t::term_t, algorithm_t::term_t, key_t::term_t,
@@ -1827,34 +1934,39 @@ function pl_crypto_data_encrypt(
     opts === nothing && return FFALSE
     rep, padding = opts
     authlen = PL_get_integer_ex(ld, authlen_t)
-    (authlen === nothing || authlen > MAX_AUTHLEN) && return FFALSE
-    key = PL_get_chars(ld, key_t, cvt_flags)
-    key === nothing && return FFALSE
-    iv = PL_get_chars(ld, iv_t, cvt_flags)
-    iv === nothing && return FFALSE
+    authlen === nothing && return FFALSE
+    authlen > MAX_AUTHLEN &&
+        return PL_domain_error(ld, "tag_length", authlen_t) ? FTRUE : FFALSE
     s = PL_get_nchars(ld, plaintext_t, cvt_flags | UInt32(rep))
     s === nothing && return FFALSE
     plain_length, plaintext = s
     algorithm = PL_get_chars(ld, algorithm_t, cvt_flags)
     algorithm === nothing && return FFALSE
+    plain_length > typemax(Cint) - EVP_MAX_BLOCK_LENGTH &&
+        return PL_representation_error(ld, "plain_length") ? FTRUE : FFALSE
     cipher = EVP_get_cipherbyname(algorithm)
     cipher == C_NULL &&
         return PL_domain_error(ld, "cipher", algorithm_t) ? FTRUE : FFALSE
+    is_aead_cipher(cipher) && authlen < 0 && return crypto_no_tag_error(ld)
     ctx = ccall((:EVP_CIPHER_CTX_new, libcrypto), Ptr{Cvoid}, ())
-    ctx == C_NULL && return FFALSE
-    ccall((:EVP_CIPHER_CTX_reset, libcrypto), Cint, (Ptr{Cvoid},), ctx)
-    ccall(
-        (:EVP_EncryptInit_ex, libcrypto), Cint,
-        (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}), ctx, cipher, C_NULL,
-        crypto_padded(key, EVP_MAX_KEY_LENGTH), crypto_padded(iv, EVP_MAX_IV_LENGTH)
-    )
-    ccall(
-        (:EVP_CIPHER_CTX_set_padding, libcrypto),
-        Cint,
-        (Ptr{Cvoid}, Cint),
-        ctx,
+    ctx == C_NULL && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE
+    rc = crypto_encrypt_with(
+        ld, ctx, cipher, key_t, iv_t, authlen, authtag_t, plaintext, plain_length,
+        ciphertext_t,
         padding::Int
     )
+    EVP_CIPHER_CTX_free(ctx)
+    return rc ? FTRUE : FFALSE
+end
+
+# ORIGINAL: `pl_crypto_data_encrypt` from `init_cipher` to the label `out:`.
+function crypto_encrypt_with(
+    ld::PL_local_data{T}, ctx::Ptr{Cvoid}, cipher::Ptr{Cvoid}, key_t::term_t, iv_t::term_t,
+    authlen::Int, authtag_t::term_t, plaintext::Vector{UInt8}, plain_length::Int,
+    ciphertext_t::term_t, padding::Int
+)::Bool where {T}
+    init_cipher(ld, ctx, cipher, key_t, iv_t, 1) || return false
+    ccall((:EVP_CIPHER_CTX_set_padding, libcrypto), Cint, (Ptr{Cvoid}, Cint), ctx, padding)
     block = ccall((:EVP_CIPHER_get_block_size, libcrypto), Cint, (Ptr{Cvoid},), cipher)
     ciphertext = zeros(UInt8, plain_length + block)
     cipher_length = Ref{Cint}(0)
@@ -1868,37 +1980,23 @@ function pl_crypto_data_encrypt(
             (:EVP_EncryptFinal_ex, libcrypto), Cint, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Cint}),
             ctx, pointer(ciphertext) + cipher_length[], last_chunk
         )
-        if rc == 0
-            EVP_CIPHER_CTX_free(ctx)
-            raise_ssl_error(ld, ERR_get_error())
-            return FFALSE
-        end
+        rc == 0 && return raise_ssl_error(ld, ERR_get_error())
+
         if authlen >= 0
             authtag = zeros(UInt8, MAX_AUTHLEN)
-            if ccall(
-                (:EVP_CIPHER_CTX_ctrl, libcrypto), Cint,
-                (Ptr{Cvoid}, Cint, Cint, Ptr{UInt8}), ctx, EVP_CTRL_AEAD_GET_TAG, authlen,
-                authtag
-            ) == 0
-                EVP_CIPHER_CTX_free(ctx)
-                raise_ssl_error(ld, ERR_get_error())
-                return FFALSE
+            if EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, authlen, authtag) == 0
+                return raise_ssl_error(ld, ERR_get_error())
             end
-            if !PL_unify_list_ncodes(ld, authtag_t, authlen, authtag)
-                EVP_CIPHER_CTX_free(ctx)
-                return FFALSE
-            end
+
+            PL_unify_list_ncodes(ld, authtag_t, authlen, authtag) || return false
         end
-        EVP_CIPHER_CTX_free(ctx)
-        ok = PL_unify_chars(
+
+        return PL_unify_chars(
             ld, ciphertext_t, PL_STRING | Int(REP_ISO_LATIN_1),
             Int(cipher_length[] + last_chunk[]), ciphertext
         )
-        return ok ? FTRUE : FFALSE
     end
-    EVP_CIPHER_CTX_free(ctx)
-    raise_ssl_error(ld, ERR_get_error())
-    return FFALSE
+    return raise_ssl_error(ld, ERR_get_error())
 end
 
 # ORIGINAL: `OPENSSL_free` of a `BN_bn2hex` answer, and the C's `PL_unify_chars` of it: the bytes of the hexadecimal
@@ -1959,6 +2057,34 @@ end
 #                  *      PRIMES      *
 #                  ********************
 
+# PORT: crypto4pl.c bn_gencb
+# DIVERGES: (1). libcrypto calls it without an engine, so it takes `GLOBAL_LD()`; a Julia exception is printed, stops the
+# search and does not cross the C frames.
+"Allow interrupting prime generation and testing, e.g. by call_with_time_limit/2 (crypto4pl.c)."
+function bn_gencb(p::Cint, n::Cint, cb::Ptr{Cvoid})::Cint
+    try
+        ld = GLOBAL_LD()
+        ld === nothing && return Cint(1)
+        # A dynamic call: the callback does not know the term type of the engine.
+        return (Base.invokelatest(PL_handle_signals, ld)::Int) < 0 ? Cint(0) : Cint(1)
+    catch e
+        text = Base.invokelatest(sprint, showerror, e)::String
+        ssl_deb(0, "bn_gencb: $text\n", crypto_debug_level)
+        return Cint(0)
+    end
+end
+
+# ORIGINAL: `BN_GENCB_new()` and `BN_GENCB_set(gcb, bn_gencb, NULL)` of libcrypto.
+"A `BN_GENCB` that calls `bn_gencb`, or NULL."
+function crypto_new_gencb()::Ptr{Cvoid}
+    gcb = ccall((:BN_GENCB_new, libcrypto), Ptr{Cvoid}, ())
+    gcb == C_NULL || ccall(
+        (:BN_GENCB_set, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), gcb,
+        @cfunction(bn_gencb, Cint, (Cint, Cint, Ptr{Cvoid})), C_NULL
+    )
+    return gcb
+end
+
 # PORT: crypto4pl.c pl_crypto_generate_prime
 # DIVERGES: (1).
 "`'_crypto_generate_prime'(+Bits, -Hex, +Safe, +Options)`: a random prime of `Bits` bits (crypto4pl.c)."
@@ -1972,19 +2098,26 @@ function pl_crypto_generate_prime(
     safe === nothing && return FFALSE
 
     hex = nothing
+    ssl_err = false
+    gcb = Ptr{Cvoid}(C_NULL)
     prime = ccall((:BN_new, libcrypto), Ptr{Cvoid}, ())
-    if prime != C_NULL &&
+    prime == C_NULL || (gcb = crypto_new_gencb())
+    if gcb != C_NULL &&
         ccall(
         (:BN_generate_prime_ex, libcrypto), Cint,
         (Ptr{Cvoid}, Cint, Cint, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
-        prime, bits % Cint, safe % Cint, C_NULL, C_NULL, C_NULL
+        prime, bits % Cint, safe % Cint, C_NULL, C_NULL, gcb
     ) != 0
         hex = crypto_bn2hex(prime)
     end
     rc = hex !== nothing && crypto_unify_hex(ld, tprime, hex)
+    if hex === nothing && PL_exception(ld, 0) == 0
+        ssl_err = true
+    end
     BN_free(prime)
+    ccall((:BN_GENCB_free, libcrypto), Cvoid, (Ptr{Cvoid},), gcb)
 
-    if hex === nothing
+    if ssl_err
         raise_ssl_error(ld, ERR_get_error())
         return FFALSE
     end
@@ -2002,20 +2135,24 @@ function pl_crypto_is_prime(
 
     ret = Cint(-1)
     prime = nothing
-    ctx = ccall((:BN_CTX_new, libcrypto), Ptr{Cvoid}, ())
+    ctx = Ptr{Cvoid}(C_NULL)
+    gcb = crypto_new_gencb()
+    gcb == C_NULL || (ctx = ccall((:BN_CTX_new, libcrypto), Ptr{Cvoid}, ()))
     if ctx != C_NULL
         prime = get_bn_arg(ld, 1, tprime)
         if prime !== nothing && prime != C_NULL
             ret = ccall(
                 (:BN_check_prime, libcrypto), Cint,
-                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), prime, ctx, C_NULL
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), prime, ctx, gcb
             )
         end
     end
     prime === nothing || BN_free(prime)
     ccall((:BN_CTX_free, libcrypto), Cvoid, (Ptr{Cvoid},), ctx)
+    ccall((:BN_GENCB_free, libcrypto), Cvoid, (Ptr{Cvoid},), gcb)
 
     if ret == -1
+        PL_exception(ld, 0) != 0 && return FFALSE
         raise_ssl_error(ld, ERR_get_error())
         return FFALSE
     end
@@ -2332,242 +2469,308 @@ end
 function pl_crypto_n_random_bytes2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_n_random_bytes(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_n_random_bytes(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_hash_context_new2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_hash_context_new(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_hash_context_new(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_update_hash_context2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_update_hash_context(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_update_hash_context(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_hash_context_copy2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_hash_context_copy(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_hash_context_copy(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_hash_context_hash2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_hash_context_hash(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_hash_context_hash(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_open_hash_stream3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_open_hash_stream(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_open_hash_stream(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_stream_hash_context2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_stream_hash_context(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_stream_hash_context(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_password_hash_pbkdf24_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_password_hash_pbkdf2(
-        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
-    )
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_password_hash_pbkdf2(
+            ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+        )
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_password_hash_bcrypt3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_password_hash_bcrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_password_hash_bcrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_data_hkdf7_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_data_hkdf(
-        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, PL__t0 + 6
-    )
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_data_hkdf(
+            ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5,
+            PL__t0 + 6
+        )
+    end
 end
 
 # ORIGINAL: see above.
 function pl_ecdsa_sign4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ecdsa_sign(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ecdsa_sign(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_ecdsa_verify4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ecdsa_verify(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ecdsa_verify(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_ed25519_seed_public_key2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ed25519_seed_public_key(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ed25519_seed_public_key(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_ed25519_sign4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ed25519_sign(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ed25519_sign(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_ed25519_verify4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ed25519_verify(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ed25519_verify(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_curve25519_scalar_mult3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_curve25519_scalar_mult(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_curve25519_scalar_mult(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_rsa_private_decrypt4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_rsa_private_decrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_rsa_private_decrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_rsa_private_encrypt4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_rsa_private_encrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_rsa_private_encrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_rsa_public_decrypt4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_rsa_public_decrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_rsa_public_decrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_rsa_public_encrypt4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_rsa_public_encrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_rsa_public_encrypt(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_rsa_sign5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_rsa_sign(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_rsa_sign(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_rsa_verify5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_rsa_verify(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_rsa_verify(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_data_decrypt7_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_data_decrypt(
-        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, PL__t0 + 6
-    )
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_data_decrypt(
+            ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5,
+            PL__t0 + 6
+        )
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_data_encrypt8_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_data_encrypt(
-        ld,
-        PL__t0,
-        PL__t0 + 1,
-        PL__t0 + 2,
-        PL__t0 + 3,
-        PL__t0 + 4,
-        PL__t0 + 5,
-        PL__t0 + 6,
-        PL__t0 + 7
-    )
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_data_encrypt(
+            ld,
+            PL__t0,
+            PL__t0 + 1,
+            PL__t0 + 2,
+            PL__t0 + 3,
+            PL__t0 + 4,
+            PL__t0 + 5,
+            PL__t0 + 6,
+            PL__t0 + 7
+        )
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_modular_inverse3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_modular_inverse(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_modular_inverse(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_generate_prime4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_generate_prime(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_generate_prime(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_is_prime2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_is_prime(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_is_prime(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_name_curve2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_name_curve(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_name_curve(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_curve_order2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_curve_order(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_curve_order(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_curve_generator3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_curve_generator(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_curve_generator(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: see above.
 function pl_crypto_curve_scalar_mult6_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_crypto_curve_scalar_mult(
-        ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5
-    )
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_crypto_curve_scalar_mult(
+            ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5
+        )
+    end
 end
 
 # ORIGINAL: see above.
 function crypto_set_debug1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return crypto_set_debug(ld, PL__t0)
+    return ssl_own_errors(ld.ssl_errors) do
+        crypto_set_debug(ld, PL__t0)
+    end
 end
 
 # PORT: crypto4pl.c install_crypto4pl as crypto4pl_extension

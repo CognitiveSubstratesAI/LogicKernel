@@ -1,7 +1,8 @@
-# ORIGINAL: library(tipc/tipc) (packages/tipc/tipc.pl over tipc.jl). First half: a differential against swipl 10.1.20 —
+# ORIGINAL: library(tipc/tipc) (packages/tipc/tipc.pl over tipc.jl). First half: a differential against swipl 11.1.0 —
 # one program (test_s13tipc_swipl.pl: rows t(Name, Line)) compared with test_s13tipc_swipl.out. Second half: white box,
 # the answers after a socket exists. A host without the TIPC module cannot open a TIPC socket, so a UDP descriptor is
 # wrapped as one; only answers decided before the descriptor is used (and `nonblock`, `close`) are asked.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

@@ -188,7 +188,7 @@ MUTANTS = [
     dict(id='TRACE1C-81 process_trace_action retry: answers CONTINUE', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='return PL_TRACE_ACTION_RETRY\n        elseif _trace_atom_is(ld, a, :ignore)', new='return PL_TRACE_ACTION_CONTINUE\n        elseif _trace_atom_is(ld, a, :ignore)'),
     # kills: testset 'process_trace_action': pta(:bogus) (CONTINUE)
     dict(id='S13JT2-TR1 process_trace_action: skip(Frame) is unknown', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='_trace_atom_is(ld, name, :skip)', new='false'),
-    dict(id='TRACE1C-82 process_trace_action: an unknown atom answers FAIL', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='sym_text(a)))\n            return PL_TRACE_ACTION_CONTINUE', new='sym_text(a)))\n            return PL_TRACE_ACTION_FAIL'),
+    dict(id='TRACE1C-82 process_trace_action: an unknown atom answers FAIL', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='_message_text(a)))\n            return PL_TRACE_ACTION_CONTINUE', new='_message_text(a)))\n            return PL_TRACE_ACTION_FAIL'),
     # kills: testset 'process_trace_action': retry(none)
     dict(id='TRACE1C-83 process_trace_action: a term of arity 2 is an action', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='na[2] == 1', new='na[2] == 2'),
     # kills: testset 'process_trace_action': retry(none) (retryFrame == fr1)
@@ -200,7 +200,7 @@ MUTANTS = [
     # kills: testset 'process_trace_action': retry(none) (retryFrame == fr1)
     dict(id='TRACE1C-87 process_trace_action: retry(Frame) does not record the frame', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='            ld.debugstatus_retryFrame = fr                      # debugstatus.retryFrame = consTermRef(fr)\n', new='            nothing\n'),
     # kills: testset 'traceInterception': the first @test (-1)
-    dict(id='TRACE1C-88 traceInterception: no predicate answers 0', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='_impl_any_defined(proc.definition) || return -1', new='_impl_any_defined(proc.definition) || return 0'),
+    dict(id='TRACE1C-88 traceInterception: no predicate answers 0', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='_impl_any_defined(getProcDefinition(gd, ld, proc)) || return -1', new='_impl_any_defined(getProcDefinition(gd, ld, proc)) || return 0'),
     # kills: testset 'traceInterception': the second @test (defined, boot session: -1)
     dict(id='TRACE1C-89 traceInterception: the built-in tracer answers 0', file='src/pl-trace.jl', targets=['test/core_lang/test_trace1c.jl'], old='    rval = -1                                           # Use built-in C debugger', new='    rval = 0                                            # Use built-in C debugger'),
     # kills: testset 'tracePort': the goal line (suspendTrace == 0)

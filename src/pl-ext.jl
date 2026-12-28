@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-ext.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-ext.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -10,6 +10,8 @@
 # each file's `PRED_DEF` table (`PL_predicates_from_<file>`, the `t0, ac, ctx` convention) — giving
 # each a foreign supervisor (`createForeignSupervisor`, src/pl-supervisor.jl): `I_FCALLDETVA f`, or
 # `I_FCALLDET<arity> f I_FEXITDET`.
+#
+# NOT PORTED: `pl_crash` (`#if O_DEBUG`), which writes to address 0 to show how the system reacts.
 #
 # THE DISPATCH (ORIGINAL — decision 5; upstream stores a C function pointer in the operand). The
 # operand `f` is the built-in's INDEX in the dispatch table of its call shape: `_FOREIGN_VA` for the
@@ -108,10 +110,14 @@ const foreigns = (
 # copyterm, prologflag, trace, pro, read, thread (THREAD-EXIT), wic (LB3), file (S1), files, glob (LB2b), ctype (CT1a: setlocale/3), setup (pl-setup.c: $set_prolog_stack/4, trim_stacks/0, $on_signal/4, prolog_alert_signal/2; TRIMST and R2), proc, srcfile (LB2), write, system, op, term (pl-term.c, the tty_* predicates), rec (D1: erase/1; D2: the recorded database), attvar — AV2, Y1; gvar — G1; debug (S13DL), dict — BOOTPRED (pl-ext.c:536-574: locale, before debug, is appended below); term,
 # termhash and bisim (lane F), between op and attvar upstream, sit after error/event here; strings (T2), tabling and wrap, then ctype_pred (CT1b: char_type/2, code_type/2, in src/os/pl-ctype-pred.jl), then tai (TAI1: stamp_date_time/3, date_time_stamp/2, format_time/3,4, in src/os/pl-tai.jl), then locale (CT1 LOCALE: locale_property/2, locale_create/3, locale_destroy/1, set_locale/1, current_locale/1, in src/os/pl-locale.jl) then coverage (lane F: the $cov_* predicates, in src/pl-coverage.jl), then profile (lane F: pl-prof.c, in src/pl-prof.jl) then zip (ZIP1: the zip predicates, in src/pl-zip.jl), gc, then flag (FL1: get_flag/2, set_flag/2, in src/pl-flag.jl; upstream's place is between comp and init), then load (FILESEX-1: `$activate_static_extension`/1, in src/pl-load.jl; upstream's list is pl-load.c's dlopen, whose place in pl-ext.c initBuildIns is between format and system) are appended last); and the two dispatch tables. A comment, not a docstring,
 # as for every module-level constant the global-state lint reads. Since THR-T13 `PL_predicates_from_mutex` (src/pl-mutex.jl) sits after tabling, upstream's place (pl-ext.c:481-483).
-# Since S13WIN1 the tables of a Windows build (`REG_PLIST(win)`, `REG_PLIST(dde)`, pl-ext.c:547-550), after them all; none elsewhere.
+# Since S13WIN1 the tables of a Windows build (`REG_PLIST(win)`, `REG_PLIST(dde)`, pl-ext.c:547-550), after them all; since S13PLAT7
+# that of a macOS build (`REG_PLIST(apple)`, :551-553) in their place; none elsewhere.
 @static if Sys.iswindows()
     const _WINDOWS_PRED_TABLES = (PL_predicates_from_win, dde_predicates_va)
     const _WINDOWS_VA = (PL_predicates_from_win..., dde_predicates_va...)
+elseif Sys.isapple()
+    const _WINDOWS_PRED_TABLES = (PL_predicates_from_apple,)
+    const _WINDOWS_VA = (PL_predicates_from_apple...,)
 else
     const _WINDOWS_PRED_TABLES = ()
     const _WINDOWS_VA = ()
@@ -253,7 +259,11 @@ const _FOREIGN_VA = (
     sweep_extension...,
     pdt_console_extension...,
     plregtry_extension...,
-    test_ffi_extension...
+    winconsole4pl_extension...,
+    test_ffi_extension...,
+    test_cpp_extension...,
+    graphviz4pl_extension...,
+    tcmalloc_extension...
 )
 # FILESEX-1: the static extensions' tables (src/pl-load.jl) sit in `_FOREIGN_VA` AFTER the built-ins and are
 # not in `_PRED_TABLES`: `initBuildIns!` does not register them; an install function binds its table on demand, entry `k`
@@ -310,7 +320,11 @@ const _N_BUILTIN_VA =
     length(sweep_extension) -
     length(pdt_console_extension) -
     length(plregtry_extension) -
-    length(test_ffi_extension)
+    length(winconsole4pl_extension) -
+    length(test_ffi_extension) -
+    length(test_cpp_extension) -
+    length(graphviz4pl_extension) -
+    length(tcmalloc_extension)
 const _EXT_FILES_FIRST = _N_BUILTIN_VA
 const _EXT_UNIX_FIRST = _EXT_FILES_FIRST + length(clib_files_extension)
 const _EXT_TIME_FIRST = _EXT_UNIX_FIRST + length(clib_unix_extension)
@@ -379,7 +393,11 @@ const _EXT_TEX_FIRST = _EXT_JPL_FIRST + length(jpl_extension)
 const _EXT_SWEEP_FIRST = _EXT_TEX_FIRST + length(tex_extension)
 const _EXT_PDT_CONSOLE_FIRST = _EXT_SWEEP_FIRST + length(sweep_extension)
 const _EXT_PLREGTRY_FIRST = _EXT_PDT_CONSOLE_FIRST + length(pdt_console_extension)
-const _EXT_TEST_FFI_FIRST = _EXT_PLREGTRY_FIRST + length(plregtry_extension)
+const _EXT_WINCONSOLE4PL_FIRST = _EXT_PLREGTRY_FIRST + length(plregtry_extension)
+const _EXT_TEST_FFI_FIRST = _EXT_WINCONSOLE4PL_FIRST + length(winconsole4pl_extension)
+const _EXT_TEST_CPP_FIRST = _EXT_TEST_FFI_FIRST + length(test_ffi_extension)
+const _EXT_GRAPHVIZ4PL_FIRST = _EXT_TEST_CPP_FIRST + length(test_cpp_extension)
+const _EXT_TCMALLOC_FIRST = _EXT_GRAPHVIZ4PL_FIRST + length(graphviz4pl_extension)
 const _FOREIGN_DET = foreigns
 
 "A registration table's entries as `(name, arity, flags)` — what `registerBuiltins!` reads of them."
@@ -611,6 +629,10 @@ function setBuiltinPredicateProperties!(gd::PL_global_data{T})::Nothing where {T
     gd.procedures_print_message2 = lookupProcedure(mk_sym(T, :print_message), 2, m)  # LOOKUPPROC(print_message2)
     gd.procedures_heartbeat0 = lookupProcedure(     # GD->procedures.heartbeat0 = lookupProcedure(FUNCTOR_heartbeat0, ...)
         mk_sym(T, :heartbeat), 0, lookupModule(gd, mk_sym(T, :prolog))
+    )
+    # PROCEDURE_exception_hook5 = PL_predicate("prolog_exception_hook", 5, "prolog") (pl-ext.c:383-384 at af9e2e7e)
+    gd.procedures_exception_hook5 = lookupProcedure(
+        mk_sym(T, :prolog_exception_hook), 5, lookupModule(gd, mk_sym(T, :prolog))
     )
     # PROCEDURE_tune_gc3 = PL_predicate("tune_gc", 3, "prolog") (pl-ext.c:385-386 at the pin 18168e62; ALLOC-FIX f)
     gd.procedures_tune_gc3 = lookupProcedure(

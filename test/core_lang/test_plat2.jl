@@ -1003,7 +1003,8 @@ end
         win_error=() -> "the last error",
         remove_dll_directory=(f, c) -> (@assert(f == _NT_REMOVE); push!(seen, c); ok)
     )
-    cookie() = (t=LK.PL_new_term_ref(ld); LK.PL_put_integer(ld, t, 4242); t)
+    # a pointer integer, as `win_add_dll_directory` answers it: since 11.1.0 a plain integer is no pointer (pl-fli.c PL_get_pointer)
+    cookie() = (t=LK.PL_new_term_ref(ld); LK.PL_put_pointer(ld, t, 4242); t)
     seen = Any[]
     @test LK.win_remove_dll_directory(ld, mkst(_NT_REMOVE), rm(true), cookie()) === true
     @test seen == Any[4242]
@@ -1014,11 +1015,15 @@ end
     # no entry point: false, no exception
     @test LK.win_remove_dll_directory(ld, mkst(C_NULL), rm(true), cookie()) === false
     @test _nt_ball(ld) === nothing
-    # a cookie that is no integer: false and the type error of the conversion
-    @test LK.win_remove_dll_directory(ld, mkst(_NT_REMOVE), rm(true), _nt_atom(ld, "x")) ===
-        false
-    b = _nt_ball(ld)
-    @test b !== nothing && _nt_formal(b) == "type_error(integer,x)"
+    # a cookie that is no pointer, a plain integer too: false and the type error of the conversion (pl-error.c PL_get_pointer_ex)
+    int = LK.PL_new_term_ref(ld)
+    LK.PL_put_integer(ld, int, 4242)
+    for (t, text) in ((_nt_atom(ld, "x"), "x"), (int, "4242"))
+        @test LK.win_remove_dll_directory(ld, mkst(_NT_REMOVE), rm(true), t) === false
+        b = _nt_ball(ld)
+        @test b !== nothing && _nt_formal(b) == "type_error(address,$text)"
+    end
+    @test seen == Any[4242, 4242]                               # the two cookies above only
 end
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════

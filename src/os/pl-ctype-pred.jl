@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/os/pl-ctype.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-ctype.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -747,14 +747,17 @@ function enc_from_locale(enc::String)::IOENC
 end
 
 # PORT: pl-ctype.c init_locale
-# DIVERGES: the Windows branch (`.UTF-8` for LC_CTYPE) is not written: no Windows platform. `setlocale(3)` is
+# DIVERGES: `setlocale(3)` is
 # `_libc_setlocale` (src/pl-sys.jl); upstream's DEBUG messages for a failed LC_TIME or LC_COLLATE are dropped. Run
 # once in a process, before its first engine (`process_encoding`), as upstream's start-up does.
 "Set the process locale from the environment and answer the encoding of its LC_CTYPE (pl-ctype.c)."
 function init_locale()::IOENC
     rc = ENC_UNKNOWN
-    cur, _ = _libc_setlocale(LC_CTYPE, "")
-    if cur !== nothing
+    cur, _ = _libc_setlocale(LC_CTYPE, Sys.iswindows() ? ".UTF-8" : "")
+    if Sys.iswindows()                                  # the C runtime's texts are UTF-8 (Windows 10 1803 and later)
+        cur === nothing && _libc_setlocale(LC_CTYPE, "")
+        rc = ENC_UTF8
+    elseif cur !== nothing
         enc, _ = _libc_setlocale(LC_CTYPE, nothing)
         enc !== nothing && (rc = enc_from_locale(enc))
     else

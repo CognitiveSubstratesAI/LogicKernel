@@ -20,7 +20,8 @@ s11 :- true.
 s11 :- fail.
 s12("str").
 s14(100000000000000000000).
-s15(f(a, "x", 1.5)).
+% (a compound in the last head argument has no h_pop since 10.1.21: this one is not the last)
+s15(f(a, "x", 1.5), b).
 s17(X) :- ( X = 1 *-> true ; fail ).
 s18(X) :- ( X = 1 -> true ).
 s19(X) :- lists:append(X, [], _).
@@ -88,7 +89,7 @@ t21(R) :- vm(s11, R).
 t22(R) :- vm(dy2(_), R).
 t23(R) :- vm(s12(_), R).
 t24(R) :- vm(s14(_), R).
-t25(R) :- vm(s15(_), R).
+t25(R) :- vm(s15(_, _), R).
 t26(R) :- vm(s17(_), R).
 t27(R) :- vm(s18(_), R).
 t28(R) :- vm(s19(_), R).
@@ -195,13 +196,14 @@ t69(R) :- nth_clause(cb1(_), 1, Ref), findall(P, '$break_pc'(Ref, P, _), Ps), se
     findall(P, '$current_break'(Ref, P), L0), msort(L0, L1),
     findall(P, ( '$current_break'(C, P), '$break_at'(C, P, false) ), L2), msort(L2, L3), findall(P, '$current_break'(_, P), L4), R = b(L1, L3, L4).
 
+% (a comparison of a variable with a small integer has the integer first: 10.1.21 compiles the other order to one instruction)
 % a condition that is only tests and compiled arithmetic is a fast one (c_fastcond, c_fastcut); fc4's `is` is not in that list
 :- set_prolog_flag(optimise, true).
-fc1(X, Y) :- ( X > 1 -> Y = a ; Y = b ).
+fc1(X, Y) :- ( 1 < X -> Y = a ; Y = b ).
 fc2(X, Y) :- ( X+1 =:= Y*2 -> true ; Y = b ).
-fc3(X) :- ( integer(X), X >= 0 -> true ; fail ).
-fc4(X) :- ( Y is X+1, Y > 2 -> true ; fail ).
-fc5(X, Y) :- ( X < 3, X =< 2, X =\= 1 -> Y = a ; X < pi -> Y = b ; Y = c ).
+fc3(X) :- ( integer(X), 0 =< X -> true ; fail ).
+fc4(X) :- ( Y is X+1, 2 < Y -> true ; fail ).
+fc5(X, Y) :- ( 3 > X, 2 >= X, 1 =\= X -> Y = a ; X < pi -> Y = b ; Y = c ).
 fc6(A, B, C, D, R) :- ( D > max(C, abs(B)) -> R = A ; R = D ).
 fc7(X, M, R) :- ( roundtoward(X/3, M) >= 1, roundtoward(X, to_positive) < 9 -> R = t ; R = e ).
 fc8(X, R) :- ( powm(X, 2, 7) =:= 4 -> R = t ; R = e ).

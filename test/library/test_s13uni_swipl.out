@@ -28,8 +28,8 @@ t27 no
 t28 no
 t29 no
 t30 no
-t31 ex(representation_error(int))
-t32 ex(representation_error(int))
+t31 ex(representation_error(int(1099511627776)))
+t32 ex(representation_error(int(1180591620717411303424)))
 t33 yes(x)
 t34 no
 t35 no
@@ -60,7 +60,7 @@ t59 no
 t60 no
 t61 no
 t62 no
-t63 yes(8364)
+t63 no
 t64 ex(type_error(string,1))
 t65 ex(type_error(string,f(x)))
 t66 ex(instantiation_error)
@@ -70,3 +70,4 @@ t69 yes(32-'SPACE')
 t70 yes(34-'QUOTATION MARK')
 t71 yes(256-'LATIN CAPITAL LETTER A WITH MACRON')
 t72 yes(13313-'CJK UNIFIED IDEOGRAPH-3401')
+t73 no

@@ -2,7 +2,7 @@
 #   * pl-qlf.c: the entries of the XR table of a file being read (popXrIdTable), the identifier map and the saved XR table of a
 #     file being written (freeMapping, freeXRSymbol, destroyXR);
 #   * pl-term.c: the value of a string capability of the terminal (lookupEntry).
-#   * pl-tabling.c: the trie of the current edge (idg_edge_state.deptrie_symbol); pl-thread.c: the key of a queued message
+#   * pl-tabling.c: the trie of the current edge (idg_edge_state.deptrie); pl-thread.c: the key of a queued message
 #     (thread_message.key). Upstream registers neither.
 #   * pl-rec.c: the key of a record list; pl-file.c: the two prompts; pl-prologflag.c: the values of a `oneof` flag;
 #     pl-flag.c: the key and the atom value of a `flag`.
@@ -77,7 +77,7 @@ end
             _a8_bytes() do s
                 foreach(b -> LK.Sputc(Int(b), s), codeunits("SWI-Prolog .qlf file\n\0"))
                 foreach(
-                    b -> LK.Sputc(b, s), (0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c) .|> Int
+                    b -> LK.Sputc(b, s), (0x10, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91) .|> Int
                 )
                 LK.qlfPutString(file, LK.STR_NOLEN, s)
                 LK.Sputc(Int('Q'), s)
@@ -161,7 +161,7 @@ end
     st.set = child.IDG.affected
     st.en = LK.idg_set_enum_init(st.set)
     @test LK.advance_idg_edge_state(ld, st)
-    @test st.deptrie_symbol == parent.symbol
+    @test st.deptrie === parent
     @test _a8_count(gd, parent.symbol) == n0
 end
 

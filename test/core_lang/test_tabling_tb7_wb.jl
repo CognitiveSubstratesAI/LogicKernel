@@ -47,7 +47,9 @@ function _t7_queued(; queue::Bool=true, live::Bool=true)
     atrie.nodes[nid].value = live ? LK.word(1) : LK.word(0)
     q = queue ? Int[nid] : Int[]
     m = _T7M(LK.IDG_MDEP_MAGIC, false, UInt32(0), nothing, c, q, 0, nothing)
-    c.mono = LK.idg_mono{_T7, _T7N}(IdDict{_T7N, _T7M}(p => m), 0, nothing)
+    deps = LK.name_table{_T7N, _T7M}()
+    deps[p] = m
+    c.mono = LK.idg_mono{_T7, _T7N}(deps, 0, nothing)
     @atomic p.falsecount = 1
     @atomic c.falsecount = 0
     @test LK.idg_mdeps(c, p) === m

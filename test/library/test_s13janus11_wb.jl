@@ -158,6 +158,79 @@ end
 # mod_swipl.jl difference (4): the C releases the module and predicate name atoms (`PL_unregister_atom`) after the
 # call; here the call is left out, so the count of a name atom stays as it
 # was set when the atom was made (1). The C's net count for a name it made is 0.
+# No upstream test: C code has no Julia exception. A blob whose `write` hook raises one ends each predicate inside the part that holds the GIL.
+_j11_no_write(ld, out, aref, flags) = error("s13janrec")
+const _J11_BLOB = LK.PL_blob_t(
+    LK.PL_BLOB_UNIQUE, "s13janrec", nothing, nothing, _j11_no_write, nothing, nothing,
+    nothing
+)
+
+@testset "a Julia exception does not leave the GIL taken [$(nameof(_J11))]" begin
+    gd, ld = _j11_engine()
+    @test LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13janus11_wb.pl"))[1] === :ok
+    state = LK.py_gil_ensure(ld)
+    @test state !== nothing
+    py = LK.janus_statics.api
+    LK.py_gil_release(state)
+    # whether the GIL is held; it is given back then, so that the next row does not wait for it
+    function kept()
+        held = ccall(py.PyGILState_Check, Cint, ()) == 1
+        held && LK.py_gil_release(state)
+        return held
+    end
+    @test !kept()
+
+    ran = Ref(false)
+    fails(st, x) = (ran[]=ccall(py.PyGILState_Check, Cint, ()) == 1; error(x))
+    @test_throws ErrorException LK._py_holding_gil(fails, LK.py_gil_ensure(ld), "s13janrec")
+    @test ran[]                                     # with the GIL
+    @test !kept()
+
+    av = LK.PL_new_term_refs(ld, 4)
+    @test LK.PL_unify_blob(ld, av, UInt8[1, 2, 3], 3, _J11_BLOB)
+    hash1 = LK.PL_new_functor(ld, lk_sym(_J11, Symbol("#")), 1)
+    @test LK.PL_cons_functor(ld, av + 1, hash1, av)     # #(Blob): the text of the blob
+    out = LK.PL_new_term_ref(ld)
+    @test_throws ErrorException LK.py_str(ld, av + 1, out)
+    @test !kept()
+    len1 = LK.PL_new_functor(ld, lk_sym(_J11, :len), 1)
+    @test LK.PL_cons_functor(ld, av + 2, len1, av + 1)
+    @test_throws ErrorException LK.py_call2(ld, av + 2, out)
+    @test !kept()
+    print1 = LK.PL_new_functor(ld, lk_sym(_J11, :print), 1)
+    @test LK.PL_cons_functor(ld, av + 3, print1, av)
+    @test_throws ErrorException LK.py_with_gil(ld, av + 3)
+    @test !kept()
+    # py_setattr(sys, s13janrec, #(Blob)), py_run("0", #(Blob), _, _, []), py_iter(len(#(Blob)), _)
+    @test LK.PL_put_atom(ld, av + 3, lk_sym(_J11, :sys))
+    name = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_atom(ld, name, lk_sym(_J11, :s13janrec))
+    @test_throws ErrorException LK.py_setattr(ld, av + 3, name, av + 1)
+    @test !kept()
+    options = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_nil(ld, options)
+    @test LK.PL_put_atom(ld, name, lk_sym(_J11, Symbol("0")))
+    @test_throws ErrorException LK.py_run(ld, name, av + 1, out, out, options)
+    @test !kept()
+    iter2 = LK.PL_new_functor(ld, lk_sym(_J11, :py_iter), 2)
+    @test LK.PL_cons_functor(ld, av + 3, iter2, av + 2, out)
+    qualified = LK.PL_new_functor(ld, lk_sym(_J11, :(:)), 2)
+    @test LK.PL_put_atom(ld, name, lk_sym(_J11, :janus))
+    @test LK.PL_cons_functor(ld, av + 3, qualified, name, av + 3)
+    @test_throws ErrorException LK.PL_call(gd, ld, av + 3, 0)
+    @test !kept()
+end
+
+# Expected: Python's RecursionError, in either direction, on a stack too small for the 10000 levels Python 3.12 allows, and a next call that works.
+# swipl 11.1.0 has the same answer for data deeper than 10000 levels (packages/swipy/test_janus.pl, cyclic_py and cyclic_pl).
+@testset "a conversion ends in RecursionError when the stack is low [$(nameof(_J11))]" begin
+    gd, ld = _j11_engine()
+    st, ball = LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13janus11_wb.pl"))
+    @test st === :ok && ball === nothing
+    @test _pk_holds(ld, _J11, lk_sym(_J11, :s13janrec_to_prolog))
+    @test _pk_holds(ld, _J11, lk_sym(_J11, :s13janrec_to_python))
+end
+
 @testset "the name atoms of swipl.call hold no reference [$(nameof(_J11))]" begin
     _, ld = _j11_engine()
     state = LK.py_gil_ensure(ld)

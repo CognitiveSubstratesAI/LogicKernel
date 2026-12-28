@@ -16,7 +16,7 @@
 # EQUIVALENTS (each with its reason in the entry): the FRG_CUTTED value (discarded by discardForeignFrame, src/pl-wam.jl);
 # the dropped `ok || return` (an unknown file name then reaches the enumeration, whose first unify of an unknown file fails and
 # ends it by the `break`: the same FFALSE); `break` -> `continue` (a failed unify of a non-atom module or file fails on every
-# module: the same FFALSE); the `en.current = 0` of freeModuleEnum (the next newModuleEnum sets it again).
+# module: the same FFALSE); the `en.gc_ref = 0` of freeModuleEnum (the next newModuleEnum sets it again).
 # SURVIVORS OF THE FIRST BATTERY (run 41249584187 on 2aa53ae; five blocking, none equivalent) and what closes each: MOD6-C6 (row c21,
 # `'$current_module'([mmx_g1], '/mmx/g.pl')`: swipl answers no; c20's `[]` is an atom and never reaches the list branch), MOD6-A1
 # (H3: every module of the MENUM_TEMP walk is not destroyed and the destroyed record is not among them), MOD6-A4 (H3: a second
@@ -156,10 +156,10 @@ MUTANTS = [
          old="return (true, nothing)                              # *sfp = NULL",
          new="return (false, nothing)                             # *sfp = NULL"),
     # ── newModuleEnum, advanceModuleEnum, freeModuleEnum ──
-    dict(id="MOD6-N1 a new enumeration starts where a freed state stopped: `en.next = 1` dropped (KILL c11, c12 after an earlier enumeration)",
+    dict(id="MOD6-N1 a new enumeration starts where a freed state stopped: `en.tenum = nothing` dropped (KILL c11, c12 after an earlier enumeration)",
          file=M, targets=TS_C,
-         old="    en.next = 1\n",
-         new="    nothing\n"),
+         old="    en.tenum = nothing\n    en.gc_ref = 0 ",
+         new="    en.gc_ref = 0 "),
     dict(id="MOD6-A1 the walk lists a destroyed module's record (KILL H3: with MENUM_TEMP the destroyed temporary record is returned; the name check is redundant otherwise)",
          file=M, targets=TS_C,
          old="get(table.names, c.name, nothing) === c && (i = c.index)",
@@ -168,26 +168,29 @@ MUTANTS = [
          file=M, targets=TS_C,
          old="(en.flags & MENUM_TEMP) == 0 && continue",
          new="(en.flags & MENUM_TEMP) != 0 && continue"),
-    dict(id="MOD6-A3 the walk references no temporary module it holds (KILL H3: references == r0 + 1)",
+    dict(id="MOD6-A3 the walk references no module it holds (KILL H3: gc_references == r0 + 1)",
          file=M, targets=TS_C,
-         old="                m.references += 1\n                if en.current != 0",
-         new="                if en.current != 0"),
-    dict(id="MOD6-A4 the walk keeps the previous temporary module's reference (KILL H3: t4.references == r0 when the walk has moved on to the second temporary module t5)",
+         old=(
+             "                @atomic m.gc_references += UInt32(1)\n"
+             "                if (@atomic m.gc_flags) & MG_DESTROY != 0\n"
+         ),
+         new="                if (@atomic m.gc_flags) & MG_DESTROY != 0\n"),
+    dict(id="MOD6-A4 the walk keeps the previous module's reference (KILL H3: t4.gc_references == r0 when the walk has moved on to t5)",
          file=M, targets=TS_C,
-         old="                sym_key(cur.class) == temporary && releaseModule_unlocked(gd, ld, cur)",
-         new="                nothing"),
-    dict(id="MOD6-F1 freeModuleEnum keeps the held temporary module's reference (KILL H3: t5.references == r5 after freeModuleEnum of the walked pooled state)",
+         old="                en.gc_ref != 0 && releaseModuleRef(table.modules[en.gc_ref])\n",
+         new="                nothing\n"),
+    dict(id="MOD6-F1 freeModuleEnum keeps the held module's reference (KILL H3: t5.gc_references == r5 after freeModuleEnum of the walked pooled state)",
          file=M, targets=TS_C,
-         old="        sym_key(cur.class) == sym_key(mk_sym(T, :temporary)) &&\n            releaseModule_unlocked(gd, ld, cur)\n",
+         old="        releaseModuleRef(gd.modules.modules[en.gc_ref])\n",
          new="        nothing\n"),
     dict(id="MOD6-F2 freeModuleEnum does not return the record to the pool (KILL c11, c17, FRG_CUTTED testset: live_states)",
          file=M, targets=TS_C,
          old="free_foreign_state!(pool, k)",
          new="nothing"),
-    dict(id="MOD6-F3 freeModuleEnum leaves `current` set (EQUIVALENT: newModuleEnum sets it again)",
+    dict(id="MOD6-F3 freeModuleEnum leaves `gc_ref` set (EQUIVALENT: newModuleEnum sets it again)",
          file=M, targets=TS_C,
-         old="        en.current = 0\n    end\n    free_foreign_state!",
-         new="    end\n    free_foreign_state!",
+         old="        en.gc_ref = 0\n    end\n    freeTableEnum(",
+         new="    end\n    freeTableEnum(",
          equivalent="a freed record is read again only through newModuleEnum, whose `en.current = 0` resets it before any use"),
     # ── live_states, the registrations ──
     dict(id="MOD6-L1 live_states does not count the module_enums pool (KILL FRG_CUTTED testset: live_states == 1 mid-enumeration)",

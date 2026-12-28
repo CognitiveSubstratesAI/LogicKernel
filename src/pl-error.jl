@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-error.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-error.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-error.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-error.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -24,9 +24,9 @@
 # as decided since Q-A). The database is the running query's (`ld.GD`): a definition names its module
 # by its index into the database's table.
 # The formal and the context are laid out on the cells into fresh term references — upstream's
-# `PL_unify_term(fresh, PL_FUNCTOR, F, …)` as puts and one `PL_cons_functor` (f3b-4: the same term,
-# and it cannot fail here; `PL_unify_term` is not ported). Raised with `PL_raise_exception`, never
-# thrown (upstream's `do_throw` is set for one code only, `ERR_CLOSED_STREAM`, not ported). Sets
+# `PL_unify_term(fresh, PL_FUNCTOR, F, …)` as puts and one `PL_cons_functor` (f3b-4: the same term).
+# Raised with `PL_raise_exception`, never thrown (upstream's `do_throw` is set for one code only,
+# `ERR_CLOSED_STREAM`, which nothing in upstream raises: it is no member here). Sets
 # `LD->exception.processing`, which lets the local stack use its spare (since V5d).
 
 # PORT: pl-error.h PL_error_code
@@ -46,6 +46,7 @@
     ERR_AR_RAT_OVERFLOW             # void
     ERR_AR_TYPE                     # atom_t expected, Number value
     ERR_REPRESENTATION              # atom_t what
+    ERR_REPRESENTATION_CULPRIT      # atom_t what, term_t culprit (SYNC: 10.1.21)
     ERR_MODIFY_STATIC_PROC          # Procedure proc
     ERR_PERMISSION                  # atom_t, atom_t, term_t
     ERR_PERMISSION_PROC             # op, type, Definition
@@ -126,7 +127,7 @@ function _PL_error_close!(
             gd = _query_gd(ld)
             unify_definition(gd, ld, MODULE_user(gd), predterm, caller, 0, GP_NAMEARITY)
         end
-        isempty(msg) || PL_put_atom(ld, msgterm, mk_sym(T, Symbol(msg)))   # PL_put_chars(msgterm, …)
+        isempty(msg) || PL_put_atom(ld, msgterm, mk_sym(T, _sym_of_text(msg)))   # PL_put_chars(msgterm, …)
         PL_cons_functor(ld, swi, _err_functor(ld, :context, 2), predterm, msgterm)
     end
     PL_cons_functor(ld, except, _err_functor(ld, :error, 2), formal, swi)
@@ -294,7 +295,8 @@ end
     PL_error(ld, ERR_OCCURS_CHECK | ERR_INCOMPARABLE, p1::loc, p2::loc) -> false
 
 As the form on terms, the two terms DEREFERENCED locations `(k, w, p)` (upstream's `Word`s), the
-error built on the cells through `pushWordAsTermRef` (pl-error.c; f3b-4). `ERR_INCOMPARABLE` raises
+error built on the cells through `pushWordAsTermRef` (pl-error.c; f3b-4). A location holds the word itself, so a move
+of the stacks after the call cannot make it stale: what 10.1.21 repaired with `ptrval` cannot happen here. `ERR_INCOMPARABLE` raises
 `error(representation_error(standard_order(P1, P2)), context(Name/Arity, _))` (pl-error.c:530).
 """
 function PL_error(
@@ -528,12 +530,13 @@ function rewrite_callable(ld::PL_local_data{T}, expected::T, actual::term_t)::T 
 end
 
 """
-    PL_error(ld, ERR_TYPE | ERR_DOMAIN | ERR_EXISTENCE | ERR_STREAM_OP | ERR_TIMEOUT, atom, actual::term_t) -> false
+    PL_error(ld, ERR_TYPE | ERR_DOMAIN | ERR_EXISTENCE | ERR_STREAM_OP | ERR_TIMEOUT | ERR_REPRESENTATION_CULPRIT, atom, actual::term_t) -> false
 
 Raise `error(type_error(Atom, Actual), …)` or `error(domain_error(Atom, Actual), …)` — or
 `instantiation_error` when `actual` holds a variable (for `ERR_TYPE`, unless the expected type is
 `variable`) — or `error(existence_error(Atom, Actual), …)`, or `error(io_error(Atom, Actual), …)`
-(pl-error.c). A `callable` culprit is rewritten first (`rewrite_callable`).
+(pl-error.c). A `callable` culprit is rewritten first (`rewrite_callable`). `ERR_REPRESENTATION_CULPRIT` raises
+`error(representation_error(Atom(Actual)), …)`.
 """
 PL_error(ld::PL_local_data{T}, id::PL_error_code, a::T, actual::term_t) where {T} =
     PL_error(ld, "", 0, "", id, a, actual)
@@ -575,6 +578,12 @@ function PL_error(
         PL_cons_functor(
             ld, formal, _err_functor(ld, :io_error, 2), _err_atom(ld, a), actual
         )
+    elseif id == ERR_REPRESENTATION_CULPRIT         # representation_error(What(Culprit)) (SYNC: 10.1.21)
+        what = new_term_ref(ld)
+        PL_cons_functor(
+            ld, what, lookupFunctorDef(ld.functors, _atom_word!(ld, a), 1), actual
+        )
+        PL_cons_functor(ld, formal, _err_functor(ld, :representation_error, 1), what)
     else
         @assert id == ERR_DOMAIN
         if var
@@ -957,17 +966,49 @@ function PL_get_atom_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, T} wher
     return nothing
 end
 
+# PORT: pl-error.c is_negative_integer
+# SYNC: 10.1.21
+"True if term reference `t` holds an integer below 0 (pl-error.c)."
+function is_negative_integer(ld::PL_local_data{T}, t::term_t)::Bool where {T}
+    neg = false
+    n = _number_alloc!(ld)                                  # number n
+    if PL_get_number(ld, t, n)
+        if n.type === V_INTEGER
+            neg = n.i < 0
+        elseif n.type === V_MPZ
+            neg = n.mpz < 0                                 # mpz_sgn(n.value.mpz) < 0
+        end
+    end
+    _number_free!(ld, 1)                                    # clearNumber(&n)
+    return neg
+end
+
+# PORT: pl-error.c int_range_error
+# SYNC: 10.1.21
+"""
+Raise the error for the integer `t` that the C integer type `type` cannot hold: `representation_error(Type(T))`, or
+`domain_error(not_less_than_zero, T)` for a negative integer and an unsigned type; false (pl-error.c).
+"""
+function int_range_error(
+    ld::PL_local_data{T}, t::term_t, type::T, is_unsigned::Bool
+)::Bool where {T}
+    if is_unsigned && is_negative_integer(ld, t)
+        return PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
+    end
+    return PL_error(ld, ERR_REPRESENTATION_CULPRIT, type, t)
+end
+
 # PORT: pl-error.c PL_get_integer_ex
 # DIVERGES: returns the value, or `nothing` with the error raised (see `PL_get_integer`).
 """
-The C `int` term reference `t` holds, or `nothing` after raising `representation_error(int)` (an
+The C `int` term reference `t` holds, or `nothing` after raising `representation_error(int(T))` (an
 integer out of range) or `type_error(integer, T)` (pl-error.c).
 """
 function PL_get_integer_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     i = PL_get_integer(ld, t)
     i === nothing || return i
     if PL_is_integer(ld, t)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :int))
+        int_range_error(ld, t, mk_sym(T, :int), false)      # SYNC: 10.1.21
         return nothing
     end
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), t)
@@ -978,14 +1019,14 @@ end
 # DIVERGES: returns the value, or `nothing` with the error raised (see `PL_get_long`).
 # Upstream's `API_STUB` wrapper (pl-error.c:1111) of the same name is the C API's no-LD entry, not a separate function here.
 """
-The C `long` term reference `t` holds, or `nothing` after raising `representation_error(long)` (an
+The C `long` term reference `t` holds, or `nothing` after raising `representation_error(long(T))` (an
 integer out of range) or `type_error(integer, T)` (pl-error.c).
 """
 function PL_get_long_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     i = PL_get_long(ld, t)
     i === nothing || return i
     if PL_is_integer(ld, t)
-        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :long))
+        int_range_error(ld, t, mk_sym(T, :long), false)     # SYNC: 10.1.21
         return nothing
     end
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), t)
@@ -994,27 +1035,20 @@ end
 
 # PORT: pl-error.c PL_get_intptr_ex
 # DIVERGES: the branch of a 64-bit platform whose `long` is a pointer's size (`SIZEOF_LONG ==
-# SIZEOF_VOIDP`: Linux, macOS): `PL_get_long_ex`, so its error is `representation_error(long)`, as
+# SIZEOF_VOIDP`: Linux, macOS): `PL_get_long_ex`, so its error is `representation_error(long(T))`, as
 # swipl 10.1.18 on x86_64-linux raises it.
 # Upstream's `API_STUB` wrapper (pl-error.c:1144) of the same name is the C API's no-LD entry, not a separate function here.
 "The C `intptr_t` term reference `t` holds, or `nothing` with the error raised (pl-error.c)."
 PL_get_intptr_ex(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_long_ex(ld, t)
 
 # PORT: pl-error.c PL_get_pointer_ex
-# DIVERGES: also the body of pl-fli.c `PL_get_pointer`. Returns the integer, or `nothing` with the error raised; the kernel's "pointers" are integers (an answer reference
-# `serial<<32|nid`, a worklist or component handle), so the C cast `intToPointer` is the identity. As at the pin (pl-fli.c:2461-2477,
-# 64-bit: no 32-bit mask) any int64 is a pointer, a negative one too; every other term (an atom, a bigint, a compound, a variable)
-# raises `type_error(address, T)` (pl-error.c:1335-1341), NOT `type_error(integer, T)` of `PL_get_int64_ex`.
-# Upstream's `API_STUB` wrapper (pl-error.c:1342) of the same name is the C API's no-LD entry, not a separate function here.
-# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred: this is against the upstream target, not against the pin described above): at af9e2e7e
-# `PL_get_pointer` (pl-fli.c:2554-2580) accepts a POINTER INTEGER only (`isPtrInt(w)`, the small integer with the variant bit), so a plain
-# integer typed or computed in Prolog is a type_error(address, I) and `is_address/1` is false of it; with O_BIG_ADDRESS an indirect int64 is
-# taken too. The kernel has no pointer-integer term (`PL_put_pointer`/`PL_unify_pointer` would build `consPtrInt(i)`; here the handles are plain
-# integers, built by the callers), so every int64 is accepted: the answer differs for a plain integer only. The function reads the one term
-# reference of the calling thread's `ld` and holds no cell across a call, so a second thread and GC do not meet it.
-"The pointer (an int64) term reference `t` holds, or `nothing` after raising `type_error(address, T)` (pl-error.c `PL_get_pointer_ex`)."
+# DIVERGES: returns the integer, or `nothing` with the error raised; the kernel's "pointers" are integers (an answer
+# reference, a worklist or component handle), so the C cast `intToPointer` is the identity. Every term that is no pointer
+# integer, a plain integer too, raises `type_error(address, T)` (pl-error.c:1335-1341), NOT `type_error(integer, T)` of
+# `PL_get_int64_ex`. Upstream's `API_STUB` wrapper of the same name is not a separate function here.
+"The pointer (an int64) of the pointer integer term reference `t` holds, or `nothing` after raising `type_error(address, T)` (pl-error.c `PL_get_pointer_ex`)."
 function PL_get_pointer_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
-    p = PL_get_int64(ld, t)                     # PL_get_pointer(t, addrp): PL_get_int64, then intToPointer
+    p = PL_get_pointer(ld, t)
     p === nothing || return p
     PL_error(ld, ERR_TYPE, mk_sym(T, :address), t)
     return nothing
@@ -1029,7 +1063,7 @@ end
 # Upstream's `API_STUB` wrapper (pl-error.c:1294) of the same name is the C API's no-LD entry, not a separate function here.
 """
 The `size_t` term reference `t` holds — an integer from 0 to 2^64-1 — or `nothing` after raising
-`domain_error(not_less_than_zero, T)`, `representation_error(size_t)` or `type_error(integer, T)`
+`domain_error(not_less_than_zero, T)`, `representation_error(size_t(T))` or `type_error(integer, T)`
 (pl-error.c).
 """
 function PL_get_size_ex(
@@ -1059,7 +1093,7 @@ function PL_get_size_ex(
         elseif bv <= typemax(UInt64)                        # case 0: *i = v
             return UInt64(bv)
         else                                                # case 1
-            PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
+            int_range_error(ld, t, mk_sym(T, :size_t), true)    # SYNC: 10.1.21
         end
         return nothing
     end
@@ -1068,16 +1102,22 @@ function PL_get_size_ex(
     return nothing
 end
 
-# ORIGINAL: `PL_get_size_ex` for a caller that keeps the size in an `Int`. Upstream's callers all hold a `size_t`; a caller
-# of this method holds an `Int` (a struct field, an index or a length of the kernel), so a size past `typemax(Int)` is
-# `representation_error(size_t)` here.
-"The size term reference `t` holds as an `Int`, or `nothing` after an error: `representation_error(size_t)` past `typemax(Int)`."
+# ORIGINAL: `PL_get_size_ex` for a caller that compares the size with an `Int`: an index, a count or a length of the kernel, which never
+# reaches `typemax(Int)`. A `size_t` past it is therefore `typemax(Int)`: as far beyond every length as the number itself, and no error, as
+# upstream (S13THIN17). A caller that stores the size and answers it later uses `_get_size_bits`.
+"The size term reference `t` holds as an `Int`, `typemax(Int)` for a larger one, or `nothing` after the error of `PL_get_size_ex`."
 function PL_get_size_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
     v = PL_get_size_ex(ld, t, UInt64)
     v === nothing && return nothing
-    v <= typemax(Int) && return Int(v)
-    PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
-    return nothing
+    return v > typemax(Int) ? typemax(Int) : Int(v)
+end
+
+# ORIGINAL (S13THIN17): `PL_get_size_ex` for a limit the kernel keeps in an `Int` field: the 64 bits of the `size_t`. `(size_t)-1` is -1, 0 is
+# 0, the number `PL_unify_int64` answers is upstream's; the field is compared through `% UInt`.
+"The size term reference `t` holds as the `Int` of the same 64 bits, or `nothing` after the error of `PL_get_size_ex`."
+function _get_size_bits(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+    v = PL_get_size_ex(ld, t, UInt64)
+    return v === nothing ? nothing : v % Int
 end
 
 # PORT: pl-error.c pl_get_uint64
@@ -1086,7 +1126,7 @@ end
 # upstream's `PL_get_number`); `mpz_to_uint64`'s three answers are the three comparisons of the bigint.
 """
 The `uint64_t` term reference `t` holds, or `nothing`: with `ex`, after raising `domain_error(not_less_than_zero, T)`,
-`representation_error(uint64_t)` or `type_error(integer, T)` (pl-error.c).
+`representation_error(uint64_t(T))` or `type_error(integer, T)` (pl-error.c).
 """
 function pl_get_uint64(
     ld::PL_local_data{T}, t::term_t, ex::Bool
@@ -1111,8 +1151,8 @@ function pl_get_uint64(
                 ex && PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
             elseif bv <= typemax(UInt64)                    # case 0
                 return UInt64(bv)
-            else                                            # case 1: PL_representation_error("uint64_t")
-                ex && PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :uint64_t))
+            else                                            # case 1 (SYNC: 10.1.21)
+                ex && int_range_error(ld, t, mk_sym(T, :uint64_t), true)
             end
             return nothing
         end
@@ -1221,6 +1261,15 @@ PL_no_memory(ld::PL_local_data{T}) where {T} =
 PL_representation_error(ld::PL_local_data{T}, representation::String) where {T} =
     PL_error(ld, ERR_REPRESENTATION, mk_sym(T, Symbol(representation)))
 
+# PORT: pl-error.c PL_representation_error_culprit
+# SYNC: 10.1.21
+# DIVERGES: the atom is a value of the term type, made from its text: no reference is taken on it.
+"Raise `representation_error(Representation(Culprit))` (pl-error.c `PL_representation_error_culprit`); false."
+PL_representation_error_culprit(
+    ld::PL_local_data{T}, representation::String, culprit::term_t
+) where {T} =
+    PL_error(ld, ERR_REPRESENTATION_CULPRIT, mk_sym(T, Symbol(representation)), culprit)
+
 # PORT: pl-error.c PL_existence_error
 # DIVERGES: the atom is a value of the term type, made from its text: no reference is taken on it.
 "Raise `existence_error(Type, Actual)` (pl-error.c `PL_existence_error`); false."
@@ -1246,6 +1295,170 @@ PL_instantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
 PL_uninstantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
     PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, actual)
 
+# ---- pl-error.c: the API stubs `<name>_api` (the scheme of src/pl-fli.jl, "the API stubs") ----
+# Since 11.1.0 these functions have an LD form (`DECL_LD`) the kernel calls, which does not check its term references (one may be an
+# argument of a frame), and an `API_STUB` that does.
+
+# PORT: pl-error.c PL_uninstantiation_error as PL_uninstantiation_error_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:889 at the target, `API_STUB(bool)(PL_uninstantiation_error)(term_t actual)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_uninstantiation_error` as a foreign caller reaches it: `actual` is checked when `validate_api` is set (pl-error.c)."
+function PL_uninstantiation_error_api(
+    ld::PL_local_data{T}, actual::term_t
+)::Bool where {T}
+    valid_term_t(ld, actual)                            # valid_term_t(actual)
+    return PL_uninstantiation_error(ld, actual)
+end
+
+# PORT: pl-error.c PL_type_error as PL_type_error_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:920 at the target, `API_STUB(bool)(PL_type_error)(const char *expected, term_t actual)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_type_error` as a foreign caller reaches it: `actual` is checked when `validate_api` is set (pl-error.c)."
+function PL_type_error_api(
+    ld::PL_local_data{T}, expected::String, actual::term_t
+)::Bool where {T}
+    valid_term_t(ld, actual)                            # valid_term_t(actual)
+    return PL_type_error(ld, expected, actual)
+end
+
+# PORT: pl-error.c PL_domain_error as PL_domain_error_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:936 at the target, `API_STUB(bool)(PL_domain_error)(const char *expected, term_t actual)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_domain_error` as a foreign caller reaches it: `actual` is checked when `validate_api` is set (pl-error.c)."
+function PL_domain_error_api(
+    ld::PL_local_data{T}, expected::String, actual::term_t
+)::Bool where {T}
+    valid_term_t(ld, actual)                            # valid_term_t(actual)
+    return PL_domain_error(ld, expected, actual)
+end
+
+# PORT: pl-error.c PL_existence_error as PL_existence_error_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:952 at the target, `API_STUB(bool)(PL_existence_error)(const char *type, term_t actual)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_existence_error` as a foreign caller reaches it: `actual` is checked when `validate_api` is set (pl-error.c)."
+function PL_existence_error_api(
+    ld::PL_local_data{T}, type::String, actual::term_t
+)::Bool where {T}
+    valid_term_t(ld, actual)                            # valid_term_t(actual)
+    return PL_existence_error(ld, type, actual)
+end
+
+# PORT: pl-error.c PL_permission_error as PL_permission_error_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:971 at the target, `API_STUB(bool)(PL_permission_error)(const char *op, const char *type, term_t obj)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_permission_error` as a foreign caller reaches it: `obj` is checked when `validate_api` is set (pl-error.c)."
+function PL_permission_error_api(
+    ld::PL_local_data{T}, op::String, type::String, obj::term_t
+)::Bool where {T}
+    valid_term_t(ld, obj)                               # valid_term_t(obj)
+    return PL_permission_error(ld, op, type, obj)
+end
+
+# PORT: pl-error.c PL_get_integer_ex as PL_get_integer_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1211 at the target, `API_STUB(bool)(PL_get_integer_ex)(term_t t, int *i)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl); the integer is the result, or `nothing`.
+"`PL_get_integer_ex` as a foreign caller reaches it: `t` is checked when `validate_api` is set (pl-error.c)."
+function PL_get_integer_ex_api(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Int} where {T}
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_get_integer_ex(ld, t)
+end
+
+# PORT: pl-error.c PL_get_bool_ex as PL_get_bool_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1444 at the target, `API_STUB(bool)(PL_get_bool_ex)(term_t t, int *i)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl); the Boolean is the result, or `nothing`.
+"`PL_get_bool_ex` as a foreign caller reaches it: `t` is checked when `validate_api` is set (pl-error.c)."
+function PL_get_bool_ex_api(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Bool} where {T}
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_get_bool_ex(ld, t)
+end
+
+# PORT: pl-error.c PL_get_char_ex as PL_get_char_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1460 at the target, `API_STUB(bool)(PL_get_char_ex)(term_t t, int *p, int eof)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl); the code is the result, or `nothing`.
+"`PL_get_char_ex` as a foreign caller reaches it: `t` is checked when `validate_api` is set (pl-error.c)."
+function PL_get_char_ex_api(
+    ld::PL_local_data{T}, t::term_t, eof::Bool
+)::Union{Nothing, Int} where {T}
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_get_char_ex(ld, t, eof)
+end
+
+# PORT: pl-error.c PL_unify_list_ex as PL_unify_list_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1494 at the target, `API_STUB(bool)(PL_unify_list_ex)(term_t l, term_t h, term_t t)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_unify_list_ex` as a foreign caller reaches it: `l`, `h` and `t` are checked when `validate_api` is set (pl-error.c)."
+function PL_unify_list_ex_api(
+    ld::PL_local_data{T}, l::term_t, h::term_t, t::term_t
+)::Bool where {T}
+    valid_term_t(ld, l)                                 # valid_term_t(l)
+    valid_term_t(ld, h)                                 # valid_term_t(h)
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_unify_list_ex(ld, l, h, t)
+end
+
+# PORT: pl-error.c PL_unify_nil_ex as PL_unify_nil_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1515 at the target, `API_STUB(bool)(PL_unify_nil_ex)(term_t l)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_unify_nil_ex` as a foreign caller reaches it: `l` is checked when `validate_api` is set (pl-error.c)."
+function PL_unify_nil_ex_api(
+    ld::PL_local_data{T}, l::term_t
+)::Bool where {T}
+    valid_term_t(ld, l)                                 # valid_term_t(l)
+    return PL_unify_nil_ex(ld, l)
+end
+
+# PORT: pl-error.c PL_get_list_ex as PL_get_list_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1534 at the target, `API_STUB(bool)(PL_get_list_ex)(term_t l, term_t h, term_t t)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_get_list_ex` as a foreign caller reaches it: `l`, `h` and `t` are checked when `validate_api` is set (pl-error.c)."
+function PL_get_list_ex_api(
+    ld::PL_local_data{T}, l::term_t, h::term_t, t::term_t
+)::Bool where {T}
+    valid_term_t(ld, l)                                 # valid_term_t(l)
+    valid_term_t(ld, h)                                 # valid_term_t(h)
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_get_list_ex(ld, l, h, t)
+end
+
+# PORT: pl-error.c PL_get_nil_ex as PL_get_nil_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1557 at the target, `API_STUB(bool)(PL_get_nil_ex)(term_t l)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_get_nil_ex` as a foreign caller reaches it: `l` is checked when `validate_api` is set (pl-error.c)."
+function PL_get_nil_ex_api(
+    ld::PL_local_data{T}, l::term_t
+)::Bool where {T}
+    valid_term_t(ld, l)                                 # valid_term_t(l)
+    return PL_get_nil_ex(ld, l)
+end
+
+# PORT: pl-error.c PL_unify_bool_ex as PL_unify_bool_ex_api
+# SYNC: 11.1.0 f9f5f6231
+# (pl-error.c:1579 at the target, `API_STUB(bool)(PL_unify_bool_ex)(term_t t, int val)`.)
+# DIVERGES: as `PL_reset_term_refs_api` (src/pl-fli.jl).
+"`PL_unify_bool_ex` as a foreign caller reaches it: `t` is checked when `validate_api` is set (pl-error.c)."
+function PL_unify_bool_ex_api(
+    ld::PL_local_data{T}, t::term_t, val::Bool
+)::Bool where {T}
+    valid_term_t(ld, t)                                 # valid_term_t(t)
+    return PL_unify_bool_ex(ld, t, val)
+end
+
 # PORT: pl-error.c fits_size
 # DIVERGES: the 64-bit arm only (`#define fits_size(v) true`, pointers of 8 bytes); upstream's 32-bit function raises
 # `representation_error(size_t)` for a value past `UINTPTR_MAX`.
@@ -1253,19 +1466,19 @@ PL_uninstantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
 fits_size(val::Int64)::Bool = true
 
 # ── the errno-driven codes (Y1) ─────────────────────────────────────────────────────────────────
-# ORIGINAL (Y1): the Linux `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test (errno.h; the
-# kernel runs on Linux, as `LIBM` assumes glibc), kept under errno.h's names.
+# ORIGINAL (Y1): the `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test, kept under errno.h's names; a number that
+# differs on macOS is `os_number`'s (src/os/pl-osnum.jl), the others are the same on both systems.
 # (`EPERM` is src/os/pl-stream.jl's, which `Scontrol_memfile` needs and which is included first.)
-const EAGAIN = 11
+const EAGAIN = os_number_ex(:EAGAIN)
 const ENOMEM = 12
 const EACCES = 13
 const ENFILE = 23
 const EMFILE = 24
 const EROFS = 30
 const EPIPE = 32
-const ENAMETOOLONG = 36
-const ENOTEMPTY = 39
-const ELOOP = 40
+const ENAMETOOLONG = os_number_ex(:ENAMETOOLONG)
+const ENOTEMPTY = os_number_ex(:ENOTEMPTY)
+const ELOOP = os_number_ex(:ELOOP)
 
 # ORIGINAL (Y1): `MSG_ERRNO` (pl-error.h) is a sentinel pointer upstream; here a sentinel text that `PL_error`
 # replaces by `strerror(errno)` (pl-error.c: `msg = OsError()`).
@@ -1277,9 +1490,7 @@ _errno_msg(msg::String, errno::Int)::String =
     msg == MSG_ERRNO ? Base.Libc.strerror(errno) : msg
 
 # PORT: pl-error.c PL_error
-# DIVERGES: upstream reads the global `errno` and tests `PLFLAG_FILEERRORS`; here `errno` is an
-# argument. NOT PORTED: the `file_errors` flag (`fail` instead of the error: the flag table, F1) and
-# `EPLEXCEPTION`.
+# DIVERGES: upstream reads the global `errno`; here `errno` is an argument.
 """
     PL_error(ld, pred, arity, msg, ERR_FILE_OPERATION, action, type, file::term_t, errno) -> false
 
@@ -1287,12 +1498,14 @@ Raise the error a failed operation on a file reports, by `errno` (pl-error.c `ER
 `permission_error(Action, Type, File)` for `EACCES`, `EPERM`, `EROFS` and `ENOTEMPTY` (`lock` for
 `EAGAIN`), `resource_error(max_files)`, `representation_error(max_path_length |
 max_symbolic_links)`, else `existence_error(Type, File)`. `msg` is the context's second argument:
-`MSG_ERRNO` is `strerror(errno)`.
+`MSG_ERRNO` is `strerror(errno)`. With the Prolog flag `fileerrors` off nothing is raised: the caller just fails.
 """
 function PL_error(
     ld::PL_local_data{T}, pred::String, arity::Int, msg::String, id::PL_error_code,
     action::T, type::T, file::term_t, errno::Int
 )::Bool where {T}
+    truePrologFlag(ld, PLFLAG_FILEERRORS) || return false       # pl-error.c:128
+    msg == MSG_ERRNO && errno == EPLEXCEPTION && return false   # pl-error.c:133
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h

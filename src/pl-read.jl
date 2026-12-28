@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-read.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-read.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -513,7 +513,7 @@ end
 "Record where the term starts: the stream's position less the character just read (pl-read.c)."
 function setCurrentSourceLocation(rd::read_data{T})::Nothing where {T}
     s = rd._rb.stream
-    rd.start_of_term.file = fileNameStream(rd.gd, s)   # NULL_ATOM: nothing
+    rd.start_of_term.file = fileNameStreamLocked(rd.gd, s)   # we hold the stream lock; NULL_ATOM: nothing
     p = s.position
     sp = rd.start_of_term.position
     if p !== nothing
@@ -1324,7 +1324,7 @@ function makeErrorTerm(
 )::T where {T}
     if id_term === nothing
         id_term = if id_arg !== nothing
-            mk_expr(T, T[mk_sym(T, Symbol(id_str)), mk_sym(T, Symbol(id_arg))])  # PL_UTF8_CHARS
+            mk_expr(T, T[mk_sym(T, Symbol(id_str)), mk_sym(T, _sym_of_text(id_arg))])  # PL_UTF8_CHARS
         else
             mk_sym(T, Symbol(id_str))
         end
@@ -1793,15 +1793,16 @@ function skip_decimal_separator(
     return (false, s)
 end
 
-# DIVERGES: a big integer is converted at once (`tryparse(BigInt, …)`), where the pin's scan_decimal and scan_number multiply and
-# add digit by digit (pl-read.c 2728-2744 and 2807-2822), which is quadratic in the number of digits; the value is the same. The digits are copied to a buffer as plain ASCII digits,
-# the digit group separators removed.
+# Big integers are converted by `mpz_set_str` (here `tryparse(BigInt, …)`) rather than adding the digits one by one, as the latter is
+# quadratic in the number of digits. The digits are copied to a buffer as plain ASCII digits, the digit group separators removed.
 
-# ORIGINAL (THR-A11): `digit_chars` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_decimal and scan_number`).
+# PORT: pl-read.c digit_chars
+# SYNC: 11.1.0
 "The digit characters, by value, as `mpz_set_str` reads them (pl-read.c)."
 const digit_chars = "0123456789abcdefghijklmnopqrstuvwxyz"
 
-# ORIGINAL (THR-A11): `mpz_from_digits` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_decimal and scan_number`).
+# PORT: pl-read.c mpz_from_digits
+# SYNC: 11.1.0
 # DIVERGES: the digits are a byte vector without the terminating 0 upstream adds; `tryparse` takes the place of
 # `mpz_set_str` (both refuse a digit outside the base).
 "The big integer of the ASCII digits `b` in `base`, negated if `negative`, into `n` (pl-read.c): `NUM_OK` or `NUM_IOVERFLOW`."
@@ -1816,7 +1817,8 @@ function mpz_from_digits(b::Vector{UInt8}, base::Int, negative::Bool, n::number)
     return NUM_OK
 end
 
-# ORIGINAL (THR-A11): `scan_decimal_mpz` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_decimal`).
+# PORT: pl-read.c scan_decimal_mpz
+# SYNC: 11.1.0
 # DIVERGES: returns `(status, next, grouped)`, where upstream moves `*sp` (only when the status is `NUM_OK`) and
 # updates `*grouped`; `grouped` is the flag so far.
 "Scan the decimal digits from `zero` at `s` into the big integer `n`: `(status, next, grouped)` (pl-read.c)."
@@ -1858,7 +1860,8 @@ function scan_decimal_mpz(
     return (rc, rc == NUM_OK ? s : s0, grouped)
 end
 
-# ORIGINAL (THR-A11): `scan_number_mpz` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_number`).
+# PORT: pl-read.c scan_number_mpz
+# SYNC: 11.1.0
 # DIVERGES: returns `(status, next)`, where upstream moves `*sp` (only when the status is `NUM_OK`).
 "Scan the digits of base `base` at `q` into the big integer `n`: `(status, next)` (pl-read.c)."
 function scan_number_mpz(
@@ -2042,12 +2045,18 @@ function special_float(
 end
 
 # PORT: pl-read.c ascii_to_double
-# DIVERGES: returns `(status, value)`, where upstream writes `*dp`; the float flags are `ld`'s.
+# DIVERGES: returns `(status, value)`, where upstream writes `*dp`; the float flags are `ld`'s. The mode of the flag `float_rounding` is
+# set around `strtod`, which is not inlined: its operations stay between the two calls that set the mode.
 "The float the ASCII text from `s` to `e` writes, through dtoa.c's strtod (pl-read.c)."
 function ascii_to_double(
     ld::PL_local_data{T}, b::AbstractVector{UInt8}, s::Int, e::Int
 )::Tuple{strnumstat, Float64} where {T}
-    d, es, erange = strtod(b, s)
+    entry = _float_rounding_begin(ld)
+    d, es, erange = try
+        @noinline strtod(b, s)
+    finally
+        _float_rounding_end(entry)
+    end
     if es == e || (_byte(b, e) == Int('.') && e + 1 == es)
         if erange
             if abs(d) > 1.0
@@ -2159,7 +2168,13 @@ function str_number(
         promoteToMPZNumber(num)
         promoteToMPZNumber(den)
         clearNumber(value)
-        ar_rdiv_mpz(ld, num, den, value)
+        # `max_rational_size_action` = float rounds as `float_rounding` says: upstream's hardware mode is still the flag's here
+        entry = _float_rounding_begin(ld)
+        try
+            ar_rdiv_mpz(ld, num, den, value)
+        finally
+            _float_rounding_end(entry)
+        end
         return (NUM_OK, inp)
     end
     grouped && return (NUM_OK, inp)
@@ -2440,7 +2455,21 @@ function atom_text_has_non_ascii(b::AbstractVector{UInt8}, s::Int, len::Int)::Bo
     return false
 end
 
+# PORT: pl-read.c atom_text_to_nfc
+# SYNC: 11.1.0
+# DIVERGES: the text is the argument and the answer, where upstream rewrites `txt`; the hook makes a new string, so there is no second call with
+# memory of its own (`*mem`) for a normal form that is longer. The C hook refuses a text that is no UTF-8; the kernel's raises there,
+# so the test comes first.
+"The atom text `text` in NFC; `text` itself without a hook, when it is ASCII, or when it cannot be normalised (pl-read.c)."
+function atom_text_to_nfc(gd::PL_global_data{T}, text::String)::String where {T}
+    hook = gd.atoms.normalize_hook
+    (hook === nothing || isascii(text) || !isvalid(text)) && return text
+    return hook(text)::String
+end
+
 # PORT: pl-read.c atom_text_not_in_nfc
+# SYNC: 10.1.21 f9fb44f91: with a hook every text with a non-ASCII byte is compared with its normal form, also one without a
+# combining mark (U+0958, U+212B).
 # DIVERGES: the database is an argument (`GD->atoms.normalize_hook` is `gd.atoms.normalize_hook`, `nothing` for NULL), and the hook
 # takes the text and answers its normal form where upstream's rewrites a buffer in place and answers 0 for success (the kernel's
 # cannot fail, so upstream's `!= 0` branch, pl-read.c:955-958, and the OOM answer, pl-read.c:952, have no code). Without a hook
@@ -2450,6 +2479,14 @@ end
 function atom_text_not_in_nfc(
     gd::PL_global_data{T}, b::AbstractVector{UInt8}, s::Int, len::Int
 )::Bool where {T}
+    atom_text_has_non_ascii(b, s, len) || return false
+
+    hook = gd.atoms.normalize_hook
+    if hook !== nothing                             # if ( GD->atoms.normalize_hook )
+        str = String(b[s:(s + len - 1)])
+        return (hook(str)::String) != str           # (size != len) || memcmp(buf, bytes, len) != 0
+    end
+
     p = s
     e = s + len
     any_combining = false
@@ -2460,15 +2497,8 @@ function atom_text_not_in_nfc(
             break
         end
     end
-    any_combining || return false
-
-    hook = gd.atoms.normalize_hook
-    if hook !== nothing                             # if ( GD->atoms.normalize_hook )
-        str = String(b[s:(s + len - 1)])
-        return (hook(str)::String) != str           # l != len || memcmp(buf, bytes, len) != 0
-    end
     # No precise hook available; treat the combining-mark presence as "not in NFC" (pl-read.c:964-968)
-    return true
+    return any_combining
 end
 
 # PORT: pl-read.c get_token
@@ -2514,7 +2544,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
                     buf = UInt8[]
                     utf8_put_char(buf, c)
                     utf8_put_char(buf, close)
-                    tok.atom = _atom_from_text(T, String(buf))
+                    tok.atom = _local_atom!(rd.ld, _atom_from_text(T, String(buf)))     # textToLocalAtom(&txt)
                     tok.type = _byte(b, rd.here) == Int('(') ? TK_FUNCTOR : TK_NAME
                     @goto out
                 end
@@ -2642,7 +2672,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         ok, e = get_string(rd.here - 1, rd.end_, buf, rd)
         ok || return nothing
         rd.here = e
-        tok.atom = _atom_from_text(T, String(buf))
+        tok.atom = _local_atom!(rd.ld, _atom_from_text(T, String(buf)))     # textToLocalAtom(&txt)
         nx = _byte(b, rd.here)
         tok.type = if nx == Int('(')
             TK_FUNCTOR
@@ -2700,7 +2730,8 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
     # switch (_PL_rd->unicode_atoms): NFC with `GD->atoms.normalize_hook` set normalises the text (pl-read.c:3812), NFC without keeps it
     nfc_hook = rd.unicode_atoms == S_UATOMS_NFC ? rd.gd.atoms.normalize_hook : nothing
     if nfc_hook !== nothing                         # GD->atoms.normalize_hook(start, &txt.length)
-        tok.atom = _atom_from_text(T, nfc_hook(String(b[start:(rd.here - 1)]))::String)
+        nfc = atom_text_to_nfc(rd.gd, String(b[start:(rd.here - 1)]))
+        tok.atom = _local_atom!(rd.ld, _atom_from_text(T, nfc))     # textToLocalAtom(&txt)
     else
         if rd.unicode_atoms == S_UATOMS_ERROR       # switch (_PL_rd->unicode_atoms); ACCEPT keeps the text
             if atom_text_not_in_nfc(rd.gd, b, start, rd.here - start)
@@ -2713,7 +2744,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
                 return nothing
             end
         end
-        tok.atom = _text_atom(T, b, start, rd.here - start)
+        tok.atom = _local_atom!(rd.ld, _text_atom(T, b, start, rd.here - start))
     end
     nx = _byte(b, rd.here)
     tok.type = if nx == Int('(')
@@ -2871,6 +2902,7 @@ end
 # ── term building (pl-read.c) ───────────────────────────────────────────────────────────────────
 
 # PORT: pl-read.c readValHandle
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: `argp` is a position of the global stack.
 "Place the word of term reference `term` into global cell `argp`, a variable's as the variable, and clear `term` (pl-read.c)."
 function readValHandle!(term::term_t, argp::Int, rd::read_data)::Nothing
@@ -2884,10 +2916,10 @@ function readValHandle!(term::term_t, argp::Int, rd::read_data)::Nothing
             ld.gstack[argp] = word(0)               # setVar(*argp)
             ld.slots[var.variable + 1] = makeRefG(argp)   # *valTermRef(var->variable) = makeRefG(argp)
         else                                        # reference to existing var
-            ld.gstack[argp] = ld.slots[var.variable + 1]
+            gen_assign(ld, argp, ld.slots[var.variable + 1])
         end
     else
-        ld.gstack[argp] = w                         # plain value
+        gen_assign(ld, argp, w)                     # plain value
     end
     ld.slots[term + 1] = word(0)                    # setVar(*valTermRef(term))
     return nothing
@@ -2924,7 +2956,7 @@ end
 "Replace the top `arity` terms of the term stack by `atom` applied to them (pl-read.c)."
 function build_term(atom::T, arity::Int, rd::read_data{T})::Bool where {T}
     ld = rd.ld
-    functor = lookupFunctorDef(ld.functors, _atom_word!(ld, atom), arity)
+    functor = lookupVolatileFunctor(ld, _atom_word!(ld, atom), arity)     # SYNC: 10.1.21
     (
         ensureGlobalSpace(ld, arity + 1, ALLOW_GC | ALLOW_SHIFT, :build_term) &&  # G1-GC safe point: build_term
         ensureSpaceForTermRefs(ld, arity)
@@ -3177,12 +3209,9 @@ end
 # (read_term's), bound as each token and construct is read, the end of a construct written into its
 # term when the construct ends (`set_range_position`).
 
-# ORIGINAL: `PL_unify_term`'s `PL_VARIABLE` among a position term's integers (`_unify_position!`).
-const _POS_VARIABLE = typemin(Int64)
-
 # ORIGINAL: `PL_unify_term(t, PL_FUNCTOR, F, …)` for the reader's position terms, typed (`PL_unify_term`,
-# src/pl-fli.jl, takes tagged arguments of any type). Their arguments are integers (`PL_INT64`, `PL_INT`, `PL_SWORD`;
-# `_POS_VARIABLE` for `PL_VARIABLE`) followed by terms (`PL_TERM`): the compound is laid out on the
+# src/pl-fli.jl, takes tagged arguments of any type). Their arguments are integers (`PL_INT64`, `PL_INT`, `PL_SWORD`)
+# followed by terms (`PL_TERM`): the compound is laid out on the
 # cells as `PL_cons_functor` lays one — an integer's word as `_gnd_word!` makes it, a variable an
 # unbound cell, a term linked from its reference (`_cell_link!`) — and unified with `t`.
 "Unify term reference `t` with the position term `name(ints…, refs…)` (upstream's `PL_unify_term`)."
@@ -3196,7 +3225,6 @@ function _unify_position!(
     p = _alloc_compound!(ld, _err_functor(ld, name, N + M), N + M)   # its cells unbound
     for i in 1:N
         v = ints[i]
-        v == _POS_VARIABLE && continue              # PL_VARIABLE
         ld.gstack[p + i] = _gnd_word!(ld, mk_gnd(T, v))     # PL_INT64, v
     end
     for j in 1:M
@@ -3714,22 +3742,63 @@ function name_token(
     return _token_atom(token)
 end
 
+# PORT: pl-read.c new_position
+# SYNC: 11.1.0 9158cafe2
+# DIVERGES: the functor is its name and arity, as `PL_unify_functor`'s; the answer is the compound's position on the global stack (argument
+# `i` is the cell after it by `i`), 0 for upstream's NULL. The room is asked for here with `ALLOW_GC` (`PL_unify_functor` leaves the
+# collection to its caller, docs/g1gc_safe_points.md).
+"""
+    new_position(ld, positions, name, arity) -> position or 0
+
+Bind the variable `positions` to a new term `name/arity` and return where its arguments, all unbound, are; 0 if there is not enough
+memory (pl-read.c). Filling the arguments directly is a lot cheaper than unifying with a term. This is safe because `positions` is
+always a fresh variable: `complex_term` creates a new term reference for each token and unifies it with the caller's position term when
+the level is done. The caller must fill the arguments before anything else can allocate on the global stack.
+"""
+function new_position(
+    ld::PL_local_data{T}, positions::term_t, name::Symbol, arity::Int
+)::Int where {T}
+    ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :new_position) || return 0   # PL_unify_functor: ensureGlobalSpace(needed, ALLOW_GC)   # G1-GC safe point: new_position
+    PL_unify_functor(ld, positions, mk_sym(T, name), arity) || return 0
+
+    k, w, _ = _deref_loc(ld, -(positions + 1))      # p = valTermRef(positions); deRef(p)
+    @assert k == DU_WORD && _is_gcompound(w) "new_position: no position term"
+
+    return valPtr(w)                                # argTermP(*p, 0) - 1
+end
+
+# PORT: pl-read.c unify_range_position
+# SYNC: 11.1.0 9158cafe2
+# DIVERGES: the functor is its name, its arity 2.
+"If `positions` is not 0, bind it to `name(start, end_)` (pl-read.c)."
+function unify_range_position(
+    ld::PL_local_data{T}, positions::term_t, name::Symbol, start::Int64, end_::Int64
+)::Bool where {T}
+    positions == 0 && return true
+    argp = new_position(ld, positions, name, 2)
+    argp == 0 && return false
+    ld.gstack[argp + 1] = consInt(start)            # argp[0] = consInt(start)
+    ld.gstack[argp + 2] = consInt(end_)             # argp[1] = consInt(end)
+
+    return true
+end
+
 # PORT: pl-read.c unify_atomic_position
+# SYNC: 11.1.0 9158cafe2
 "Unify `positions` (0: none) with `From-To`, the character range of `token` (pl-read.c)."
 function unify_atomic_position(
     ld::PL_local_data{T}, positions::term_t, token::token{T}
 )::Bool where {T}
-    positions == 0 && return true
-    return _unify_position!(ld, positions, :-, (token.start, token.end_), ())  # FUNCTOR_minus2
+    return unify_range_position(ld, positions, :-, token.start, token.end_)    # FUNCTOR_minus2
 end
 
 # PORT: pl-read.c unify_string_position
+# SYNC: 11.1.0 9158cafe2
 "Unify `positions` (0: none) with `string_position(From, To)`, the range of `token` (pl-read.c)."
 function unify_string_position(
     ld::PL_local_data{T}, positions::term_t, token::token{T}
 )::Bool where {T}
-    positions == 0 && return true
-    return _unify_position!(ld, positions, :string_position, (token.start, token.end_), ())
+    return unify_range_position(ld, positions, :string_position, token.start, token.end_)
 end
 
 # PORT: pl-read.c prepare_op
@@ -4075,6 +4144,7 @@ function read_list_elem(f::pframe{T}, req::ct_request, rd::read_data{T})::Int wh
 end
 
 # PORT: pl-read.c read_list_start
+# SYNC: 11.1.0 9158cafe2
 "Start reading a list at its `[` (pl-read.c); with positions, `list_position(From, _, Elems, Tail)`."
 function read_list_start(
     f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
@@ -4083,14 +4153,13 @@ function read_list_start(
     tail = PL_new_term_ref(ld)
     tail == 0 && return 0
     if f.pin != 0
-        pv = PL_new_term_refs(ld, 3)
-        (
-            pv != 0 &&
-            _unify_position!(                       # PL_FUNCTOR, FUNCTOR_list_position4,
-                ld, f.pin, :list_position,          #   PL_INT64, token->start, PL_VARIABLE,
-                (token.start, _POS_VARIABLE), (pv + 1, pv + 2)  #   PL_TERM, P_LIST, PL_TERM, P_TAIL
-            )
-        ) || return 0
+        pv = PL_new_term_refs(ld, 3)                # list_position(S,_E,Elems,Tail)
+        pv == 0 && return 0
+        argp = new_position(ld, f.pin, :list_position, 4)
+        argp == 0 && return 0
+        ld.gstack[argp + 1] = consInt(token.start)  # argp[0] = consInt(token->start)
+        ld.slots[pv + 1 + 1] = makeRefG(argp + 3)   # setHandle(P_LIST, makeRefG(&argp[2]))
+        ld.slots[pv + 2 + 1] = makeRefG(argp + 4)   # setHandle(P_TAIL, makeRefG(&argp[3]))
     else
         pv = 0
     end
@@ -4103,6 +4172,7 @@ function read_list_start(
 end
 
 # PORT: pl-read.c read_list_resume_elem
+# SYNC: 10.1.21 25ebf765d
 "Take the element just read; then `]` ends the list, `|` requests its tail, `,` another element (pl-read.c)."
 function read_list_resume_elem(
     f::pframe{T}, req::ct_request, rd::read_data{T}
@@ -4113,7 +4183,9 @@ function read_list_resume_elem(
         ensureGlobalSpace(ld, 3, ALLOW_GC, :read_list_resume_elem)  # G1-GC safe point: read_list_resume_elem
     ) || return 0
     argp = _alloc_compound!(ld, ld.functor_dot2, 2)     # argp = gTop; gTop += 3; *argp++ = FUNCTOR_dot2
-    ld.gstack[unRef(ld.slots[f.list_tail + 1])] = consPtr(argp, TAG_COMPOUND | STG_GLOBAL)  # *unRef(*valTermRef(tail)) = …
+    gen_assign(
+        ld, unRef(ld.slots[f.list_tail + 1]), consPtr(argp, TAG_COMPOUND | STG_GLOBAL)
+    )  # gen_assign(unRef(*valTermRef(tail)), …)
     tmp = term_av(-1, rd)
     readValHandle!(rd.term_stack.terms[tmp], argp + 1, rd)
     truncate_term_stack(tmp, rd)
@@ -4163,6 +4235,7 @@ function read_list_resume_tail(f::pframe{T}, rd::read_data{T})::Int where {T}
 end
 
 # PORT: pl-read.c read_bracket_start
+# SYNC: 11.1.0 9158cafe2
 """
 Start reading `(Term)`, `{Term}` or a Unicode bracket pair's `«Term»` (pl-read.c): with positions,
 `parentheses_term_position(From, _, ArgPos)` or `brace_term_position(From, _, ArgPos)`.
@@ -4193,11 +4266,12 @@ function read_bracket_start(
 
     if f.pin != 0
         ld = rd.ld
-        pa = PL_new_term_ref(ld)
-        (
-            pa != 0 &&                              # PL_FUNCTOR, fpos, PL_INT64, token->start,
-            _unify_position!(ld, f.pin, fpos, (token.start, _POS_VARIABLE), (pa,))
-        ) || return 0                               #   PL_VARIABLE, PL_TERM, pa
+        pa = PL_new_term_ref(ld)                    # fpos(S,_E,Arg)
+        pa == 0 && return 0
+        argp = new_position(ld, f.pin, fpos, 3)
+        argp == 0 && return 0
+        ld.gstack[argp + 1] = consInt(token.start)  # argp[0] = consInt(token->start)
+        ld.slots[pa + 1] = makeRefG(argp + 3)       # setHandle(pa, makeRefG(&argp[2]))
     else
         pa = 0
     end
@@ -4258,6 +4332,7 @@ function read_compound_arg(f::pframe{T}, req::ct_request, rd::read_data{T})::Int
 end
 
 # PORT: pl-read.c read_compound_start
+# SYNC: 11.1.0 9158cafe2
 # DIVERGES: no atom locks (`unlock`, `rd->locked`).
 """
 Start reading `f(…)` at its name: `f()` ends at once (pl-read.c). With positions,
@@ -4268,15 +4343,14 @@ function read_compound_start(
 )::Int where {T}
     if f.pin != 0
         ld = rd.ld
-        pv = PL_new_term_refs(ld, 2)
-        (
-            pv != 0 &&
-            _unify_position!(                       # PL_FUNCTOR, FUNCTOR_term_position5,
-                ld, f.pin, :term_position,          #   PL_INT64, token->start, PL_VARIABLE,
-                (token.start, _POS_VARIABLE, token.start, token.end_),  # PL_INT64 ×2,
-                (pv + 1,)                           #   PL_TERM, P_ARG
-            )
-        ) || return 0
+        pv = PL_new_term_refs(ld, 2)                # term_position(S,_E,FS,FE,Args)
+        pv == 0 && return 0
+        argp = new_position(ld, f.pin, :term_position, 5)
+        argp == 0 && return 0
+        ld.gstack[argp + 1] = consInt(token.start)  # argp[0] = consInt(token->start)
+        ld.gstack[argp + 3] = consInt(token.start)  # argp[2] = consInt(token->start)
+        ld.gstack[argp + 4] = consInt(token.end_)   # argp[3] = consInt(token->end)
+        ld.slots[pv + 1 + 1] = makeRefG(argp + 5)   # setHandle(P_ARG, makeRefG(&argp[4]))
     else
         pv = 0
     end
@@ -4315,6 +4389,7 @@ end
 # text a blob's write callback never produced.
 
 # PORT: pl-read.c read_blob_end
+# SYNC: 11.1.0 9158cafe2
 # DIVERGES: no lock on the type's name (`unlock`: a token's atom is a symbol here, which owns no reference); the text is the buffer's bytes from the `<` up
 # to the position after the `)` (`rdhere - start`). With `blob(resolve)`, `newDeadBlob` asks `lookupLiveBlob` (src/pl-write.jl:
 # the live blob that writes as the text) first and makes a dead blob when it finds none.
@@ -4337,10 +4412,7 @@ function read_blob_end(f::pframe{T}, token::token{T}, rd::read_data{T})::Int whe
     _setHandle!(t, _blob_term!(ld.atoms, ld.atom_symbols, T, w), rd)   # PL_put_atom(t, blob)
     PL_unregister_atom(ld.atoms, w, ld)             # PL_unregister_atom(blob): the reference of newDeadBlob
 
-    if f.pin != 0
-        return _unify_position!(ld, f.pin, :-, (f.blob_pos_start, token.end_), ()) ? 1 : 0
-    end
-    return 1
+    return unify_range_position(ld, f.pin, :-, f.blob_pos_start, token.end_) ? 1 : 0
 end
 
 # PORT: pl-read.c read_blob_start
@@ -4491,6 +4563,7 @@ function read_dict_key(f::pframe{T}, req::ct_request, rd::read_data{T})::Int whe
 end
 
 # PORT: pl-read.c read_dict_start
+# SYNC: 11.1.0 9158cafe2
 # DIVERGES: no atom locks. Run by the gate: test_read_dict_swipl.jl.
 """
 Start reading `Tag{…}` at its class token (pl-read.c): push the class, skip the `{`; `{}` ends at once.
@@ -4501,15 +4574,14 @@ function read_dict_start(
 )::Int where {T}
     ld = rd.ld
     if f.pin != 0
-        pv = PL_new_term_refs(ld, 3)
-        (
-            pv != 0 &&
-            _unify_position!(                       # PL_FUNCTOR, FUNCTOR_dict_position5,
-                ld, f.pin, :dict_position,          #   PL_INT64, token->start, PL_VARIABLE,
-                (token.start, _POS_VARIABLE, token.start, token.end_),  # PL_INT64 ×2,
-                (pv + 1,)                           #   PL_TERM, P_ARG
-            )
-        ) || return 0
+        pv = PL_new_term_refs(ld, 3)                # dict_position(S,_E,TS,TE,KVs)
+        pv == 0 && return 0
+        argp = new_position(ld, f.pin, :dict_position, 5)
+        argp == 0 && return 0
+        ld.gstack[argp + 1] = consInt(token.start)  # argp[0] = consInt(token->start): whole term
+        ld.gstack[argp + 3] = consInt(token.start)  # argp[2] = consInt(token->start): class position
+        ld.gstack[argp + 4] = consInt(token.end_)   # argp[3] = consInt(token->end): key-value pairs
+        ld.slots[pv + 1 + 1] = makeRefG(argp + 5)   # setHandle(P_ARG, makeRefG(&argp[4]))
     else
         pv = 0
     end
@@ -4563,7 +4635,7 @@ end
 
 # ORIGINAL: the read data that are live, by the handle `'$quasi_quotation'(Handle, Start, Length)` carries.
 # Upstream hands Prolog the `ReadData` pointer (`PL_POINTER`) and `'$qq_open'/2` checks its `magic`; here the
-# handle is an integer, which `'$qq_open'/2` looks up. The entry is removed with the read data
+# handle is the pointer integer of a number, which `'$qq_open'/2` looks up. The entry is removed with the read data
 # (`_qq_unregister!`, from `free_read_data`, or from `read_term` when an exception of Julia leaves it), so a quotation
 # kept after the read (the `quasi_quotations(QQ)` option) names no read context: `existence_error(read_context, …)`.
 # (A module-level table, guarded by `_QQ_LOCK`: the read data's type is parametric in the term type, which no field of the
@@ -4617,10 +4689,8 @@ end
 
 # PORT: pl-read.c get_quasi_quotation
 # DIVERGES: the text starts at `rd.here` and `rd.here` moves behind the `|}`, where upstream passes `&rdhere`; the
-# handle `'$quasi_quotation'(Handle, Start, Length)` carries the read data's `qq_id` (`_QQ_LIVE`); with the option a length
-# that is negative (the text `{|S||}` ends in the `||`) is the empty text; the HANDLE branch
-# keeps -1, and `$qq_open/2` raises
-# `domain_error(not_less_than_zero, -1)` (row qh18 of test_quasi_quotation_swipl.jl).
+# handle `'$quasi_quotation'(Handle, Start, Length)` carries the read data's `qq_id` (`_QQ_LIVE`). The `|` of the `|}` must be
+# in the text: `{|S||}` has no end (row qh18 of test_quasi_quotation_swipl.jl).
 """
 Unify `t` with the text of the quasi-quotation that starts at `rd.here` — up to the `|}` that ends it, which
 `rd.here` moves behind (pl-read.c): the list of its character codes with the `quasi_quotations` option, else
@@ -4631,7 +4701,7 @@ function get_quasi_quotation(t::term_t, rd::read_data{T})::Bool where {T}
     b = rd._rb.base
     start = rd.here
     ein = rd.end_
-    i = start
+    i = start + 1                                   # SYNC: 10.1.21: the `|` before `start` opens the text
     while i <= ein
         if _byte(b, i) == Int('}') && _byte(b, i - 1) == Int('|')
             rd.here = i + 1                         # after }
@@ -4642,9 +4712,12 @@ function get_quasi_quotation(t::term_t, rd::read_data{T})::Bool where {T}
                 txt = PL_chars_t(bytes, length(String(copy(bytes))), ENC_UTF8, false)
                 return PL_unify_text(ld, t, 0, txt, PL_CODE_LIST)
             else
-                return _unify_position!(            # PL_FUNCTOR, FUNCTOR_dquasi_quotation3
-                    ld, t, Symbol("\$quasi_quotation"),
-                    (_qq_register!(rd), start - rd.base, bar - start), ()   # PL_POINTER, PL_INTPTR ×2
+                return PL_unify_term(
+                    rd.gd, ld, t,
+                    PL_FUNCTOR, _err_functor(ld, Symbol("\$quasi_quotation"), 3),   # FUNCTOR_dquasi_quotation3
+                    PL_POINTER, _qq_register!(rd),
+                    PL_INTPTR, start - rd.base,
+                    PL_INTPTR, bar - start
                 )
             end
         end
@@ -4733,6 +4806,7 @@ function parse_quasi_quotations(rd::read_data{T})::Bool where {T}
 end
 
 # PORT: pl-read.c read_qq_start
+# SYNC: 11.1.0 9158cafe2
 """
 Start reading `{|Syntax||Quotation|}` at its `{|` token (pl-read.c): push the result's entry, make the list of
 quotations if this is the first, and request the `Syntax` up to the `||`. With positions,
@@ -4765,15 +4839,14 @@ function read_qq_start(
     av == 0 && return 0
 
     if f.pin != 0
-        pv = PL_new_term_refs(ld, 3)
-        (
-            pv != 0 &&
-            _unify_position!(                       # PL_FUNCTOR, FUNCTOR_quasi_quotation_position5,
-                ld, f.pin, :quasi_quotation_position,   #   PL_INT64, token->start, PL_VARIABLE,
-                (token.start, _POS_VARIABLE),       #   PL_TERM, pv+0, pv+1, pv+2
-                (pv, pv + 1, pv + 2)
-            )
-        ) || return 0
+        pv = PL_new_term_refs(ld, 3)                # quasi_quotation_position(S,_E,Type,TypePos,CPos)
+        pv == 0 && return 0
+        argp = new_position(ld, f.pin, :quasi_quotation_position, 5)
+        argp == 0 && return 0
+        ld.gstack[argp + 1] = consInt(token.start)  # argp[0] = consInt(token->start)
+        ld.slots[pv + 1] = makeRefG(argp + 3)       # setHandle(pv+0, makeRefG(&argp[2]))
+        ld.slots[pv + 1 + 1] = makeRefG(argp + 4)   # setHandle(pv+1, makeRefG(&argp[3]))
+        ld.slots[pv + 2 + 1] = makeRefG(argp + 5)   # setHandle(pv+2, makeRefG(&argp[4]))
     else
         pv = 0
     end
@@ -4790,6 +4863,7 @@ function read_qq_start(
 end
 
 # PORT: pl-read.c read_qq_resume
+# SYNC: 11.1.0 9158cafe2
 """
 Continue `{|Syntax||Quotation|}` after its `Syntax` (pl-read.c): the `||`, the check of the syntax, the quotation's
 text, and the `quasi_quotation(Syntax, Text, VarNames, Result)` added to the list of the term's quotations.
@@ -4818,9 +4892,7 @@ function read_qq_resume(f::pframe{T}, rd::read_data{T})::Int where {T}
 
         PL_unify(ld, pv, av) || return 0
         set_range_position(ld, f.pin, Int64(-1), Int64(qqend))
-        _unify_position!(                           # PL_FUNCTOR, FUNCTOR_minus2,
-            ld, pv + 2, :-, (token.end_, qqend - 2), ()     # end of the | token; end minus "|}"
-        ) || return 0
+        unify_range_position(ld, pv + 2, :-, token.end_, Int64(qqend - 2)) || return 0  # end of | token, end minus "|}"
     end
 
     PL_put_term(ld, av + 2, rd.varnames)            # Arg 2: the var dictionary
@@ -4969,7 +5041,9 @@ function bind_variable_names(rd::read_data{T})::Bool where {T}
                 PL_unify_list(ld, list, head, list) &&
                 PL_unify_functor(ld, head, mk_sym(T, :(=)), 2) &&
                 _PL_get_arg(ld, 1, head, a) &&
-                PL_unify_atom(ld, a, _atom_from_text(T, String(copy(var.name)))) &&   # PL_unify_text
+                PL_unify_atom(      # PL_unify_text
+                    ld, a, _local_atom!(ld, _atom_from_text(T, String(copy(var.name))))
+                ) &&
                 _PL_get_arg(ld, 2, head, a) &&
                 PL_unify(ld, a, var.variable)
             ) || return false
@@ -5251,7 +5325,7 @@ function singletonWarning(
         for v in vars
             rc = PL_unify_list(ld, a, h, a)
             rc || break
-            rc = PL_unify_atom(ld, h, _atom_from_text(T, v))
+            rc = PL_unify_atom(ld, h, _local_atom!(ld, _atom_from_text(T, v)))      # PL_unify_chars
             rc || break
         end
         rc =
@@ -5278,7 +5352,9 @@ function check_singletons(term::term_t, rd::read_data{T})::Bool where {T}
                     PL_unify_list(ld, list, head, list) &&
                     PL_unify_functor(ld, head, mk_sym(T, :(=)), 2) &&   # PL_unify_term(head, FUNCTOR_equals2,
                     _PL_get_arg(ld, 1, head, a) &&                       #   PL_UTF8_CHARS, var->name,
-                    PL_unify_atom(ld, a, _atom_from_text(T, String(copy(var.name)))) &&
+                    PL_unify_atom(
+                        ld, a, _local_atom!(ld, _atom_from_text(T, String(copy(var.name))))
+                    ) &&
                     _PL_get_arg(ld, 2, head, a) &&                       #   PL_TERM, var->variable)
                     PL_unify(ld, a, var.variable)
                 ) || return false
@@ -5478,7 +5554,7 @@ function read_clause(
             rd.subtpos = something(vals[3], 0)::Int
             vals[4] === nothing || (process_comment = vals[4]::Bool)
             opt_comments = something(vals[5], 0)::Int
-            vals[6] === nothing || (syntax_errors = _sym_of_text(sym_text(vals[6]::T)))
+            vals[6] === nothing || (syntax_errors = _sym_of_text(_atom_name(vals[6]::T)))   # a blob is none of the names
             opt_unicode_atoms = vals[7]
             opt_blobs = vals[8]
             varprefix = something(vals[9], 0)::Int
@@ -5595,6 +5671,7 @@ function atom_to_term(
             b = bufp[]
             bytes = (b === nothing || bufsize[] == 0) ? UInt8[] : b[1:bufsize[]]
             t = _text_term(gd, bytes, text_type == PL_ATOM ? :atom : :string)
+            text_type == PL_ATOM && _local_atom_word!(ld, t)
             wrval = PL_unify_atomic(ld, atom, t)    # PL_unify_text(atom, 0, &txt, text_type)
         end
 
@@ -5734,7 +5811,7 @@ function read_term_from_stream(
     varprefix = something(vals[7], 0)::Int
     dq = vals[8]
     mname = vals[9]
-    vals[10] === nothing || (rd.on_error = _sym_of_text(sym_text(vals[10]::T)))
+    vals[10] === nothing || (rd.on_error = _sym_of_text(_atom_name(vals[10]::T)))    # a blob is none of the names
     bq = vals[11]
     tcomments = something(vals[12], 0)::Int
     qq = something(vals[13], 0)::Int
@@ -6008,6 +6085,7 @@ function pl_is_named_var1_va(
 )::foreign_t where {T}
     name = PL_get_atom_ex(ld, PL__t0)
     name === nothing && return FFALSE
+    is_blob(name) && return FTRUE                           # its data starts with no `_`
     return atom_is_named_var(codeunits(sym_text(name))) == 1 ? FTRUE : FFALSE
 end
 
@@ -6123,7 +6201,8 @@ function pl_raw_read2(ld::PL_local_data{T}, from::term_t, term::term_t)::foreign
     end
     s = skipSpaces(b, s)
 
-    rval = PL_unify_atomic(ld, term, _text_term(gd, b[s:(top - 1)], :atom))
+    a = _local_atom!(ld, _text_term(gd, b[s:(top - 1)], :atom))
+    rval = PL_unify_atomic(ld, term, a)             # PL_unify_text(term, 0, &txt, PL_ATOM)
     free_read_data(rd)
     return rval ? FTRUE : FFALSE
 end
@@ -6176,7 +6255,7 @@ function pl_code_class2_va(
     class = PL_get_atom_ex(ld, A2)
     class === nothing && return FFALSE
 
-    c = sym_text(class)                                     # PL_atom_chars(class)
+    c = _atom_name(class)                                   # PL_atom_chars(class); a blob names no class
     if c == "layout"
         rc = PlBlankW(code)
     elseif c == "symbol"
@@ -6202,8 +6281,8 @@ end
 
 # PORT: pl-read.c $qq_open as pl_qq_open2_va
 # (PRED_IMPL("$qq_open", 2, qq_open, 0); 18168e62 src/pl-read.c:2446)
-# DIVERGES: the first argument of `'$quasi_quotation'(Handle, Start, Length)` is the integer handle of the read data
-# (`_QQ_LIVE`), not a pointer, so a handle that names no read data (a quotation kept after its read) is
+# DIVERGES: the first argument of `'$quasi_quotation'(Handle, Start, Length)` is the pointer integer of the read data's
+# number (`_QQ_LIVE`), not of its address, so a handle that names no read data (a quotation kept after its read) is
 # `existence_error(read_context, A1)`; the stream reads a COPY of the
 # bytes (Julia's GC owns them; `Sopenmem` mode `"rF"` as `open_string/2`). A forged `Start` or `Length` that leaves the read
 # buffer ends where the buffer ends: upstream reads the memory behind it, whatever that holds (rows qk05, qk06).

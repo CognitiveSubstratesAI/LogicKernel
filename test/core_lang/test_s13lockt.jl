@@ -113,7 +113,7 @@ end
 
 "Whether the trie table's lock, every stripe and the shared pool's lock are free (called when no task runs)."
 function _lt_leaves_free(gd)::Bool
-    pool = gd.tabling_node_pool
+    pool = @atomic :acquire gd.tabling_node_pool
     return !islocked(gd.tries.lock) && !any(islocked, gd.tries_stripes.locks) &&
            (pool === nothing || !islocked(pool.lock))
 end
@@ -241,7 +241,9 @@ end
     # the mutex held: nothing is made and nothing else is taken
     r, early, seen = _lt_hold(
         () -> LK.shared_variant_table_create(gd, ld) !== nothing, [mutex], () -> false,
-        0.5, () -> (islocked(gd.tries.lock), gd.tabling_node_pool === nothing)
+        0.5,
+        () ->
+            (islocked(gd.tries.lock), (@atomic :acquire gd.tabling_node_pool) === nothing)
     )
     @test !early && seen == (false, true) && r === true
     @test _lt_free(gd)

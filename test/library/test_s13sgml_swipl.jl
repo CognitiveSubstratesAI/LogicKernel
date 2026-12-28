@@ -1,10 +1,11 @@
-# ORIGINAL: a differential of library(sgml) (packages/sgml/sgml.pl over sgml2pl.c, parser.c) against swipl 10.1.20
+# ORIGINAL: a differential of library(sgml) (packages/sgml/sgml.pl over sgml2pl.c, parser.c) against swipl 11.1.0
 # test/library/test_s13sgml_swipl.jl — one program (test_s13sgml_swipl.pl: rows t(Name, Line), each row printing its own
 # answer), the kernel's lines compared with test_s13sgml_swipl.out, written from swipl. The program reaches the library
 # through the `home` flag's tree (tools/build_home.jl: library/ext/sgml -> packages/sgml of this tree). Rows that need
 # library(http/http_open) are left out. Parser messages go to standard error and are not compared. The last testset is
 # ours: a freed parser leaves no handle.
 # NOT RUN on the kernel when written (edit-only, S13SGT): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -87,7 +88,14 @@ end
     p = LK.new_dtd_parser(LK.parser_data{_SGT}, nothing)
     t = LK.new_term_ref(ld)
     @test LK.unify_parser(gd, ld, t, p)
+    # only new_sgml_parser/2 registers a parser: the handle of another one is not a live parser
+    @test LK.get_parser(gd, ld, t) === nothing
+    LK.PL_clear_exception(ld)
+    @test !LK.live_parser(p, false)
+    @test LK.register_parser(p) && LK.live_parser(p, false)
     @test LK.get_parser(gd, ld, t) === p
+    @test LK.live_parser(p, true) && !LK.live_parser(p, true)
+    @test LK.register_parser(p)
     h = LK._sgml_address(p)
     d = p.dtd
     dref = LK.new_term_ref(ld)

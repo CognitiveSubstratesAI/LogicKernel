@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-rec.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-rec.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -62,17 +62,15 @@
 # PORT: pl-rec.c PL_TYPE_VARIABLE
 # DIVERGES: the opcodes of what the kernel's cells hold; an indirect of the kernel's own record is `PL_REC_VALUE` (ORIGINAL),
 # not `PL_TYPE_INTEGER`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT` or `PL_TYPE_STRING` (the external form writes those).
-# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): no `PL_TYPE_PTRINT` (21, pl-rec.c af9e2e7e:263, "pointer integer, not external").
-# Upstream writes it for `isPtrInt(w) && !info->external` (:554) and reads it back as `consPtrInt(val)` (:1517-1519, skipped at :2094), so a
-# copy through a record keeps a pointer integer a pointer integer. No kernel term is a pointer integer, so the opcode is not declared and
-# `PL_TYPE_TAGGED_INTEGER` below covers every integer word. The record is built and read by the calling thread's `ld` and holds no stack
-# cell after `compile_term_to_heap` returns: a second thread reads the record bytes, not a cell, and GC has nothing in it to move.
 "Record opcode: a variable, its number following (pl-rec.c)."
 const PL_TYPE_VARIABLE = 0x01
 "Record opcode: an atom, its word following (pl-rec.c)."
 const PL_TYPE_ATOM = 0x02
 "Record opcode: a tagged integer, its value following (pl-rec.c)."
 const PL_TYPE_TAGGED_INTEGER = 0x04
+# PORT: pl-rec.c PL_TYPE_PTRINT
+"Record opcode: a pointer integer (not external), its address following (pl-rec.c)."
+const PL_TYPE_PTRINT = 0x15
 "Record opcode: a compound, its functor word following (pl-rec.c)."
 const PL_TYPE_COMPOUND = 0x07
 "Record opcode: a list cell (pl-rec.c)."
@@ -296,7 +294,7 @@ function addAtom(ld::PL_local_data, info::compile_info, a::word)::Bool
     else
         addOpCode(info, PL_TYPE_ATOM)
         addWord(info, a)
-        info.lock && PL_register_atom(ld.atoms, a)                  # if ( info->lock ) PL_register_atom(a)
+        info.lock && PL_register_atom(ld.atoms, a, ld)                  # if ( info->lock ) PL_register_atom(a)
     end
     return true
 end
@@ -315,6 +313,7 @@ function addFunctor(ld::PL_local_data, info::compile_info, f::word)::Bool
     else
         addOpCode(info, PL_TYPE_COMPOUND)
         addWord(info, f)
+        info.lock && acquireFunctor(ld.functors, f)     # SYNC: 10.1.21
     end
     return true
 end
@@ -339,15 +338,25 @@ function _string_cell_bytes(s::String)::Vector{UInt8}
     return data
 end
 
+# ORIGINAL: the global stack cells upstream's indirect takes (`wsizeofInd(*p)+2`, header, words, header) for the number or string an
+# external record holds inline: `info->size` counts them, `copy_record` advances `gstore` by them and `check_external_term` adds them up.
+const _EXT_FLOAT_CELLS = 3                                  # WORDS_PER_DOUBLE+2
+_ext_string_cells(len::Int)::Int = (len + sizeof(word)) ÷ sizeof(word) + 2
+_ext_mpz_cells(code::Vector{UInt8}, pos::Int)::Int =
+    mpz_charp_wsize(Int(abs(load_mpz_size(code, pos)[1]))) + 2 + _MPZ_STACK_EXTRA
+_ext_mpq_cells(code::Vector{UInt8}, pos::Int)::Int =
+    _ext_mpz_cells(code, pos) + _ext_mpz_cells(code, pos + 4) - 2
+
 # ORIGINAL: `_add_external_value` is the part of upstream's `TAG_INTEGER`, `TAG_STRING` and `TAG_FLOAT` cases
 # that writes the opcode and the bytes; a value of no SWI type is upstream's `assert(0)`, an `error`.
 # An integer past the tagged range is `PL_REC_MPZ`, as swipl's own bytes show (measured 2026-12-12 at 10.1.20: 2^56 and up, down
 # to -2^56-1, and `typemax(Int64)`, all `18`; the edge is 2^55 and -2^55-1 with the 8 mask bits of af9e2e7e): upstream's `get_rational` answers `V_MPZ` for it, so `PL_TYPE_INTEGER`
 # (`V_INTEGER`) is never written here.
-"Write the indirect value `v` of an external record inline: float, int64, big integer, rational or string (pl-rec.c)."
+"Write the indirect value `v` of an external record inline: float, int64, big integer, rational or string; add its cells to `info.size` (pl-rec.c)."
 function _add_external_value(info::compile_info{T}, v::T)::Nothing where {T}
     kind = number_kind(v)
     if kind === NUM_FLOAT
+        info.size += _EXT_FLOAT_CELLS
         addFloat(info, float_value(v))
     elseif kind === NUM_INTEGER
         if integer_is_int64(v) && PLMINTAGGEDINT <= int64_value(v) <= PLMAXTAGGEDINT
@@ -355,14 +364,19 @@ function _add_external_value(info::compile_info{T}, v::T)::Nothing where {T}
             addInt64(info, int64_value(v))
         else
             addOpCode(info, PL_REC_MPZ)
+            pos = length(info.code) + 1
             addMPZToBuffer(info.code, bigint_value(v))
+            info.size += _ext_mpz_cells(info.code, pos)
         end
     elseif kind === NUM_RATIONAL
         addOpCode(info, PL_REC_MPQ)
+        pos = length(info.code) + 1
         addMPQToBuffer(info.code, rational_value(v))
+        info.size += _ext_mpq_cells(info.code, pos)
     elseif kind === NUM_STRING
         addOpCode(info, PL_TYPE_STRING)
         data = _string_cell_bytes(string_value(v))
+        info.size += _ext_string_cells(length(data))
         addChars(info, length(data), data)
     else
         error("compile_term_to_heap: no external form for $(repr(v))")    # assert(0)
@@ -374,9 +388,9 @@ end
 # DIVERGES: on locations (`ld.walk_agenda`, dereferenced here); the cases of the kernel's words (see
 # the file header); false only for an external record's blob that has no text (`addAtom`). An external
 # record holds an indirect INLINE (`_add_external_value`: its opcode and bytes, as upstream's) where the
-# kernel's own record holds its index in `values`; `info.size` counts ONE cell per indirect either way
-# (upstream: the indirect's words plus two), so an external record's `gsize` is this kernel's and the
-# record is read back by this port only. An attributed variable's `goto again` on its attribute list
+# kernel's own record holds its index in `values`; `info.size` counts ONE cell per indirect of the kernel's own record, and
+# for an external record upstream's cells (the indirect's words plus two): its `gsize` and the offsets of its cycles are upstream's,
+# which `check_external` relies on. An attributed variable's `goto again` on its attribute list
 # is the inner loop. The root may be an unbound variable in a slot (S13LV3): it is the whole term, met once, so neither its number
 # nor its `info.vars` entry is needed (a negative entry is an attributed variable's).
 "Compile the term of agenda `a` into `info` (pl-rec.c `compile_term_to_heap`)."
@@ -443,10 +457,13 @@ function compile_term_to_heap(
             else
                 addOpCode(info, PL_TYPE_ATOM)
                 addWord(info, w)
-                info.lock && PL_register_atom(ld.atoms, w)  # if ( info->lock ) PL_register_atom(a)
+                info.lock && PL_register_atom(ld.atoms, w, ld)  # if ( info->lock ) PL_register_atom(a)
             end
         elseif isTaggedIntW(w)                              # TAG_INTEGER, isTaggedInt
-            addOpCode(info, PL_TYPE_TAGGED_INTEGER)
+            addOpCode(
+                info,
+                isPtrInt(w) && !info.external ? PL_TYPE_PTRINT : PL_TYPE_TAGGED_INTEGER
+            )
             addInt64(info, valInt(w))
         elseif _is_gcompound(w)                             # TAG_COMPOUND
             f = valPtr(w)
@@ -466,15 +483,16 @@ function compile_term_to_heap(
                 else
                     addOpCode(info, PL_TYPE_COMPOUND)
                     addWord(info, fd)
+                    info.lock && acquireFunctor(ld.functors, fd)    # SYNC: 10.1.21
                 end
                 pushWorkCellAgenda!(a, arity, f + 1)
             end
         elseif _is_vword(w) || _is_side_word(w)             # an indirect (see the file header)
             v = _indirect_value(ld, w)
-            info.size += 1                                  # (its box)
             if info.external
-                _add_external_value(info, v)
+                _add_external_value(info, v)                # info->size += n
             else
+                info.size += 1                              # (its box)
                 push!(info.values, v)
                 addOpCode(info, PL_REC_VALUE)
                 addSizeInt(info, length(info.values))
@@ -498,7 +516,7 @@ function unvisit(ld::PL_local_data, info::compile_info)::Nothing
     m = info.marks
     while !isempty(m)
         f, fd = pop!(m)
-        ld.gstack[f] = fd                                   # mark.term->definition = mark.fdef
+        restoreHiddenFunctor(ld, f, fd)                     # mark.term->definition = mark.fdef
     end
     return nothing
 end
@@ -540,10 +558,12 @@ function compileTermToHeap(
     info.lock = (flags & R_NOLOCK) == 0                     # !(info.external || (flags&R_NOLOCK))
     a = ld.walk_agenda
     initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
+    startHideFunctors(ld)                                   # see unvisit() (SYNC: 10.1.21)
     rc = compile_term_to_heap(ld, a, info)
     clearCellAgenda!(a)
     restoreVars(ld, info)
     unvisit(ld, info)
+    endHideFunctors(ld)
     @assert rc                                              # (no external record: see above)
     info.code[1] == PL_TYPE_VARIABLE && (info.size += 1)    # (a root variable: its cell)
     return record{T}(info.size, info.nvars, flags, info.code, info.values)
@@ -596,9 +616,7 @@ end
 
 # PORT: pl-rec.c compile_external_record
 # DIVERGES: `first` is `magic` (it would shadow Base); `data` is made by `_new_record_data` (upstream: `PL_record_external`'s local); `init_cycle` and
-# the buffers' `initBuffer` are no-ops (the vectors exist). `info.size`, the global cells of the record, counts
-# one cell per indirect (see `compile_term_to_heap`), so an external record with an indirect is read back by this port
-# only. The root variable's cell that `compileTermToHeap` counts (`info.code[1] == PL_TYPE_VARIABLE`) is NOT counted: the bytes
+# the buffers' `initBuffer` are no-ops (the vectors exist). The root variable's cell that `compileTermToHeap` counts (`info.code[1] == PL_TYPE_VARIABLE`) is NOT counted: the bytes
 # of a root variable are swipl's (`[98,2,0,1,1,0]`), and the reader (`PL_recorded_external`) takes the cell.
 "Make the external record of the term `t` references in `data`; false when a blob without text stops it (pl-rec.c)."
 function compile_external_record(
@@ -628,11 +646,13 @@ function compile_external_record(
     data.info.nvars = 0
     a = ld.walk_agenda
     initCellAgenda!(a, 1, -(t + 1))
+    startHideFunctors(ld)                                   # see unvisit() (SYNC: 10.1.21)
     rc = compile_term_to_heap(ld, a, data.info)
     clearCellAgenda!(a)
     data.info.nvars == 0 && (magic |= REC_GROUND)
     restoreVars(ld, data.info)
     unvisit(ld, data.info)
+    endHideFunctors(ld)
     rc || return rec_error(ld, data.info)
     scode = length(data.info.code)
     hdr = data.hdr
@@ -659,10 +679,10 @@ end
 
 # PORT: pl-rec.c copy_info
 # DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
-# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE; `dicts` (the number of
-# dicts `copy_record` found, upstream `uint dicts`) is the last field. NOT KEPT: `base` (the code's
+# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE; `dicts` (SYNC: 10.1.21, the
+# offsets of the dicts of an external record, upstream `TmpBuffer`, `nothing` for `NULL`) is the last field. NOT KEPT: `base` (the code's
 # first byte is index 1), `avars`, `vars_buf` (no `avars`: no attributed variable's value is stored apart; the vector is
-# the buffer). The four- and five-argument constructors leave `version_map` `nothing` (and `dicts` 0).
+# the buffer). The four- and five-argument constructors leave `version_map` (and `dicts`) `nothing`.
 "The state of one `copy_record` (pl-rec.c `copy_info`)."
 mutable struct copy_info
     data::Int                           # the next byte of the code
@@ -670,19 +690,19 @@ mutable struct copy_info
     gbase::Int                          # base of term on global stack
     gstore::Int                         # current storage location
     version_map::Union{Nothing, NTuple{18, Int}}    # map of the opcodes of an older record version
-    dicts::Int                          # number of dicts found
+    dicts::Union{Nothing, Vector{Int}}  # offsets of dicts (external records)
 end
 
 # ORIGINAL: the constructors of a `copy_info`: for the current record version (upstream: `b.version_map = NULL`), or for a
-# version map; no dict met yet.
+# version map; no dicts are collected.
 function copy_info(data::Int, vars::Vector{Int}, gbase::Int, gstore::Int)
-    return copy_info(data, vars, gbase, gstore, nothing, 0)
+    return copy_info(data, vars, gbase, gstore, nothing, nothing)
 end
 function copy_info(
     data::Int, vars::Vector{Int}, gbase::Int, gstore::Int,
     version_map::Union{Nothing, NTuple{18, Int}}
 )
-    return copy_info(data, vars, gbase, gstore, version_map, 0)
+    return copy_info(data, vars, gbase, gstore, version_map, nothing)
 end
 
 # PORT: pl-rec.c init_copy_vars
@@ -715,18 +735,28 @@ function fetchSizeInt(code::Vector{UInt8}, b::copy_info)::Int
     end
 end
 
+# PORT: pl-rec.c int64_from_bytes
+# SYNC: 10.1.21
+# DIVERGES: `data` is the position in `code` of the first byte (upstream: a `const char *`).
+"The integer `addInt64` wrote in the `bytes` (1..8) bytes at `data`: most significant first, sign extended (pl-rec.c)."
+@inline function int64_from_bytes(code::Vector{UInt8}, data::Int, bytes::Int)::Int64
+    val = UInt64(0)
+    sign = UInt64(1) << (bytes * 8 - 1)
+    while (bytes -= 1) >= 0
+        val = (val << 8) | code[data]
+        data += 1
+    end
+    return reinterpret(Int64, (val ⊻ sign) - sign)
+end
+
 # PORT: pl-rec.c fetchInt64
 "The signed integer at the copy's position, advanced past it (pl-rec.c)."
 function fetchInt64(code::Vector{UInt8}, b::copy_info)::Int64
-    val = UInt64(0)
     bytes = Int(code[b.data])
     b.data += 1
-    sign = UInt64(1) << (bytes * 8 - 1)
-    while (bytes -= 1) >= 0
-        val = (val << 8) | code[b.data]
-        b.data += 1
-    end
-    return reinterpret(Int64, (val ⊻ sign) - sign)
+    val = int64_from_bytes(code, b.data, bytes)
+    b.data += bytes
+    return val
 end
 
 # PORT: pl-rec.c fetchWord
@@ -856,12 +886,13 @@ end
 
 # ORIGINAL: the laying of a value of the value table by `copy_record` (the `PL_REC_VALUE` case, and the inline numbers and
 # strings of an external record): one box cell of the block at `b.gstore`, the value's word in the location `p` (0: the
-# root, the slot's side).
+# root, the slot's side). `cells` is what the record counts for the value: 1 in the kernel's own record, upstream's cells in an
+# external one, of which all but the box stay unbound.
 @inline function _rec_value!(
-    ld::PL_local_data{T}, slot::Int, p::Int, b::copy_info, v::T
+    ld::PL_local_data{T}, slot::Int, p::Int, b::copy_info, v::T, cells::Int=1
 )::Nothing where {T}
     box = b.gstore
-    b.gstore += 1
+    b.gstore += cells
     w = _vword_at!(ld, v, box)
     if p == 0
         _slot_link_loc!(ld, slot, (DU_VALUE, w, box))
@@ -871,16 +902,15 @@ end
     return nothing
 end
 
-# ORIGINAL: an inline integer of an external record: a tagged integer is its word (the block keeps its box cell unused,
-# see `PL_recorded_external`), any other the value of `_rec_value!`.
+# ORIGINAL: an inline integer of an external record: a tagged integer is its word, any other the value of `_rec_value!`.
 @inline function _rec_integer!(
-    ld::PL_local_data{T}, slot::Int, p::Int, b::copy_info, v::T
+    ld::PL_local_data{T}, slot::Int, p::Int, b::copy_info, v::T, cells::Int
 )::Nothing where {T}
     tw = _tagged_int_word(T, v)
     if tw != 0
         _rec_put!(ld, slot, p, tw)
     else
-        _rec_value!(ld, slot, p, b, v)
+        _rec_value!(ld, slot, p, b, v, cells)
     end
     return nothing
 end
@@ -919,6 +949,18 @@ function variantRecords(r1::record{T}, r2::record{T})::Bool where {T}
     return true
 end
 
+# ORIGINAL: the lines after `copy_record`'s label `ext_compound`: the functor, and the offset of a dict for `recorded_external`'s re-sort.
+# SYNC: 10.1.21
+@inline function _ext_compound!(
+    ld::PL_local_data, b::copy_info, name::word, arity::Int
+)::word
+    dicts = b.dicts
+    if dicts !== nothing && name == ATOM_dict
+        push!(dicts, b.gstore - b.gbase)                    # addBuffer(b->dicts, (size_t)(b->gstore - b->gbase), size_t)
+    end
+    return lookupFunctorDef(ld.functors, name, arity)
+end
+
 # PORT: pl-rec.c copy_record
 # DIVERGES: location 0 is the root, slot `slot` (upstream's `valTermRef(copy)`): a root variable is a
 # cell of the block, an indirect stored as `_slot_link_loc!` stores one; the agenda is
@@ -926,8 +968,8 @@ end
 # right_recursion` (`PL_REC_ALLOCVAR`, `PL_TYPE_ATTVAR`) is `continue` with the new `p`. The opcodes
 # of an older record version are mapped by `fetchOpCode`; nothing allocates fallibly (no `MEMORY_OVERFLOW`). The
 # external opcodes (`PL_TYPE_EXT_*`, `PL_TYPE_INTEGER`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`, `PL_REC_MPZ`, `PL_REC_MPQ`,
-# `PL_TYPE_DICT`) lay a value as the value table's entry (`_rec_value!`: ONE box cell, where upstream lays the indirect's
-# header, words and header: an external record's `gsize` is the kernel's, see `compile_term_to_heap`); the atoms of the
+# `PL_TYPE_DICT`) lay a value as the value table's entry (`_rec_value!`: a box cell, and the rest of the cells upstream lays the indirect's
+# header, words and header in stay unbound); the atoms of the
 # external form are made from their bytes (`fetchAtom`, `fetchAtomW`, which record the interface symbol).
 "Lay record `r`'s code out from `b.gstore`, its root in slot `slot` (pl-rec.c `copy_record`)."
 function copy_record(
@@ -982,6 +1024,8 @@ function copy_record(
             _rec_put!(ld, slot, p, fetchWord(code, b))
         elseif tag == PL_TYPE_TAGGED_INTEGER
             _rec_put!(ld, slot, p, consInt(fetchInt64(code, b)))
+        elseif tag == PL_TYPE_PTRINT
+            _rec_put!(ld, slot, p, consPtrInt(fetchInt64(code, b)))
         elseif tag == PL_REC_VALUE                          # (see the file header)
             _rec_value!(ld, slot, p, b, r.values[fetchSizeInt(code, b)])
         elseif tag == PL_TYPE_DICT
@@ -995,24 +1039,27 @@ function copy_record(
             _rec_put!(ld, slot, p, name)                    # *p = atom2word(a)
             PL_unregister_atom(ld.atoms, name, ld)          # PL_unregister_atom(a): fetchAtomW's reference
         elseif tag == PL_TYPE_INTEGER
-            _rec_integer!(ld, slot, p, b, mk_gnd(T, fetchInt64(code, b)))
+            _rec_integer!(ld, slot, p, b, mk_gnd(T, fetchInt64(code, b)), 3)   # WORDS_PER_PLINT+2
         elseif tag == PL_REC_MPZ
             rz = loadMPZFromCharp(code, b.data)::Tuple{BigInt, Int}
+            cells = _ext_mpz_cells(code, b.data)
             b.data = rz[2]
-            _rec_integer!(ld, slot, p, b, put_mpz(T, rz[1]))
+            _rec_integer!(ld, slot, p, b, put_mpz(T, rz[1]), cells)
         elseif tag == PL_REC_MPQ
             rq = loadMPQFromCharp(code, b.data)::Tuple{Rational{BigInt}, Int}
+            cells = _ext_mpq_cells(code, b.data)
             b.data = rq[2]
-            _rec_value!(ld, slot, p, b, _put_big(T, rq[1]))
+            _rec_value!(ld, slot, p, b, _put_big(T, rq[1]), cells)
         elseif tag == PL_TYPE_FLOAT || tag == PL_TYPE_EXT_FLOAT
             f = tag == PL_TYPE_FLOAT ? fetchFloat(code, b) : fetchExtFloat(code, b)
             isnan(f) && (f = PL_nan())
-            _rec_value!(ld, slot, p, b, mk_gnd(T, f))
+            _rec_value!(ld, slot, p, b, mk_gnd(T, f), _EXT_FLOAT_CELLS)
         elseif tag == PL_TYPE_STRING
             len = fetchSizeInt(code, b)
             data = Vector{UInt8}(undef, len)
             fetchChars(code, b, len, data)
-            _rec_value!(ld, slot, p, b, mk_gnd(T, _string_from_cell_bytes(data)))
+            v = mk_gnd(T, _string_from_cell_bytes(data))
+            _rec_value!(ld, slot, p, b, v, _ext_string_cells(len))
         elseif tag == PL_REC_CYCLE
             off = fetchSizeInt(code, b)
             _rec_put!(ld, slot, p, consPtr(b.gbase + off, TAG_COMPOUND | STG_GLOBAL))
@@ -1032,15 +1079,14 @@ function copy_record(
                 elseif opcode_atom == PL_TYPE_NIL
                     name = ld.atom_nil_w
                 elseif opcode_atom == PL_TYPE_DICT
-                    b.dicts += 1
                     name = _atom_word!(ld, mk_reserved_symbol(T, :dict))
                 else
                     error("copy_record: opcode $opcode_atom as a functor name")   # assert(0)
                 end
-                fdef = lookupFunctorDef(ld.functors, name, arity)
+                fdef = _ext_compound!(ld, b, name, arity)   # goto ext_compound
             else                                            # PL_TYPE_EXT_COMPOUND_V2
                 arity = fetchSizeInt(code, b)
-                fdef = lookupFunctorDef(ld.functors, fetchAtom(ld, code, b), arity)
+                fdef = _ext_compound!(ld, b, fetchAtom(ld, code, b), arity)
             end
             arity = arityFunctor(ld.functors, fdef)
             c = b.gstore
@@ -1103,6 +1149,7 @@ end
 function initRecords(gd::PL_global_data)::Nothing
     empty!(gd.record_lists)                                     # GD->recorded_db.record_lists = newHTableWP(8)
     empty!(gd.record_lists_order)
+    clearHTable(gd.record_names)
     return nothing
 end
 
@@ -1116,19 +1163,24 @@ function cleanupRecords(gd::PL_global_data)::Nothing
     end
     empty!(gd.record_lists)                                     # destroyHTableWP(t)
     empty!(gd.record_lists_order)
+    clearHTable(gd.record_names)
     return nothing
 end
 
 # PORT: pl-rec.c lookupRecordList
-# DIVERGES: the database is the argument; a new list is appended to `gd.record_lists_order` too.
+# DIVERGES: the database is the argument; a new list gets a place in `gd.record_lists_order` and `gd.record_names` too.
 "The record list of `key` (a key word, `getKeyEx`), made if there is none; the caller holds L_RECORD (pl-rec.c)."
-function lookupRecordList(gd::PL_global_data{T}, key::word)::RecordList{T} where {T}
+function lookupRecordList(
+    gd::PL_global_data{T}, key::word, ld::L=nothing
+)::RecordList{T} where {T, L}
     l = get(gd.record_lists, key, nothing)                      # lookupHTableWP(…, key)
     l !== nothing && return l
-    isAtomW(key) && PL_register_atom(gd.atoms, key)             # if ( isAtom(key) ) PL_register_atom(key)
+    isAtomW(key) && PL_register_atom(gd.atoms, key, ld)         # if ( isAtom(key) ) PL_register_atom(key)
+    isFunctor(key) && permanentFunctor(gd.functors, key)        # SYNC: 10.1.21
     l = RecordList{T}(nothing, nothing, key, UInt32(0), 0)      # memset(l, 0, …); l->key = key
     gd.record_lists[key] = l                                    # addNewHTableWP(…, key, l)
-    registry_add!(gd.record_lists_order, l)                     # (read without a lock)
+    i = registry_add!(gd.record_lists_order, l)                 # (read without a lock)
+    addHTable(gd.record_names, key, UInt64(i))
     return l
 end
 
@@ -1203,13 +1255,19 @@ end
 "Free the record `rec` (pl-rec.c): give back the references it holds on its atoms; the memory is Julia's GC's."
 function freeRecord(ld::PL_local_data{T}, rec::record{T})::Bool where {T}
     if (rec.flags & (R_EXTERNAL | R_NOLOCK)) == 0           # isoff(record, (R_EXTERNAL|R_NOLOCK))
-        scanAtomsRecord(ld, rec, a -> PL_unregister_atom(ld.atoms, a, ld))
+        scanAtomsRecord(
+            ld, rec, a -> PL_unregister_atom(ld.atoms, a, ld),
+            f -> releaseFunctor(ld.functors, f)
+        )
     end
     return true
 end
 function freeRecord(gd::PL_global_data{T}, rec::record{T})::Bool where {T}
     if (rec.flags & (R_EXTERNAL | R_NOLOCK)) == 0           # isoff(record, (R_EXTERNAL|R_NOLOCK))
-        scanAtomsRecord(gd, rec, a -> PL_unregister_atom(gd.atoms, a))
+        scanAtomsRecord(
+            gd, rec, a -> PL_unregister_atom(gd.atoms, a),
+            f -> releaseFunctor(gd.functors, f)
+        )
     end
     return true
 end
@@ -1220,7 +1278,9 @@ function _register_record_atoms!(
     db::Union{PL_local_data{T}, PL_global_data{T}}, rec::record{T}
 )::Nothing where {T}
     if (rec.flags & (R_EXTERNAL | R_NOLOCK)) == 0
-        scanAtomsRecord(db, rec, a -> PL_register_atom(db.atoms, a))
+        scanAtomsRecord(
+            db, rec, a -> PL_register_atom(db.atoms, a), f -> acquireFunctor(db.functors, f)
+        )
     end
     return nothing
 end
@@ -1255,7 +1315,7 @@ function unallocRecordList(gd::PL_global_data{T}, rl::RecordList{T})::Nothing wh
     r = rl.firstRecord                                          # for(r = rl->firstRecord; r; r=n)
     while r !== nothing
         n = r.next                                              # n = r->next
-        r.flags |= R_NOLOCK                                     # set(r->record, R_NOLOCK)
+        set(r, R_NOLOCK)                                     # set(r->record, R_NOLOCK)
         freeRecordRef(gd, r)
         r = n
     end
@@ -1304,15 +1364,15 @@ end
 # that `addAtom`, `addFloat` and `_add_external_value` write for an external record.
 # `ld` is the local data, or the database where there is none. Its callers are `freeRecord` and `markAtomsRecord`.
 """
-    scanAtomsRecord(ld, r, func)
+    scanAtomsRecord(ld, r, func, ffunc=nothing)
 
 Call `func(atom_word)` for every atom `r`'s code names, in the order of the code (pl-rec.c): a `[]` (`PL_TYPE_NIL`),
 the atom `dict` (`PL_TYPE_DICT`) and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up
-(`work`).
+(`work`). `ffunc(functor_word)`, unless `nothing`, is called for every functor.
 """
 function scanAtomsRecord(
-    ld::Union{PL_local_data{T}, PL_global_data{T}}, r::record{T}, func::F
-)::Nothing where {T, F}
+    ld::Union{PL_local_data{T}, PL_global_data{T}}, r::record{T}, func::F, ffunc::FF=nothing
+)::Nothing where {T, F, FF}
     code = r.code
     b = copy_info(1, Int[], 0, 0)                               # ci.base = ci.data = dataRecord(record)
     work = 0
@@ -1334,7 +1394,8 @@ function scanAtomsRecord(
             func(fetchWord(code, b))                            # (*func)(word2atom(fetchWord(b)))
         elseif tag == PL_TYPE_EXT_ATOM || tag == PL_TYPE_EXT_WATOM
             skipAtom(code, b)
-        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_INTEGER
+        elseif tag == PL_TYPE_TAGGED_INTEGER || tag == PL_TYPE_PTRINT ||
+            tag == PL_TYPE_INTEGER
             skipLong(code, b)
         elseif tag == PL_REC_MPZ
             b.data = skipMPZOnCharp(code, b.data)
@@ -1349,6 +1410,7 @@ function scanAtomsRecord(
             skipSizeInt(code, b)
         elseif tag == PL_TYPE_COMPOUND
             fdef = fetchWord(code, b)
+            ffunc === nothing || ffunc(fdef)                    # if ( ffunc ) (*ffunc)(fdef) (SYNC: 10.1.21)
             work += arityFunctor(ld.functors, fdef)             # work += arityFunctor(fdef)
         elseif tag == PL_TYPE_EXT_COMPOUND
             arity = fetchSizeInt(code, b)
@@ -1375,15 +1437,20 @@ function markAtomsRecord(
     ld::Union{PL_local_data{T}, PL_global_data{T}}, record::record{T}
 )::Nothing where {T}
     atoms = ld.atoms
-    markAtomsRecord(ld, record, a -> markAtom(atoms, a))
+    markAtomsRecord(ld, record, a -> markAtom(atoms, a), true)
     return nothing
 end
 
 # (the second method of `markAtomsRecord`: the marking function is the argument `markAtom`, called with the atom's WORD)
 "Call `markAtom(atom_word)` for every atom the record `record` names (pl-rec.c `markAtomsRecord`)."
 function markAtomsRecord(
-    ld::Union{PL_local_data{T}, PL_global_data{T}}, record::record{T}, markAtom::F
+    ld::Union{PL_local_data{T}, PL_global_data{T}}, record::record{T}, markAtom::F,
+    functors::Bool=false                                # mark == markAtom ? markFunctor : NULL (SYNC: 10.1.21)
 )::Nothing where {T, F}
+    if functors
+        scanAtomsRecord(ld, record, markAtom, f -> markFunctor(ld.functors, f))
+        return nothing
+    end
     scanAtomsRecord(ld, record, markAtom)               # ci.version_map = NULL; scanAtomsRecord(&ci, markAtom)
     return nothing
 end
@@ -1421,8 +1488,9 @@ end
 
 # PORT: pl-rec.c current_key as pl_current_key1_va
 # (PRED_IMPL("current_key", 1, current_key, PL_FA_NONDETERMINISTIC))
-# DIVERGES: the enumeration state is the next index in `gd.record_lists_order`, handed back as an integer
-# (`PL_retry`, upstream: a `TableEnum`, `ForeignRedoPtr`), so a cut has nothing to free.
+# DIVERGES: the `TableEnum` is in a record of `ld.table_enums`, whose index is the `REDO_PTR` context. It walks `gd.record_names`, a table of
+# upstream's size, hash and keys, here and in recorded/2,3 with an unbound key: upstream's order for small integers and for atoms and
+# functors with upstream's words (S13ORDER2).
 "`current_key(?Key)` (pl-rec.c): `Key` is a key with a record that is not erased."
 function pl_current_key1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1432,23 +1500,27 @@ function pl_current_key1_va(
     ctl = PL_foreign_control(PL__ctx)
     if ctl == FRG_FIRST_CALL
         if PL_is_variable(ld, A1)
-            e = 1                                               # e = newTableEnumWP(…)
+            c = alloc_foreign_state!(ld.table_enums)
+            ld.table_enums.states[c].e = newTableEnum(gd.record_names)  # e = newTableEnumWP(…)
         else
             k = getKeyEx(ld, A1)
             (k !== nothing && isCurrentRecordList(gd, k, true) !== nothing) && return FTRUE
             return FFALSE
         end
     elseif ctl == FRG_REDO
-        e = PL_foreign_context(PL__ctx)                         # e = CTX_PTR
+        c = PL_foreign_context_address(PL__ctx)                 # e = CTX_PTR
     else                                                        # FRG_CUTTED: freeTableEnum(e)
+        _free_table_walk(ld, PL_foreign_context_address(PL__ctx))
         return FTRUE
     end
+    e = ld.table_enums.states[c].e::TableEnum{Nothing, Nothing}
 
     fid = PL_open_foreign_frame(ld)
     if fid != 0
-        while e <= length(gd.record_lists_order)                # while(advanceTableEnum(e, NULL, &sv))
-            rl = gd.record_lists_order[e]
-            e += 1
+        while true                                              # while(advanceTableEnum(e, NULL, &sv))
+            more, _, sv = advanceTableEnum(e)
+            more || break
+            rl = gd.record_lists_order[Int(sv)]
             PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2032
             record = try
                 firstRecordRecordList(rl)
@@ -1457,13 +1529,14 @@ function pl_current_key1_va(
             end
             if record !== nothing && unifyKey(ld, A1, rl.key)
                 PL_close_foreign_frame(ld, fid)
-                return PL_retry(e)                              # ForeignRedoPtr(e)
+                return PL_retry_address(c)                      # ForeignRedoPtr(e)
             end
             PL_rewind_foreign_frame(ld, fid)
         end
         PL_close_foreign_frame(ld, fid)
     end
-    return FFALSE                                               # freeTableEnum(e)
+    _free_table_walk(ld, c)                                     # freeTableEnum(e)
+    return FFALSE
 end
 
 # PORT: pl-rec.c record as record_term
@@ -1497,7 +1570,7 @@ function PL_record_az(
 
     PL_LOCK(gd, L_RECORD)                                       # pl-rec.c:2087
     try
-        l = lookupRecordList(gd, k)
+        l = lookupRecordList(gd, k, ld)
         r.list = l
 
         first = l.firstRecord
@@ -1570,7 +1643,8 @@ function free_state(ld::PL_local_data{T}, k::Int)::Nothing where {T}
         (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)
     end
     state.r = nothing
-    state.e = 0
+    freeTableEnum(state.e)
+    state.e = nothing
     state.saved = false
     free_foreign_state!(ld.recorded_states, k)                  # freeForeignState(state, …)
     return nothing
@@ -1623,6 +1697,7 @@ function pl_recordedva_va(
     ref = PL__ac == 3 ? PL__t0 + 2 : 0                          # term_t ref  = (CTX_ARITY == 3 ? A3 : 0)
 
     ctl = PL_foreign_control(PL__ctx)
+    k = 0
     if ctl == FRG_FIRST_CALL
         if ref != 0 && !PL_is_variable(ld, ref)                 # recorded(?,?,+)
             rec = PL_get_recref(gd, ld, ref)
@@ -1650,24 +1725,26 @@ function pl_recordedva_va(
             state = ld.recorded_states.states[k]
             state.r = nothing
             state.saved = false
-            state.e = 1                                         # state->e = newTableEnumWP(…)
+            state.e = newTableEnum(gd.record_names)                                         # state->e = newTableEnumWP(…)
             PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2229
         else
             kw = getKeyEx(ld, key)
             kw === nothing && return FFALSE
             PL_LOCK(gd, L_RECORD)                               # pl-rec.c:2235
-            rl = isCurrentRecordList(gd, kw, true)
-            if rl === nothing
-                PL_UNLOCK(gd, L_RECORD)
-                return FFALSE
+            try
+                rl = isCurrentRecordList(gd, kw, true)
+                rl === nothing && return FFALSE
+                k = alloc_foreign_state!(ld.recorded_states)
+                state = ld.recorded_states.states[k]
+                state.e = nothing
+                state.saved = false
+                rl.references += 1
+                state.r = rl.firstRecord
+                ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(ld, state)
+                return _recorded_answer(ld, gd, k, key, term, ref)
+            finally
+                PL_UNLOCK(gd, L_RECORD)                         # pl-rec.c:2293, 2319, 2323, 2336
             end
-            k = alloc_foreign_state!(ld.recorded_states)
-            state = ld.recorded_states.states[k]
-            state.e = 0
-            state.saved = false
-            rl.references += 1
-            state.r = rl.firstRecord
-            ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(ld, state)
         end
     elseif ctl == FRG_REDO
         k = PL_foreign_context_address(PL__ctx)                 # state = CTX_PTR
@@ -1715,7 +1792,7 @@ function _recorded_answer(
 
                 if PL_unify(ld, term, copy) &&
                     (ref == 0 || PL_unify_recref(gd, ld, ref, rec))
-                    if state.e != 0 && !unifyKey(ld, key, rec.list.key)
+                    if state.e !== nothing && !unifyKey(ld, key, rec.list.key)
                         err = true                              # goto error: stack overflow
                         break
                     end
@@ -1741,11 +1818,12 @@ function _recorded_answer(
             end
             err && break
 
-            if state.e != 0                                     # if ( state->e )
+            if state.e !== nothing                                     # if ( state->e )
                 found = false
-                while state.e <= length(gd.record_lists_order)  # while(advanceTableEnum(state->e, NULL, &sv))
-                    rl = gd.record_lists_order[state.e]
-                    state.e += 1
+                while true                                      # while(advanceTableEnum(state->e, NULL, &sv))
+                    more, _, sv = advanceTableEnum(state.e::TableEnum{Nothing, Nothing})
+                    more || break
+                    rl = gd.record_lists_order[Int(sv)]
                     r = firstRecordRecordList(rl)
                     if r !== nothing
                         rl.references += 1
@@ -1760,7 +1838,7 @@ function _recorded_answer(
 
             if answered
                 PL_close_foreign_frame(ld, fid)
-                if state.e != 0
+                if state.e !== nothing
                     return PL_retry_address(save_state(ld, k))  # ForeignRedoPtr(save_state(state))
                 else
                     free_state(ld, k)
@@ -1783,7 +1861,9 @@ end
 # DIVERGES: the database is the running query's (`_query_gd`). The RECORD branch (since D2): the flags
 # `R_ERASED` and `RL_DIRTY` of a list a `recorded/3` still runs over, else `remove_record`; the event hook
 # (`callEventHook(PLEV_ERASED_RECORD, r)`, pl-rec.c:2468) is src/pl-event.jl's (EV1; true with no listener), called before L_RECORD is taken. A record that is
-# gone once the lock is held was erased by another thread: false, as for any erased reference. A static predicate's clause is
+# gone once the lock is held was erased by another thread: false, as for any erased reference (the C looks at the reference before it
+# takes the lock alone, pl-rec.c:2859-2885 at af9e2e7e). Effect: of two threads that erase one record at once, one succeeds. Pinned in
+# test/core_lang/test_s13ruled1_wb.jl. A static predicate's clause is
 # `permission_error(clause, erase, Ref)` with `erase/1` as the context's predicate (`PL_error("erase", 1, NULL, …)`: not
 # `system:erase/1`, which the other errors of this predicate show); the answer for an erased clause is
 # false, no error (`PL_get_dbref` returns NULL).
@@ -1815,8 +1895,8 @@ function pl_erase1_va(
             rref.record === nothing && return FFALSE
             l = rref.list                                       # l = r->list
             if l.references != 0                                # a recorded has choicepoints
-                rref.flags |= R_ERASED                          # set(r->record, R_ERASED)
-                l.flags |= RL_DIRTY                             # set(l, RL_DIRTY)
+                set(rref, R_ERASED)                          # set(r->record, R_ERASED)
+                set(l, RL_DIRTY)                             # set(l, RL_DIRTY)
             else
                 remove_record(ld, rref)
             end
@@ -1922,8 +2002,7 @@ end
 
 # PORT: pl-rec.c readSizeInt
 # DIVERGES: `to` is a byte vector of at least 11 bytes (the largest size int: upstream writes `*t++` to a `char *`) and the answer is
-# `(t - to, sz)`, the number of bytes read and the size, where upstream returns `t` and writes `*sz`; `nothing` after the error. The
-# syntax error is `PL_syntax_error(msg, NULL)`'s (src/pl-string.jl): its location stays unbound, where upstream's names the stream.
+# `(t - to, sz)`, the number of bytes read and the size, where upstream returns `t` and writes `*sz`; `nothing` after the error.
 "Read a size int (see `addUintBuffer`) from `in` into `to`: `(bytes read, size)`, or a syntax error `fastrw_size` and `nothing` (pl-rec.c)."
 function readSizeInt(
     ld::PL_local_data, in::IOSTREAM, to::Vector{UInt8}
@@ -1933,13 +2012,13 @@ function readSizeInt(
     while true
         d = Sgetc(in)
         if d == -1
-            PL_syntax_error(ld, "fastrw_size", nothing)
+            PL_syntax_error(ld, "fastrw_size", in)
             return nothing
         end
         n += 1
         to[n] = d % UInt8                                       # *t++ = (char)d
         if n > 10 || r > (typemax(UInt) >> 7)
-            PL_syntax_error(ld, "fastrw_size", nothing)
+            PL_syntax_error(ld, "fastrw_size", in)
             return nothing
         end
         r = (r << 7) | UInt(d & 0x7f)
@@ -2010,39 +2089,230 @@ const v_maps = convert(
     (nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing)
 )
 
-# PORT: pl-rec.c is_external
-# DIVERGES: `code` a byte vector (upstream `rec`), indexed from 1 (upstream `info.base` is index 1); the bytes in `code` at least as far as the form's
-# own size fields reach. Upstream's `assert(0)` for a first byte that is no header is an `error`. A `REC_ATOM` record whose opcode
-# is none of the four falls into the compound's case, as in the C (no `break`).
-"Whether the first `len` bytes of `code` are exactly one external record (pl-rec.c): its own size fields add up to `len`."
-function is_external(code::Vector{UInt8}, len::Int)::Bool
-    if len >= 2
-        info = copy_info(1, Int[], 0, 0)
-        m = Int(code[info.data])
-        info.data += 1                                          # fetchBuf(&info, &m, uchar)
-        fallthrough = false
-        if m == (REC_HDR | REC_INT | REC_GROUND)
-            bytes = Int(code[info.data])
-            info.data += 1                                      # *info.data++
-            return len == bytes + 2
-        elseif m == (REC_HDR | REC_ATOM | REC_GROUND)
-            op = Int(code[info.data])
-            info.data += 1                                      # fetchBuf(&info, &op, uchar)
-            if op == PL_TYPE_NIL || op == PL_TYPE_DICT
-                return len == 2
-            elseif op == PL_TYPE_EXT_WATOM || op == PL_TYPE_EXT_ATOM
-                bytes = fetchSizeInt(code, info)
-                return len == (info.data - 1) + bytes           # (info.data-info.base)+bytes
+#   *******************************
+#   *   VALIDATE EXTERNAL RECORDS *
+#   *******************************
+# `copy_record` trusts its input. `check_external` verifies that `len` bytes at `rec` are a well formed external record of the current
+# version, such that records from an untrusted source can be decoded safely. It checks that
+#   - all data is inside the buffer and the buffer is used completely
+#   - only opcodes generated for external records are used
+#   - variable numbers are below the number of variables in the header
+#   - the global stack size in the header is what `copy_record` uses
+#   - a cycle refers to a compound that has already been created
+#   - numbers are canonical and wide characters are valid code points
+# The check is a single linear scan without recursion. It is used by fast_read/2, fast_term_serialized/2 and `PL_recorded_external_len`.
+# `PL_recorded_external` still trusts its input.
+
+# PORT: pl-rec.c ext_reader
+# SYNC: 10.1.21
+# DIVERGES: `data` and `stop` (upstream `end`, one past the last byte) are positions in `code`.
+"The state of the check of an external record (pl-rec.c)."
+mutable struct ext_reader
+    const code::Vector{UInt8}
+    data::Int                           # current position
+    const stop::Int                     # end of the record
+end
+
+# PORT: pl-rec.c ext_left
+# SYNC: 10.1.21
+"The bytes left (pl-rec.c)."
+@inline ext_left(r::ext_reader)::Int = r.stop - r.data
+
+# PORT: pl-rec.c ext_byte
+# SYNC: 10.1.21
+# DIVERGES: returns the byte, -1 where upstream returns false.
+"The next byte, or -1 at the end (pl-rec.c)."
+@inline function ext_byte(r::ext_reader)::Int
+    r.data < r.stop || return -1
+    b = Int(r.code[r.data])
+    r.data += 1
+    return b
+end
+
+# PORT: pl-rec.c ext_size
+# SYNC: 10.1.21
+# DIVERGES: returns the size, -1 where upstream returns false. A size above `typemax(Int)` is refused here; upstream's callers refuse it by
+# their comparison with the bytes left, but for the global stack size, which no record of this length can reach. Pinned in
+# test/core_lang/test_s13ruled1_wb.jl.
+"The next size int, or -1 when it does not end inside the record or is too large (pl-rec.c)."
+function ext_size(r::ext_reader)::Int
+    v = UInt(0)
+    while true
+        (r.data >= r.stop || v > (typemax(UInt) >> 7)) && return -1
+        d = r.code[r.data]
+        r.data += 1
+        v = (v << 7) | UInt(d & 0x7f)
+        (d & 0x80) != 0 || break
+    end
+    return v > (typemax(Int) % UInt) ? -1 : Int(v)
+end
+
+# PORT: pl-rec.c ext_int64
+# SYNC: 10.1.21
+# DIVERGES: returns the integer, `nothing` where upstream returns false.
+"The next integer, or `nothing` when its byte count or its bytes are not there (pl-rec.c)."
+function ext_int64(r::ext_reader)::Union{Nothing, Int64}
+    bytes = ext_byte(r)
+    (bytes < 1 || bytes > 8 || ext_left(r) < bytes) && return nothing
+    v = int64_from_bytes(r.code, r.data, bytes)
+    r.data += bytes
+    return v
+end
+
+# PORT: pl-rec.c valid_wchars
+# SYNC: 10.1.21
+# DIVERGES: `s` is a position in `code`; a `pl_wchar_t` is 4 bytes, least significant first (Linux).
+"Whether the `count` wide characters at `s` are Unicode code points (pl-rec.c)."
+function valid_wchars(code::Vector{UInt8}, s::Int, count::Int)::Bool
+    for i in 0:(count - 1)
+        c = UInt32(0)
+        for j in 0:3
+            c |= UInt32(code[s + 4 * i + j]) << (8 * j)
+        end
+        c > 0x0010ffff && return false                      # UNICODE_MAX
+    end
+    return true
+end
+
+# PORT: pl-rec.c ext_atom_text
+# SYNC: 10.1.21
+"Skip the text of an atom, length followed by ISO Latin-1 or `pl_wchar_t` data; false when it is not valid (pl-rec.c)."
+function ext_atom_text(r::ext_reader, wide::Bool)::Bool
+    len = ext_size(r)
+    (len < 0 || ext_left(r) < len) && return false
+    wide && (len % 4 != 0 || !valid_wchars(r.code, r.data, len ÷ 4)) && return false
+    r.data += len
+    return true
+end
+
+# PORT: pl-rec.c ext_string_text
+# SYNC: 10.1.21
+# DIVERGES: returns the length, -1 where upstream returns false.
+"""
+Skip the text of a string, as an atom's, but starting with 'B' (ISO Latin-1) or a `pl_wchar_t` whose first byte is 'W' (wide); its length,
+or -1 when it is not valid (pl-rec.c).
+"""
+function ext_string_text(r::ext_reader)::Int
+    len = ext_size(r)
+    (len <= 0 || ext_left(r) < len) && return -1
+    c = r.code[r.data]
+    if c == 0x57                                            # 'W'
+        (len < 4 || len % 4 != 0 || !valid_wchars(r.code, r.data + 4, len ÷ 4 - 1)) &&
+            return -1
+    elseif c != 0x42                                        # 'B'
+        return -1
+    end
+    r.data += len
+    return len
+end
+
+# PORT: pl-rec.c check_external_term
+# SYNC: 10.1.21
+# DIVERGES: `goto out` is `return false`; `bsearch` with `cmp_offset` over the ascending offsets is `insorted`. `PL_TYPE_INTEGER` is refused,
+# as upstream does with `O_BIGNUM`.
+"Whether the code at `r` is one term that uses `gsize` cells and at most `nvars` variables, up to the end of the record (pl-rec.c)."
+function check_external_term(r::ext_reader, gsize::Int, nvars::Int)::Bool
+    pending = 1                                             # # terms still to read
+    gused = 0                                               # global stack used so far
+    compounds = Int[]                                       # offsets of compounds (ascending)
+
+    while pending > 0
+        pending -= 1
+        op = ext_byte(r)
+        op < 0 && return false
+
+        if op == PL_TYPE_VARIABLE
+            n = ext_size(r)
+            (n < 0 || n >= nvars) && return false
+        elseif op == PL_REC_ALLOCVAR                        # next term fills the variable
+            gused += 1
+            pending += 1
+        elseif op == PL_TYPE_ATTVAR                         # next term is the value
+            n = ext_size(r)
+            (n < 0 || n >= nvars) && return false
+            gused += 3
+            pending += 1
+        elseif op == PL_TYPE_NIL || op == PL_TYPE_DICT
+        elseif op == PL_TYPE_EXT_ATOM || op == PL_TYPE_EXT_WATOM
+            ext_atom_text(r, op == PL_TYPE_EXT_WATOM) || return false
+        elseif op == PL_TYPE_TAGGED_INTEGER
+            v = ext_int64(r)
+            (v === nothing || v < PLMINTAGGEDINT || v > PLMAXTAGGEDINT) && return false
+        elseif op == PL_REC_MPZ || op == PL_REC_MPQ
+            e, n = if op == PL_REC_MPZ
+                checkMPZOnCharp(r.code, r.data, r.stop)
+            else
+                checkMPQOnCharp(r.code, r.data, r.stop)
             end
-            fallthrough = true                                  # no `break`: the next case
+            e == 0 && return false
+            r.data = e
+            gused += n
+        elseif op == PL_TYPE_EXT_FLOAT
+            ext_left(r) < sizeof(Float64) && return false
+            r.data += sizeof(Float64)
+            gused += _EXT_FLOAT_CELLS
+        elseif op == PL_TYPE_STRING
+            n = ext_string_text(r)
+            n < 0 && return false
+            gused += _ext_string_cells(n)
+        elseif op == PL_REC_CYCLE
+            n = ext_size(r)
+            (n < 0 || !insorted(n, compounds)) && return false
+        elseif op == PL_TYPE_EXT_COMPOUND || op == PL_TYPE_CONS
+            n = 2
+            if op == PL_TYPE_EXT_COMPOUND
+                n = ext_size(r)
+                aop = ext_byte(r)
+                (n < 0 || aop < 0) && return false
+                if aop == PL_TYPE_EXT_ATOM || aop == PL_TYPE_EXT_WATOM
+                    ext_atom_text(r, aop == PL_TYPE_EXT_WATOM) || return false
+                elseif aop != PL_TYPE_NIL && aop != PL_TYPE_DICT
+                    return false
+                end
+            end
+            n > ext_left(r) && return false                 # compound: each argument needs a byte
+            push!(compounds, gused)
+            gused += n + 1
+            pending += n
+        else                                                # includes internal-only opcodes
+            return false
         end
-        if fallthrough || m == (REC_HDR | REC_GROUND) || m == REC_HDR
-            codes = fetchSizeInt(code, info)
-            skipSizeInt(code, info)                             # global stack size
-            (m & REC_GROUND) == 0 && skipSizeInt(code, info)    # # variables
-            return len == (info.data - 1) + codes
+    end
+
+    return r.data == r.stop && gused == gsize
+end
+
+# PORT: pl-rec.c check_external
+# SYNC: 10.1.21
+# DIVERGES: `rec` is a byte vector, of which the first `len` bytes are the record.
+"Whether the first `len` bytes of `rec` are one well formed external record of the current version (pl-rec.c)."
+function check_external(rec::Vector{UInt8}, len::Int)::Bool
+    r = ext_reader(rec, 1, len + 1)
+    m = ext_byte(r)
+    m < 0 && return false
+
+    if m == REC_HDR | REC_INT | REC_GROUND
+        return ext_int64(r) !== nothing && r.data == r.stop
+    elseif m == REC_HDR | REC_ATOM | REC_GROUND
+        op = ext_byte(r)
+        if op == PL_TYPE_EXT_ATOM || op == PL_TYPE_EXT_WATOM
+            ext_atom_text(r, op == PL_TYPE_EXT_WATOM) || return false
+        elseif op != PL_TYPE_NIL && op != PL_TYPE_DICT
+            return false
         end
-        error("is_external: not the first byte of an external record: $m")  # assert(0)
+        return r.data == r.stop
+    elseif m == REC_HDR | REC_GROUND || m == REC_HDR
+        codes = ext_size(r)
+        codes < 0 && return false
+        gsize = ext_size(r)
+        gsize < 0 && return false
+        nvars = 0
+        if (m & REC_GROUND) == 0
+            nvars = ext_size(r)
+            nvars <= 0 && return false
+        end
+        (codes != ext_left(r) || nvars > codes ÷ 2) && return false   # a variable needs two bytes
+        return check_external_term(r, gsize, nvars)
     end
     return false
 end
@@ -2054,27 +2324,41 @@ function PL_erase_external(rec::Vector{UInt8})::Bool
     return true
 end
 
-# PORT: pl-rec.c PL_recorded_external
+# PORT: pl-rec.c recorded_external
+# SYNC: 10.1.21
 # DIVERGES: `rec` is the record's bytes, indexed from 1 (upstream: a `const char *`); `copy_record` lays the code of `rec`
-# as a `record` with no values; the diagnostics `Sdprintf` writes for an incompatible word length or version are left out
-# (the answer is false). The global cells are the record's `gsize` (see `compile_term_to_heap`: an external record of
-# this kernel counts one cell per indirect, swipl's own more): a record made by swipl is read, its cells left over
-# unbound (`b.gstore <= gTop`, where upstream asserts `==`). A ROOT variable takes one cell, which `gsize` of the
+# as a `record` with no values. A ROOT variable takes one cell, which `gsize` of the
 # record does not count (as the swipl's does not: the variable is the term reference there). The reference
 # `fetchAtom` takes on an atom is given back once the atom is in the term.
-"Make term reference `t` hold the term of the external record `rec`; false when its word size or version is not understood (pl-rec.c)."
-function PL_recorded_external(
-    ld::PL_local_data{T}, rec::Vector{UInt8}, t::term_t
+"""
+Decode the external record `rec` into term reference `t` (pl-rec.c). If `len` is not 0, the record is first validated by `check_external`,
+and the answer is false without an exception if it is not valid. Otherwise the record is trusted; false when its word size or version is
+not understood.
+"""
+function recorded_external(
+    ld::PL_local_data{T}, rec::Vector{UInt8}, len::Int, t::term_t
 )::Bool where {T}
+    len != 0 && !check_external(rec, len) && return false
+
     b = copy_info(1, Int[], 0, 0)
     m = Int(rec[b.data])
     b.data += 1                                             # fetchBuf(&b, &m, uchar)
 
     if !REC_COMPAT(m)
-        (m & REC_SZMASK) != REC_SZ && return false          # incompatible word length
+        if (m & REC_SZMASK) != REC_SZ
+            bits = (m & REC_32) != 0 ? 32 : 64
+            _qlf_Sdprintf!(ld, "PL_recorded_external(): Incompatible word-length ($bits)\n")
+            return false
+        end
         save_version = (m & REC_VMASK) >> REC_VSHIFT
         b.version_map = v_maps[save_version + 1]
-        b.version_map === nothing && return false           # incompatible version
+        if b.version_map === nothing
+            _qlf_Sdprintf!(
+                ld,
+                "PL_recorded_external(): Incompatible version ($save_version, current $PL_REC_VERSION)\n"
+            )
+            return false
+        end
     end
 
     if (m & (REC_INT | REC_ATOM)) != 0                      # primitive cases
@@ -2091,7 +2375,7 @@ function PL_recorded_external(
         elseif code == PL_TYPE_EXT_WATOM
             a = fetchAtomW(ld, rec, b)
         else
-            error("PL_recorded_external: opcode $code of an atom record")   # assert(0)
+            error("recorded_external: opcode $code of an atom record")   # assert(0)
         end
         rc = PL_put_atom(ld, t, _atom_value(ld, a))
         PL_unregister_atom(ld.atoms, a, ld)                 # PL_unregister_atom(a): fetchAtom's reference
@@ -2106,13 +2390,34 @@ function PL_recorded_external(
     gbase = gsize > 0 ? allocGlobalCells!(ld, gsize) : ld.gTop + 1   # allocGlobal(gsize)
     b.gbase = gbase
     b.gstore = gbase
-    b.dicts = 0
+    dicts = Int[]
+    b.dicts = dicts
     init_copy_vars(b, nvars)
     copy_record(ld, t + 1, record{T}(gsize, nvars, R_EXTERNAL, rec, T[]), b)
     free_copy_vars(b)
-    @assert b.gstore <= ld.gTop + 1                         # assert(b.gstore == gTop)
-    b.dicts > 0 && resortDictsInTerm(ld, t)
+    @assert b.gstore == ld.gTop + 1                         # assert(b.gstore == gTop)
+    for op in dicts
+        resortDict(ld, gbase + op)                          # no GC since decoding started
+    end
     return true
+end
+
+# PORT: pl-rec.c PL_recorded_external
+"Make term reference `t` hold the term of the external record `rec`, which is trusted (pl-rec.c)."
+function PL_recorded_external(
+    ld::PL_local_data{T}, rec::Vector{UInt8}, t::term_t
+)::Bool where {T}
+    return recorded_external(ld, rec, 0, t)
+end
+
+# PORT: pl-rec.c PL_recorded_external_len
+# SYNC: 10.1.21
+"`PL_recorded_external` for a record of `len` bytes from an untrusted source: fails silently if the data is not a valid record (pl-rec.c)."
+function PL_recorded_external_len(
+    ld::PL_local_data{T}, rec::Vector{UInt8}, len::Int, t::term_t
+)::Bool where {T}
+    len == 0 && return false
+    return recorded_external(ld, rec, len, t)
 end
 
 # ORIGINAL: the bytes of a finished external record, `data.info.code` alone when it is simple, else the header and the code.
@@ -2148,15 +2453,10 @@ function pl_fast_term_serialized2_va(
         return text_representation_error(ld, ENC_ISO_LATIN_1) ? FTRUE : FFALSE
     len = txt.length
     rec = txt.text[1:len]
+    len > 0 || return FFALSE                                # SYNC: 10.1.21
     tmp = PL_new_term_ref(ld)
-    return if (
-        tmp != 0 && is_external(rec, len) && PL_recorded_external(ld, rec, tmp) &&
-        PL_unify(ld, A1, tmp)
-    )
-        FTRUE
-    else
-        FFALSE
-    end
+    rc = tmp != 0 && recorded_external(ld, rec, len, tmp) && PL_unify(ld, A1, tmp)
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-rec.c fast_write as pl_fast_write2_va
@@ -2184,7 +2484,62 @@ function pl_fast_write2_va(
     return (PL_release_stream(ld, out) && rc) ? FTRUE : FFALSE
 end
 
-# ORIGINAL: `fast_read`'s growing buffer of the record being read (upstream: `fast[FASTRW_FAST]` and `realloc_record`): the
+# PORT: pl-rec.c FASTRW_FAST
+"The bytes of a record `fast_read` reads at once (pl-rec.c)."
+const FASTRW_FAST = 512
+# PORT: pl-rec.c FASTRW_CHUNK
+# SYNC: 10.1.21
+"The bytes `read_record_body` asks for first (pl-rec.c)."
+const FASTRW_CHUNK = 64 * 1024
+
+# PORT: pl-rec.c read_record_body
+# SYNC: 10.1.21
+# DIVERGES: `rec` is the vector that holds the header; the body is added to it (upstream: the caller's `fast` buffer, or a `malloc`ed one
+# it returns with the length); true or false for the buffer or NULL. A failed allocation is Julia's `OutOfMemoryError` (upstream:
+# `PL_no_memory`).
+"""
+Read the `size` bytes that follow the header `rec` holds (pl-rec.c). The vector grows as data arrives, so that a bogus size cannot make us
+allocate memory the input does not provide. False after the syntax error `ctx`.
+"""
+function read_record_body(
+    ld::PL_local_data, in::IOSTREAM, rec::Vector{UInt8}, size::UInt, ctx::String
+)::Bool
+    hdr = length(rec) % UInt
+    if size > typemax(UInt) - hdr
+        PL_syntax_error(ld, ctx, in)
+        return false
+    end
+    total = hdr + size
+
+    if total <= FASTRW_FAST
+        body = Vector{UInt8}(undef, Int(size))
+        if Sfread(body, 1, Int(size), in) != Int(size)
+            PL_syntax_error(ld, ctx, in)
+            return false
+        end
+        append!(rec, body)
+        return true
+    end
+
+    allocated = hdr + min(size, FASTRW_CHUNK % UInt)
+    done = hdr
+    while done < total
+        if done == allocated
+            allocated = allocated > total ÷ 2 ? total : allocated * 2
+        end
+        chunk = Int(allocated - done)
+        body = Vector{UInt8}(undef, chunk)
+        if Sfread(body, 1, chunk, in) != chunk
+            PL_syntax_error(ld, ctx, in)
+            return false
+        end
+        append!(rec, body)
+        done += chunk % UInt
+    end
+    return true
+end
+
+# ORIGINAL: `fast_read`'s growing buffer of the record being read (upstream: `fast[FASTRW_FAST]`, then `read_record_body`'s): the
 # `n` bytes of a size int `readSizeInt` read into `to` go to the end of `rec`.
 function _fast_read_size!(
     ld::PL_local_data, in::IOSTREAM, rec::Vector{UInt8}
@@ -2199,11 +2554,8 @@ end
 
 # PORT: pl-rec.c fast_read as pl_fast_read2_va
 # (PRED_IMPL("fast_read", 2, fast_read, 0))
-# DIVERGES: the record is built in a growing `Vector{UInt8}` (upstream: `fast[FASTRW_FAST]`, `realloc_record`, `free`); the
-# syntax errors are `PL_syntax_error(msg, NULL)`'s (location unbound, where upstream's names the stream); the kernel's
-# `readSizeInt` raises `fastrw_size` itself where upstream returns NULL for a size int longer than 10 bytes, and the caller's
-# `fastrw_term`/`fastrw_atom` follows as upstream's does after EOF; `PL_get_stream(A1, &in, SIO_INPUT)` is
-# `PL_get_stream(ld, A1, SIO_INPUT)`, the stream or `nothing`.
+# DIVERGES: the record is built in a growing `Vector{UInt8}` (upstream: `fast[FASTRW_FAST]`, `free`), whose length is `len`;
+# `PL_get_stream(A1, &in, SIO_INPUT)` is `PL_get_stream(ld, A1, SIO_INPUT)`, the stream or `nothing`.
 "`fast_read(+Stream, -Term)`: read the external record `fast_write/2` wrote from the binary `Stream` (pl-rec.c)."
 function pl_fast_read2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2228,13 +2580,13 @@ function pl_fast_read2_va(
             push!(rec, size % UInt8)
             body = Vector{UInt8}(undef, size)
             if Sfread(body, 1, size, in) != size
-                rc = PL_syntax_error(ld, "fastrw_integer", nothing)
+                rc = PL_syntax_error(ld, "fastrw_integer", in)
             else
                 append!(rec, body)
                 rc = true
             end
         else
-            rc = PL_syntax_error(ld, "fastrw_integer", nothing)
+            rc = PL_syntax_error(ld, "fastrw_integer", in)
         end
     elseif m == (REC_HDR | REC_ATOM | REC_GROUND)
         op = Sgetc(in)
@@ -2248,16 +2600,9 @@ function pl_fast_read2_va(
             push!(rec, m % UInt8)
             push!(rec, op % UInt8)
             bytes = _fast_read_size!(ld, in, rec)
-            if bytes !== nothing
-                body = Vector{UInt8}(undef, Int(bytes))
-                if Sfread(body, 1, Int(bytes), in) == Int(bytes)
-                    append!(rec, body)
-                    rc = true
-                end
-            end
-            rc || (rc = PL_syntax_error(ld, "fastrw_atom", nothing))
+            rc = bytes !== nothing && read_record_body(ld, in, rec, bytes, "fastrw_atom")   # SYNC: 10.1.21
         else
-            rc = PL_syntax_error(ld, "fastrw_atom_type", nothing)
+            rc = PL_syntax_error(ld, "fastrw_atom_type", in)
         end
     elseif m == (REC_HDR | REC_GROUND) || m == REC_HDR
         push!(rec, m % UInt8)
@@ -2268,20 +2613,23 @@ function pl_fast_read2_va(
         else
             _fast_read_size!(ld, in, rec)
         end
-        if nvars !== nothing && codes !== nothing
-            body = Vector{UInt8}(undef, Int(codes))
-            if Sfread(body, 1, Int(codes), in) == Int(codes)
-                append!(rec, body)
-                rc = true
-            end
-        end
-        rc || (rc = PL_syntax_error(ld, "fastrw_term", nothing))
+        rc =
+            nvars !== nothing && codes !== nothing &&
+            read_record_body(ld, in, rec, codes, "fastrw_term")     # SYNC: 10.1.21
     else
-        rc = PL_syntax_error(ld, "fastrw_magic_expected", nothing)
+        rc = PL_syntax_error(ld, "fastrw_magic_expected", in)
     end
     if rc
         tmp = PL_new_term_ref(ld)
-        rc = tmp != 0 && PL_recorded_external(ld, rec, tmp) && PL_unify(ld, A2, tmp)
+        if tmp == 0
+            rc = false
+        elseif !recorded_external(ld, rec, length(rec), tmp)        # SYNC: 10.1.21
+            rc =
+                PL_exception(ld, 0) == 0 &&
+                PL_syntax_error(ld, "illegal_fastrw_record", in)
+        else
+            rc = PL_unify(ld, A2, tmp)
+        end
     end
     return (PL_release_stream(ld, in) && rc) ? FTRUE : FFALSE
 end

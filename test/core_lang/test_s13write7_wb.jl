@@ -334,8 +334,8 @@ const _S7_FORMAT = [
     ("h", -1, 0.0, "0.0e+00"),
     ("h", 3, NaN, "1.5NaN"),
     ("H", 3, -Inf, "-1.0Inf"),
-    ("h", 2147483647, 0.5, "0.5"),
-    ("h", 2147483646, 1.0, "1.0")
+    ("h", 1000000, 0.5, "0.5"),                         # MAX_PRECISION, the largest one taken
+    ("h", 1000000, 1.0, "1.0")
 ]
 
 # (directive, argument, float, length of the text, 0-based start of a part, that part)
@@ -396,6 +396,17 @@ end
         @test (how, arg, f, ncodeunits(s)) == (how, arg, f, len)
         @test SubString(s, from + 1, from + ncodeunits(part)) == part
     end
-    # Differs from swipl, which writes `1.0e+00`: the C's `int` sum `N + d` wraps at INT_MAX (format_float, src/pl-write.jl).
-    @test _s7_text(ld, "h", 2147483647, 1.0) == "1.0"
+    # above MAX_PRECISION: `error(format('precision too large'), _)`, nothing written (pl-fmt.c:1489 at 11.1.0, asked of swipl 11.1.0)
+    LK.TLD_set_LD(ld)
+    for (how, arg) in (("h", 1000001), ("h", 2147483647), ("f", 1000001))
+        n = LK.number()
+        n.type = LK.V_FLOAT
+        n.f = 1.0
+        out = UInt8[]
+        @test !LK.formatFloat(ld, nothing, Int(only(how)), arg, n, out) && isempty(out)
+        @test occursin(
+            "precision too large", sprint(show, lk_answer(ld, ld.exception_term))
+        )
+        LK.PL_clear_exception(ld)
+    end
 end

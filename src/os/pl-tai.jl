@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-tai.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-tai.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2021, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -142,6 +142,10 @@ end
 # DIVERGES: `tzset` each time (see the header).
 "Initialise the C library's time zone data (pl-tai.c)."
 function do_tzset()::Nothing
+    @static if Sys.iswindows()
+        ccall((:_tzset, LIBC), Cvoid, ())
+        return nothing
+    end
     ccall((:tzset, LIBC), Cvoid, ())
     return nothing
 end
@@ -151,7 +155,12 @@ end
 "The offset from UTC in seconds, west positive (pl-tai.c)."
 function tz_offset()::Int
     do_tzset()
-    return Int(unsafe_load(cglobal((:timezone, LIBC), Clong)))
+    west = @static if Sys.iswindows()                   # #define timezone _timezone; msvcrt.def.in:840 `_timezone DATA`
+        cglobal((:_timezone, LIBC), Clong)
+    else
+        cglobal((:timezone, LIBC), Clong)
+    end
+    return Int(unsafe_load(west))
 end
 
 # PORT: pl-tai.c tz_name
@@ -160,7 +169,12 @@ end
 function tz_name(dst::Int)::Union{Nothing, String}
     d = dst != 0 ? 1 : 0
     do_tzset()
-    p = unsafe_load(cglobal((:tzname, LIBC), Ptr{UInt8}), d + 1)
+    names = @static if Sys.iswindows()                  # mingw-w64 lib-common/msvcrt.def.in:843 `_tzname DATA`
+        cglobal((:_tzname, LIBC), Ptr{UInt8})
+    else
+        cglobal((:tzname, LIBC), Ptr{UInt8})
+    end
+    p = unsafe_load(names, d + 1)
     p == Ptr{UInt8}(0) && return nothing
     return unsafe_string(p)
 end

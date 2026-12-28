@@ -161,12 +161,30 @@ end
     gd, ld = _cl_new()
     _cl_load(gd, ld, ":- thread_local s13_tl/1.\n:- assertz(s13_tl(s13_th)).\n")
     @test _cl_refs(gd, "s13_th") == 1
-    LK.destroyLocalDefinition(gd, _cl_def(gd, :s13_tl), ld.thread_info.pl_tid, ld)
-    @test _cl_refs(gd, "s13_th") == 1                    # erased, not freed: clause GC frees
-    _cl_gc(gd, ld)
+    LK.destroyLocalDefinition(gd, _cl_def(gd, :s13_tl), ld.thread_info.pl_tid)
+    @test _cl_refs(gd, "s13_th") == 1                         # its clauses are erased and left to clause GC (destroyDefinition)
+    LK.pl_garbage_collect_clauses!(gd, ld)
     @test _cl_refs(gd, "s13_th") == 0
-    _cl_gc(gd, ld)
-    @test _cl_refs(gd, "s13_th") == 0
+end
+
+@testset "the listeners of a thread-local predicate stay when an instance goes" begin
+    gd, ld = _cl_new()
+    _cl_load(
+        gd,
+        ld,
+        ":- thread_local s13_tl/1.\ns13_lis(_, _).\n" *
+        ":- prolog_listen(s13_tl/1, s13_lis, [name(s13_nm)]).\n:- assertz(s13_tl(1)).\n"
+    )
+    def = _cl_def(gd, :s13_tl)
+    tid = ld.thread_info.pl_tid
+    list = def.events
+    r = _cl_refs(gd, "s13_nm")
+    @test list !== nothing && r >= 1
+    @test LK.getProcDefinitionForThread(def, tid).events === list   # one list, the predicate's
+    LK.destroyLocalDefinition(gd, def, tid, ld)
+    LK.pl_garbage_collect_clauses!(gd, ld)
+    @test LK.getProcDefinitionForThread(def, tid) === nothing
+    @test def.events === list && length(list.callbacks) == 1 && _cl_refs(gd, "s13_nm") == r
 end
 
 "The names of the symbols of the term `t`, left to right."

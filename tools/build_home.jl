@@ -47,6 +47,7 @@
 #     home/library/ext/pldoc/pldoc  -> packages/pldoc                   (library(pldoc/...) files and the web files, S13PLDOC)
 #     home/library/ext/cql/cql      -> packages/cql                     (library(cql/cql), the SQL side of it needs library(odbc))
 #     home/library/ext/libedit   -> packages/libedit                    (library(editline); its foreign half is packages/libedit/libedit4pl.jl)
+#     home/library/ext/graphviz  -> packages/graphviz                   (library(graphviz); its foreign half is packages/graphviz/graphviz4pl.jl)
 #     home/library/ext/odbc      -> packages/odbc
 #     home/library/ext/swipy     -> packages/swipy
 #     home/library/ext/ltx2htm   -> packages/ltx2htm
@@ -96,6 +97,7 @@ const _BH_PLDOC_PUBL = (
     "pldoc.pl", "doc_latex.pl", "doc_files.pl", "doc_markdown.pl", "doc_http.pl"
 )
 const _BH_LIBEDIT = joinpath(_BH_ROOT, "packages", "libedit")
+const _BH_GRAPHVIZ = joinpath(_BH_ROOT, "packages", "graphviz")
 const _BH_ODBC = joinpath(_BH_ROOT, "packages", "odbc")
 const _BH_SWIPY = joinpath(_BH_ROOT, "packages", "swipy")
 const _BH_LTX2HTM = joinpath(_BH_ROOT, "packages", "ltx2htm")
@@ -151,6 +153,7 @@ function home_links(
     pldoc::String=_BH_PLDOC,
     cql::String=_BH_CQL,
     libedit::String=_BH_LIBEDIT,
+    graphviz::String=_BH_GRAPHVIZ,
     odbc::String=_BH_ODBC,
     swipy::String=_BH_SWIPY,
     ltx2htm::String=_BH_LTX2HTM,
@@ -237,6 +240,8 @@ function home_links(
     want[extcql] = relpath(cql, dirname(extcql))
     extlibedit = joinpath(home, "library", "ext", "libedit")
     want[extlibedit] = relpath(libedit, dirname(extlibedit))
+    extgraphviz = joinpath(home, "library", "ext", "graphviz")
+    want[extgraphviz] = relpath(graphviz, dirname(extgraphviz))
     extodbc = joinpath(home, "library", "ext", "odbc")
     want[extodbc] = relpath(odbc, dirname(extodbc))
     extswipy = joinpath(home, "library", "ext", "swipy")
@@ -291,6 +296,7 @@ function build_home(
     pldoc::String=_BH_PLDOC,
     cql::String=_BH_CQL,
     libedit::String=_BH_LIBEDIT,
+    graphviz::String=_BH_GRAPHVIZ,
     odbc::String=_BH_ODBC,
     swipy::String=_BH_SWIPY,
     ltx2htm::String=_BH_LTX2HTM,
@@ -332,6 +338,8 @@ function build_home(
     isdir(pldoc) || error("build_home: no $pldoc (the vendored pldoc is not there)")
     isdir(cql) || error("build_home: no $cql (the vendored cql is not there)")
     isdir(libedit) || error("build_home: no $libedit (the vendored libedit is not there)")
+    isdir(graphviz) ||
+        error("build_home: no $graphviz (the vendored graphviz is not there)")
     isdir(odbc) || error("build_home: no $odbc (the vendored odbc is not there)")
     isdir(swipy) || error("build_home: no $swipy (the vendored swipy is not there)")
     isdir(ltx2htm) || error("build_home: no $ltx2htm (the vendored ltx2htm is not there)")
@@ -371,6 +379,7 @@ function build_home(
         pldoc,
         cql,
         libedit,
+        graphviz,
         odbc,
         swipy,
         ltx2htm,

@@ -115,11 +115,13 @@ MUTANTS = [
          old='''        PL_unify_integer(ld, A1, sig_alert) || return FFALSE''',
          new='''        PL_unify_atom(ld, A1, mk_sym(T, :unknown)) || return FFALSE'''),
     dict(id="Q10B-A4 the equal-signal shortcut is dropped (equivalent)", file=SU, targets=TB,
-         old='''    PL_compare(ld, A1, A2) == 0 && return FTRUE
+         old='''    rc == CMP_EQUAL && return FTRUE
+    rc == CMP_ERROR && return FFALSE
 
-''',
-         new='''
-''',
+    new = ''',
+         new='''    rc == CMP_ERROR && return FFALSE
+
+    new = ''',
          equivalent="src/pl-setup.jl:905 mirrors pl-setup.c:1285-1286 at the pin (`PL_compare(A1,A2) == CMP_EQUAL` returns true). A1 now holds the old alert "
                     "signal, so an equal A2 names the signal that is installed: without the shortcut the code takes `new` = that signal (src/pl-setup.jl:907-912), "
                     "`unprepareSignal!` clears the record (src/pl-setup.jl:404-415) and `_signal_install!(handlers, new, SIGH_ALERT, PLSIG_NOFRAME)` "
@@ -128,8 +130,14 @@ MUTANTS = [
                     "C side: pl-setup.c:1291-1305 is the same sequence (unprepareSignal then PL_signal), so the only difference there is the OS handler "
                     "reinstalled, which the kernel does not have (src/pl-setup.jl:376-380)"),
     dict(id="Q10B-A4b an equal signal is not accepted at once (KILL pa02: the signal is set to a different one)", file=SU, targets=TB,
-         old='''    PL_compare(ld, A1, A2) == 0 && return FTRUE''',
-         new='''    PL_compare(ld, A1, A2) != 0 && return FTRUE'''),
+         old='''    rc == CMP_EQUAL && return FTRUE
+    rc == CMP_ERROR && return FFALSE
+
+    new = ''',
+         new='''    rc != CMP_EQUAL && return FTRUE
+    rc == CMP_ERROR && return FFALSE
+
+    new = '''),
     dict(id="Q10B-A5 the 0 test is inverted (KILL pa02, pa03: a signal number is read as a name, 0 as a signal)", file=SU, targets=TB,
          old='''    if !(new !== nothing && new == 0)                   # PL_get_integer(A2, &new) && new == 0''',
          new='''    if (new !== nothing && new == 0)                   # PL_get_integer(A2, &new) && new == 0'''),
@@ -138,7 +146,7 @@ MUTANTS = [
 ''',
          new=''''''),
     dict(id="Q10B-A7 the old alert signal is not unprepared (KILL pa03, pa11, pa19: the old record stays prepared, usr1 scans before usr2)", file=SU, targets=TB,
-         old='''        unprepareSignal!(handlers, sig_alert)           # GD->signals.sig_alert = 0''',
+         old='''        unprepareSignal!(handlers, old)                 # GD->signals.sig_alert = 0''',
          new='''        nothing                                         # GD->signals.sig_alert = 0'''),
     dict(id="Q10B-A8 a non-zero new signal is not installed, 0 is (KILL pa02: the alert signal does not move)", file=SU, targets=TB,
          old='''    if new != 0
@@ -148,12 +156,10 @@ MUTANTS = [
     dict(id="Q10B-A9 the new alert signal is installed on the old one (KILL pa02: usr1 is not the alert signal afterwards)", file=SU, targets=TB,
          old='''        _signal_install!(handlers, new, SIGH_ALERT, PLSIG_NOFRAME)
     end
-
-    return FTRUE''',
-         new='''        _signal_install!(handlers, sig_alert, SIGH_ALERT, PLSIG_NOFRAME)
+    return nothing''',
+         new='''        _signal_install!(handlers, old, SIGH_ALERT, PLSIG_NOFRAME)
     end
-
-    return FTRUE'''),
+    return nothing'''),
     dict(id="Q10B-A10 prolog_alert_signal/2 is registered under another name (KILL pa01: the procedure is undefined; boot image)", file=SU, targets=TBI,
          old='''    PL_extension("prolog_alert_signal", 2, pl_prolog_alert_signal2_va, PL_FA_VARARGS)''',
          new='''    PL_extension("prolog_alert_signal2", 2, pl_prolog_alert_signal2_va, PL_FA_VARARGS)'''),

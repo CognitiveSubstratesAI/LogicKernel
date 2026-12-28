@@ -1,6 +1,6 @@
 # ORIGINAL: GMPLIC1's rows — pl-gmp.c `initGMP` of swipl-devel 18168e629eab: the one thing it does that a program can see, `PL_license("lgplv2+", "libgmp")`
 # (src/pl-gmp.jl `initGMP!`, called by src/pl-init.jl `PL_initialise_tail!` where upstream's `registerForeignLicenses` replays it). The oracle rows are swipl
-# 10.1.20's own: evidence/GMPGAP1/probe_license.pl and .out (a fresh process: `license:licensed(L, C)` holds exactly one entry, `'lgplv2+'` for `libgmp`).
+# 11.1.0's own: evidence/GMPGAP1/probe_license.pl and .out (a fresh process: `license:licensed(L, C)` holds exactly one entry, `'lgplv2+'` for `libgmp`).
 # NOT RUN when written (edit-only lane, nothing compiled).
 # test/core_lang/test_gmplic1.jl — on every term type:
 #   * a fresh database starts with `gmp_initialised == false`; `PL_initialise!` (a `-g` goal printing the probe's two lines in the probe's format) answers
@@ -16,7 +16,7 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _GL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-# swipl 10.1.20 probe_license.out, its first two lines (evidence/GMPGAP1/probe_license.pl prints them with this format)
+# swipl 11.1.0 probe_license.out, its first two lines (evidence/GMPGAP1/probe_license.pl prints them with this format)
 const _GL_PROBE_OUT = "licensed_libgmp=['lgplv2+']\nlicensed_count=1\n"
 const _GL_GOAL = "findall(L-C,license:licensed(L,C),Ls),findall(X,member(X-libgmp,Ls),G),length(Ls,N),format(\"licensed_libgmp=~q~nlicensed_count=~q~n\",[G,N])"
 
@@ -62,7 +62,7 @@ end
     @test _gl_licensed_clauses(gd) == 0                  # swipl's boot image holds no clause of licensed/2 either
 end
 
-@testset "initGMP: a started database shows exactly the probe's license (swipl 10.1.20)" begin
+@testset "initGMP: a started database shows exactly the probe's license (swipl 11.1.0)" begin
     out, gd = _gl_run()
     @test !isempty(_GL_PROBE_OUT)
     @test out == _GL_PROBE_OUT

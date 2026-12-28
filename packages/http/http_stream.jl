@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/http_stream.c @ 0070431d9b4c
+# UPSTREAM: swipl-devel packages/http/http_stream.c @ 445e5152c5f7
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -60,11 +60,67 @@ function pl_http_stream_debug1_va(
     return FTRUE
 end
 
+# PORT: http_stream.c http_read_line as pl_http_read_line3_va
+# (PL_register_foreign("http_read_line", 3, http_read_line, 0))
+# DIVERGES: (2) varargs; the buffer is a vector that grows by itself, upstream's `malloc` and `realloc` arms are not there.
+"""
+`http_read_line(+Stream, -Line, +MaxLength)`: read a line as a code list, without its LF or CRLF; `end_of_file` at the end
+of the file; `resource_error(max_line_length)` for a line of more than `MaxLength` characters (http_stream.c).
+"""
+function pl_http_read_line3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    line = PL__t0 + 1
+    maxlen = PL_get_size_ex(ld, PL__t0 + 2, UInt64)
+    maxlen === nothing && return FFALSE
+    s = PL_get_stream(ld, PL__t0, SIO_INPUT)
+    s === nothing && return FFALSE
+
+    rc = http_read_line_codes(ld, s, line, maxlen)
+    return PL_release_stream(ld, s) && rc ? FTRUE : FFALSE
+end
+
+# ORIGINAL (S13SYNCR): the body of `http_read_line` between `PL_get_stream` and its `out:` label.
+"Read a line of `s` and unify its codes with `line`; false with the error raised or left on the stream."
+function http_read_line_codes(
+    ld::PL_local_data{T}, s::IOSTREAM, line::term_t, maxlen::UInt64
+)::Bool where {T}
+    buf = Int[]
+
+    while true
+        c = Sgetcode(s)
+
+        if c == EOF
+            (Sferror(s) != 0 || PL_exception(ld, 0) != 0) && return false
+            isempty(buf) && return PL_unify_atom(ld, line, mk_sym(T, :end_of_file))
+            break
+        end
+        if c == Int('\n')
+            !isempty(buf) && buf[end] == Int('\r') && pop!(buf)
+            break
+        end
+        length(buf) % UInt64 >= maxlen + 1 &&       # allow for CR
+            return PL_resource_error(ld, "max_line_length")
+        push!(buf, c)
+    end
+
+    length(buf) % UInt64 > maxlen && return PL_resource_error(ld, "max_line_length")
+    l = PL_new_term_ref(ld)
+    h = PL_new_term_ref(ld)
+
+    rc = PL_put_nil(ld, l)
+    while rc && !isempty(buf)
+        rc = PL_put_integer(ld, h, pop!(buf)) && PL_cons_list(ld, l, h, l)
+    end
+    return rc && PL_unify(ld, line, l)
+end
+
 # PORT: http_stream.c install_http_stream as http_stream_extension
 # (PL_register_foreign("http_stream_debug", 1, http_stream_debug, 0))
 "http_stream.c's own registration table."
 const http_stream_extension = (
     PL_extension("http_stream_debug", 1, pl_http_stream_debug1_va, PL_FA_VARARGS),
+    PL_extension("http_read_line", 3, pl_http_read_line3_va, PL_FA_VARARGS)
 )
 
 # PORT: http_stream.c install_http_stream

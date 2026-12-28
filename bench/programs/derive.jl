@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/derive.pl @ d74163e6d756
+# UPSTREAM: swipl-bench programs/derive.pl @ d7109d7704c1
 # CLASS: design
 #
 # The van Roy "deriv" benchmark (David H. D. Warren, 1989): symbolic differentiation of three

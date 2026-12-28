@@ -1,5 +1,5 @@
 # allow-new-artifact: a port of the pin's src/pl-bf.c, read in full from the pin for this file
-# UPSTREAM: swipl-devel src/pl-bf.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-bf.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

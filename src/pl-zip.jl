@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-zip.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-zip.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-zip.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-zip.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2018-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -7,47 +7,11 @@
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # allow-new-artifact: a port of the pin's src/pl-zip.c, read from the pin (git show 18168e62) for this file
 #
-# ZIP1 (pl-zip.c), lane F: the zip archives of the resource database and of library(zip), as far as the kernel
-# can follow them. Upstream drives minizip (`zipFile`, `unzFile`: a reader and a writer of the zip format over
-# zlib's deflate) through three kinds of input (a file, a memory region, a Prolog stream). The kernel's minizip
-# files (src/minizip) hold the reader and the writer over zlib's deflate (src/zlib4pl.jl): `zip_open_stream/3` makes a zipper over
-# a Prolog stream (S13Y); `zip_open_archive` and `zip_open_archive_mem` (a file, a memory region) are written since S13AS (a zipper over the mapped
-# file or over a byte vector; `SopenZIP`, an entry stream by name, as well). What the kernel does follow is everything that runs BEFORE the first minizip call:
-#   * `get_zipper`: a term is a zipper only if it is a blob of the `zipper` type. The type is registered by
-#     `initZip` at upstream's boot and no zipper blob is ever made here, so every term fails `get_zipper` with
-#     `type_error(zipper, T)` (`instantiation_error` for an unbound term, as `PL_type_error` raises it). The
-#     predicates that start with `get_zipper` (`zip_clone/2`, `zip_close_/2`, `zip_lock/1`, `zip_unlock/1`,
-#     `zipper_goto/2`, `zip_file_info_/3`) therefore answer what upstream answers for a non-zipper argument;
-#   * the option lists (`zip_open_stream/3`: close_parent; `zipper_open_current/3`: type, encoding, bom, release,
-#     reposition) and the stream argument (`PL_get_stream`), read before the archive is touched, with
-#     upstream's errors;
-#   * `'$rc_handle'/1` is the exception, see DIVERGES 3 (`zipper_open_new_file_in_zip/4` is written since S13AM).
-# (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
-# `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
-# S13AQ: `zip_clone/2` is the body of pl-zip.c 640-672 (the reader and ZIP_MEMORY test, a copy of the zipper with its own reader from `unzClone`, no mapping).
-# S13AQ: `zip_file_info_/3` is the body of pl-zip.c 1143-1175 (`get_zipper`, the reader, `unzGetCurrentFileInfo64`, `unzGetOffset64`, `zget_time`, the `info/6` term).
-# S13AO: `zip_lock/1` and `zip_unlock/1` are the bodies of pl-zip.c 706-726 (`get_zipper`, then `zlock` or `zunlock`).
-# S13AO: `zipper_open_current/3` is the body of pl-zip.c 1060-1138 (the option checks, `zacquire(ZIP_READ_ENTRY)`, `unzOpenCurrentFile`, the `ZipEntry` stream, the BOM).
-# S13AO: `zipper_goto/2` is the body of pl-zip.c 972-1043 (`first`, `next`, `file(Name)`, `offset(Pos)` over `unzGoToFirstFile`, `unzGoToNextFile`, `unzLocateFile`, `unzSetOffset64`).
-# S13AM: `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945 (options, level and method checks, `zacquire`, `zipOpenNewFileInZip4_64`, the `ZipEntry` stream).
-# S13AL: `zip_close_/2` is the body of pl-zip.c (the comment checked, `zacquire(z, ZIP_CLOSE)`, `close_zipper`); its two minizip calls (`zipClose`, `unzClose`) are written.
-# Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
-# `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
-# a `zipper` struct and its mutex), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
-# (858-875), the mapping (`map_file`, `unmap_file`: ZIP1-MAP below) and `zip_close_archive` (1414-1421): none is
-# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); the queue's `zip_file_info_` and `zip_close_` are the
-# predicate names of `zip_file_info` and `zip_close` (`pl_zip_file_info3_va`, `pl_zip_close2_va`).
-# ZIP2 ported the pieces that call no minizip function: minizip's file functions (`zopen64_file` ... `zclone_mem`, pl-zip.c
-# 235-449: the callbacks `unzOpen2_64` and `zipOpen2_64` are handed, over a file, a Prolog stream and a memory region), `zset_time`
-# (842-856), `zipper_file` and `initZip` (1467-1482). The tables `zfile_functions`, `zstream_functions` and `zmem_functions` that
-# hand them to minizip wait for the minizip structs (`zlib_filefunc64_def`).
-# ZIPB ported the blob of the archive, as far as it needs no lock and no minizip call: `write_zipper`, `acquire_zipper`, `save_zipper`,
-# `load_zipper` (the hooks of `zipper_blob`, each with the zipper as the argument) and `unify_zipper` (with
-# a registry of zippers as the argument, see there). `zacquire` and `zrelease` wait for `zown` and `zdisown` (the locks), `zip_close_archive`
-# for `close_zipper` (zipClose, unzClose, munmap).
-# ZIP1-MAP adds the mapping of pl-zip.c (the typedef `mapped_file`, 45-52; `map_file` and `unmap_file`, 1207-1322): the two functions
-# stand alone, no zipper field holds the result (`z->mapped_file`, pl-zip.h:77, and its callers at 504-506, 668, 1340-1345 wait for
-# the zipper, DIVERGES 1).
+# The zip archives of the resource database and of library(zip). Upstream drives minizip (`zipFile`, `unzFile`: a writer and a reader of the zip
+# format over zlib) through three kinds of input: a file, a memory region, a Prolog stream. The kernel's minizip is src/minizip, over zlib's
+# deflate (src/zlib4pl.jl). Every function of pl-zip.c is here; the entry streams (`Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry`,
+# `Scontrol_zip_entry`) are the methods of `ZipEntry <: AbstractSfilter` over the stream layer, the minizip file functions
+# (`zopen64_file` ... `zclone_mem`) are what the sources of src/minizip/ioapi.jl call.
 #
 # DIVERGES (file-wide):
 #   1. THE ZIPPER BLOB NAMES A SLOT: `zipper` is a Julia struct and the blob's payload is its number in `gd.zippers` (upstream: a pointer to
@@ -77,9 +41,9 @@
 #      happen for an immutable value; `free(mf)` is the garbage collector's.
 #   1b. `free(path)` and `free(z)` of `close_zipper` and `zip_close_archive` are dropping the references to the values (the GC); `unmap_file`
 #      of `close_zipper` is called (S13AS), since `zip_open_archive` makes a mapping.
-#   23. THE LOCKS ARE THE ONE-THREAD FORM (as src/pl-mutex.jl): no `simpleMutex`, only `owner` and `lock_count`; the
-#      debug `assert(z->owner == tid)` of `zdisown` is omitted (NDEBUG); `zip_clone`'s `simpleMutexInit(&z->lock)`
-#      (on the original: an upstream slip) has no twin.
+#   23. THE LOCK of a zipper (`simpleMutex lock`) is a `sys_mutex` (src/pl-mutex.jl): an entry stream opened in one thread may be closed, and
+#      the zipper given back, in another, where the task is attached to no engine (see `zdisown`). It is made with the record, so
+#      `simpleMutexInit` has no line; a clone gets a new one (upstream initialises the original's there).
 #   26. `zipper_state` and the flags are `Int` constants (no `@enum`); `zacquire` returns `(Bool, prev_state)` where C
 #      writes `*prev_state` (`ZIP_END` when it fails, the caller's initial value).
 #   29. `release_zipper` is the `release` hook of upstream's `zipper_blob`; the atom GC calls it. The zipper is the one of
@@ -94,7 +58,7 @@
 #   32. The `SIO_GETSIZE` answer is written through the `Ref{Int64}` the stream layer passes (upstream: `int64_t *`); `Sdprintf("Failed to get
 #      size\n")` is `print(stderr, ...)`. The buffers the entry functions get are the array and an index (src/os/pl-stream.jl), so a read goes
 #      through a scratch vector of the entry and a write passes `mem` itself when `from == 1`, a copy otherwise: minizip's functions take a
-#      vector from index 1. `errno = EPERM` of a read or write with no reader or writer has no twin (the filter answers -1 only).
+#      vector from index 1. A read or write with no reader or writer is `errno = EPERM` and -1, as upstream.
 #   34. `zip_open_archive`: the mapped file is a vector over the mapping itself (`unsafe_wrap`, no copy), and a `mapped_file` that `unmap_file`
 #      releases is the one the zipper keeps; the bytes are not valid after `close_zipper`/`zip_close_archive` (as upstream's region after
 #      `munmap`). `zip_open_archive_mem` takes a `Vector{UInt8}` as is and copies any other vector.
@@ -182,13 +146,14 @@ mutable struct zipper{LD} <: AbstractZipper
     owner::Int
     lock_count::Int
     mapped_file::Union{Nothing, mapped_file}    # Nothing, or the `mapped_file` of `map_file`
+    const lock::sys_mutex                       # simpleMutex lock: held by `owner`
 end
 # `LD` is the type of the local data a stream source (`ZStreamSource{LD}`, the input of type ZIP_STREAM) releases its stream with; the
 # three sources (file, stream, memory) are the only ones pl-zip.c opens a reader or writer over. A zipper made without it is `zipper{Nothing}`.
 zipper{LD}(path::Union{Nothing, String}, symbol::UInt64, serial::Int) where {LD} =
     zipper{LD}(
         path, symbol, serial, nothing, nothing, nothing, ZIP_FILE, ZIP_IDLE, 0, 0, 0,
-        nothing
+        nothing, sys_mutex()
     )
 zipper(path::Union{Nothing, String}, symbol::UInt64, serial::Int) =
     zipper{Nothing}(path, symbol, serial)
@@ -197,8 +162,7 @@ zipper() = zipper(nothing)
 
 # PORT: pl-zip.c initZip
 # (pl-zip.c:1478-1482 at the pin; called by pl-setup.c:150, after `initTries`, before `initUndo`)
-# DIVERGES: the database's atom table is the argument. Upstream's `zipper_blob.atom_name` is not set before the registration and `ATOM_zipper`
-# does not exist (src/ATOMS), so `PL_register_blob_type` makes the atom `zipper` (`PL_new_atom(type->name)`): here the same, `lookupAtom`.
+# DIVERGES: the database's atom table is the argument.
 "Register the zipper blob type in `atoms` (pl-zip.c `initZip`)."
 function initZip!(atoms::atoms_t)::Nothing
     PL_register_blob_type(atoms, zipper_blob)
@@ -464,16 +428,23 @@ end
 "Make the calling thread the owner of the zipper (pl-zip.c `zown`)."
 function zown(ld::PL_local_data{T}, z::zipper)::Nothing where {T}
     tid = PL_thread_self(ld)
-    z.owner != tid && (z.owner = tid)
+    if z.owner != tid
+        sys_mutex_lock(z.lock)                      # simpleMutexLock(&z->lock)
+        z.owner = tid
+    end
     return nothing
 end
 
 # PORT: pl-zip.c zdisown
-# pl-zip.c 112-124
-# DIVERGES: 23.
-"Give up the ownership of the zipper unless it is locked (pl-zip.c `zdisown`)."
-function zdisown(z::zipper)::Nothing
-    z.lock_count == 0 && (z.owner = 0)
+# pl-zip.c 112-124; no build type defines NDEBUG (cmake/BuildType.cmake:125), so the assert under `#ifndef NDEBUG` is live
+# DIVERGES: 23. A task attached to no engine is not tested: `zown` took the owner's number from its argument, not from the task.
+"Give up the ownership of the zipper unless it is locked (pl-zip.c `zdisown`); `tid` is the calling thread, which must own it."
+function zdisown(z::zipper, tid::Int=PL_thread_self())::Nothing
+    @assert z.owner == tid || tid == -1 "zdisown: the zipper is another thread's"
+    if z.lock_count == 0
+        z.owner = 0
+        sys_mutex_unlock(z.lock)                    # simpleMutexUnlock(&z->lock)
+    end
     return nothing
 end
 
@@ -484,6 +455,7 @@ end
 function zlock(ld::PL_local_data{T}, z::zipper)::Bool where {T}
     tid = PL_thread_self(ld)
     if z.owner != tid
+        sys_mutex_lock(z.lock)                      # simpleMutexLock(&z->lock)
         z.owner = tid
         z.lock_count = 1
     else
@@ -500,7 +472,10 @@ function zunlock(ld::PL_local_data{T}, z::zipper)::Bool where {T}
     tid = PL_thread_self(ld)
     if z.owner == tid && z.lock_count != 0
         z.lock_count -= 1
-        z.lock_count == 0 && (z.owner = 0)
+        if z.lock_count == 0
+            z.owner = 0
+            sys_mutex_unlock(z.lock)                # simpleMutexUnlock(&z->lock)
+        end
         return true
     end
     t = PL_new_term_ref(ld)
@@ -540,9 +515,9 @@ end
 # PORT: pl-zip.c zrelease
 # pl-zip.c 217-224
 "Return the zipper to the idle state and give up its ownership (pl-zip.c `zrelease`)."
-function zrelease(z::zipper)::Bool
+function zrelease(z::zipper, tid::Int=PL_thread_self())::Bool
     z.state = ZIP_IDLE
-    zdisown(z)
+    zdisown(z, tid)
     return true
 end
 
@@ -684,8 +659,8 @@ end
 # PORT: pl-zip.c zip_clone as pl_zip_clone2_va
 # (PRED_IMPL("zip_clone", 2, zip_clone, 0), pl-zip.c 640-672 at the pin)
 # DIVERGES: 1b, 23 (`*clone = *z` is the 12-field constructor over the fields of `z`: the blob word and the registry number are 0, so `unify_zipper`
-# gives the clone its own; `owner` and `lock_count` 0; `strdup(path)` is the same immutable `String`; `malloc` failing, `PL_resource_error("memory")`,
-# has no twin; `simpleMutexInit(&z->lock)` has none either). `unzClone` answers `nothing` (NULL) when the entry reader is open or the source has no
+# gives the clone its own; `strdup(path)` is the same immutable `String`; a Julia allocation does not fail with a value, so
+# `PL_resource_error("memory")` has no place). `unzClone` answers `nothing` (NULL) when the entry reader is open or the source has no
 # clone function: the clone then has no reader, as upstream's.
 "`zip_clone(+Zipper, -Clone)`: a second reader of a memory-mapped archive (pl-zip.c)."
 function pl_zip_clone2_va(
@@ -701,7 +676,7 @@ function pl_zip_clone2_va(
     # *clone = *z; clone->symbol = 0; clone->owner = 0; clone->lock_count = 0; (the number 0 too: the blob is its own)
     clone = typeof(z)(
         z.path, UInt64(0), 0, z.writer, z.reader, z.input, z.input_type, z.state, z.flags,
-        0, 0, z.mapped_file
+        0, 0, z.mapped_file, sys_mutex()
     )
     clone.reader = unzClone(clone.reader)               # clone->reader = unzClone(clone->reader)
     clone.mapped_file = nothing                         # clone->mapped_file = NULL: I'm just a clone
@@ -727,7 +702,7 @@ function pl_zip_close2_va(
     ok, prev_state = zacquire(ld, z, ZIP_CLOSE, "close")    # zacquire(z, ZIP_CLOSE, &prev_state, "close")
     ok || return FFALSE
     if prev_state == ZIP_READ_ENTRY
-        PL_register_atom(ld.atoms, z.symbol)        # PL_register_atom(z->symbol)
+        PL_register_atom(ld.atoms, z.symbol, ld)        # PL_register_atom(z->symbol)
         return FTRUE                                # delay: Sclose_zip_entry closes the zipper
     elseif close_zipper(z, ld) == 0
         return FTRUE
@@ -738,7 +713,7 @@ end
 
 # PORT: pl-zip.c zip_lock as pl_zip_lock1_va
 # (PRED_IMPL("zip_lock", 1, zip_lock, 0), pl-zip.c 706-715 at the pin)
-# DIVERGES: 23 (the lock is the one-thread form).
+# DIVERGES: 23.
 "`zip_lock(+Zipper)`: lock a zipper for the calling thread (pl-zip.c)."
 function pl_zip_lock1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -892,7 +867,8 @@ end
 
 # PORT: pl-zip.c zipper_goto as pl_zipper_goto2_va
 # (PRED_IMPL("zipper_goto", 2, zipper_goto, 0), pl-zip.c 972-1043 at the pin)
-# DIVERGES: 23 (the lock); the `assert(0)` of an unexpected minizip result is an `error` after the `Sdprintf` line (`print(stderr, ...)`, 32); a name is
+# DIVERGES: 23 (the lock); the `assert(0)` of an unexpected minizip result is an `error` after the `Sdprintf` line (`print(stderr, ...)`, 32), and
+# as the process goes on the zipper is released first, or every other thread that uses it would wait for ever; a name is
 # read as bytes and cut at its first NUL (`_zip_cstr`, as `char *`); `UNZ_OK` and `UNZ_END_OF_LIST_OF_FILE` are the only results of `unzLocateFile` the C
 # lets pass, a name of 256 bytes or more gives `UNZ_PARAMERROR` and so the `assert(0)`; the offset is `PL_get_int64_ex` reinterpreted as `ZPOS64_T`.
 "`zipper_goto(+Zipper, +File)`: make `first`, `next`, `file(Name)` or `offset(Pos)` the current entry (pl-zip.c)."
@@ -931,6 +907,7 @@ function pl_zipper_goto2_va(
             _sym_is(a, :first) ? "first" : "next",
             ")\n"
         )
+        zrelease(z)                                     # the C ends the process here, and with it the lock
         error("zipper_goto/2: unexpected minizip result")    # assert(0)
     elseif PL_is_functor(ld, A2, mk_sym(T, :file), 1)   #   else if ( PL_is_functor(A2, FUNCTOR_file1) )
         arg = PL_new_term_ref(ld)
@@ -948,6 +925,7 @@ function pl_zipper_goto2_va(
             _std_io(Base.stderr, 2),
             "zipper_goto/2: rc=", rc, " file(", String(copy(name)), ")\n"
         )
+        zrelease(z)                                     # the C ends the process here, and with it the lock
         error("zipper_goto/2: unexpected minizip result")    # assert(0)
     elseif PL_is_functor(ld, A2, mk_sym(T, :offset), 1) #   else if ( PL_is_functor(A2, FUNCTOR_offset1) )
         arg = PL_new_term_ref(ld)
@@ -1234,12 +1212,58 @@ const MAPFILE_LIBC = MapFileApi(
     _mapfile_open, _mapfile_fstat, _mapfile_mmap, _mapfile_close, _mapfile_munmap
 )
 
+# ORIGINAL (S13PLAT2): the `__WINDOWS__` arm of `map_file` and `unmap_file`, as the same five calls: `open` is `CreateFileW` (the
+# descriptor is the HANDLE), `fstat` is `GetFileSize`, `mmap` is `CreateFileMapping` and `MapViewOfFile`.
+# DIVERGES: the handles of the file and of the mapping are closed once the view exists, which keeps both; upstream keeps them to the end.
+@static if Sys.iswindows()
+    # GENERIC_READ 0x80000000, FILE_SHARE_READ 1 and FILE_ATTRIBUTE_NORMAL 0x80 of <winnt.h>, OPEN_EXISTING 3 of <fileapi.h>,
+    # INVALID_HANDLE_VALUE -1 of <handleapi.h> (mingw-w64's headers)
+    function _mapfile_open_nt(name::String)::Int
+        buf = nt_os_filename_w(name)
+        buf === nothing && return -1
+        h = @ccall "kernel32".CreateFileW(
+            _win32_z(buf)::Ptr{UInt16}, 0x80000000::UInt32, 0x1::UInt32, C_NULL::Ptr{Cvoid},
+            3::UInt32, 0x80::UInt32, C_NULL::Ptr{Cvoid}
+        )::Int
+        return h == 0 ? -1 : h
+    end
+
+    function _mapfile_size_nt(h::Int)::Int64
+        n = @ccall "kernel32".GetFileSize(h::Int, C_NULL::Ptr{UInt32})::UInt32
+        return n == typemax(UInt32) ? Int64(-1) : Int64(n)
+    end
+
+    function _mapfile_map_nt(size::Int64, h::Int)::Ptr{UInt8}
+        m = @ccall "kernel32".CreateFileMappingW(               # PAGE_READONLY
+            h::Int, C_NULL::Ptr{Cvoid}, 0x02::UInt32, 0::UInt32, (size % UInt32)::UInt32,
+            C_NULL::Ptr{UInt16}
+        )::Ptr{Cvoid}
+        m == C_NULL && return MAP_FAILED
+        p = @ccall "kernel32".MapViewOfFile(                    # FILE_MAP_READ
+            m::Ptr{Cvoid}, 0x0004::UInt32, 0::UInt32, 0::UInt32, 0::UInt
+        )::Ptr{UInt8}
+        win32_close_handle(m)
+        return p == C_NULL ? MAP_FAILED : p
+    end
+
+    _mapfile_close_nt(h::Int)::Int = win32_close_handle(Ptr{Cvoid}(h)) ? 0 : -1
+    _mapfile_unmap_nt(start::Ptr{UInt8}, ::Int)::Int =
+        (@ccall "kernel32".UnmapViewOfFile(start::Ptr{UInt8})::Cint) != 0 ? 0 : -1
+
+    const MAPFILE_OS = MapFileApi(
+        _mapfile_open_nt, _mapfile_size_nt, _mapfile_map_nt, _mapfile_close_nt,
+        _mapfile_unmap_nt
+    )
+else
+    const MAPFILE_OS = MAPFILE_LIBC
+end
+
 # PORT: pl-zip.c map_file
 # DIVERGES: header, 7. The result is a `mapped_file` value, or `nothing` where upstream answers NULL (the file cannot be opened or
 # examined, or `mmap` fails: an empty file is one, `mmap` refuses length 0); a name with a NUL byte is an `ArgumentError` at the
 # `ccall` (C would read the name up to the NUL).
 "The file `name` mapped read-only and shared, or `nothing` (pl-zip.c `map_file`): the descriptor is closed again whatever `mmap` did."
-function map_file(name::String, api::MapFileApi=MAPFILE_LIBC)::Union{Nothing, mapped_file}
+function map_file(name::String, api::MapFileApi=MAPFILE_OS)::Union{Nothing, mapped_file}
     start = MAP_FAILED                                  # `mf->start = MAP_FAILED`
     stop = Ptr{UInt8}(C_NULL)                           # `memset(mf, 0, sizeof(*mf))`
     fd = api.open(name)
@@ -1258,7 +1282,7 @@ end
 # PORT: pl-zip.c unmap_file
 # DIVERGES: header, 7: `free(mf)` is the garbage collector's, so the value stays readable after the call.
 "Unmap the file `mf` (pl-zip.c `unmap_file`): `munmap` of its bytes when it has a start."
-function unmap_file(mf::mapped_file, api::MapFileApi=MAPFILE_LIBC)::Nothing
+function unmap_file(mf::mapped_file, api::MapFileApi=MAPFILE_OS)::Nothing
     mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, Int(mf.stop - mf.start))
     return nothing
 end
@@ -1388,12 +1412,15 @@ ZipEntry(z::zipper{LD}, ld) where {LD} =
 
 # PORT: pl-zip.c Sread_zip_entry as Sfilter_read
 # pl-zip.c 732-744
-# DIVERGES: 32 (the buffer is the array and an index; `errno = EPERM` has no twin: the stream layer reads only -1).
+# DIVERGES: 32 (the buffer is the array and an index).
 "Read up to `size` bytes of the current entry into `mem` at `from`: the count, 0 at its end, -1 on error (pl-zip.c)."
 function Sfilter_read(e::ZipEntry, mem::Vector{UInt8}, from::Int, size::Int)::Int
     z = e.z
     r = z.reader
-    r === nothing && return -1
+    if r === nothing
+        Libc.errno(EPERM)
+        return -1
+    end
     length(e.buf) < size && resize!(e.buf, size)
     n = Int(unzReadCurrentFile(r, e.buf, UInt(size)))
     n > 0 && copyto!(mem, from, e.buf, 1, n)
@@ -1402,11 +1429,14 @@ end
 
 # PORT: pl-zip.c Swrite_zip_entry as Sfilter_write
 # pl-zip.c 746-756
-# DIVERGES: 32 (`mem` itself when `from == 1`, a copy otherwise; no `errno = EPERM`).
+# DIVERGES: 32 (`mem` itself when `from == 1`, a copy otherwise).
 "Write the `size` bytes of `mem` at `from` to the entry being written: `size`, or -1 (pl-zip.c)."
 function Sfilter_write(e::ZipEntry, mem::Vector{UInt8}, from::Int, size::Int)::Int
     w = e.z.writer
-    w === nothing && return -1
+    if w === nothing
+        Libc.errno(EPERM)
+        return -1
+    end
     buf = from == 1 ? mem : mem[from:(from + size - 1)]
     rc = zipWriteInFileInZip(w, buf, UInt(size))
     return rc == ZIP_OK ? size : -1

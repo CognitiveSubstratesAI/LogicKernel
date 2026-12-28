@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/mallocinfo.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/mallocinfo.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2015-2021, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -6,7 +6,7 @@
 #
 # S13CRLIM (packages/clib/mallocinfo.c): the foreign half of library(mallocinfo), '$mallinfo'/1 and
 # '$malloc_info'/1, registered by `install_mallocinfo` when `use_foreign_library(foreign(mallocinfo))` runs
-# through `'$activate_static_extension'/1` (src/pl-load.jl).
+# through `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) Linux with glibc only: `HAVE_MALLINFO2`, `HAVE_OPEN_MEMSTREAM` and `HAVE_MALLOC_INFO` are taken as set;
@@ -85,13 +85,13 @@ function pl_malloc_info1_va(
             (:open_memstream, LIBC), Ptr{Cvoid}, (Ref{Ptr{UInt8}}, Ref{Csize_t}), data, len
         )
         if fp != C_NULL
-            ccall((:malloc_info, LIBC), Cint, (Cint, Ptr{Cvoid}), 0, fp) == 0 ||
-                return FFALSE
-            ccall((:fclose, LIBC), Cint, (Ptr{Cvoid},), fp) == 0 || return FFALSE
+            # SYNC: 10.1.21 (packages-clib 5ff56f1): the stream is closed and the buffer freed on every path
+            ok = ccall((:malloc_info, LIBC), Cint, (Cint, Ptr{Cvoid}), 0, fp) == 0
+            ok = ccall((:fclose, LIBC), Cint, (Ptr{Cvoid},), fp) == 0 && ok
             n = Int(len[])
-            bytes = unsafe_wrap(Vector{UInt8}, data[], n)
-            xml = copy(bytes)
+            xml = ok ? copy(unsafe_wrap(Vector{UInt8}, data[], n)) : UInt8[]
             ccall((:free, LIBC), Cvoid, (Ptr{UInt8},), data[])
+            ok || return FFALSE
             return PL_unify_chars(ld, info, Int(PL_STRING), n, xml) ? FTRUE : FFALSE
         end
     end

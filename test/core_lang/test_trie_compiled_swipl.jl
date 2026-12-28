@@ -375,3 +375,28 @@ _SUPERVISOR_OK &&
             @test tr.clause == 0                                   # not compiled: the shortcut ran (arity 2)
         end
     end
+
+# pl-trie.c:5194-5195: the compiled clause has `prolog_vars = variables = TRIE_VAR_OFFSET + maxvar`, the frame's slots for the variables of the keys (the
+# VM sets `lTop` above `variables`, so a smaller count leaves the T_VAR slots outside the frame; no predicate of swipl shows the count, the value is the C's).
+@testset "TR4: the compiled trie's clause holds a variable slot for each variable of its keys (create_trie_clause)" begin
+    gd = LK.PL_global_data{_TP}()
+    ld = LK.PL_local_data{_TP}(gd)
+    ld.GD = gd
+    LK.PL_open_foreign_frame(ld)
+    ctx = LK.foreign_context{_TP}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    v() = LK.mk_var(_TP, LK.fresh_var_keys!(1))
+    f(xs...) = LK.mk_expr(_TP, _TP[lk_sym(_TP, :f), xs...])
+    x = v()
+    def = gd.procedures_trie_gen_compiled2.definition
+    for (k, key) in ((0, f(lk_sym(_TP, :a))), (1, f(x, x)), (3, f(v(), v(), v())))
+        t0 = LK.PL_new_term_refs(ld, 2)
+        @test LK.pl_trie_new1_va(ld, t0, 1, ctx) == LK.FTRUE
+        LK.putSlotValue!(ld, t0 + 2, key)
+        @test LK.pl_trie_insert2_va(ld, t0, 2, ctx) == LK.FTRUE
+        tr = LK.get_trie(gd, ld, t0)
+        @test LK.compile_trie(gd, ld, def, tr) != 0
+        cl = tr.clause_cref.clause
+        @test Int(cl.prolog_vars) == LK.TRIE_VAR_OFFSET + k
+        @test Int(cl.variables) == LK.TRIE_VAR_OFFSET + k
+    end
+end

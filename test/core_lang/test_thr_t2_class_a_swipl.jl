@@ -78,10 +78,14 @@ end
     @test info.debug && info.has_tid                                # thread_property(main, debug(true))
     @test !info.detached && !info.is_engine                         # detached(false), engine(false)
     @test info.thread_data === nothing && info.class === nothing && info.stack_limit == 0
-    @test info.alias !== nothing && LK.sym_key(info.alias) == _key(:main)
+    # its handle is made with the alias (aliasThread, pl-thread.c:1456-1459), whose registration the alias keeps
+    h1 = LK.symbol_thread_handle(gd, info.symbol)
+    @test h1.info === info && h1.engine_id == 1 && LK.sym_key(h1.alias) == _key(:main)
+    @test LK.ATOM_REF_COUNT((@atomic :acquire LK.atomValue(gd.atoms, info.symbol).references)) ==
+        1
     @test length(ts.infos) == 1
     @test ts.highest_id == 1 && ts.highest_allocated == 1 && ts.peak_id == 0
-    @test ts.thread_table == Dict{UInt64, Int}(_key(:main) => 1)
+    @test ts.thread_table == Dict{UInt64, UInt64}(_key(:main) => info.symbol)    # name --> reference symbol
     @test gd.statistics_threads_created == 1
     @test ld.thread_info === info                                   # LD->thread.info
     @test LK.PL_thread_self(ld) == 1
@@ -104,7 +108,8 @@ end
     LK.initPrologThreads!(gd)
     @test gd.thread.infos[1] === info
     @test length(gd.thread.infos) == 2 && gd.thread.highest_allocated == 2
-    @test gd.thread.thread_table == Dict{UInt64, Int}(_key(:main) => 1)
+    @test gd.thread.thread_table ==
+        Dict{UInt64, UInt64}(_key(:main) => gd.thread.infos[1].symbol)
     @test lk_lock_free(gd, LK.L_THREAD)
 end
 
@@ -114,7 +119,7 @@ end
     i2 = LK.alloc_thread(gd)
     @test i2 isa LK.PL_thread_info{_P} && i2.pl_tid == 2
     @test i2.status == LK.PL_THREAD_RESERVED && i2.debug && !i2.has_tid && !i2.detached
-    @test i2.alias === nothing && i2.class === nothing && i2.open_count == 0
+    @test LK.info_alias(gd, i2) === nothing && i2.class === nothing && i2.open_count == 0
     @test i2.thread_data isa LK.PL_local_data{_P} && i2.thread_data !== ld
     @test i2.thread_data.thread_info === i2                         # ld->thread.info = info
     @test i2.thread_data.GD === gd
@@ -168,20 +173,23 @@ end
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
     @test LK.aliasThread!(ld, 2, _sym(:thread), _sym(:worker))
-    @test LK.sym_key(i2.alias) == _key(:worker) && ts.thread_table[_key(:worker)] == 2
+    h2 = LK.symbol_thread_handle(gd, ts.thread_table[_key(:worker)])
+    @test LK.sym_key(LK.info_alias(gd, i2)) == _key(:worker) && h2.info === i2 &&
+        h2.engine_id == 2
     @test LK.PL_exception(ld, 0) == 0
     # the name is taken, by a thread (and by the main thread's `main`): permission_error(create, thread, Name)
     @test !LK.aliasThread!(ld, 3, _sym(:thread), _sym(:worker))
     @test _formal(ld) == ["permission_error", "create", "thread", "worker"]
-    @test i3.alias === nothing && length(ts.thread_table) == 2
+    @test LK.info_alias(gd, i3) === nothing && length(ts.thread_table) == 2
     @test !LK.aliasThread!(ld, 3, _sym(:thread), _sym(:main))
     @test _formal(ld) == ["permission_error", "create", "thread", "main"]
     @test lk_lock_free(gd, LK.L_THREAD)                            # released on the error path
-    # unalias: the alias leaves the table; a record with no alias changes nothing
-    LK.unalias_thread!(gd, i3)
+    # unalias: the alias leaves the table; a handle with no alias changes nothing
+    LK.unalias_thread!(gd, LK.create_thread_handle(gd, i3))
     @test length(ts.thread_table) == 2
-    LK.unalias_thread!(gd, i2)
-    @test i2.alias === nothing && !haskey(ts.thread_table, _key(:worker))
+    LK.unalias_thread!(gd, h2)
+    @test h2.alias === nothing && LK.info_alias(gd, i2) === nothing &&
+        !haskey(ts.thread_table, _key(:worker))
     # free_thread_info unaliases a thread that is no engine
     @test LK.aliasThread!(ld, 3, _sym(:thread), _sym(:worker))      # the name is free again
     LK.free_thread_info(gd, i3)
@@ -234,6 +242,7 @@ end
     # the same call on another thread's local data names that thread: no alias -> the blob of its handle. swipl 10.1.20: `thread_create(G, T, [])`
     # gives `<thread>(2,0x...)`, `blob(T, thread)` is true, and `thread_self/1` in the thread gives the same blob
     i2 = LK.alloc_thread(gd)
+    i2.status = LK.PL_THREAD_RUNNING                                # of a RESERVED thread only its creator makes the handle (11.1.0)
     ld2 = i2.thread_data                                            # its own term references: a reference names a cell of ITS engine's stacks
     t2 = LK.PL_new_term_ref(ld2)
     @test LK.unify_thread_id(ld2, t2) && LK.PL_get_integer(ld2, t2) === nothing
@@ -241,6 +250,7 @@ end
     @test b2 !== nothing && LK.symbol_thread_handle(gd, b2).info === i2
     tb = LK.PL_new_term_ref(ld)
     @test LK.unify_thread_id(ld, tb, i2) && LK.unify_thread_id(ld2, t2)     # the same blob each time
+    i2.status = LK.PL_THREAD_RESERVED
     @test LK.get_thread(ld, tb, false) === nothing                  # RESERVED: not yet a thread
     i2.status = LK.PL_THREAD_RUNNING
     @test LK.get_thread(ld, tb, true) === i2                        # a thread is named by its blob

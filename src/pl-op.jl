@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-op.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-op.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -15,16 +15,95 @@
 # enumerate is `scanVisibleOperators!`'s buffer, their `FRG_*` iteration `current_op_ndet`, its state a
 # record of the local data's pool (`ld.op_enums`, src/pl-incl.jl `op_enum`).
 #
-# no-port-yet: the thread-local table (no threads); a module's operators are a
+# A module's operators are a
 # `name_table` field of its record (src/pl-incl.jl `module_t`), made with the module (a `const` field), so `initOperators!` fills the system module's, which upstream makes with
 # `newOperatorTable(128)`; `newOperatorTable` below makes such a table but is not what the module's field is made with;
 # `copyOperatorSymbol` and `freeOperatorSymbol` are written below as the symbol hooks of such a table (nothing calls them: the
 # operators are not copied or freed per entry); `acquireModule`'s and `releaseModule`'s reference count
 # of a temporary module (`current_op/3` over a Pengine's module: no temporary modules).
+#
+# Since S13OPCHK (11.1.0 ed5a27d60): `op_names`, the set of the names that are or were an operator of any module, which the reader and the
+# writer ask before the tables.
+
+# PORT: pl-op.c clearOperatorsModule
+# SYNC: 11.1.0 534ec274c
+# DIVERGES: an entry is a tuple, replaced whole (the table is read without a lock).
+"Make every operator of the table of `m` inherit (pl-op.c); for `abolishModule`."
+function clearOperatorsModule(gd::PL_global_data{T}, m::module_t{T})::Nothing where {T}
+    PL_LOCK(gd, L_OP)
+    try
+        for (name, op) in collect(m.operators)
+            m.operators[name] = (
+                op[1], (OP_INHERIT, OP_INHERIT, OP_INHERIT),
+                (Int16(-1), Int16(-1), Int16(-1))
+            )
+        end
+    finally
+        PL_UNLOCK(gd, L_OP)
+    end
+    return nothing
+end
+
+# PORT: pl-op.c hasOperatorsModule
+# SYNC: 11.1.0 77c3148da
+"Whether the table of `m` has an operator that does not inherit (pl-op.c); for `isEmptyModule`."
+hasOperatorsModule(m::module_t)::Bool =
+    any(op -> any(!=(OP_INHERIT), op[2]), values(m.operators))
 
 # PORT: pl-op.c OP_INHERIT
 "An operator record's type for a kind it does not define: look in the super modules (pl-op.c)."
 const OP_INHERIT = 0x00
+
+# ── operator names (pl-op.c:88-126) ────────────────────────────────────────────────────────────────
+# SYNC: 11.1.0 ed5a27d60: this block and the two tests of `maybeOperatorName` (`currentOperator`, `priorityOperator`)
+# Bit set of atoms that are or have been an operator in any module. A clear bit means the atom is not an operator. A set bit means it may be
+# one, and the operator tables are searched. Bits are set and never cleared, so the set can be read without a lock.
+# DIVERGES: upstream's index is the atom index modulo the size of the set. The callers hold the symbol, not its atom word, and finding the
+# word is itself a search of a table, so the index is taken from the `hash` of the `sym_key`, the key of the operator tables themselves:
+# one symbol always has one bit, and two symbols that share a bit only cost a search, as two atom indexes that are equal modulo the size.
+
+# PORT: pl-op.c OP_NAME_BITS
+"The number of bits of `op_names` (pl-op.c)."
+const OP_NAME_BITS = 4096
+# PORT: pl-op.c OP_NAME_WBITS
+"The number of bits of a word of `op_names` (pl-op.c)."
+const OP_NAME_WBITS = sizeof(UInt32) * 8
+
+# ORIGINAL: upstream's `indexAtom(name) % OP_NAME_BITS` (see the DIVERGES above).
+"The bit, from 0, of the symbol with the `sym_key` `key` in `op_names`."
+@inline _operator_name_bit(key::UInt64)::Int = (hash(key) % OP_NAME_BITS) % Int
+
+# PORT: pl-op.c addOperatorName
+# DIVERGES: the database `gd` is an argument, the name its `sym_key`.
+"Note that the symbol with the `sym_key` `key` is an operator in some module of `gd` (pl-op.c)."
+function addOperatorName(gd::PL_global_data, key::UInt64)::Nothing
+    bit = _operator_name_bit(key)
+    words = gd.op_names.words
+    @atomic :sequentially_consistent words[bit ÷ OP_NAME_WBITS + 1] |=
+        UInt32(1) << (bit % OP_NAME_WBITS)              # ATOMIC_OR
+    return nothing
+end
+
+# PORT: pl-op.c maybeOperatorName
+# DIVERGES: as `addOperatorName`.
+"Whether the symbol with the `sym_key` `key` may be an operator in some module of `gd`; `false`: it is none (pl-op.c)."
+@inline function maybeOperatorName(gd::PL_global_data, key::UInt64)::Bool
+    bit = _operator_name_bit(key)
+    words = gd.op_names.words
+    w = @atomic :monotonic words[bit ÷ OP_NAME_WBITS + 1]
+    return (w & (UInt32(1) << (bit % OP_NAME_WBITS))) != 0
+end
+
+# PORT: pl-op.c cleanupOperators
+# DIVERGES: the database `gd` is an argument.
+"Empty `op_names` (pl-op.c). Called from `PL_cleanup`, after the modules and their operators are gone."
+function cleanupOperators(gd::PL_global_data)::Nothing
+    words = gd.op_names.words
+    for i in 1:length(words)                            # memset(op_names, 0, sizeof(op_names))
+        @atomic :monotonic words[i] = UInt32(0)
+    end
+    return nothing
+end
 
 "An operator record: its key atom, `type[3]` and `priority[3]` (pl-op.c `struct _operator`)."
 const _operator{T} = Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}
@@ -112,7 +191,17 @@ function defOperator!(
         types = Base.setindex(types, priority >= 0 ? type : OP_INHERIT, t + 1)
         # a new record: PL_register_atom(name) (no local data: `initOperators!`, whose names are built-in atoms)
         op === nothing && ld !== nothing && PL_register_atom(ld, name)
+        op === nothing && addOperatorName(gd, key)          # before the entry: a reader takes no lock
         m.operators[key] = (name, types, prios)
+        if op === nothing                                   # addNewHTableWP(m->operators, name, op)
+            names = m.operator_names
+            if names === nothing                            # newOperatorTable(8); initOperators(): newOperatorTable(128)
+                names = newHTable(m.index == MODULE_system(gd).index ? 128 : 8)
+                m.operator_names = names
+            end
+            w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name, ld)
+            addHTable(names, w, w)
+        end
     finally
         PL_UNLOCK(gd, L_OP)
     end
@@ -121,8 +210,8 @@ end
 
 # ── querying operators (pl-op.c) ────────────────────────────────────────────────────────────────
 # PORT: pl-op.c visibleOperator
-# DIVERGES: the name is its `sym_key`; the super modules are indices into `gd`'s module table; no
-# thread-local table (no threads).
+# DIVERGES: the name is its `sym_key`; the super modules are indices into `gd`'s module table; upstream has
+# no thread-local table either (only its comments name one).
 "The record of `name` (its `sym_key`) that defines `kind` in module `m` or its supers, or `nothing` (pl-op.c)."
 function visibleOperator(
     gd::PL_global_data{T}, m::module_t{T}, key::UInt64, kind::Int
@@ -151,6 +240,7 @@ function currentOperator(
     gd::PL_global_data{T}, m::Union{Nothing, module_t{T}}, name::T, kind::Int
 )::Tuple{Bool, UInt8, Int16} where {T}
     @assert OP_PREFIX <= kind <= OP_POSTFIX
+    maybeOperatorName(gd, sym_key(name)) || return (false, 0x00, Int16(0))
     mm = m === nothing ? MODULE_user(gd) : m
     op = visibleOperator(gd, mm, sym_key(name), kind)
     if op !== nothing && op[3][kind + 1] > 0
@@ -199,6 +289,7 @@ end
 function priorityOperator(
     gd::PL_global_data{T}, m::Union{Nothing, module_t{T}}, name::T
 )::Int where {T}
+    maybeOperatorName(gd, sym_key(name)) || return 0
     mm = m === nothing ? MODULE_user(gd) : m
     return scanPriorityOperator(gd, mm, sym_key(name), 0, 0)[1]
 end
@@ -306,16 +397,24 @@ end
 # PORT: pl-op.c addOpsFromTable as addOpsFromTable!
 # The pin cbf4e189 plus upstream fix 1772f4062 (BP2, a named backport): no priority parameter — the priority is
 # matched when `current_op/3` enumerates, so an operator hidden by a local definition stays hidden.
-# DIVERGES: the name `nothing` is upstream's NULL_ATOM (any name); the table's order is the Dict's,
-# not upstream's hash table's, so an enumeration's ORDER differs (compare them as sets).
-"Add the operators of `table` matching `name` and `type` (0: any) to `b` (pl-op.c)."
+# DIVERGES: the name `nothing` is upstream's NULL_ATOM (any name); the module is the argument: `m.operator_names` gives the walk its
+# order, `m.operators` the record of a name.
+"Add the operators of the table of `m` matching `name` and `type` (0: any) to `b` (pl-op.c)."
 function addOpsFromTable!(
-    table::name_table{UInt64, _operator{T}}, name::Union{Nothing, T}, type::UInt8,
+    gd::PL_global_data{T}, m::module_t{T}, name::Union{Nothing, T}, type::UInt8,
     b::Vector{Tuple{T, UInt8, Int16}}
 )::Nothing where {T}
-    for (k, op) in table
-        nm = op[1]
-        if name === nothing || k == sym_key(name)
+    names = m.operator_names
+    names === nothing && return nothing
+    e = newTableEnum(names)
+    while true
+        found, tk, _ = advanceTableEnum(e)
+        found || break
+        nm = atomSymbol(gd.atom_symbols, indexAtom(tk))
+        nm === nothing && continue
+        if name === nothing || sym_key(nm) == sym_key(name)
+            op = get(m.operators, sym_key(nm), nothing)
+            op === nothing && continue                      # taken out by `_traditional_syntax!`
             if type != 0
                 kd = Int(type & OP_MASK)
                 @assert OP_PREFIX <= kd <= OP_POSTFIX
@@ -330,6 +429,7 @@ function addOpsFromTable!(
             end
         end
     end
+    freeTableEnum(e)
     return nothing
 end
 
@@ -341,7 +441,7 @@ function scanVisibleOperators!(
     gd::PL_global_data{T}, m::module_t{T}, name::Union{Nothing, T}, type::UInt8,
     b::Vector{Tuple{T, UInt8, Int16}}, inherit::Bool
 )::Nothing where {T}
-    addOpsFromTable!(m.operators, name, type, b)
+    addOpsFromTable!(gd, m, name, type, b)              # if ( m->operators )
     if inherit
         for s in (@atomic :acquire m.supers)
             scanVisibleOperators!(gd, gd.modules[s], name, type, b, inherit)
@@ -360,13 +460,9 @@ end
 # closing keeps the bindings, as the VM's drop does. Upstream does not test
 # `PL_open_foreign_frame`'s result; here a frame that cannot be opened (the local stack is full, the
 # exception raised) fails after freeing the state.
-# DIVERGES: hash-table order (pl-table.c); the kernel enumerates in creation order — upstream's operator
-# tables are pl-table.c `TableWP`s enumerated in their hash order (pl-op.c:114, :428-432), the kernel's are
-# Dicts, so a multi-answer enumeration gives upstream's answers as a SET in another order, and with it
-# which answer leaves no choice point (audit D-0145, D-0149 item 1, D-0157 item 2: one class with
-# '$current_module'/2, module_property's exports, current_prolog_flag/2, nb_current/2). Multi-answer rows
-# compare sorted, single answers exactly; no row asserts the last answer's determinism unless the order is
-# pinned. Re-check trigger: pl-table.c ported with atom handles that match.
+# ORDER (S13ORDER2): upstream's, from a table of the same size, hash and keys (`module_t.operator_names`). It is the same order as far as the
+# atoms have upstream's numbers: the built-in ones do; an atom made while the boot files or a program are read may not, so an operator
+# of that name may come at another place.
 """
     current_op_ndet(ld, m, inherit, prec, type, name, h) -> foreign_t
 

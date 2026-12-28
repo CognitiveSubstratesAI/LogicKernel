@@ -123,9 +123,9 @@ MUTANTS = [
     # ZipEntry). Targets: test_zip1.jl reaches them directly (since S13AM zipper_open_new_file_in_zip/4 opens an entry stream from Prolog; rows ke of test_zip1_swipl.jl reach the write side too). KILL names
     # the testsets of test_zip1.jl ("Swrite_zip_entry, Sclose_zip_entry", "Sclose_zip_entry: the three ways out", "Sread_zip_entry",
     # "Scontrol_zip_entry", "ZipEntry: the record"). BLIND, no row sees them, no claim: the stderr line `Failed to get size` of
-    # SIO_GETSIZE (the failure branch is not reached), and `errno = EPERM` (no twin).
+    # SIO_GETSIZE (the failure branch is not reached). `errno = EPERM`: tools/mutants/S13RULE1K.py.
     m("ZIP1MAP-ZE-read-no-reader-check-dropped (KILL Sread_zip_entry: no reader answers -1)",
-      "    r === nothing && return -1\n    length(e.buf) < size && resize!(e.buf, size)\n",
+      "    if r === nothing\n        Libc.errno(EPERM)\n        return -1\n    end\n    length(e.buf) < size && resize!(e.buf, size)\n",
       "    length(e.buf) < size && resize!(e.buf, size)\n"),
     m("ZIP1MAP-ZE-read-copies-to-index-one (KILL Sread_zip_entry: mem at index 11 gets the bytes)",
       "    n > 0 && copyto!(mem, from, e.buf, 1, n)\n",
@@ -144,11 +144,7 @@ MUTANTS = [
     m("ZIP1MAP-ZE-read-one-byte-short (KILL Sread_zip_entry: 100 bytes, 800 then 0)",
       "    n = Int(unzReadCurrentFile(r, e.buf, UInt(size)))\n",
       "    n = Int(unzReadCurrentFile(r, e.buf, UInt(size - 1)))\n"),
-    m("ZIP1MAP-ZE-write-no-writer-check-dropped",
-      "    w === nothing && return -1\n    buf = from == 1",
-      "    buf = from == 1",
-      equivalent="src/pl-zip.jl Sfilter_write: with no writer `zipWriteInFileInZip(nothing, buf, size)` answers ZIP_PARAMERROR "
-                 "(src/minizip/zip.jl:664, `file == NULL`), so the next line answers -1 as the dropped check does"),
+    # the write without a writer: S13RULE1K-Z2 (the check sets errno, so dropping it is no longer equivalent)
     m("ZIP1MAP-ZE-write-from-ignored (KILL Swrite_zip_entry: the write from index 4 of a padded vector)",
       "    buf = from == 1 ? mem : mem[from:(from + size - 1)]\n",
       "    buf = mem\n"),

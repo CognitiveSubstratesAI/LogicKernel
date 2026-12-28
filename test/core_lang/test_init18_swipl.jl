@@ -59,6 +59,12 @@ function _i18_handler(sig)
     return o[].handler
 end
 _i18_raise(sig) = ccall(:raise, Cint, (Cint,), sig)
+"Throw unless `sig` is ignored: raised under the default action it ends the test process before any test has failed."
+function _i18_need_ignored(sig)
+    h = _i18_handler(sig)
+    h === Ptr{Cvoid}(1) || error("signal $sig is not ignored (handler $h): not raised")
+    return nothing
+end
 "A C-callable handler that does nothing (installed, never raised)."
 _i18_noop(sig::Cint)::Nothing = nothing
 
@@ -181,6 +187,7 @@ end
 
             # delivery: a blocked, ignored signal stays pending until it is unblocked (then it is dropped)
             LK.set_sighandler(_I18_SIGA, LK.SIG_IGN)
+            _i18_need_ignored(_I18_SIGA)
             @test LK.blockSignal(_I18_SIGA) === nothing
             @test _i18_raise(_I18_SIGA) == 0
             @test _i18_in(_i18_pending(), _I18_SIGA)
@@ -251,6 +258,7 @@ end
             # ignore: the previous handler is returned, and the signal no longer kills
             @test LK.set_sighandler(_I18_SIGA, LK.SIG_IGN) === cur
             @test _i18_handler(_I18_SIGA) === LK.SIG_IGN
+            _i18_need_ignored(_I18_SIGA)
             @test _i18_raise(_I18_SIGA) == 0             # delivered at once and ignored: this process lives
             # back to the default: returns what was set
             @test LK.set_sighandler(_I18_SIGA, cur) === LK.SIG_IGN

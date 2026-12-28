@@ -1,6 +1,6 @@
 % The rows of test_s13snowsuf_swipl.jl: every suffix of the tables (`struct among`) of the 16 stemmers of
 % packages/nlp/libstemmer_c/src_c at 7e3802e5d8ae, behind four stems. ONE program for swipl and the kernel. x/2 is taken from the
-% C's `static const symbol s_N_M[]` by a script; test_s13snowsuf_swipl.out is swipl 10.1.20's, with the foreign library built from
+% C's `static const symbol s_N_M[]` by a script; test_s13snowsuf_swipl.out is swipl 11.1.0's, with the foreign library built from
 % packages/nlp (swipl-ld -shared snowball.c, libstemmer_utf8.c, api.c, utilities.c, stem_UTF_8_*.c), a line `NAME STEMS` per row:
 %   swipl -f none -F none -q -p foreign=DIR -p library=packages/nlp -g "consult(test_s13snowsuf_swipl),out" -t halt
 :- encoding(utf8).

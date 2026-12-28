@@ -27,113 +27,157 @@ MUTANTS = [
         nothing
 '''),
     dict(id="S13GCT1-L2 assertDefinition links the clause without the lock (KILL s13 assert)", file=P, targets=TARGETS,
-         old='''    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1426-1463)
-    try
-        cl = def.impl_clauses
-        if cl.last_clause === nothing
-            cl.first_clause = cl.last_clause = cref
-        elseif where_ === CL_START || where_ === cl.first_clause
-            cref.next = cl.first_clause
-            cl.first_clause = cref
-        elseif where_ === CL_END
-            last = cl.last_clause::ClauseRef{T}
-            last.next = cref
-            cl.last_clause = cref
-        else                                # insert before
-            cr = cl.first_clause
-            while cr !== nothing
-                if cr.next === where_
-                    cref.next = where_::ClauseRef{T}
-                    cr.next = cref
-                    break
-                end
-                cr = cr.next
-            end
-            @assert cr !== nothing
-        end
-        cl.number_of_clauses += 1
-        if (clause.flags & UNIT_CLAUSE) == 0
-            cl.number_of_rules += 1
-        end
-        (def.flags & P_DIRTYREG) != 0 && ATOMIC_ADD(gd, Val(:clauses_dirty), 1)     # ATOMIC_INC(&GD->clauses.dirty)
-        ATOMIC_ADD(gd, Val(:statistics_codes), length(clause.codes))    # GD->statistics.codes: see considerClauseGC! (1)
-        if (def.flags & (P_DYNAMIC | P_LOCKED_SUPERVISOR)) == 0     # see (*) above
-            freeCodesDefinition!(gd, def, true)
-        end
-        addClauseToIndexes!(gd, def, clause, where_)
-    finally
-        PL_UNLOCK(gd, L_PREDICATE)
-''',
-         new='''    nothing
-    try
-        cl = def.impl_clauses
-        if cl.last_clause === nothing
-            cl.first_clause = cl.last_clause = cref
-        elseif where_ === CL_START || where_ === cl.first_clause
-            cref.next = cl.first_clause
-            cl.first_clause = cref
-        elseif where_ === CL_END
-            last = cl.last_clause::ClauseRef{T}
-            last.next = cref
-            cl.last_clause = cref
-        else                                # insert before
-            cr = cl.first_clause
-            while cr !== nothing
-                if cr.next === where_
-                    cref.next = where_::ClauseRef{T}
-                    cr.next = cref
-                    break
-                end
-                cr = cr.next
-            end
-            @assert cr !== nothing
-        end
-        cl.number_of_clauses += 1
-        if (clause.flags & UNIT_CLAUSE) == 0
-            cl.number_of_rules += 1
-        end
-        (def.flags & P_DIRTYREG) != 0 && ATOMIC_ADD(gd, Val(:clauses_dirty), 1)     # ATOMIC_INC(&GD->clauses.dirty)
-        ATOMIC_ADD(gd, Val(:statistics_codes), length(clause.codes))    # GD->statistics.codes: see considerClauseGC! (1)
-        if (def.flags & (P_DYNAMIC | P_LOCKED_SUPERVISOR)) == 0     # see (*) above
-            freeCodesDefinition!(gd, def, true)
-        end
-        addClauseToIndexes!(gd, def, clause, where_)
-    finally
-        nothing
-'''),
+         old=(
+             "    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1426-1463)\n"
+             "    if ld !== nothing && proc !== nothing && def !== proc.definition &&     # See (*****)\n"
+             "        (def.flags & P_LOCALISED) == 0\n"
+             "        PL_UNLOCK(gd, L_PREDICATE)\n"
+             "        freeClause!(gd, clause, ld)\n"
+             "        PL_error(\n"
+             "            ld, ERR_PERMISSION_PROC, mk_sym(T, :redefine), mk_sym(T, :imported_procedure),\n"
+             "            proc\n"
+             "        )\n"
+             "        return nothing\n"
+             "    end\n"
+             "    try\n"
+             "        cl = def.impl_clauses\n"
+             "        if ld !== nothing && (flags & AD_DYNAMIC) != 0 && (def.flags & P_DYNAMIC) == 0 &&\n"
+             "            cl.number_of_clauses == 0                   # See (****)\n"
+             "            setDynamicDefinition_unlocked!(gd, ld, def, true)\n"
+             "        end\n"
+             "        proc !== nothing && (@atomic proc.flags) & PROC_PINNED == 0 &&\n"
+             "            unvolatileProcedure(proc)\n"
+             "        waitIndexFills(gd, def)\n"
+             "        if cl.last_clause === nothing\n"
+             "            cl.last_clause = cref\n"
+             "            STORE_RELEASE(cl, Val(:first_clause), cref)     # SYNC: 11.1.0 128d85acd\n"
+             "        elseif where_ === CL_START || where_ === cl.first_clause\n"
+             "            cref.next = cl.first_clause\n"
+             "            STORE_RELEASE(cl, Val(:first_clause), cref)\n"
+             "        elseif where_ === CL_END\n"
+             "            last = cl.last_clause::ClauseRef{T}\n"
+             "            STORE_RELEASE(last, Val(:next), cref)\n"
+             "            cl.last_clause = cref\n"
+             "        else                                # insert before\n"
+             "            cr = cl.first_clause\n"
+             "            while cr !== nothing\n"
+             "                if cr.next === where_\n"
+             "                    cref.next = where_::ClauseRef{T}\n"
+             "                    STORE_RELEASE(cr, Val(:next), cref)\n"
+             "                    break\n"
+             "                end\n"
+             "                cr = cr.next\n"
+             "            end\n"
+             "            @assert cr !== nothing\n"
+             "        end\n"
+             "        cl.number_of_clauses += 1\n"
+             "        if (clause.flags & UNIT_CLAUSE) == 0\n"
+             "            cl.number_of_rules += 1\n"
+             "        end\n"
+             "        (def.flags & P_DIRTYREG) != 0 && ATOMIC_ADD(gd, Val(:clauses_dirty), 1)     # ATOMIC_INC(&GD->clauses.dirty)\n"
+             "        if (def.flags & (P_DYNAMIC | P_LOCKED_SUPERVISOR)) == 0     # see (*) above\n"
+             "            freeCodesDefinition!(gd, def, true)\n"
+             "        end\n"
+             "        addClauseToIndexes!(gd, def, clause, where_)\n"
+             "    finally\n"
+             "        PL_UNLOCK(gd, L_PREDICATE)\n"
+         ),
+         new=(
+             "    nothing                            # LOCKDEF(def) (pl-proc.c:1426-1463)\n"
+             "    if ld !== nothing && proc !== nothing && def !== proc.definition &&     # See (*****)\n"
+             "        (def.flags & P_LOCALISED) == 0\n"
+             "        nothing\n"
+             "        freeClause!(gd, clause, ld)\n"
+             "        PL_error(\n"
+             "            ld, ERR_PERMISSION_PROC, mk_sym(T, :redefine), mk_sym(T, :imported_procedure),\n"
+             "            proc\n"
+             "        )\n"
+             "        return nothing\n"
+             "    end\n"
+             "    try\n"
+             "        cl = def.impl_clauses\n"
+             "        if ld !== nothing && (flags & AD_DYNAMIC) != 0 && (def.flags & P_DYNAMIC) == 0 &&\n"
+             "            cl.number_of_clauses == 0                   # See (****)\n"
+             "            setDynamicDefinition_unlocked!(gd, ld, def, true)\n"
+             "        end\n"
+             "        proc !== nothing && (@atomic proc.flags) & PROC_PINNED == 0 &&\n"
+             "            unvolatileProcedure(proc)\n"
+             "        waitIndexFills(gd, def)\n"
+             "        if cl.last_clause === nothing\n"
+             "            cl.last_clause = cref\n"
+             "            STORE_RELEASE(cl, Val(:first_clause), cref)     # SYNC: 11.1.0 128d85acd\n"
+             "        elseif where_ === CL_START || where_ === cl.first_clause\n"
+             "            cref.next = cl.first_clause\n"
+             "            STORE_RELEASE(cl, Val(:first_clause), cref)\n"
+             "        elseif where_ === CL_END\n"
+             "            last = cl.last_clause::ClauseRef{T}\n"
+             "            STORE_RELEASE(last, Val(:next), cref)\n"
+             "            cl.last_clause = cref\n"
+             "        else                                # insert before\n"
+             "            cr = cl.first_clause\n"
+             "            while cr !== nothing\n"
+             "                if cr.next === where_\n"
+             "                    cref.next = where_::ClauseRef{T}\n"
+             "                    STORE_RELEASE(cr, Val(:next), cref)\n"
+             "                    break\n"
+             "                end\n"
+             "                cr = cr.next\n"
+             "            end\n"
+             "            @assert cr !== nothing\n"
+             "        end\n"
+             "        cl.number_of_clauses += 1\n"
+             "        if (clause.flags & UNIT_CLAUSE) == 0\n"
+             "            cl.number_of_rules += 1\n"
+             "        end\n"
+             "        (def.flags & P_DIRTYREG) != 0 && ATOMIC_ADD(gd, Val(:clauses_dirty), 1)     # ATOMIC_INC(&GD->clauses.dirty)\n"
+             "        if (def.flags & (P_DYNAMIC | P_LOCKED_SUPERVISOR)) == 0     # see (*) above\n"
+             "            freeCodesDefinition!(gd, def, true)\n"
+             "        end\n"
+             "        addClauseToIndexes!(gd, def, clause, where_)\n"
+             "    finally\n"
+             "        nothing\n"
+         )),
     dict(id="S13GCT1-L3 retract_clause! erases without the lock (KILL s13 retract)", file=P, targets=TARGETS,
-         old='''    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1673-1687)
-    try
-        if (clause.flags & CL_ERASED) != 0
-            return false
-        end
-        clause.flags |= CL_ERASED
-        deleteActiveClauseFromIndexes!(gd, def, clause)        # just updates "dirtyness"
-        def.impl_clauses.number_of_clauses -= 0x00000001
-        def.impl_clauses.erased_clauses += 1
-        if (clause.flags & UNIT_CLAUSE) == 0
-            def.impl_clauses.number_of_rules -= 0x00000001
-        end
-    finally
-        PL_UNLOCK(gd, L_PREDICATE)
-''',
-         new='''    nothing
-    try
-        if (clause.flags & CL_ERASED) != 0
-            return false
-        end
-        clause.flags |= CL_ERASED
-        deleteActiveClauseFromIndexes!(gd, def, clause)        # just updates "dirtyness"
-        def.impl_clauses.number_of_clauses -= 0x00000001
-        def.impl_clauses.erased_clauses += 1
-        if (clause.flags & UNIT_CLAUSE) == 0
-            def.impl_clauses.number_of_rules -= 0x00000001
-        end
-    finally
-        nothing
-'''),
+         old=(
+             "    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1673-1687)\n"
+             "    try\n"
+             "        if (clause.flags & CL_ERASED) != 0\n"
+             "            return false\n"
+             "        end\n"
+             "        waitIndexFills(gd, def)\n"
+             "        ATOMIC_OR(clause, Val(:flags), CL_ERASED)\n"
+             "        setLastErased(def, clause.generation_erased)\n"
+             '        deleteActiveClauseFromIndexes!(gd, def, clause)        # just updates "dirtyness"\n'
+             "        def.impl_clauses.erased_clauses += 1\n"
+             "        MEMORY_RELEASE()                                # see setLastErased()\n"
+             "        def.impl_clauses.number_of_clauses -= 0x00000001\n"
+             "        if (clause.flags & UNIT_CLAUSE) == 0\n"
+             "            def.impl_clauses.number_of_rules -= 0x00000001\n"
+             "        end\n"
+             "    finally\n"
+             "        PL_UNLOCK(gd, L_PREDICATE)\n"
+         ),
+         new=(
+             "    nothing                            # LOCKDEF(def) (pl-proc.c:1673-1687)\n"
+             "    try\n"
+             "        if (clause.flags & CL_ERASED) != 0\n"
+             "            return false\n"
+             "        end\n"
+             "        waitIndexFills(gd, def)\n"
+             "        ATOMIC_OR(clause, Val(:flags), CL_ERASED)\n"
+             "        setLastErased(def, clause.generation_erased)\n"
+             '        deleteActiveClauseFromIndexes!(gd, def, clause)        # just updates "dirtyness"\n'
+             "        def.impl_clauses.erased_clauses += 1\n"
+             "        MEMORY_RELEASE()                                # see setLastErased()\n"
+             "        def.impl_clauses.number_of_clauses -= 0x00000001\n"
+             "        if (clause.flags & UNIT_CLAUSE) == 0\n"
+             "            def.impl_clauses.number_of_rules -= 0x00000001\n"
+             "        end\n"
+             "    finally\n"
+             "        nothing\n"
+         )),
     dict(id="S13GCT1-L4 cleanDefinition! unlinks a clause without the lock (KILL s13 clean)", file=P, targets=TARGETS,
-         old='                gd === nothing || PL_LOCK(gd, L_PREDICATE)\n                try\n                    prev = find_prev(def, prev, cref)\n                    if prev === nothing\n                        def.impl_clauses.first_clause = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = nothing\n                        end\n                    else\n                        prev.next = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = prev\n                        end\n                    end\n                    removed += 1\n                    def.impl_clauses.erased_clauses -= 1\n                    if gd !== nothing                   # release_clause, unallocClause: see considerClauseGC! (1)\n                        ncodes = length(cl.codes)\n                        ATOMIC_SUB(\n                            gd,\n                            Val(:clauses_erased_size),\n                            8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE)\n                        )\n                        ATOMIC_SUB(gd, Val(:statistics_codes), ncodes)\n                    end\n                finally\n                    gd === nothing || PL_UNLOCK(gd, L_PREDICATE)\n',
+         old='                gd === nothing || PL_LOCK(gd, L_PREDICATE)\n                try\n                    prev = find_prev(def, prev, cref)\n                    if prev === nothing\n                        def.impl_clauses.first_clause = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = nothing\n                        end\n                    else\n                        prev.next = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = prev\n                        end\n                    end\n                    removed += 1\n                    def.impl_clauses.erased_clauses -= 1\n                finally\n                    gd === nothing || PL_UNLOCK(gd, L_PREDICATE)\n',
          new='''                gd === nothing || nothing
                 try
                     prev = find_prev(def, prev, cref)
@@ -150,82 +194,85 @@ MUTANTS = [
                     end
                     removed += 1
                     def.impl_clauses.erased_clauses -= 1
-                    if gd !== nothing                   # release_clause, unallocClause: see considerClauseGC! (1)
-                        ncodes = length(cl.codes)
-                        ATOMIC_SUB(gd, Val(:clauses_erased_size), 8 * (sizeofClause(ncodes) + SIZEOF_CREF_CLAUSE))
-                        ATOMIC_SUB(gd, Val(:statistics_codes), ncodes)
-                    end
                 finally
                     gd === nothing || nothing
 '''),
     dict(id="S13GCT1-L5 maybeUnregisterDirtyDefinition! unregisters without the lock (KILL s13 unregister)", file=P, targets=TARGETS,
-         old='''        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate
-        try
-            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0
-                unregisterDirtyDefinition!(gd, def)
-            end
-        finally
-            PL_UNLOCK(gd, L_PREDICATE)
-''',
-         new='''        nothing
-        try
-            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0
-                unregisterDirtyDefinition!(gd, def)
-            end
-        finally
-            nothing
-'''),
+         old=(
+             "        PL_LOCK(gd, L_PREDICATE)                        # see (*): a race with removeClausesPredicate\n"
+             "        try\n"
+             "            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0 &&\n"
+             "                ((def.flags & P_DYNAMIC) != 0 || no_older_goal(def, ddi))\n"
+             "                unregisterDirtyDefinition!(gd, def)\n"
+             "            end\n"
+             "        finally\n"
+             "            PL_UNLOCK(gd, L_PREDICATE)\n"
+         ),
+         new=(
+             "        nothing                        # see (*): a race with removeClausesPredicate\n"
+             "        try\n"
+             "            if (def.flags & P_DIRTYREG) != 0 && def.impl_clauses.erased_clauses == 0 &&\n"
+             "                ((def.flags & P_DYNAMIC) != 0 || no_older_goal(def, ddi))\n"
+             "                unregisterDirtyDefinition!(gd, def)\n"
+             "            end\n"
+             "        finally\n"
+             "            nothing\n"
+         )),
     dict(id="S13GCT1-L6 abolishProcedure! takes no lock (KILL s13 abolish)", file=P, targets=TARGETS,
-         old='''    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1523-1551)
-    try
-        if def.module_ != m.index                           # imported predicate; remove link
-            ndef = newDefinition(def.name, def.arity, m)
-            proc.definition = ndef
-            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))
-            resetProcedure!(gd, proc, true)
-            if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more
-                lingerDefinition(gd, def)
-            end
-        elseif (def.flags & P_FOREIGN) != 0                 # foreign: make normal
-            def.impl_clauses.first_clause = nothing
-            def.impl_clauses.last_clause = nothing
-            def.impl_foreign_function = 0                   # (the union member of `first_clause`)
-            resetProcedure!(gd, proc, true)
-        elseif (def.flags & P_THREAD_LOCAL) != 0
-            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)
-        else                                                # normal Prolog procedure
-            removeClausesPredicate!(gd, ld, def, 0, false)
-            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held
-            resetProcedure!(gd, proc, false)
-        end
-    finally
-        PL_UNLOCK(gd, L_PREDICATE)
-''',
-         new='''    nothing
-    try
-        if def.module_ != m.index                           # imported predicate; remove link
-            ndef = newDefinition(def.name, def.arity, m)
-            proc.definition = ndef
-            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))
-            resetProcedure!(gd, proc, true)
-            if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more
-                lingerDefinition(gd, def)
-            end
-        elseif (def.flags & P_FOREIGN) != 0                 # foreign: make normal
-            def.impl_clauses.first_clause = nothing
-            def.impl_clauses.last_clause = nothing
-            def.impl_foreign_function = 0                   # (the union member of `first_clause`)
-            resetProcedure!(gd, proc, true)
-        elseif (def.flags & P_THREAD_LOCAL) != 0
-            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)
-        else                                                # normal Prolog procedure
-            removeClausesPredicate!(gd, ld, def, 0, false)
-            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held
-            resetProcedure!(gd, proc, false)
-        end
-    finally
-        nothing
-'''),
+         old=(
+             "    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1523-1551)\n"
+             "    try\n"
+             "        if def.module_ != m.index                           # imported predicate; remove link\n"
+             "            ndef = newDefinition(def.name, def.arity, m, true)\n"
+             "            proc.definition = ndef\n"
+             "            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n"
+             "            resetProcedure!(gd, proc, true)\n"
+             "            if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more\n"
+             "                lingerDefinition(gd, def)\n"
+             "            end\n"
+             "        elseif (def.flags & P_FOREIGN) != 0                 # foreign: make normal\n"
+             "            def.impl_clauses.first_clause = nothing\n"
+             "            def.impl_clauses.last_clause = nothing\n"
+             "            def.impl_foreign_function = 0                   # (the union member of `first_clause`)\n"
+             "            resetProcedure!(gd, proc, true)\n"
+             "        elseif (def.flags & P_THREAD_LOCAL) != 0\n"
+             "            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)\n"
+             "        else                                                # normal Prolog procedure\n"
+             "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
+             "            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n"
+             "            resetProcedure!(gd, proc, false)\n"
+             "        end\n"
+             "        thread_local_ || (candidate = abolishedProcedure(gd, proc))     # serialized by LOCKDEF() (SYNC: 11.1.0 ff01f74d8)\n"
+             "    finally\n"
+             "        PL_UNLOCK(gd, L_PREDICATE)\n"
+         ),
+         new=(
+             "    nothing                            # LOCKDEF(def) (pl-proc.c:1523-1551)\n"
+             "    try\n"
+             "        if def.module_ != m.index                           # imported predicate; remove link\n"
+             "            ndef = newDefinition(def.name, def.arity, m, true)\n"
+             "            proc.definition = ndef\n"
+             "            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n"
+             "            resetProcedure!(gd, proc, true)\n"
+             "            if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more\n"
+             "                lingerDefinition(gd, def)\n"
+             "            end\n"
+             "        elseif (def.flags & P_FOREIGN) != 0                 # foreign: make normal\n"
+             "            def.impl_clauses.first_clause = nothing\n"
+             "            def.impl_clauses.last_clause = nothing\n"
+             "            def.impl_foreign_function = 0                   # (the union member of `first_clause`)\n"
+             "            resetProcedure!(gd, proc, true)\n"
+             "        elseif (def.flags & P_THREAD_LOCAL) != 0\n"
+             "            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)\n"
+             "        else                                                # normal Prolog procedure\n"
+             "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
+             "            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n"
+             "            resetProcedure!(gd, proc, false)\n"
+             "        end\n"
+             "        thread_local_ || (candidate = abolishedProcedure(gd, proc))     # serialized by LOCKDEF() (SYNC: 11.1.0 ff01f74d8)\n"
+             "    finally\n"
+             "        nothing\n"
+         )),
     dict(id="S13GCT1-L7 setThreadLocalDefinition! takes no lock (KILL s13 thread_local)", file=P, targets=TARGETS,
          old='''    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:3800-3821)
     try
@@ -237,9 +284,10 @@ MUTANTS = [
             message = "predicate is thread-local"
         elseif def.impl_clauses.first_clause === nothing    # static --> local
             def.local_ = new_ldef_vector(T)
+            MEMORY_RELEASE()
             set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)
             def.codes = def.code_data.thread_local      # def->codes = SUPERVISOR(thread_local)
-            def.codes_crefs = ClauseRef{T}[]
+            def.codes_crefs = supervisor_table(def.codes, ClauseRef{T}[])
             return true
         end
     finally
@@ -255,63 +303,62 @@ MUTANTS = [
             message = "predicate is thread-local"
         elseif def.impl_clauses.first_clause === nothing    # static --> local
             def.local_ = new_ldef_vector(T)
+            MEMORY_RELEASE()
             set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)
             def.codes = def.code_data.thread_local      # def->codes = SUPERVISOR(thread_local)
-            def.codes_crefs = ClauseRef{T}[]
+            def.codes_crefs = supervisor_table(def.codes, ClauseRef{T}[])
             return true
         end
     finally
         nothing
 '''),
     dict(id="S13GCT1-L8 destroyDefinition! deletes the indexes without the lock (KILL s13 destroy)", file=P, targets=TARGETS,
-         old='''        PL_LOCK(gd, L_PREDICATE)
-        try
-            deleteIndexes!(def, def.impl_clauses, true, gd)    # deleteIndexesDefinition(def)
-            gd.halt_cleaning == CLN_DATA || removeClausesPredicate!(gd, def, 0, false)
-        finally
-            PL_UNLOCK(gd, L_PREDICATE)
-''',
-         new='''        nothing
-        try
-            deleteIndexes!(def, def.impl_clauses, true, gd)    # deleteIndexesDefinition(def)
-            gd.halt_cleaning == CLN_DATA || removeClausesPredicate!(gd, def, 0, false)
-        finally
-            nothing
-'''),
+         old=(
+             "        PL_LOCK(gd, L_PREDICATE)\n"
+             "        try\n"
+             "            deleteIndexesDefinition!(def, gd, ld)\n"
+             "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
+             "        finally\n"
+             "            PL_UNLOCK(gd, L_PREDICATE)\n"
+         ),
+         new=(
+             "        nothing\n"
+             "        try\n"
+             "            deleteIndexesDefinition!(def, gd, ld)\n"
+             "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
+             "        finally\n"
+             "            nothing\n"
+         )),
     dict(id="S13GCT1-L9 setSupervisor! installs without the lock (KILL s13 supervisor)", file=S, targets=TARGETS,
          old='''    PL_LOCK(gd, L_PREDICATE)
     try
-        old, oldrefs = def.codes, def.codes_crefs
+        old, oldrefs = installed_supervisor(def)
 
         if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
-            freeSupervisor(def, codes, false)
+            freeSupervisor(gd, def, codes, false)
         else
             reconsiderIndexes!(def)
-            def.codes = codes
-            def.codes_crefs = crefs
-            freeSupervisor(def, old, true)
+            _install_supervisor!(gd, def, codes, crefs)
         end
     finally
         PL_UNLOCK(gd, L_PREDICATE)
 ''',
          new='''    nothing
     try
-        old, oldrefs = def.codes, def.codes_crefs
+        old, oldrefs = installed_supervisor(def)
 
         if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
-            freeSupervisor(def, codes, false)
+            freeSupervisor(gd, def, codes, false)
         else
             reconsiderIndexes!(def)
-            def.codes = codes
-            def.codes_crefs = crefs
-            freeSupervisor(def, old, true)
+            _install_supervisor!(gd, def, codes, crefs)
         end
     finally
         nothing
 '''),
     dict(id="S13GCT1-L10 setDefaultSupervisor installs without the lock (KILL s13 default supervisor)", file=S, targets=TARGETS,
-         old='        PL_LOCK(gd, L_PREDICATE)\n        try\n            old, oldrefs = def.codes, def.codes_crefs\n            codes, crefs = createSupervisor(gd, def)\n            if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)\n                freeSupervisor(gd, def, codes, false, ld)\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n            else\n                reconsiderIndexes!(def)             # clause shape changed; re-decide\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n                def.codes_crefs = crefs\n                def.codes = codes\n                freeSupervisor(gd, def, old, true, ld)\n            end\n        finally\n            PL_UNLOCK(gd, L_PREDICATE)\n',
-         new='        nothing\n        try\n            old, oldrefs = def.codes, def.codes_crefs\n            codes, crefs = createSupervisor(gd, def)\n            if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)\n                freeSupervisor(gd, def, codes, false, ld)\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n            else\n                reconsiderIndexes!(def)             # clause shape changed; re-decide\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n                def.codes_crefs = crefs\n                def.codes = codes\n                freeSupervisor(gd, def, old, true, ld)\n            end\n        finally\n            nothing\n'),
+         old='        PL_LOCK(gd, L_PREDICATE)\n        try\n            old, oldrefs = installed_supervisor(def)\n            codes, crefs = createSupervisor(gd, def)\n            if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)\n                freeSupervisor(gd, def, codes, false, ld)\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n            else\n                reconsiderIndexes!(def)             # clause shape changed; re-decide\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n                _install_supervisor!(gd, def, codes, crefs, ld)\n            end\n        finally\n            PL_UNLOCK(gd, L_PREDICATE)\n',
+         new='        nothing\n        try\n            old, oldrefs = installed_supervisor(def)\n            codes, crefs = createSupervisor(gd, def)\n            if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)\n                freeSupervisor(gd, def, codes, false, ld)\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n            else\n                reconsiderIndexes!(def)             # clause shape changed; re-decide\n                update_primary_index!(gd, def, _reload_generation(gd), gd.clause_index)\n                _install_supervisor!(gd, def, codes, crefs, ld)\n            end\n        finally\n            nothing\n'),
     dict(id="S13GCT1-C1 a second caller of a running clause GC collects too: no compare-and-swap (KILL s13 cgc_active)", file=P, targets=TARGETS,
          old='''        (@atomicreplace gd.clauses_cgc_active false => true).success    # COMPARE_AND_SWAP_INT(&…cgc_active, false, true)
 ''',

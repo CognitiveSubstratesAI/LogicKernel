@@ -87,10 +87,10 @@ end
     w = _b1c_blob(ld, s)
     n = s.context
     @test LK.closeStream(ld, s) && s.erased && gd.stream_table[n] === nothing
-    @test s.references[] == 1 && gd.stream_erased[n] === s            # the blob's `IOSTREAM *`
+    @test s.references[] == 1 | LK.SIO_REF_CLOSED && gd.stream_erased[n] === s            # the blob's `IOSTREAM *`
     _b1c_collect!(gd, ld)
     @test !_b1c_alive(ld, w) && gd.stream_table[n] === nothing
-    @test s.references[] == 0 && !haskey(gd.stream_erased, n)         # unallocStream()
+    @test s.references[] == LK.SIO_REF_CLOSED && !haskey(gd.stream_erased, n)         # unallocStream()
 
     out = _b1c_open(joinpath(dir, "y"))
     in = _b1c_open(joinpath(dir, "x"), "r")
@@ -127,9 +127,39 @@ end
     @test LK.closeStream(ld, in) && LK.closeStream(ld, out)
     @test gd.stream_erased[ni] === in && gd.stream_erased[no] === out
     _b1c_collect!(gd, ld)                                           # the pair and both own blobs
-    @test in.references[] == 0 && !haskey(gd.stream_erased, ni)
-    @test out.references[] == 1 && gd.stream_erased[no] === out
+    @test in.references[] == LK.SIO_REF_CLOSED && !haskey(gd.stream_erased, ni)
+    @test LK.SIO_REF_COUNT(out.references[]) == 1 && gd.stream_erased[no] === out
     @test LK.Srelease(out, ld)                                      # erased and the last
+end
+
+# Read from the C of 10.1.21 (the swipl on PATH is 10.1.20): unlink_stream_pair only tries L_FILE; compare_stream_ref.
+@testset "10.1.21: the release of a pair is refused while L_FILE is busy, that of one open stream is not" begin
+    gd, ld = _b1c_new()
+    dir = mktempdir()
+    touch(joinpath(dir, "x"))
+    out = _b1c_open(joinpath(dir, "y"))
+    in = _b1c_open(joinpath(dir, "x"), "r")
+    wo, wi = _b1c_blob(ld, out), _b1c_blob(ld, in)
+    pair = LK.stream_ref(in.context, out.context)
+    LK.acquire_stream_ref(gd, pair)
+    n = (in.references[], out.references[])
+    LK.PL_LOCK(gd, LK.L_FILE)
+    try
+        @test !LK.release_stream_ref(ld, pair)
+        @test (in.references[], out.references[]) == n
+        LK.Sacquire(in)
+        @test LK.release_stream_ref(ld, LK.stream_ref(in.context, 0)) &&
+            in.references[] == n[1]
+    finally
+        LK.PL_UNLOCK(gd, LK.L_FILE)
+    end
+    @test LK.release_stream_ref(ld, pair)
+    @test (in.references[], out.references[]) == n .- 1
+    @test LK.stream_blob.compare === LK.compare_stream_ref
+    # `in` is a handle with a read stream, `out` one without: no read stream sorts first
+    @test LK.compare_stream_ref(ld, wo, wi) == -1 && LK.compare_stream_ref(ld, wi, wo) == 1
+    @test LK.compare_stream_ref(ld, wi, wi) == 0
+    @test LK.closeStream(ld, in) && LK.closeStream(ld, out)
 end
 
 @testset "agc_close_streams: the collector closes a stream nothing holds and warns (gc_close_stream, pl-file.c:758-785)" begin

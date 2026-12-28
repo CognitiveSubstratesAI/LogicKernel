@@ -65,7 +65,7 @@ function _f2_formal(ld)
     a1 = ""
     if na[2] >= 1 && LK._PL_get_arg(ld, 1, f, f + 1)
         a = LK.PL_get_atom(ld, f + 1)
-        a === nothing || (a1 = String(lk_name(a)))
+        a1 = a === nothing ? lk_culprit_text(ld, f + 1) : String(lk_name(a))
     end
     LK.PL_clear_exception(ld)
     return name, a1
@@ -126,9 +126,9 @@ end
     # '$cgc_params'(_,_,_,1.5,1.0,1.0): type_error(integer, 1.5)
     @test _f2_cgc(ld, Any[nothing, nothing, nothing, 1.5, 1.0, 1.0])[1] == LK.FFALSE
     @test _f2_formal(ld)[1] == "type_error"
-    # '$cgc_params'(_,_,_,10000000000,1.0,1.0): representation_error(int) (an int is 32 bits)
+    # '$cgc_params'(_,_,_,10000000000,1.0,1.0): representation_error(int(10000000000)) (an int is 32 bits)
     @test _f2_cgc(ld, Any[nothing, nothing, nothing, 10000000000, 1.0, 1.0])[1] == LK.FFALSE
-    @test _f2_formal(ld) == ("representation_error", "int")
+    @test _f2_formal(ld) == ("representation_error", "int(10000000000)")
     @test (
         gd.clauses_cgc_space_factor,
         gd.clauses_cgc_stack_factor,

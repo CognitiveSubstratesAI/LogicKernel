@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/qsort.pl @ d74163e6d756
+# UPSTREAM: swipl-bench programs/qsort.pl @ d7109d7704c1
 # CLASS: design
 #
 # The van Roy "qsort" benchmark (David H. D. Warren, 1989): quicksort of 50 integers with an

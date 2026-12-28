@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-qlf.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-vmi.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-qlf.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-vmi.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -19,9 +19,9 @@
 # take their NULL branch — upstream's whole behaviour when no state is open. With a stream `compileFileList` writes the state file as
 # upstream's does; `'\$qlf_open'/1` and `'\$open_wic'/2` open a state too (QLFB11). A message the C loop prints with `Sdprintf` goes to the error
 # stream and is kept on the local data's `messages` (`_qlf_Sdprintf!`), as printMessage's fallback branches are (src/pl-error.jl).
-# TAG1 (docs/tag1_design.md Q1(a), deferred): upstream's `qlfSaveXR` writes an integer XR as `qlfPutInt64(valInt(xr))` after `isTaggedInt(xr)`
+# 0bf03c7fb: upstream's `qlfSaveXR` writes an integer XR as `qlfPutInt64(valInt(xr))` after `isTaggedInt(xr)`
 # (pl-qlf.c af9e2e7e:2545-2547), so a pointer integer is saved as its plain value; `saveXR` below does the same (`isTaggedIntW`, `valInt`).
-# No kernel term is a pointer integer, so nothing differs. No cell is held by a thread or moved by GC here.
+# A `.qlf` file holds no pointer as data. No cell is held by a thread or moved by GC here.
 
 # ── conditional compilation (pl-qlf.c:4582-4689) ───────────────────────────────────────────────────
 
@@ -159,7 +159,7 @@ end
 # a boot message can be read afterwards (the design's H1). `%Us`: a Julia string is UTF-8. Without standard streams it is only kept.
 "Write the diagnostic `text` to the error stream and keep it on `ld.messages` (upstream: `Sdprintf`)."
 function _qlf_Sdprintf!(ld::PL_local_data{T}, text::String)::Nothing where {T}
-    push!(ld.messages, (:error, mk_sym(T, Symbol(text))))
+    push!(ld.messages, (:error, mk_sym(T, _sym_of_text(text))))
     s = Serror(ld)
     s === nothing || Sdprintf(s, "%Us", text)
     return nothing
@@ -181,7 +181,7 @@ end
 function _qlf_backtrace!(ld::PL_local_data{T}, depth::Int, flags::Int)::Nothing where {T}
     bt = PL_backtrace_string(ld, depth, flags)
     bt === nothing && return nothing
-    push!(ld.messages, (:error, mk_sym(T, Symbol(bt))))
+    push!(ld.messages, (:error, mk_sym(T, _sym_of_text(bt))))
     s = Suser_error(ld)
     s === nothing || PutString(bt, s)
     return nothing
@@ -224,7 +224,7 @@ function addClauseWic(
 )::Bool where {T}
     loc = sourceloc{T}(file, ld.read_source.position.lineno)   # loc.file = file; loc.line = source_line_no
 
-    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)
+    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0, 0)
     if clause !== nothing
         # openPredicateWic(state, clause->predicate, ATOM_development); saveWicClause(state, clause): no state
         return true
@@ -242,7 +242,7 @@ end
 # ORIGINAL (LB3): `source_file_name` (an atom, NULL_ATOM while no file is read) as the text `%s` prints.
 function _qlf_source_file_text(ld::PL_local_data{T}) where {T}
     f = ld.read_source.file                         # read once: the field is mutable
-    return f === nothing ? "" : String(sym_text(f))
+    return f === nothing ? "" : _message_text(f)
 end
 
 # PORT: pl-qlf.c compileFile
@@ -336,8 +336,7 @@ end
 # DIVERGES: `GET_LD` is the argument `ld`; `fd` is `nothing` for a boot that writes no state file (LD2, `boot_from_source!`): there is
 # no state then, and neither header nor trailer; `freeHeap(state)` has nothing to free; `argv` is a vector of file names. `PL_set_prolog_flag("autoload",
 # PL_BOOL, …)` is the kernel's `PL_set_prolog_flag` (src/os/pl-prologflag.jl): through `set_prolog_flag`, so the
-# mask bit `PLFLAG_AUTOLOAD` follows the flag (`setAutoload`; `propagateAutoload` is skipped in the boot session) —
-# since AUTOLOAD1 A4; before, `setPrologFlag` wrote the atom alone. `setAccessLevel` returns nothing, so the level to
+# mask bit `PLFLAG_AUTOLOAD` follows the flag (`setAutoload`; `propagateAutoload` is skipped in the boot session). `setAccessLevel` returns nothing, so the level to
 # restore is read first.
 # As upstream: a false `compileFile` returns false with the access level, `autoload` and the write state not restored.
 """
@@ -385,9 +384,8 @@ end
 # ORIGINAL (LB3): pl-init.c has no function of its own for this: it is the `GD->bootsession` branch of
 # `PL_initialise` (pl-init.c:1614-1647, :1654-1666) — system mode, the boot flag on, `compileFileList` over the
 # command line's files, the flag off, the style checks every later load runs under, user mode — as one call.
-# DIVERGES: the resource database (`SopenZIP`, `Sclose`, `zip_close_archive`) and `PL_halt` are left out (no state
-# file, LD2): a false `compileFileList` returns false where upstream halts with 1; the closing `$boot_message`
-# is not called. Nothing here is registered as a predicate.
+# DIVERGES: this is the boot of the template, which writes no state file (LD2) and ends no process: a false `compileFileList` returns false and
+# `$boot_message` is not called. The branch itself, for `swipl -b`, is `PL_initialise_boot!` (src/pl-init.jl).
 """
 Run the boot compilation over the files `argv` (see `compileFileList`) the way `PL_initialise` does in a boot session:
 returns whether it succeeded; leaves `gd.bootsession` false, the style checks set and the access level `USER`.
@@ -456,7 +454,15 @@ function boot_global_data(::Type{T}, traditional::Bool=false)::PL_global_data{T}
         replay_boot_imports!(gd, ld)                                  # the imports the state's loader makes in `system`
         drop_boot_autoimports!(gd)                                    # nor a run-time autoImport link (src/gd_template.jl)
         drop_boot_queues!(gd, ld)                                     # nor a message queue of the boot's loads
-        releaseReservedAtoms(ld)                                  # the boot's engine ends here, as in free_prolog_thread
+        # The boot's engine ends here, as in free_prolog_thread. Its instances of the thread-local predicates go with it: the state upstream's
+        # build writes has none, and the next engine of thread 1 would find them without having them in its chain.
+        cleanupLocalDefinitions(gd, ld)
+        pl_garbage_collect_clauses!(gd, ld)                           # they are left to clause GC (destroyDefinition!): it runs before the copy
+        any(d -> (d.flags & P_ERASED) != 0, keys(gd.procedures_dirty)) &&
+            error("boot_global_data: a destroyed predicate is left to clause GC")
+        releaseReservedAtoms(ld)
+        releaseLocalAtoms(ld)                                         # its chunks would stay reserved for an engine that is gone
+        drop_boot_atom_pool!(ld)                                      # nor does the template keep a pooled chunk of thread-local atoms
     finally
         TLD_set_LD(me)                                            # and the calling task has the engine it came with, also when the boot throws
         main = gd.thread.infos[1]                                 # nor does the record hold it: the main engine is the next one made
@@ -504,15 +510,38 @@ function replay_boot_imports!(gd::PL_global_data{T}, ld::PL_local_data{T})::Int 
     n = 0
     for (k, p) in collect(user.procedures)
         def = p.definition
-        (def.module_ == user.index || p.flags == 0) && continue
-        importDefinitionModule(gd, ld, MODULE_system(gd), def, Int(p.flags & PROC_WEAK)) ||
+        flags = @atomic p.flags
+        # PROC_PINNED is no import flag: a link autoImport made has no other (SYNC: 11.1.0 ff01f74d8)
+        (def.module_ == user.index || flags & ~PROC_PINNED == 0) && continue
+        importDefinitionModule(gd, ld, MODULE_system(gd), def, Int(flags & PROC_WEAK)) ||
             error("replay_boot_imports!: an import of the boot files failed")
         delete!(user.procedures, k)
-        (p.flags & PROC_IMPORTED) != 0 && (user.code_size -= SIZEOF_PROC)
+        (flags & PROC_IMPORTED) != 0 && (user.code_size -= SIZEOF_PROC)
         unshareDefinition(def)
         n += 1
     end
     return n
+end
+
+# ORIGINAL: the sweeps and the end of the boot's engine put its chunks of thread-local atoms in the pool (pl-atom.c returnLocalChunk). A started swipl
+# reads the state another process wrote and has an empty pool. The slots of the chunks go back to the table as releaseReservedAtoms gives
+# back an engine's reserved ones: emptying the pool alone would leave them reserved for good.
+"Give the free slots of the pooled chunks back to the atom table and empty the pool; called by `boot_global_data` before the template is kept."
+function drop_boot_atom_pool!(ld::PL_local_data{T})::Nothing where {T}
+    atoms = ld.atoms
+    for chunk in atoms.local_pool
+        c = localChunk(atoms, chunk)::local_atom_chunk
+        while c.avail != 0
+            index = (chunk << LOCAL_CHUNK_BITS) + trailing_zeros(c.avail)
+            a = fetchAtomArray(atoms, index)
+
+            c.avail &= c.avail - UInt64(1)
+            @atomic :release a.references = UInt32(0)
+            atoms.no_hole_before > index && (atoms.no_hole_before = index)
+        end
+    end
+    empty!(atoms.local_pool)
+    return nothing
 end
 
 # ORIGINAL: `'$mt_start_load'` (boot/init.pl:2763-2766) makes a message queue for every file it loads and `'$mt_end_load'` destroys it. The
@@ -1049,8 +1078,8 @@ function pl_map_id2_va(
         else
             addNewHTable(ld, idm, from, to)
             if isAtomW(from)                        # if ( isAtom(id_from) )
-                PL_register_atom(ld.atoms, from)    # PL_register_atom(word2atom(id_from))
-                PL_register_atom(ld.atoms, to)      # PL_register_atom(word2atom(id_to))
+                PL_register_atom(ld.atoms, from, ld)    # PL_register_atom(word2atom(id_from))
+                PL_register_atom(ld.atoms, to, ld)      # PL_register_atom(word2atom(id_to))
             end
             return FTRUE
         end
@@ -1631,7 +1660,7 @@ function addClauseWic(
 )::Bool where {T}
     loc = sourceloc{T}(file, ld.read_source.position.lineno)   # loc.file = file; loc.line = source_line_no
 
-    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)
+    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0, 0)
     if clause !== nothing
         openPredicateWic(ld, state, clause.predicate, mk_sym(T, :development))
         saveWicClause(ld, state, clause)
@@ -1695,11 +1724,12 @@ const qlfMagic = "SWI-Prolog .qlf file\n"
 
 # PORT: pl-vmi.h VM_SIGNATURE
 # DIVERGES: upstream's `VM_SIGNATURE` is generated by mkvmi.c (a MurmurHash of pl-vmi.def's synopsis, vmi-metadata.h); the
-# kernel's VM is a subset with another code-word layout and no pl-vmi.def, so the constant is the value the PINNED swipl
-# (18168e62, 10.1.20) answers as the current signature (`'$qlf_versions'/6`): the info predicates read a file written by
-# that swipl. Nothing reads a code word (`'$qlf_load'` is refused). QLF1 question Q1, answered (a) by default.
-"The VM signature a QLF file must carry to be compatible, as an unsigned 32-bit integer (pin 18168e62: 0xe5ee110c)."
-const VM_SIGNATURE = 0xe5ee110c
+# kernel's VM is a subset with another code-word layout and no pl-vmi.def, so the constant is the value mkvmi.c writes for
+# pl-vmi.c of V10.1.21 (for 10.1.20 the same program writes 0xe5ee110c, the current signature its swipl answers in
+# `'$qlf_versions'/6`): the info predicates read a file written by that version, and swipl 11.1.0 (af9e2e7e) answers the same number.
+# A file holds the pin's instruction numbers and labels, not our code words (`_pin_kernel_op`, `resolve_rlabel`), so `'$qlf_load'/2` reads such a file too.
+"The VM signature a QLF file must carry to be compatible, as an unsigned 32-bit integer (V10.1.21: 0x8f19cc89)."
+const VM_SIGNATURE = 0x8f19cc89
 
 # PORT: pl-qlf.c Qgetc
 # (pl-qlf.c:62-68; the non-O_DEBUG branch: `Snpgetc`, no position recording)
@@ -2635,7 +2665,7 @@ function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Boo
         _PL_get_arg(ld, 4, a, b) && PL_unify_float(ld, b, time) || return false
 
         loc = sourceloc{T}(pn, Int(line))
-        assert_term!(_query_gd(ld), ld, t, 0, CL_END, owner, loc, 0)
+        assert_term!(_query_gd(ld), ld, t, 0, CL_END, owner, loc, 0, 0)
     end
 
     PL_discard_foreign_frame(ld, fid)
@@ -2781,6 +2811,8 @@ function do_load_qlf_term(
     if c == Int('v')
         id = Int(qlfGetInt32(fd))
 
+        # SYNC: 10.1.21 8358437b6: a damaged file names a variable the term does not have
+        0 <= id < length(vars) || return qlfLoadError(ld, state)
         if vars[id + 1] != 0
             return PL_unify(ld, term, vars[id + 1])
         else
@@ -2823,6 +2855,7 @@ function loadQlfTerm(
 )::Bool where {T}
     fd = state.wicFd::IOSTREAM
     nvars = Int(qlfGetInt32(fd))
+    nvars < 0 && return qlfLoadError(ld, state)             # SYNC: 10.1.21 8358437b6
     vars = nvars != 0 ? fill(term_t(0), nvars) : term_t[]
 
     PL_put_variable(ld, term)
@@ -2886,16 +2919,17 @@ end
 
 # ── the instruction numbers of a state file (pl-vmi.c, pl-qlf.c:1424-1745) ──────────────────────────────────────────────────────
 # DIVERGES (audit D-0408 item 2, the QLF step's own row; D-1004 Q1 taken as recommended): a state file holds the PIN's instruction numbers
-# (the order of the 233 `VMI()` lines of pl-vmi.c at 18168e62, `D_BREAK` = 0, `I_HIGHEST` = 233), `encode(op)` upstream's identity on this
+# (the order of the 239 `VMI()` lines of pl-vmi.c at V10.1.21, `D_BREAK` = 0, `I_HIGHEST` = 239), `encode(op)` upstream's identity on this
 # build. The kernel's table (`_CODE_TABLE`) is in its own order, so the loader names the pin's instruction by `_PIN_VMI_NAMES` and finds the
-# kernel's opcode of that name. The seven instructions of the pin the kernel has no entry for (below) cannot be loaded.
+# kernel's opcode of that name.
 
-# ORIGINAL (QLFB6b): the names of the 233 `VMI()` lines of pl-vmi.c (18168e62) in file order: the index in this tuple (from 0) is the op of a state file.
+# ORIGINAL (QLFB6b): the names of the 239 `VMI()` lines of pl-vmi.c (V10.1.21) in file order: the index in this tuple (from 0) is the op of a state file.
 const _PIN_VMI_NAMES = (
-    :D_BREAK, :I_NOP, :H_ATOM, :H_SMALLINT, :H_SMALLINTW, :H_NIL, :H_FLOAT, :H_MPZ, :H_MPQ,
+    :D_BREAK, :I_NOP, :H_ATOM, :H_SMALLINT, :H_PTRINT, :H_SMALLINTW, :H_NIL, :H_FLOAT,
+    :H_MPZ, :H_MPQ,
     :H_STRING, :H_VOID, :H_VOID_N,
     :H_VAR, :H_FIRSTVAR, :H_FUNCTOR, :H_RFUNCTOR, :H_LIST, :H_RLIST, :H_POP, :H_LIST_FF,
-    :B_ATOM, :B_SMALLINT, :B_SMALLINTW,
+    :B_ATOM, :B_SMALLINT, :B_PTRINT, :B_SMALLINTW,
     :B_NIL, :B_FLOAT, :B_MPZ, :B_MPQ, :B_STRING, :B_ARGVAR, :B_VAR0, :B_VAR1, :B_VAR2,
     :B_VAR, :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR,
     :B_UNIFY_EXIT, :B_UNIFY_FF, :B_UNIFY_VF, :B_UNIFY_FV, :B_UNIFY_VV, :B_UNIFY_FC,
@@ -2919,7 +2953,7 @@ const _PIN_VMI_NAMES = (
     :A_INTEGER, :A_INTEGERW, :A_MPZ, :A_MPQ, :A_DOUBLE, :A_VAR, :A_VAR0, :A_VAR1, :A_VAR2,
     :A_FUNC0, :A_FUNC1, :A_FUNC2,
     :A_FUNC, :A_ROUNDTOWARDS_A, :A_ROUNDTOWARDS_V, :A_ADD, :A_MUL, :A_ADD_FC, :A_LT, :A_LE,
-    :A_GT, :A_GE, :A_EQ, :A_NE, :A_IS,
+    :A_GT, :A_GE, :A_EQ, :A_NE, :A_CMP_VV, :A_CMP_VI, :A_IS,
     :A_FIRSTVAR_IS, :I_FCALLDETVA, :I_FCALLDET0, :I_FCALLDET1, :I_FCALLDET2, :I_FCALLDET3,
     :I_FCALLDET4, :I_FCALLDET5,
     :I_FCALLDET6, :I_FCALLDET7, :I_FCALLDET8, :I_FCALLDET9, :I_FCALLDET10, :I_FEXITDET,
@@ -2936,7 +2970,7 @@ const _PIN_VMI_NAMES = (
     :T_ATTVARZ, :T_TRY_ATTVARZT, :T_ATTVARZT,
     :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM,
     :T_ATOM, :T_TRY_SMALLINT, :T_SMALLINT,
-    :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
+    :T_TRY_PTRINT, :T_PTRINT, :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
 )
 
 # ORIGINAL (QLFB6b): the index in `_CODE_TABLE` of the instruction named `name` (the opcode + 1), 0 if the kernel has none.
@@ -2947,7 +2981,7 @@ function _pin_kernel_index(name::Symbol)::Int
     return 0
 end
 
-# ORIGINAL (QLFB6b): for each pin op (index + 1), the kernel's opcode (index in the table - 1). Every instruction of the pin has one.
+# ORIGINAL (QLFB6b): for each pin op (index + 1), the kernel's opcode (index in the table - 1), -1 for one the kernel has none of.
 const _PIN_KERNEL_OPS = ntuple(
     i -> _pin_kernel_index(_PIN_VMI_NAMES[i]) - 1, length(_PIN_VMI_NAMES)
 )
@@ -3070,7 +3104,8 @@ end
 # are too, and go through the `V_*_INTEGER` pseudo ops.
 "Whether the `CA1_INTEGER` operand of the instruction `name` is the tagged word of the integer the state file holds."
 _qlf_tagged_integer(name::Symbol)::Bool =
-    name === :L_SMALLINT || name === :T_SMALLINT || name === :T_TRY_SMALLINT
+    name === :L_SMALLINT || name === :T_SMALLINT || name === :T_TRY_SMALLINT ||
+    name === :H_PTRINT || name === :B_PTRINT || name === :T_PTRINT || name === :T_TRY_PTRINT
 
 # PORT: pl-qlf.c loadPredicate as _qlf_operand!
 # (the operand loop of loadPredicate, pl-qlf.c:1554-1693)
@@ -3121,9 +3156,8 @@ function _qlf_operand!(
             push!(b.codes, functor_operand(lit, arity, w))
         end
     elseif kind == CA1_DATA
-        w = loadXR(ld, state)
+        w = loadXR(ld, state)                       # see register_clause_symbols()
         isatom = isAtomW(w)
-        isatom && PL_register_atom(ld.atoms, w)     # if ( isAtom(w) ) PL_register_atom(word2atom(w))
         push!(b.literals, isatom ? _atom_value(ld, w) : _value_term(ld, w))
         lit = code(length(b.literals))
         if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||
@@ -3158,7 +3192,7 @@ function _qlf_operand!(
             # a word with other tag bits (8 here, 7 at the pin); the file holds the integer, and `consInt` rebuilds the word.
             # As upstream (pl-qlf.c:3012-3013), the number is not checked: a file our kernel writes holds one of the tagged range
             # (pl-comp.jl `_gnd_code`; a trie's key is such a word).
-            push!(b.codes, consInt(v))
+            push!(b.codes, endswith(String(name), "PTRINT") ? consPtrInt(v) : consInt(v))
         else
             push!(b.codes, reinterpret(code, v))
         end
@@ -3221,6 +3255,9 @@ function _qlf_instruction!(
         fatalError_noreturn(ld, "Illegal op-code ($op) at $(Stell64(fd))")
     end
     name = _PIN_VMI_NAMES[Int(op) + 1]
+    if _PIN_KERNEL_OPS[Int(op) + 1] < 0                         # an instruction the kernel has none of
+        fatalError_noreturn(ld, "No instruction $name at $(Stell64(fd))")
+    end
     kop = _pin_kernel_op(op)
     if name === :H_SMALLINT || name === :B_SMALLINT
         _qlf_put_integer!(b, name, qlfGetInt64(fd))
@@ -3332,10 +3369,13 @@ function loadPredicate(
                 clause.codes = b.codes
                 clause.literals = b.literals
                 clause.procedures = b.procedures
+                register_clause_symbols(gd, clause, false, ld)
                 if b.has_dicts != 0                     # the key order is the atom order of this process
                     resortDictsInClause(ld, clause) || outOfCore()
                 end
                 csf !== nothing && (csf.current_procedure = proc)
+                # GD->statistics.codes += clause->code_size; upstream does not count it in GD->statistics.clauses
+                ATOMIC_ADD(gd, Val(:statistics_codes), length(clause.codes))
                 assertProcedureSource(gd, ld, csf, proc, clause)
             end
         end                                             # any other value of Qgetc: the `switch` has no default, the loop reads on
@@ -3361,11 +3401,11 @@ end
 
 # PORT: pl-qlf.c atomFileContentHash
 # (pl-qlf.c:1906-1918)
-# DIVERGES: the text is the atom's UTF-8 text converted to `REP_FN` (`_fn_string`); a blob has no text and gives 0 as
+# DIVERGES: the text is the atom's UTF-8 text converted to `REP_FN` (`_fn_string`); a blob and the reserved `[]` have no text and give 0, as
 # `get_atom_text` failing does.
 "The content hash of the file the atom `name` names, 0 if it cannot be read (pl-qlf.c)."
 function atomFileContentHash(name::T)::UInt64 where {T}
-    is_blob(name) && return UInt64(0)
+    isTextAtom(name) || return UInt64(0)                # get_atom_text(name, &text)
     fn = _fn_string(String(sym_text(name)))             # PL_mb_text(&text, REP_FN)
     return fn === nothing ? UInt64(0) : fileContentHash(fn)
 end
@@ -3449,7 +3489,7 @@ function loadModuleProperties(
                 if !haskey(m.public_, (sym_key(fname), farity))
                     warning(
                         gd, ld,
-                        "$(state.wicFile): skipped module \"$(sym_text(m.atom))\" lacks $(sym_text(fname))/$farity"
+                        "$(state.wicFile): skipped module \"$(_message_text(m.atom))\" lacks $(_message_text(fname))/$farity"
                     )
                 end
             end
@@ -3499,7 +3539,7 @@ function loadPart(
             if m.file != 0 && m.file != cs.index
                 warning(
                     gd, ld,
-                    "$(state.wicFile):\n\tmodule \"$(sym_text(m.atom))\" already loaded from \"$(sym_text(gd.files_array[m.file].name))\" (skipped)"
+                    "$(state.wicFile):\n\tmodule \"$(_message_text(m.atom))\" already loaded from \"$(_message_text(gd.files_array[m.file].name))\" (skipped)"
                 )
                 skip = true
                 ld.modules_source = m.index
@@ -3576,7 +3616,7 @@ end
 # (pl-qlf.c:1069-1150)
 # DIVERGES: `source_file_name` and `source_line_no` are `ld.read_source.file` (`nothing`: NULL_ATOM) and `ld.read_source.position.lineno`;
 # `PL_open_foreign_frame` cannot fail; `PL_FUNCTOR_CHARS "goal_failed" 2` is the message term built by unifications; the `DEBUG`
-# output is left out; `qlfLoadError` ends the load with a Julia `error`.
+# output is left out; `qlfLoadError` ends the process (`fatalError`), and the load fails where the halt seam returns.
 "Load the statement of the state file that starts with the code `c`: predicate, import, include, directive, part or module (pl-qlf.c)."
 function loadStatement(
     ld::PL_local_data{T}, state::wic_state{T}, c::Int, skip::Bool
@@ -3732,6 +3772,7 @@ function qlfLoad(
     file = fileNameStream(_query_gd(ld), fd)
 
     if file !== nothing
+        isTextAtom(file) || return false                # get_atom_text(file, &text)
         wf = _fn_string(String(sym_text(file)))         # PL_mb_text(&text, REP_FN)
         wf === nothing && return false
         state.wicFile = wf
@@ -4070,7 +4111,7 @@ end
 function savedXRConstant(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Bool where {T}
     (w & 0x3) != 0 || error("savedXRConstant: a constant cannot conflict with a pointer")
     saved = savedXR(ld, state, w)
-    !saved && isAtomW(w) && PL_register_atom(ld.atoms, w)  # a new entry: PL_register_atom(word2atom(w))
+    !saved && isAtomW(w) && PL_register_atom(ld.atoms, w, ld)  # a new entry: PL_register_atom(word2atom(w))
     return saved
 end
 
@@ -4801,7 +4842,7 @@ function openPredicateWic(
         state.currentPred = def
 
         def.module_ == 0 && error(
-            "openPredicateWic: the definition of $(sym_text(def.name))/$(def.arity) has no module"
+            "openPredicateWic: the definition of $(_message_text(def.name))/$(def.arity) has no module"
         )
         if def.module_ != ld.modules_source
             Sputc(Int('O'), fd)
@@ -4919,9 +4960,9 @@ end
 # PORT: pl-qlf.c qlfStartModule
 # (pl-qlf.c:4013-4055)
 # DIVERGES: `GET_LD` is the argument `ld`; the module's name and class are atom words (`m.atom`, `m.class`); its file is the database's source file at the
-# index `m.file` (0: NULL, `indexToSourceFile`); its supers are indexes in the module table; the public table is walked in the order the predicates were
-# made public (`m.public_order`), where upstream's `FOR_TABLE` follows its hash order, so the `E` records may differ in order from swipl's (a state file
-# loads the same: `loadModuleProperties` reads them as a set); a key no longer in `m.public_` is left out; each functor is looked up by the predicate's
+# index `m.file` (0: NULL, `indexToSourceFile`); its supers are indexes in the module table; the public table is walked by
+# `_public_in_order` (src/pl-modul.jl), so the `E` records may still differ in order from swipl's where a functor's word does (a state file
+# loads the same: `loadModuleProperties` reads them as a set); each functor is looked up by the predicate's
 # name and arity (`lookupFunctorDef`). The `DEBUG` lines are dropped.
 "Start a module in the state file: `Q`, `M`, the name, its source file and line (or `-`), its class, its supers and the functors it exports, then `X` (pl-qlf.c)."
 function qlfStartModule(
@@ -4950,9 +4991,7 @@ function qlfStartModule(
         saveXR(ld, state, _atom_word!(ld, gd.modules[s].atom))
     end
 
-    for key in m.public_order
-        proc = get(m.public_, key, nothing)
-        proc === nothing && continue
+    for proc in _public_in_order(gd, ld, m)
         def = proc.definition
 
         Sputc(Int('E'), fd)

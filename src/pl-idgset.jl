@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-idgset.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-idgset.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-idgset.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-idgset.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 # allow-new-artifact: a 1:1 port of swipl-devel src/pl-idgset.c (766 lines, read at the pin; new at 10.1.20, T1 of evidence/TAB1/decomposition.md; the IDG edges of pl-tabling.c need it, TAB1 TB6)
@@ -7,12 +7,12 @@
 # IDG SETS (pl-idgset.c): the edge sets of the nodes of the incremental dependency graph and the registry of a thread's
 # IDG nodes. The structs (`idg_set`, `idg_set_block`, `idg_set_enum`, `idg_registry`) are in src/pl-incl.jl with their
 # representation note; the functions are here in the order of pl-idgset.c.
-# DIVERGES (the whole file): the pin's Linux build is `#ifdef O_PLMT`; of its thread parts only the write lock of a set is ported
-# (`lock_set`/`unlock_set`, used by `idg_set_add`, `idg_set_delete`, `idg_set_clear`: IDG1). The rest is the single-thread form:
-# `REG_LOCK`/`REG_UNLOCK` do nothing, `idg_free_or_defer` calls the function at once, `idg_reader_enter`/`idg_reader_exit` do nothing (the
-# readers and their deferred list are the threads', TH1). Memory is Julia's: a block, a node and a registry slot block are
+# DIVERGES (the whole file): the pin's Linux build is `#ifdef O_PLMT`. The write lock of a set (`lock_set`/`unlock_set`: IDG1) and the
+# readers with their deferred list (S13THIN2) are its thread parts. `REG_LOCK`/`REG_UNLOCK` have no code here: the registry of the shared
+# tables is used under the shared-table mutex (src/pl-tabling.jl, the block note of the nodes), the registry of a thread by that thread.
+# Memory is Julia's: a block, a node and a registry slot block are
 # CHARGED to the pool (`alloc_from_pool`, upstream's bytes) and DISCHARGED (`free_to_pool`) where upstream allocates and
-# frees them. `COMPARE_AND_SWAP_PTR` and the memory barriers are plain stores. A function that allocates takes `ld` for
+# frees them. A function that allocates takes `ld` for
 # the resource error `alloc_from_pool` raises. Positions are 0-based as upstream's (`entries[pos + 1]`).
 
 # ── the representation helpers (pl-idgset.c:43-66) ───────────────────────────────────────────────────
@@ -110,15 +110,17 @@ function free_block(
 end
 
 # PORT: pl-idgset.c retire_block
-# DIVERGES: `lingering` is the node that owns the list (`nothing`: NULL), the CAS loop a store.
+# DIVERGES: `lingering` is the node that owns the list (`nothing`: NULL).
 "A block was replaced or removed from its set: keep it on `lingering` or free it (pl-idgset.c `retire_block`)."
 function retire_block(
     b::idg_set_block{P}, lingering::Union{Nothing, P}, pool::Union{Nothing, alloc_pool}
 )::Nothing where {P}
     if lingering !== nothing
-        o = lingering.lingering
-        b.older = o
-        lingering.lingering = b
+        while true                                      # two sets of one node have two locks and one list
+            o = @atomic lingering.lingering
+            b.older = o
+            (@atomicreplace lingering.lingering o => b).success && break    # COMPARE_AND_SWAP_PTR(lingering, o, b)
+        end
     else
         free_block(b, pool)
     end
@@ -132,9 +134,9 @@ end
 function idg_set_free_lingering(
     lingering::P, pool::Union{Nothing, alloc_pool}
 )::Nothing where {P}
-    b = lingering.lingering
+    b = @atomic lingering.lingering
 
-    lingering.lingering = nothing
+    @atomic lingering.lingering = nothing
     while b !== nothing
         o = b.older
 
@@ -190,6 +192,7 @@ end
 function find_pos(b::idg_set_block{P}, p::P)::Int where {P}
     count = b.count
 
+    MEMORY_ACQUIRE()
     if b.index_bits == 0
         for i in 0:(count - 1)
             b.entries[i + 1] === p && return i
@@ -218,8 +221,10 @@ function append(b::idg_set_block{P}, p::P)::Nothing where {P}
     b.entries[pos + 1] = p
     b.entry_dead[pos + 1] = false
     if b.index_bits != 0
+        MEMORY_RELEASE()
         index_insert(b, p, pos)
     end
+    MEMORY_RELEASE()
     b.count = pos + 1
 
     return nothing
@@ -249,7 +254,8 @@ end
 # ── API (pl-idgset.c:261-477) ────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-idgset.c idg_set_add
-# DIVERGES: see the file header; `lingering` is the node that owns the list (`nothing`: NULL).
+# DIVERGES: see the file header; `lingering` is the node that owns the list (`nothing`: NULL). The tagged word `*set` is two fields: a set
+# that gets its block has both for a moment, never neither, and a reader takes `single`.
 "Add `p` to `set`: 1 if added, 0 if it was in the set, -1 if the pool is exhausted (a resource error) (pl-idgset.c)."
 function idg_set_add(
     ld::PL_local_data{T}, set::idg_set{P}, p::P, lingering::Union{Nothing, P},
@@ -270,8 +276,10 @@ function idg_set_add(
                 if b !== nothing
                     append(b, sp)
                     append(b, p)
+                    MEMORY_RELEASE()
+                    set.block = b                       # *set = (idg_set)b: a reader looks at `single` first
+                    MEMORY_RELEASE()
                     set.single = nothing
-                    set.block = b
                 else
                     added = -1
                 end
@@ -293,6 +301,7 @@ function idg_set_add(
 
                     if nb !== nothing
                         append(nb, p)
+                        MEMORY_RELEASE()
                         set.block = nb
                         retire_block(b, lingering, pool)
                     else
@@ -350,7 +359,9 @@ end
 function idg_set_contains(set::idg_set{P}, p::P)::Bool where {P}
     if (sp = set.single) !== nothing
         return sp === p
-    elseif (b = set.block) !== nothing
+    end
+    MEMORY_ACQUIRE()                                    # `single` is read before `block`: see `idg_set_add`
+    if (b = set.block) !== nothing
         pos = find_pos(b, p)
 
         return pos >= 0 && !b.entry_dead[pos + 1]
@@ -363,6 +374,7 @@ end
 "The number of live entries of `set` (pl-idgset.c `idg_set_size`)."
 function idg_set_size(set::idg_set{P})::Int where {P}
     set.single !== nothing && return 1
+    MEMORY_ACQUIRE()                                    # as `idg_set_contains`
     if (b = set.block) !== nothing
         return b.count - b.dead
     end
@@ -449,9 +461,13 @@ function idg_set_next(e::idg_set_enum{P})::Union{Nothing, P} where {P}
             e.pos = 1
             return sp
         end
-    elseif (b = set.block) !== nothing
+        return nothing
+    end
+    MEMORY_ACQUIRE()                                    # as `idg_set_contains`
+    if (b = set.block) !== nothing
         count = b.count
 
+        MEMORY_ACQUIRE()
         while e.pos < count
             i = e.pos
             e.pos += 1
@@ -463,26 +479,82 @@ function idg_set_next(e::idg_set_enum{P})::Union{Nothing, P} where {P}
     return nothing
 end
 
-# ── EXTERNAL READERS (pl-idgset.c:480-583, the `#else /*O_PLMT*/` half) ─────────────────────────────
+# ── EXTERNAL READERS (pl-idgset.c:480-559 at af9e2e7e, the `#ifdef O_PLMT` half; S13THIN2) ────────────
+
+# The writer unpublishes, issues a full barrier and reads `readers`; a reader increments `readers`, issues a full barrier and reads the
+# nodes. So, if a writer sees no readers, no reader can see what it frees. If it sees readers, it decides under the mutex, as does the
+# last reader that takes the deferred objects. What a free does here is seen by a reader too: the bytes leave the pool, and the number of
+# an answer table leaves `gd.tries` (`free_trie_struct`), where the reader looks the table of a node up.
+
+# PORT: pl-idgset.c idg_readers as idg_readers_state
+# DIVERGES: an `idg_deferred` (`free`, `ptr`, `ctx`) is a function without arguments that makes the call; the list is a vector, its last
+# entry upstream's first.
+"The active external readers and what was freed while there are readers (pl-idgset.c, the static struct `idg_readers`)."
+mutable struct idg_readers_state
+    @atomic readers::Int                                # active external readers
+    deferred::Vector{Function}                          # freed while there are readers
+    const mutex::ReentrantLock
+end
+
+# The readers of the process, as upstream's static: shared by all databases (pl-idgset.c `idg_readers`). A comment: a docstring would keep a
+# second binding to the value.
+const idg_readers = idg_readers_state(0, Function[], ReentrantLock())
 
 # PORT: pl-idgset.c initIDGReaders
-"Initialise the IDG readers: nothing to do without threads (pl-idgset.c `initIDGReaders`)."
+# DIVERGES: the mutex is made with the constant.
+"Initialise the IDG readers: the mutex exists already (pl-idgset.c `initIDGReaders`)."
 initIDGReaders()::Nothing = nothing
 
 # PORT: pl-idgset.c idg_free_or_defer
-"Free `ptr` with `func(ptr, ctx)`; without threads at once (pl-idgset.c `idg_free_or_defer`)."
-function idg_free_or_defer(func::F, ptr::X, ctx::C)::Nothing where {F, X, C}
+"Free `ptr` with `func(ptr, ctx)`: at once, or by the last reader if there are readers (pl-idgset.c `idg_free_or_defer`)."
+function idg_free_or_defer(
+    func::F, ptr::X, ctx::Union{Nothing, alloc_pool}
+)::Nothing where {F, X}
+    Threads.atomic_fence()                              # MEMORY_BARRIER()
+    if (@atomic idg_readers.readers) != 0
+        lock(idg_readers.mutex)
+        if (@atomic idg_readers.readers) != 0
+            push!(idg_readers.deferred, () -> func(ptr, ctx))
+            unlock(idg_readers.mutex)
+            return nothing
+        end
+        unlock(idg_readers.mutex)
+    end
+
     func(ptr, ctx)
+
     return nothing
 end
 
 # PORT: pl-idgset.c idg_reader_enter
-"Enter the reader section: nothing to do without threads (pl-idgset.c `idg_reader_enter`)."
-idg_reader_enter()::Nothing = nothing
+"Enter the reader section: nothing is freed until `idg_reader_exit` (pl-idgset.c `idg_reader_enter`)."
+function idg_reader_enter()::Nothing
+    lock(idg_readers.mutex)
+    @atomic idg_readers.readers += 1
+    unlock(idg_readers.mutex)
+    Threads.atomic_fence()                              # MEMORY_BARRIER()
+
+    return nothing
+end
 
 # PORT: pl-idgset.c idg_reader_exit
-"Leave the reader section: nothing to do without threads (pl-idgset.c `idg_reader_exit`)."
-idg_reader_exit()::Nothing = nothing
+"Leave the reader section; the last reader frees what was deferred (pl-idgset.c `idg_reader_exit`)."
+function idg_reader_exit()::Nothing
+    d = Function[]
+
+    lock(idg_readers.mutex)
+    if (@atomic idg_readers.readers -= 1) == 0
+        d = idg_readers.deferred
+        idg_readers.deferred = Function[]
+    end
+    unlock(idg_readers.mutex)
+
+    while !isempty(d)
+        Base.invokelatest(pop!(d))                      # (*d->free)(d->ptr, d->ctx)
+    end
+
+    return nothing
+end
 
 # ── REGISTRY (pl-idgset.c:586-766) ───────────────────────────────────────────────────────────────────
 
@@ -542,9 +614,12 @@ function idg_registry_add(
             @assert reg.pool === nothing || reg.pool === pool
             alloc_from_pool(ld, pool, bytes) || return -1
             reg.pool = pool
-            reg.blocks[k + 1] = Vector{Union{Nothing, Int, P}}(nothing, reg_block_size(k))
+            blk = Vector{Union{Nothing, Int, P}}(nothing, reg_block_size(k))
+            MEMORY_RELEASE()
+            reg.blocks[k + 1] = blk
         end
         (reg.blocks[k + 1]::Vector{Union{Nothing, Int, P}})[offset + 1] = node
+        MEMORY_RELEASE()
         reg.count = index + 1
     end
     reg.references += 1
@@ -582,7 +657,12 @@ end
 
 # PORT: pl-idgset.c idg_registry_count
 "The slots of `reg` in use, the high water (pl-idgset.c `idg_registry_count`)."
-idg_registry_count(reg::idg_registry{P}) where {P} = reg.count
+function idg_registry_count(reg::idg_registry{P})::Int where {P}
+    count = reg.count
+
+    MEMORY_ACQUIRE()
+    return count
+end
 
 # PORT: pl-idgset.c idg_registry_sizeof
 "The bytes of the slot blocks of `reg` (pl-idgset.c `idg_registry_sizeof`)."

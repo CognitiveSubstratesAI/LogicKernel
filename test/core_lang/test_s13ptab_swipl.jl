@@ -265,7 +265,7 @@ end
     @test rc === true
     @test LK.isCurrentProcedure(sym_key(_pt_sym("g")), 1, user) === mine
     @test mine.definition === def && def.shared == 2
-    @test (mine.flags & LK.PROC_IMPORTED) != 0
+    @test ((@atomic mine.flags) & LK.PROC_IMPORTED) != 0
 end
 
 @testset "s13ptab a copy of the database has a table and a lock of its own" begin

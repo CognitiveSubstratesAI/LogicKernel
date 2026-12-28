@@ -15,7 +15,7 @@ MUTANTS = [
     dict(id="JPL3-4 the sign bit is not masked", file=R, targets=T,
          old="Int(hash & 0x7fffffff) % table.length", new="mod(Int(hash), table.length)"),
     dict(id="JPL3-5 deleting a later entry drops the chain before it", file=R, targets=T,
-         old="                if prev === nothing ", new="                if true "),
+         old="            if prev === nothing ", new="            if true "),
     dict(id="JPL3-6 a Java exception is ignored", file=R, targets=T,
          old="return e == C_NULL ? hash : nothing", new="return hash"),
     dict(id="JPL3-7 a surrogate pair is two characters", file=R, targets=T,

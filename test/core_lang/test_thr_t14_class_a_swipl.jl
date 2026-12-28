@@ -322,11 +322,11 @@ end
     @test tlds[1].thread_local_definitions === nothing
     @test LK.getProcDefinitionForThread(def, tids[1]) === nothing &&
         LK.getProcDefinitionForThread(def2, tids[1]) === nothing
-    # destroyLocalDefinition erased its clause and left the definition to clause GC, which empties it (S13LDEF)
-    @test _ncl(insts[1]) == 0 && (insts[1].flags & LK.P_ERASED) != 0 &&
-        insts[1].module_ == 0
-    @atomic gd._generation += 1                         # (a clause erased in the current generation is not garbage)
-    @test LK.pl_garbage_collect_clauses!(gd, ld)
+    # destroyLocalDefinition erased its clause; clause GC finishes the instance (destroyDefinition, delayedDestroyDefinition)
+    @test _ncl(insts[1]) == 0 && (insts[1].flags & LK.P_ERASED) != 0
+    @test insts[1].impl_clauses.first_clause !== nothing &&
+        haskey(gd.procedures_dirty, insts[1])
+    LK.pl_garbage_collect_clauses!(gd, ld)
     @test insts[1].impl_clauses.first_clause === nothing &&
         !haskey(gd.procedures_dirty, insts[1])
     for k in 2:7
@@ -400,7 +400,7 @@ end
     @test ld.thread_local_definitions.definition === nothing
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
         ld.thread_local_definitions === nothing   # the cleared cell is skipped
-    @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition erased both
+    @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition erased the clauses of both
     # no vector left: the predicate is destroyed, and `getLocalProcDefinition` is not asked of it (upstream's test is the flag alone, pl-wam.h; the
     # thread-local flag stays, so the call would reach `localDefinition` with no vector, as a C dereference of NULL)
     @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())
@@ -445,12 +445,15 @@ end
     first = def.codes
     @test LK.setDefaultSupervisor(gd, def) && def.codes === first
     @test LK.supervisor_crefs(gd, def, first) === def.codes_crefs
-    # a supervisor that is no longer `def.codes` has no table: the error the CI failure raised (what the lock keeps a running thread from)
+    # a supervisor that is no longer `def.codes` lingers with its table: a thread that still runs it finds its clauses (S13PIN10)
+    firstrefs = def.codes_crefs
     _radd!(db, _rf("t14s", _rg(2)))
     LK.freeCodesDefinition!(gd, def, true)
     @test LK.setDefaultSupervisor(gd, def) && def.codes !== first
+    @test LK.supervisor_crefs(gd, def, first) === firstrefs !== def.codes_crefs
+    # code that never was this predicate's supervisor has none
     err = try
-        LK.supervisor_crefs(gd, def, first)
+        LK.supervisor_crefs(gd, def, copy(first))
         nothing
     catch e
         e

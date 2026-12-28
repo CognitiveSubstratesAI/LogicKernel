@@ -262,6 +262,37 @@ end
     @test zs.message isa String && !isempty(zs.message)                                  # zlib's msg (C 253-256)
 end
 
+# 10.1.21 (packages-zlib 8089c9e): upstream's test_zlib.pl `empty_members` (100000 there); the installed swipl is 10.1.20 and recurses once per member.
+@testset "z05b many empty members before the text, all in one read" begin
+    gd, ld = _env(_TL)
+    none = _compress(ld, UInt8[]; format=LK.Z_F_GZIP)
+    tail = _compress(ld, _zbytes("tail"); format=LK.Z_F_GZIP)
+    for fmt in (LK.Z_F_GZIP, LK.Z_F_UNKNOWN)
+        parent = _sf_in(vcat(repeat(none, 20000), tail))
+        zs, ctx = _zopen(ld, parent; format=fmt, multi_part=-1)
+        @test _read_all(zs) == _zbytes("tail")
+        @test LK.Sferror(zs) == 0
+        @test LK.closeStream(ld, zs)
+    end
+end
+
+# 10.1.21 (packages-zlib 8089c9e): the result of `_zread_init` is that of inflateInit*. libz answers Z_STREAM_ERROR for a NULL z_stream, the one
+# failure a test can produce; the arm of zread that reports it cannot be reached with a NULL record (next_out is set first): by reading.
+@testset "z05c the inflater does not start" begin
+    gd, ld = _env(_TL)
+    for fmt in (LK.Z_F_GZIP, LK.Z_F_DEFLATE, LK.Z_F_RAW_DEFLATE, LK.Z_F_UNKNOWN)
+        ctx = LK.alloc_zcontext(ld, _sf_in(UInt8[]))
+        ctx.format = fmt
+        @test LK._zread_init(ctx) == LK.Z_OK
+        @test LK.zlib_inflate_end!(ctx.zstate) == LK.Z_OK
+        keep = ctx.zstate
+        ctx.zstate = C_NULL
+        @test LK._zread_init(ctx) == LK.Z_STREAM_ERROR
+        LK.z_stream_free(keep)
+        LK.gz_header_free(ctx.zhead)
+    end
+end
+
 @testset "z06 one byte per parent read" for fmt in (
     LK.Z_F_DEFLATE, LK.Z_F_GZIP, LK.Z_F_RAW_DEFLATE
 )

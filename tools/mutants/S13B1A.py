@@ -48,7 +48,7 @@ MUTANTS = [
     dict(id='B1B-L4 a stream keeps the reference of the locale it had (KILL a stream counts a reference)', file='src/os/pl-stream.jl', targets=TL,
          old='        Threads.atomic_sub!(old.references, 1) ', new='        nothing '),
     dict(id='B1B-L5 a closed stream keeps the reference on its locale (KILL a stream counts a reference)', file='src/os/pl-stream.jl', targets=TL,
-         old='    Ssetlocale(s, nothing)                      # if ( s->locale )', new='    # if ( s->locale )'),
+         old='    old = Ssetlocale(s, nothing)                # if ( s->locale )', new='    old = nothing                # if ( s->locale )'),
     dict(id='B1B-L6 the locales with no object are counted (KILL a locale with no object behind it is not counted)', file='src/os/pl-stream.jl', targets=TL,
          old='    if new !== nothing && new.serial != 0\n', new='    if new !== nothing\n'),
 ]

@@ -88,9 +88,9 @@ function _all(ld, f, args...)::Vector{Vector{_P}}
         rc = f(ld, t0, n, ctx)
         rc == LK.FFALSE && break
         push!(out, _P[_ans(ld, t0 + i - 1) for i in 1:n])
-        (rc & LK.FRG_REDO_MASK) == LK.REDO_INT || break                              # FTRUE: the last answer
+        (rc & LK.FRG_REDO_MASK) == LK.REDO_PTR || break                              # FTRUE: the last answer
         LK.PL_rewind_foreign_frame(ld, fid)
-        ctx = LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc >> LK.FRG_REDO_BITS), nothing)
+        ctx = LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc), nothing)
     end
     LK.PL_close_foreign_frame(ld, fid)
     return out
@@ -269,19 +269,23 @@ end
     LK.putSlotValue!(ld, t0 + 1, _a(:a))
     fid = LK.PL_open_foreign_frame(ld)
     rc = _PROP(ld, t0, 2, ctx)
-    @test (rc & LK.FRG_REDO_MASK) == LK.REDO_INT
+    @test (rc & LK.FRG_REDO_MASK) == LK.REDO_PTR
     LK.PL_rewind_foreign_frame(ld, fid)
     rc = _PROP(
         ld,
         t0,
         2,
-        LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc >> LK.FRG_REDO_BITS), nothing)
+        LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc), nothing)
     )
-    @test (rc & LK.FRG_REDO_MASK) == LK.REDO_INT                                     # size(0) answered; the later properties are tried on a redo
+    @test (rc & LK.FRG_REDO_MASK) == LK.REDO_PTR                                     # size(0) answered; the later properties are tried on a redo
     LK.PL_close_foreign_frame(ld, fid)
-    # a cut holds nothing to free
-    @test _PROP(ld, t0, 2, LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(0), nothing)) ==
-        LK.FTRUE
+    # until the cut the queue is pinned (the C of 10.1.21: pin_message_queue, done_qstate)
+    @test _qof(gd, 1).pins == 1 && LK.live_states(ld) == 1
+    @test _PROP(
+        ld, t0, 2,
+        LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(rc), nothing)
+    ) == LK.FTRUE
+    @test _qof(gd, 1).pins == 0 && LK.live_states(ld) == 0
 end
 
 @testset "THR-T7 r04: message_queue_property/2 over every queue (pl-thread.c:5964-6085)" begin
@@ -461,11 +465,11 @@ end
     @test timedwait(() -> istaskdone(waiter), 20.0) === :ok
     @test fetch(waiter) === :woken
     q.wait_for_drain = 0
-    # no writer waiting: a larger size signals nothing and needs no condition (an unbounded queue has none)
+    # no writer waiting: a larger size signals nothing
     _mkq(ld, :u)
     ok, _ = _call(ld, _SET, _a(:u), _c(:max_size, _i(9)))
     @test ok && _qof(gd, 2).max_size == 9
-    @test _qof(gd, 2).drain_var isa Threads.Condition                                # a bound makes the writers' condition (an unbounded queue had none)
+    @test _qof(gd, 2).drain_var isa Threads.Condition                                # every queue has the writers' condition (10.1.21)
     ok, _ = _call(ld, _SET, _a(:u), _c(:max_size, _i(0)))
     @test ok && _qof(gd, 2).max_size == 0
 end
@@ -473,11 +477,6 @@ end
 @testset "THR-T7 r08: the property state, `get_prop_def` and the queue order (pl-thread.c:5913-5961, 8375-8399)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
-    # the state encoding round-trips
-    for (x, e, ep, p) in
-        ((0, 0, 0, 1), (1, 1, 1, 4), (7, 1, 0, 3), (1000, 0, 1, 2), (123456, 1, 1, 1))
-        @test LK._qpdec(LK._qpenc(x, e, ep, p)) == (x, e, ep, p)
-    end
     @test LK.qprop_list == (:alias, :size, :max_size, :waiting)
     # get_prop_def: (1, index) for a property, (0, 0) for a variable, (-1, 0) with the error
     r(t) = (LK._queue_get_prop_def(ld, _ref(ld, t)), _formal(ld))
@@ -488,27 +487,36 @@ end
     @test r(_v()) == ((0, 0), nothing)
     @test r(_a(:foo)) == ((-1, 0), ["domain_error", "message_queue_property", "foo"])
     @test r(_i(3)) == ((-1, 0), ["type_error", "message_queue_property", "<other>"])
-    # the queues come in the order of their creation, the destroyed and the replaced ones are skipped
-    @test LK._next_queue(ts, 0) == 0                                                 # no table
+    # the queues come in the order of their creation, the destroyed and the replaced ones are skipped (the C of 10.1.21: next_enum_queue)
+    order() = (st=LK.qprop_enum(true, 0, nothing, UInt64(0), 1, false);
+        out=Int[];
+        while LK.next_enum_queue(ld, st)
+            push!(out, st.x)
+        end;
+        out)
+    @test order() == Int[]                                                           # no table
     _mkq(ld, :a)                                                                     # 1
     _mkq(ld, :b)                                                                     # 2
     anon = _mkanon(gd, ld)                                                           # 3
-    @test LK._next_queue(ts, 0) == 1 && LK._next_queue(ts, 1) == 2 &&
-        LK._next_queue(ts, 2) == 3 && LK._next_queue(ts, 3) == 0
+    @test order() == [1, 2, 3]
     ok, _ = _call(ld, _DESTROY, _a(:b))
     @test ok
-    @test LK._next_queue(ts, 1) == 3
+    @test order() == [1, 3]
     _mkq(ld, :b)                                                                     # 4: the new b
-    @test LK._next_queue(ts, 1) == 3 && LK._next_queue(ts, 3) == 4 &&
-        LK._next_queue(ts, 4) == 0
+    @test order() == [1, 3, 4]
     # advance_qstate: properties first, then the queue
-    @test LK.advance_qstate(ts, 1, 1, 1, 1) == (true, 1, 2)
-    @test LK.advance_qstate(ts, 1, 1, 1, 4) == (true, 3, 1)                          # properties done: the next queue, first property
-    @test LK.advance_qstate(ts, 4, 1, 1, 4) == (false, 4, 1)                         # the last queue, the last property
-    @test LK.advance_qstate(ts, 1, 1, 0, 3) == (true, 3, 3)                          # one property over the queues: the same property
-    @test LK.advance_qstate(ts, 1, 0, 1, 2) == (true, 1, 3)                          # one queue, every property
-    @test LK.advance_qstate(ts, 1, 0, 1, 4) == (false, 1, 1)
-    @test LK.advance_qstate(ts, 1, 0, 0, 2) == (false, 1, 2)                         # one queue, one property: no redo
+    adv(x, e, ep, p) = (st=LK.qprop_enum(e, x, nothing, UInt64(0), p, ep);
+        more=LK.advance_qstate(ld, st);
+        res=(more, st.x, st.p);
+        LK.release_enum_queue(ld, st);
+        res)
+    @test adv(1, true, true, 1) == (true, 1, 2)
+    @test adv(1, true, true, 4) == (true, 3, 1)                                      # properties done: the next queue, first property
+    @test adv(4, true, true, 4) == (false, 4, 1)                                     # the last queue, the last property
+    @test adv(1, true, false, 3) == (true, 3, 3)                                     # one property over the queues: the same property
+    @test adv(1, false, true, 2) == (true, 1, 3)                                     # one queue, every property
+    @test adv(1, false, true, 4) == (false, 1, 1)
+    @test adv(1, false, false, 2) == (false, 1, 2)                                   # one queue, one property: no redo
 end
 
 @testset "THR-T7 r09: the registration table (pl-thread.c:8873-8885)" begin

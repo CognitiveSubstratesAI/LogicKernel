@@ -186,12 +186,14 @@ end
         def = _new_def(gd, name)
         LK.registerDirtyDefinition!(gd, def)
         @test (def.flags & LK.P_DIRTYREG) != 0
+        ddi = LK.ddi_new(def)                       # no goal runs it
+        LK.ddi_reset!(ddi)
         if hold
             _s1_waits(gd, () -> (def.flags & LK.P_DIRTYREG) != 0) do
-                LK.maybeUnregisterDirtyDefinition!(gd, def)
+                LK.maybeUnregisterDirtyDefinition!(gd, def, ddi)
             end
         else
-            LK.maybeUnregisterDirtyDefinition!(gd, def)
+            LK.maybeUnregisterDirtyDefinition!(gd, def, ddi)
         end
     end
 end

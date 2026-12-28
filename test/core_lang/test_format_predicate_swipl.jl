@@ -131,6 +131,8 @@ const _FP_EXPECTED = String[
 
 @testset "format_predicate/2, current_format_predicate/2 and the user directive of format/2,3 (pl-fmt.c)" begin
     gd = LK.PL_global_data{_FPT}()
+    # a misuse of the foreign interface in a row ends the process; with the kernel's halt seam off it leaves the testset as an error instead
+    gd.halt_exit = false
     ld = LK.PL_local_data{_FPT}(gd)
     st, _ = LK.load_file!(gd, ld, _FP_PL)
     @test st === :ok
@@ -168,6 +170,7 @@ end
 # white box: the table after the rows (the characters in the order the rows set them; a replaced character keeps its place)
 @testset "format_predicate/2: the table gd.format_predicates" begin
     gd = LK.PL_global_data{_FPT}()
+    gd.halt_exit = false                                        # as above: these are the same rows again
     ld = LK.PL_local_data{_FPT}(gd)
     st, _ = LK.load_file!(gd, ld, _FP_PL)
     @test st === :ok

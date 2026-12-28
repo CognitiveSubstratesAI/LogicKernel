@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-sys.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-ctype.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-sys.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-ctype.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2023, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -14,15 +14,12 @@
 # upstream, src/os/pl-ctype.jl, is loaded before the FLI that a predicate needs. Its category table is in that file.
 
 # ORIGINAL (Y1): `PL_get_chars(t, &s, CVT_ALL|REP_FN|CVT_EXCEPTION)` — the bytes of an atom, a string, a number or
-# a code list, as a `String`. A C string ends at its first NUL, so does this one; a conversion failure
-# raises the error and answers `nothing`.
+# a code list, as a `String`; a conversion failure raises the error and answers `nothing`.
 "The text the term reference `t` holds as pl-sys.c reads it (`CVT_ALL|REP_FN|CVT_EXCEPTION`), or `nothing` after the error."
 function _sys_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
     bytes = PL_get_chars(ld, t, UInt32(CVT_ALL | REP_FN | CVT_EXCEPTION))
     bytes === nothing && return nothing
-    s = String(copy(bytes))
-    i = findfirst(==('\0'), s)
-    return i === nothing ? s : s[1:prevind(s, i)]
+    return String(copy(bytes))
 end
 
 # PORT: pl-sys.c getenv as pl_getenv2_va
@@ -122,8 +119,8 @@ const PL_predicates_from_system = (
 
 # ORIGINAL (CT1a): `PL_get_chars(t, &s, CVT_ATOM|CVT_EXCEPTION)` — the text of an atom as the bytes of a C string, as
 # pl-ctype.c's setlocale/3 reads it: ISO Latin-1 (no `REP_*` flag), so a character above 0xFF raises
-# `representation_error(encoding)`; the string ends at its first NUL; a term that is not an atom raises the error
-# (`type_error(atom, …)`, `instantiation_error`) and answers `nothing`.
+# `representation_error(encoding)` and a 0 code `representation_error(nul_terminated_string(Text))`; a term that is
+# not an atom raises the error (`type_error(atom, …)`, `instantiation_error`) and answers `nothing`.
 "The Latin-1 bytes of the atom term reference `t` holds (`CVT_ATOM|CVT_EXCEPTION`), or `nothing` after the error."
 function _ctype_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
     txt = PL_get_text(ld, t, CVT_ATOM | CVT_EXCEPTION)
@@ -139,8 +136,7 @@ function _ctype_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} w
         end
         push!(b, UInt8(c))
     end
-    i = findfirst(==(0x00), b)
-    i === nothing || resize!(b, i - 1)
+    nul_terminated_text(ld, t, txt, CVT_ATOM | CVT_EXCEPTION) || return nothing
     return String(b)
 end
 
@@ -170,8 +166,7 @@ end
 
 # PORT: pl-ctype.c setlocale as pl_setlocale3_va
 # (PRED_IMPL("setlocale", 3, setlocale, 0))
-# DIVERGES: the old locale is an atom of its UTF-8 text; no `CMP_ERROR` from the comparison (the kernel's compare
-# raises nothing, src/pl-prims.jl); a failed query (libc answers NULL) fails. `updateLocale` (src/os/pl-locale.jl) is
+# DIVERGES: the old locale is an atom of its UTF-8 text; a failed query (libc answers NULL) fails. `updateLocale` (src/os/pl-locale.jl) is
 # called as upstream does, with the gd of the local data.
 "`setlocale(+Category, -Old, +New)`: unify `Old` with the locale of `Category` and set it to `New` unless `Old` equals `New`; an unbound `New` only queries (pl-ctype.c)."
 function pl_setlocale3_va(
@@ -190,9 +185,10 @@ function pl_setlocale3_va(
         if lcp.name == what
             old, _ = _libc_setlocale(lcp.category, nothing)
             old === nothing && return FFALSE
-            PL_unify_atom(ld, A2, mk_sym(T, Symbol(old))) || return FFALSE
+            PL_unify_atom(ld, A2, _local_atom!(ld, mk_sym(T, Symbol(old)))) || return FFALSE
 
             rc = PL_compare(ld, A2, A3)
+            rc == CMP_ERROR && return FFALSE
             if rc != CMP_EQUAL
                 r, e = _libc_setlocale(lcp.category, locale)
                 if r === nothing

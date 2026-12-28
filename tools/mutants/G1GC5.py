@@ -28,12 +28,13 @@ GC = "test/core_lang/test_gc_compact.jl"            # D-0238: the collector's ow
 GD = "test/core_lang/test_gc_driver.jl"
 GV = "test/core_lang/test_gc_vmi_state.jl"          # D-0238: G1-2b's rows run whole collections (the safe points pass get_vmi_state)
 # D-0238 (chunk 10): the upstream GC programs run whole collections of the mutated code, so UP is a target; it only adds a test that can kill.
+GF = "test/core_lang/test_gc_sweep_filler.jl"      # the scan of one height (G1GC5-G3)
 UP = "test/core_lang/test_gc_upstream_swipl.jl"
-TARGETS = [GS, GM, GC, GD, GV, UP]
+TARGETS = [GF, GS, GM, GC, GD, GV, UP]
 S = "src/pl-gcsweep.jl"
 
-def m(id, old, new, file=S, eq=None):
-    d = dict(id=id, file=file, old=old, new=new, targets=TARGETS)
+def m(id, old, new, file=S, eq=None, targets=TARGETS):
+    d = dict(id=id, file=file, old=old, new=new, targets=targets)
     if eq:
         d["equivalent"] = eq
     return d
@@ -77,9 +78,9 @@ MUTANTS = [
     m("G1GC5-P4 make_gc_hole: a run of exactly four cells is made a hole (KILL UT: top - bottom = 4 changes nothing)",
       "if top - bottom > 4", "if top - bottom >= 4"),
     m("G1GC5-P5 _gcs_chainable: a value-table word is chained (KILL UT: a vword answers false for both directions; CH: the slot t + 3 is in no chain)",
-      "_gc_is_global_ref(w) && !_is_vword(w)", "_gc_is_global_ref(w)"),
+      "_gc_is_global_ptr(w) && !_is_vword(w)", "_gc_is_global_ptr(w)", targets=[GS]),
     m("G1GC5-P6 is_downward_ref: the comparison is turned round (KILL UT: the downward cells equal the model)",
-      "    return valPtr(val) < p", "    return valPtr(val) > p"),
+      "    return ld.gc.young_base < valPtr(val) < p", "    return valPtr(val) > p", targets=[GS]),
     m("G1GC5-P7 is_upward_ref: the comparison is turned round (KILL UT: the upward cells equal the model)",
       "    return valPtr(val) > p", "    return valPtr(val) < p"),
     # ---- sweep_global_mark, sweep_mark
@@ -87,18 +88,18 @@ MUTANTS = [
       "gm = m                                          # quit common easy case",
       "gm = m - 1                                      # quit common easy case"),
     m("G1GC5-G2 sweep_global_mark: the filler overwrites the live cell it names (KILL FI/CH: the head cell loses its value, its chain breaks)",
-      "for p in (gm + 1):m", "for p in gm:m"),
+      "for p in (gm + 1):m", "for p in gm:m", targets=[GS]),
     m("G1GC5-G3 sweep_global_mark: a zero cell stops the scan as a filler (KILL CH/FI: the scan takes gm = 0 for a garbage variable cell)",
-      "if tag(w) == TAG_VAR && w != 0", "if tag(w) == TAG_VAR"),
+      "if tag(w) == TAG_VAR && w != 0", "if tag(w) == TAG_VAR", targets=[GF]),
     m("G1GC5-G4 sweep_global_mark: the filler found names the wrong cell (KILL FI: the second scan's head is not the model's)",
       "gm = Int(valTagged(w))", "gm = Int(valTagged(w)) - 1"),
     m("G1GC5-G5 sweep_global_mark: no filler is written (KILL FI: every cell of the regions holds `consTagged(gm, TAGEX_VAR)`)",
-      "ld.gstack[p] = fw", "ld.gstack[p] = UInt64(0)"),
+      "                for p in (gm + 1):m\n                    ld.gstack[p] = fw", "                for p in (gm + 1):m\n                    ld.gstack[p] = UInt64(0)"),
     m("G1GC5-G6 sweep_global_mark: a height of 0 is scanned (KILL CH: the height-0 field of F0 raises or chains a cell)",
       "    if m < 1\n", "    if m < 0\n"),
     m("G1GC5-G7 sweep_global_mark: needs_relocation is not counted for a mark (KILL CH: the counters)",
       "        st.needs_relocation += 1\n        alien_into_relocation_chain(ld, sw, a, STG_GLOBAL)",
-      "        alien_into_relocation_chain(ld, sw, a, STG_GLOBAL)"),
+      "        alien_into_relocation_chain(ld, sw, a, STG_GLOBAL)", targets=[GS]),
     m("G1GC5-M1 sweep_mark: a saved bar above the top is not clamped (KILL CH/ID: F4's NO_MARK_BAR is read as a cell)",
       "    _gcs_h_get(ld, sb) > ld.gTop && _gcs_h_set!(ld, sb, ld.gTop)\n", "    nothing\n"),
     m("G1GC5-M2 sweep_mark: the saved bar is not swept (KILL CH: the chains and alien_relocations of the saved bars)",
@@ -121,13 +122,13 @@ MUTANTS = [
       "        _gcs_chainable(v) && into_relocation_chain(ld, sw, -idx, STG_LOCAL)", "        into_relocation_chain(ld, sw, -idx, STG_LOCAL)"),
     m("G1GC5-T1 sweep_trail: needs_relocation is not counted for a trail entry (KILL CH: the counters)",
       "            st.needs_relocation += 1\n            into_relocation_chain(ld, sw, GC_TRAIL_BASE + i, STG_STATIC)",
-      "            into_relocation_chain(ld, sw, GC_TRAIL_BASE + i, STG_STATIC)"),
+      "            into_relocation_chain(ld, sw, GC_TRAIL_BASE + i, STG_STATIC)", targets=[GS]),
     m("G1GC5-E1 sweep_frame: an unmarked global argument keeps its word (KILL LQ: the arguments become `garbage_collected`)",
       "            ld.slots[idx] = ATOM_garbage_collected", "            nothing"),
     m("G1GC5-E1b sweep_frame: an unmarked atom without references keeps its word (KILL LQ: an unmarked atom is replaced when it has none)",
-      "        elseif _gc_is_global_ref(w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))\n", "        elseif _gc_is_global_ref(w)\n"),
+      "        elseif _gc_is_global_ref(ld, w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))\n", "        elseif _gc_is_global_ref(ld, w)\n"),
     m("G1GC5-E1c sweep_frame: every unmarked atom is replaced (KILL LQ: an unmarked atom is kept)",
-      "        elseif _gc_is_global_ref(w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))\n", "        elseif _gc_is_global_ref(w) || isAtomW(w)\n"),
+      "        elseif _gc_is_global_ref(ld, w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))\n", "        elseif _gc_is_global_ref(ld, w) || isAtomW(w)\n"),
     m("G1GC5-E2 sweep_environments: the frame keeps its FR_MARKED flag (KILL LQ: every flag cleared; the frame is swept twice and its chain is overwritten)",
       "        f.flags &= ~FR_MARKED\n", "        f.flags &= ~UInt32(0)\n"),
     m("G1GC5-E3 sweep_choicepoints: the mark of a choicepoint is not swept (KILL LQ: marks_swept, the chains of the choice marks)",

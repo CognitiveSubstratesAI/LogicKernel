@@ -1,4 +1,5 @@
-# ORIGINAL: S13TAB: library(table)'s foreign half, order.c, against swipl 10.1.20 (test_s13tab_swipl.pl and .out).
+# ORIGINAL: S13TAB: library(table)'s foreign half, order.c, against swipl 11.1.0 (test_s13tab_swipl.pl and .out).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

@@ -2,7 +2,7 @@
 # then `GD->gmp.initialised = false` (1218), the allocator hand-back (`mp_set_memory_functions(smp_alloc, ...)`) and five `mpz_clear` of constants. The Julia
 # does the flag; the rest has no object (DIVERGES block of `cleanupGMP!`). swipl cannot be asked about it from Prolog (nothing calls `cleanupGMP` outside
 # `cleanupProlog`'s memory reclaim, pl-init.c:2057), so the expected values are hand-derived from the C lines named in each testset; the registration
-# rows reuse GMPLIC1's probe format (evidence/GMPGAP1/probe_license.out lines 1-2) and boot/license.pl:173-174 (`license/2` is a plain `assertz`, no
+# rows reuse GMPLIC1's probe format (evidence/GMPGAP1/probe_license.out lines 1-2) and boot/license.pl:190-191 (`license/2` is a plain `assertz`, no
 # check for a second entry, so a second registration is a second clause).
 # NOT RUN when written (edit-only lane, nothing compiled).
 # test/core_lang/test_gmp2.jl — on every term type:
@@ -14,7 +14,7 @@
 #   * the double cleanup: the second one finds the flag false and leaves everything as the first did;
 #   * a started database: its flag is true after the start and false after `cleanupGMP!`.
 #   * GAP-W3, Q1 (the GMP arena: mp_alloc, mp_realloc, mp_free, mp_cleanup, pl-gmp.c:169-345; DECLARED DIVERGENCE block of `initGMP!`): an `is/2` that builds a
-#     big intermediate and then raises leaves the database able to evaluate big integers at once, with swipl 10.1.20's answers (probed, LC_ALL=C).
+#     big intermediate and then raises leaves the database able to evaluate big integers at once, with swipl 11.1.0's answers (probed, LC_ALL=C).
 # Mutation-tested by tools/mutants/GMP2.py (the Q1 testset pins existing arithmetic: no GMP2 row mutates it, see evidence/GAP-W3/handoff.md).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -23,9 +23,9 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _G2 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-# GMPLIC1's probe format (swipl 10.1.20 probe_license.out, its first two lines): one registration
+# GMPLIC1's probe format (swipl 11.1.0 probe_license.out, its first two lines): one registration
 const _G2_ONCE_OUT = "licensed_libgmp=['lgplv2+']\nlicensed_count=1\n"
-# the same goal after two registrations of `PL_license("lgplv2+", "libgmp")`: two `assertz` clauses (boot/license.pl:173-174), `~q` writes the list without spaces
+# the same goal after two registrations of `PL_license("lgplv2+", "libgmp")`: two `assertz` clauses (boot/license.pl:190-191), `~q` writes the list without spaces
 const _G2_TWICE_OUT = "licensed_libgmp=['lgplv2+','lgplv2+']\nlicensed_count=2\n"
 const _G2_GOAL = "findall(L-C,license:licensed(L,C),Ls),findall(X,member(X-libgmp,Ls),G),length(Ls,N),format(\"licensed_libgmp=~q~nlicensed_count=~q~n\",[G,N])"
 
@@ -147,7 +147,7 @@ end
     @test LK.PL_global_data{_G2}().gmp_initialised === false
 end
 
-# swipl 10.1.20, LC_ALL=C: `swipl -q -f none -F none -g '<goal>' -t halt`, the same text as `_G2_Q1_GOAL`
+# swipl 11.1.0, LC_ALL=C: `swipl -q -f none -F none -g '<goal>' -t halt`, the same text as `_G2_Q1_GOAL`
 const _G2_Q1_GOAL = "catch(_ is 2**300+1/0,error(E,_),true),Z is 2**300+1,W is (3**500) mod 1000003,format(\"mp_err=~q~nmp_after=~q~nmp_mod=~q~n\",[E,Z,W])"
 const _G2_Q1_OUT = "mp_err=evaluation_error(zero_divisor)\nmp_after=2037035976334486086268445688409378161051468393665936250636140449354381299763336706183397377\nmp_mod=765567\n"
 

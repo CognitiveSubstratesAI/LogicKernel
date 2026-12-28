@@ -130,10 +130,17 @@ end
         @test w.message == "EOF in UCS character"
         @test (w.flags & LK.SIO_WARN) != 0
     end
-    # the four bytes are an `int`: all ones is -1, which the caller reads as the end of file, as `c = chr`
-    @test LK.Sgetcode(_s2c_in(UInt8[0xff, 0xff, 0xff, 0xff], LK.ENC_WCHAR)) == -1
-    # a unit above the code space is not checked: the four bytes are the character, as `c = chr`
-    @test LK.Sgetcode(_s2c_in(UInt8[0x00, 0x00, 0x11, 0x00], LK.ENC_WCHAR)) == 0x110000
+    # four bytes that are no code point (10.1.21): -1, one above the code space, a surrogate; the last code point is one
+    for b in (
+        UInt8[0xff, 0xff, 0xff, 0xff], UInt8[0x00, 0x00, 0x11, 0x00],
+        UInt8[0x00, 0xd8, 0, 0]
+    )
+        w = _s2c_in(b, LK.ENC_WCHAR)
+        @test LK.Sgetcode(w) == LK.UTF8_MALFORMED_REPLACEMENT
+        @test w.message == "Illegal UCS character"
+        @test (w.flags & LK.SIO_WARN) != 0
+    end
+    @test LK.Sgetcode(_s2c_in(UInt8[0xff, 0xff, 0x10, 0x00], LK.ENC_WCHAR)) == 0x10ffff
     # a carriage return in a text stream is skipped in DOS mode, whatever the encoding
     cr = _s2c_in(UInt8[0x00, 0x0d, 0x00, 0x0a], LK.ENC_UTF16BE)
     cr.flags |= LK.SIO_TEXT

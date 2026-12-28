@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/chr/chr_support.c @ c2d3ccbf3ec0
+# UPSTREAM: swipl-devel packages/chr/chr_support.c @ 3f81d6be337c
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/chr/chr_support.c (licence: packages/chr/README)
 # The file is part of the CHR package (K.U. Leuven).

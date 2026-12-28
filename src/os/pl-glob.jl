@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/os/pl-glob.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-glob.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -348,9 +348,10 @@ end
 
 # PORT: pl-glob.c utf8_exists_file
 # DIVERGES: the converted name is a `String` holding the bytes. No `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` (Julia's
-# GC owns the bytes); the Unix branch only.
+# GC owns the bytes).
 "Does the file `name`, a UTF-8 name, exist (pl-glob.c)."
 function utf8_exists_file(name::String)::Bool
+    @static Sys.iswindows() && return _nt_access_dir(name, F_OK) == 0
     fn = _fn_string(name)
     return fn !== nothing && AccessFile(fn, ACCESS_EXIST)
 end
@@ -370,7 +371,7 @@ end
 # PORT: pl-glob.c mb_add_path
 # DIVERGES: `path` is a `String` holding the bytes of the name; the converted text is added as a UTF-8 `String`. A name the
 # locale cannot convert is dropped. `PL_STRINGS_MARK`/`RELEASE` and `PL_free_text` need no code here (Julia's GC owns the
-# bytes). On Windows upstream calls `utf8_add_path` (its `readdir` emits UTF-8): this is the `#ifndef __WINDOWS__` branch only.
+# bytes). On Windows `expand` calls `utf8_add_path` (the names of uxnt.c's `readdir` are UTF-8).
 "Add the name `path`, a readdir name in the locale's multibyte encoding, to the names of `info`, as UTF-8 (pl-glob.c)."
 function mb_add_path(path::String, info::glob_info)::Nothing
     txt = PL_chars_t(Vector{UInt8}(codeunits(path)), ncodeunits(path), ENC_ANSI, false)
@@ -407,16 +408,31 @@ end
 
 # ORIGINAL (S13DIVFLAG3): `opendir(3)`, the `readdir(3)` loop and `closedir(3)`, which `utf8_opendir` and directory_files/2 write out. Julia's
 # `readdir` is libuv's `scandir`: it sorts the names and leaves `.` and `..` out, upstream answers the order of the directory.
-# `d_name` is at byte 19 of a 64-bit Linux `struct dirent` (`d_ino`, `d_off`, `d_reclen`, `d_type`).
+# `d_name` is at byte 19 of a 64-bit Linux `struct dirent` (`d_ino`, `d_off`, `d_reclen`, `d_type`), at byte 21 of macOS' (<sys/dirent.h>
+# __DARWIN_STRUCT_DIRENTRY has `d_namlen` too), whose `opendir` and `readdir` of a 64-bit inode are `...$INODE64` on x86_64 (<dirent.h>,
+# <sys/cdefs.h> __DARWIN_SUF_64_BIT_INO_T). On Windows they are uxnt.c's.
+const _DIRENT_NAME = Sys.isapple() ? 21 : 19
+@static if Sys.isapple() && Sys.ARCH === :x86_64
+    _libc_opendir(name::String)::Ptr{Cvoid} =
+        ccall((:var"opendir$INODE64", LIBC), Ptr{Cvoid}, (Cstring,), name)
+    _libc_readdir(d::Ptr{Cvoid})::Ptr{UInt8} =
+        ccall((:var"readdir$INODE64", LIBC), Ptr{UInt8}, (Ptr{Cvoid},), d)
+else
+    _libc_opendir(name::String)::Ptr{Cvoid} =
+        ccall((:opendir, LIBC), Ptr{Cvoid}, (Cstring,), name)
+    _libc_readdir(d::Ptr{Cvoid})::Ptr{UInt8} =
+        ccall((:readdir, LIBC), Ptr{UInt8}, (Ptr{Cvoid},), d)
+end
 "The names in the directory `name` (its bytes as the system takes them) in the order `readdir(3)` gives, or `errno` when it cannot be opened."
 function _readdir_names(name::String)::Union{Int, Vector{String}}
-    d = ccall((:opendir, LIBC), Ptr{Cvoid}, (Cstring,), name)
+    @static Sys.iswindows() && return _nt_readdir_names(name)
+    d = _libc_opendir(name)
     d == C_NULL && return Int(Base.Libc.errno())
     names = String[]
     while true
-        e = ccall((:readdir, LIBC), Ptr{UInt8}, (Ptr{Cvoid},), d)
+        e = _libc_readdir(d)
         e == C_NULL && break
-        push!(names, unsafe_string(e + 19))
+        push!(names, unsafe_string(e + _DIRENT_NAME))
     end
     ccall((:closedir, LIBC), Cint, (Ptr{Cvoid},), d)
     return names
@@ -424,7 +440,7 @@ end
 
 # PORT: pl-glob.c utf8_opendir
 # DIVERGES: `opendir` and the `readdir` loop are one call: returns the names of the directory `name`, or `nothing`
-# when it cannot be opened; `name` is UTF-8 and is converted to `REP_FN` for the call, the Unix branch only.
+# when it cannot be opened; `name` is UTF-8 and is converted to `REP_FN` for the call: UTF-8 itself on Windows.
 "The entries of the directory `name`, a UTF-8 name, or `nothing` if it cannot be opened (pl-glob.c)."
 function utf8_opendir(name::String)::Union{Nothing, Vector{String}}
     fn = _fn_string(name)
@@ -520,7 +536,11 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                 if (dot || codeunits(name)[1] != UInt8('.')) &&
                     matchPattern(_glob_codes(name), info.pattern, mflags)
                     if ncodeunits(path) + ncodeunits(name) + 1 < PATH_MAX
-                        mb_add_path(path * name, info)                  # #ifdef __WINDOWS__: utf8_add_path
+                        @static if Sys.iswindows()
+                            utf8_add_path(path * name, info)            # readdir() emulation emits UTF-8
+                        else
+                            mb_add_path(path * name, info)
+                        end
                     end
                 end
                 if PL_handle_signals(ld) < 0

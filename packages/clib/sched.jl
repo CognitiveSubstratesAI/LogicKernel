@@ -1,10 +1,10 @@
-# UPSTREAM: swipl-devel packages/clib/sched.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/sched.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022, SWI-Prolog Solutions b.v.
 #
 # S13CSCHD (packages/clib/sched.c): the foreign half of library(sched): setpriority/3 and getpriority/3,
 # registered by `install_sched` when `use_foreign_library(foreign(sched))` runs through
-# `'$activate_static_extension'/1` (src/pl-load.jl).
+# `call_shared_object_function/2` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) Linux only: `HAVE_SETPRIORITY` holds, so both predicates are always registered;

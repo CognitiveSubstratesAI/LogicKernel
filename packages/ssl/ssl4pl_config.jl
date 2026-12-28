@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -122,10 +122,16 @@ function ssl_alpn_hook(
     ld::PL_local_data{T}, config::PL_SSL{T}, ssl::Ptr{Cvoid}, out::Ptr{Ptr{UInt8}},
     outlen::Ptr{UInt8}, in_::Ptr{UInt8}, inlen::Int
 )::Cint where {T}
+    lent = ssl_lend_errors!(ld.ssl_errors)
     fid = PL_open_foreign_frame(ld)
-    fid == 0 && return SSL_TLSEXT_ERR_ALERT_FATAL
+    if fid == 0
+        ssl_reclaim_errors!(ld.ssl_errors, lent)
+        return SSL_TLSEXT_ERR_ALERT_FATAL
+    end
     ret = ssl_alpn_call(ld, config, ssl, out, outlen, in_, inlen)
+    print_hook_exception(ld)                                # cannot pass to Prolog
     PL_close_foreign_frame(ld, fid)
+    ssl_reclaim_errors!(ld.ssl_errors, lent)
     return ret
 end
 
@@ -510,6 +516,9 @@ function parse_alpn_protocols(
         )
         proto === nothing && return false
         proto_len, bytes = proto
+        if proto_len == 0 || proto_len > 255
+            return PL_domain_error(ld, "alpn_protocol", protos_head)
+        end
         push!(protos_vec, proto_len % UInt8)
         append!(protos_vec, view(bytes, 1:proto_len))
     end

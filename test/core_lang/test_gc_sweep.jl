@@ -21,7 +21,9 @@ _gs_atom(ld, n) = LK._atom_word!(ld, _rs(n))
 "An engine with the values of `vs` (at least one) put into term references of an open foreign frame: `(ld, t, n0)` — `t` the first reference, `n0` the size of the value table before."
 function _gs_engine(vs::Vector{_R})
     @assert !isempty(vs)
-    db = _rdb(Tuple{_R, Union{Nothing, _R}}[])
+    # UNBOOTED: these rows call the sweep themselves. A boot runs whole collections, which under a faulted sweep end the process
+    # before any testset can compare anything; here a failed report throws and the testset fails.
+    db = _RDB_unbooted()
     ld = db.ld
     n0 = length(ld.vtable)
     LK.PL_open_foreign_frame(ld)

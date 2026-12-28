@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
@@ -307,6 +307,15 @@ function py_call3(
 
     state = py_gil_ensure(ld)
     state === nothing && return false
+    return _py_holding_gil(_py_call3_held, state, ld, call, val, result, uflags, py_target)
+end
+
+# ORIGINAL (S13JANREC): the part of `py_call3` between `py_gil_ensure` and `py_gil_release`.
+"The part of `py_call3` that holds the GIL: `state` is given back at the end."
+function _py_call3_held(
+    state::py_gil_state, ld::PL_local_data{T}, call::term_t, val::term_t, result::term_t,
+    uflags::Ref{UInt16}, py_target::Ref{PyObjectPtr}
+)::Bool where {T}
     py = janus_statics.api
     py === nothing && return false
 
@@ -379,6 +388,15 @@ function py_setattr(
 
     state = py_gil_ensure(ld)
     state === nothing && return false
+    return _py_holding_gil(_py_setattr_held, state, ld, on, name, value, py_target)
+end
+
+# ORIGINAL (S13JANREC): the part of `py_setattr` between `py_gil_ensure` and `py_gil_release`.
+"The part of `py_setattr` that holds the GIL: `state` is given back at the end."
+function _py_setattr_held(
+    state::py_gil_state, ld::PL_local_data{T}, on::term_t, name::term_t, value::term_t,
+    py_target::Ref{PyObjectPtr}
+)::Bool where {T}
     py = janus_statics.api
     py === nothing && return false
 

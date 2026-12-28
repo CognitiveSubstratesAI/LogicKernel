@@ -99,6 +99,8 @@ if _VP_CI || isdir(joinpath(_VP_UP, ".git"))
                 if have_sub
                     listed = readlines(`git -C $sub ls-tree -r $(_vp_pin("plunit"))`)
                     _, blobs = _vp_manifest()
+                    # plunit.plx is the source of its manual: not in this repository (test_vendored_packages.jl's guard)
+                    filter!(!endswith(".plx"), listed)
                     @test sort!(listed) ==
                         sort!(["100644 blob $id\t$rel" for (rel, id) in blobs])
                 end

@@ -383,7 +383,7 @@ end
                 "I_EXIT", "exit_continue", "L_NOLCO", "L_VAR", "L_ATOM", "L_NIL",
                 "L_SMALLINT",
                 "I_LCALL", "I_TCALL", "I_CUT", "B_VAR0", "B_VAR1", "B_VAR2", "B_VAR",
-                "bvar_cont", "B_ARGVAR", "I_VAR", "I_NONVAR", "I_INTEGER", "I_RATIONAL",
+                "B_ARGVAR", "I_VAR", "I_NONVAR", "I_INTEGER", "I_RATIONAL",
                 "I_FLOAT", "I_NUMBER", "I_ATOMIC", "I_ATOM", "I_STRING", "I_COMPOUND",
                 "I_CALLABLE", "I_CHP", "I_SSU_CHOICE", "I_SSU_COMMIT", "S_SSU_DET", "S_DET",   # (SSU2, SSU1b)
                 "I_CONTEXT", "I_CALLM", "I_DEPARTM",                                  # (MOD3a)

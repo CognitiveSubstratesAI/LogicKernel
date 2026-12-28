@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
@@ -114,7 +114,9 @@ function py_from_prolog_curl(
     head = PL_new_term_ref(ld)
     key = PL_new_term_ref(ld)
     value = head
-    py_dict = ccall(py.PyDict_New, PyObjectPtr, ())
+    (iter == 0 || head == 0 || key == 0) && return false
+    py_dict = check_error(py, ld, ccall(py.PyDict_New, PyObjectPtr, ()))
+    py_dict == C_NULL && return false
 
     _PL_get_arg(ld, 1, t, iter)
     while PL_is_functor(ld, iter, mk_sym(T, Symbol(",")), 2)
@@ -137,6 +139,7 @@ function py_from_prolog_at1(
 )::Bool where {T}
     arg = PL_new_term_ref(ld)
 
+    arg == 0 && return false
     _PL_get_arg(ld, 1, t, arg)
     a = PL_get_atom(ld, arg)
     if a !== nothing
@@ -234,15 +237,30 @@ function _py_unicode(py::py_api_t, s::Vector{UInt8})::PyObjectPtr
 end
 
 # PORT: janus.c py_from_prolog
+# SYNC: 10.1.21 (packages-swipy 459af9c)
+"Set `obj` to a new reference to the value of term `t`, within Python's recursion limit; false, raising, when it has none."
+function py_from_prolog(
+    py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::Ref{PyObjectPtr}
+)::Bool where {T}
+    _py_enter_recursive_call(py, ld, " while converting a Prolog term to Python") ||
+        return raise_recursion_error(py, ld)
+    rc = py_from_prolog_guarded(py, ld, t, obj)
+    ccall(py.Py_LeaveRecursiveCall, Cvoid, ())
+
+    return rc
+end
+
+# PORT: janus.c py_from_prolog_guarded
 # DIVERGES: in the `eval/1` branch the reference to `py_target` is dropped once, also when
 # `py_eval` fails.
 "Set `obj` to a new reference to the value of term `t`; false, raising, when it has none."
-function py_from_prolog(
+function py_from_prolog_guarded(
     py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::Ref{PyObjectPtr}
 )::Bool where {T}
     # #(Term) --> stringify
     if PL_is_functor(ld, t, mk_sym(T, Symbol("#")), 1)
         arg = PL_new_term_ref(ld)
+        arg == 0 && return false
         _PL_get_arg(ld, 1, t, arg)
         done = false
 
@@ -294,7 +312,9 @@ function py_from_prolog(
     if type == PL_LIST
         tail = PL_copy_term_ref(ld, t)
         head = PL_new_term_ref(ld)
-        list = ccall(py.PyList_New, PyObjectPtr, (Cssize_t,), len)
+        (tail == 0 || head == 0) && return false
+        list = check_error(py, ld, ccall(py.PyList_New, PyObjectPtr, (Cssize_t,), len))
+        list == C_NULL && return false
         rc = true
 
         i = 0
@@ -342,9 +362,11 @@ function py_from_prolog(
         if PL_is_functor(ld, t, mk_sym(T, :py_set), 1)
             tail = PL_new_term_ref(ld)
 
+            tail == 0 && return false
             _PL_get_arg(ld, 1, t, tail)
             if PL_skip_list(ld, tail)[1] == PL_LIST
                 head = PL_new_term_ref(ld)
+                head == 0 && return false
                 set = check_error(
                     py, ld, ccall(py.PySet_New, PyObjectPtr, (PyObjectPtr,), C_NULL)
                 )
@@ -394,6 +416,7 @@ function py_from_prolog(
         if PL_is_functor(ld, t, mk_sym(T, :py), 1)
             a = PL_new_term_ref(ld)
 
+            a == 0 && return false
             _PL_get_arg(ld, 1, t, a)
 
             if PL_is_functor(ld, a, mk_sym(T, Symbol("{}")), 1)
@@ -417,6 +440,7 @@ function py_from_prolog(
         # prolog(Term) --> record
         if PL_is_functor(ld, t, mk_sym(T, :prolog), 1)
             a = PL_new_term_ref(ld)
+            a == 0 && return false
             _PL_get_arg(ld, 1, t, a)
             rec = py_record(py, ld, a)
             if rec != C_NULL
@@ -436,6 +460,10 @@ function py_from_prolog(
             if tp != C_NULL
                 arg = PL_new_term_ref(ld)
 
+                if arg == 0
+                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), tp)      # Py_CLEAR(tp)
+                    return false
+                end
                 for i in 0:(arity - 1)
                     py_arg = Ref{PyObjectPtr}(C_NULL)
 

@@ -1,15 +1,16 @@
-# UPSTREAM: swipl-devel src/os/pl-stream.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-locale.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-stream.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-stream.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-locale.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-mutex.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-stream.c: Sshare (87fc7589) is owner TH1 (docs/architecture.md, deferred owners); pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is owner TH1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-stream.c: Sshare (87fc7589) is in src/os/pl-stream.jl; pl-file.c: set_eof_action, newline mode (cd67bb35, dfc1c55d, 4f259069) ported; shareStandardStream (87fc7589) is in src/os/pl-file.jl.
 # THE STREAM LAYER (since R1c; decided by the user, 2026-10-07: the IOSTREAM subset the reader and
 # the writer call, over a Julia IO, UTF-8, with memory streams and the position record): an
 # `IOSTREAM` with upstream's buffer discipline — the undo area before the buffer that
@@ -350,24 +351,102 @@ Sfilter_seek64(::AbstractSfilter, ::Int64, ::Int)::Tuple{Int64, Int} = (Int64(-1
 "The supertype of `PL_local_data{T}` (src/pl-global.jl): the type a stream's registered local data is held under."
 abstract type AbstractLocalData end
 
+# ORIGINAL: every engine that wraps its streams adds here while others read from theirs, so each access takes `lock`, under
+# which no other is taken; upstream's callbacks look nothing up. A copy of a database gets a table and a lock of its own.
 "The table of registered local data (`PL_global_data.ld_table`): an entry is a wrapped stream's engine, `nothing` once free."
-const LDTable = Vector{Union{Nothing, AbstractLocalData}}
+struct LDTable <: AbstractVector{Union{Nothing, AbstractLocalData}}
+    entries::Vector{Union{Nothing, AbstractLocalData}}
+    lock::ReentrantLock
+end
+LDTable() = LDTable(Union{Nothing, AbstractLocalData}[], ReentrantLock())
+LDTable(entries::Vector) = LDTable(entries, ReentrantLock())
+Base.size(t::LDTable) = @lock t.lock size(t.entries)
+Base.getindex(t::LDTable, i::Int) = @lock t.lock t.entries[i]
+function Base.setindex!(t::LDTable, ld::Union{Nothing, AbstractLocalData}, i::Int)::LDTable
+    @lock t.lock (t.entries[i] = ld)
+    return t
+end
+function Base.deepcopy_internal(t::LDTable, stay::IdDict)::LDTable
+    haskey(stay, t) && return stay[t]::LDTable
+    y = LDTable()
+    stay[t] = y
+    for x in @lock(t.lock, copy(t.entries))
+        # a dynamic call, as in the copy of a `module_blocks` (src/pl-incl.jl)
+        push!(
+            y.entries,
+            Base.invokelatest(
+                Base.deepcopy_internal, x, stay
+            )::Union{Nothing, AbstractLocalData}
+        )
+    end
+    return y
+end
+
+# ORIGINAL: the C's lists of records linked by `next` that no lock guards (libedit4pl.c `el_clist`, pdt_console.c `consoles`): a thread
+# that walks one while another links a record at its head or unlinks one stays on it. A vector whose elements move is not safe for
+# that, so `items` is never changed once it is stored: a change makes a new one (under `lock`, a leaf), a walk keeps the one it began with.
+"Records of a package, newest first, read without a lock while a thread adds or takes one out."
+mutable struct shared_list <: AbstractVector{AbstractSfilter}
+    @atomic items::Vector{AbstractSfilter}
+    const lock::ReentrantLock
+end
+shared_list() = shared_list(AbstractSfilter[], ReentrantLock())
+Base.size(l::shared_list) = size(@atomic :acquire l.items)
+Base.getindex(l::shared_list, i::Int) = (@atomic :acquire l.items)[i]
+Base.iterate(l::shared_list) = iterate(l, (@atomic(:acquire, l.items), 1))
+function Base.iterate(::shared_list, state::Tuple{Vector{AbstractSfilter}, Int})
+    items, i = state
+    return i <= length(items) ? (items[i], (items, i + 1)) : nothing
+end
+function Base.pushfirst!(l::shared_list, x::AbstractSfilter)::shared_list
+    @lock l.lock begin
+        old = @atomic :acquire l.items
+        @atomic :release l.items = AbstractSfilter[x; old]
+    end
+    return l
+end
+"Take the record `x` out of the list, if it is there."
+function Base.delete!(l::shared_list, x::AbstractSfilter)::shared_list
+    @lock l.lock begin
+        old = @atomic :acquire l.items
+        @atomic :release l.items = filter(y -> y !== x, old)
+    end
+    return l
+end
+function Base.empty!(l::shared_list)::shared_list
+    @lock l.lock (@atomic :release l.items = AbstractSfilter[])
+    return l
+end
+function Base.deepcopy_internal(l::shared_list, stay::IdDict)::shared_list
+    haskey(stay, l) && return stay[l]::shared_list
+    y = shared_list()
+    stay[l] = y
+    items = @atomic :acquire l.items
+    # a dynamic call, as in the copy of a `module_blocks` (src/pl-incl.jl)
+    @atomic :release y.items =
+        Base.invokelatest(Base.deepcopy_internal, items, stay)::Vector{AbstractSfilter}
+    return y
+end
 
 # ORIGINAL: the kernel's counterpart of upstream's `GET_LD` (the thread's `LD` is found by number, see the comment above).
 "Register `ld` in the table `tbl` (the first free entry, else a new one): its number."
 function registerLocalData!(tbl::LDTable, ld::AbstractLocalData)::Int
-    i = findfirst(isnothing, tbl)
-    if i === nothing
-        push!(tbl, ld)
-        return length(tbl)
+    @lock tbl.lock begin                                    # two engines that register get two numbers
+        i = findfirst(isnothing, tbl.entries)
+        if i === nothing
+            push!(tbl.entries, ld)
+            return length(tbl.entries)
+        end
+        tbl.entries[i] = ld
+        return i
     end
-    tbl[i] = ld
-    return i
 end
 
 "Free the entry `i` of the table `tbl` (the stream that held it was closed)."
 function unregisterLocalData!(tbl::LDTable, i::Int)::Nothing
-    1 <= i <= length(tbl) && (tbl[i] = nothing)
+    @lock tbl.lock if 1 <= i <= length(tbl.entries)
+        tbl.entries[i] = nothing
+    end
     return nothing
 end
 
@@ -407,9 +486,8 @@ abstract type AbstractCloseClosure end
 # `gd.locale.refs`; 0 for a locale without object), from which `stream_property/2` finds the object. `grouping` is
 # upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL. It is the
 # snapshot of a locale object (`PL_locale_rec`, src/pl-global.jl, defined after the stream and parametric) that a
-# stream holds: upstream's stream shares the object, so `setlocale/3`'s `update_locale` of the default locale
-# does not reach the strings of a stream made before it (path to close: make `PL_locale_rec` non-parametric and define it
-# before `IOSTREAM`). The row of test/core_text/test_locale_stream_swipl.* pins the difference. `references` is the reference
+# stream holds; upstream's stream shares the object. format/2 reads the object by its number (`_stream_locale`, src/os/pl-locale.jl), so
+# the snapshot's own strings are read for a locale without object only. `references` is the reference
 # count of the object itself, shared with it: a stream counts one reference on its locale, as upstream's does.
 "The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
 struct PL_locale
@@ -472,6 +550,7 @@ mutable struct IOSTREAM
     unicode_atoms::Sunicode_atoms_t     # per-stream atom-content policy
     context::Int                        # the stream's entry in the database's stream table (0: none)
     erased::Bool                        # closed while a reference is held
+    encoding_errors::Bool               # Decoding errors raise an exception (10.1.21)
     wrapped::Union{Nothing, wrappedIO}  # what wrapIO() replaced the read of (pl-file.c: `handle` is the wrappedIO)
     timeout::Int                        # timeout (milliseconds) for read operations (-1: none): set by Sset_timeout, waited on by S__wait
     upstream::Union{Nothing, IOSTREAM}  # stream providing our input (the filter on this stream; SWI-Stream.h)
@@ -493,7 +572,7 @@ mutable struct IOSTREAM
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, Threads.Atomic{Int}(0), SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT,
-        0, false,
+        0, false, false,
         nothing,
         -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,
         nothing, nothing, nothing, nothing, nothing, nothing
@@ -721,7 +800,7 @@ end
 # PORT: pl-stream.c Ssetlocale
 # DIVERGES: the locale is the snapshot `PL_locale` (see there); `acquireLocale` and `releaseLocale` are the two steps on the count
 # it shares with its object. The last reference of an object with no blob and no alias is a stream's: nothing can reach the
-# object then, so its strings are not emptied (`free_locale`). `new` the locale of `s` already: its strings are taken again, the count
+# object then; the caller frees it (`free_stream_locale`, which needs the database). `new` the locale of `s` already: its strings are taken again, the count
 # stays. The old locale is the return value (upstream's `old` out argument).
 "Make `new` the locale of `s` (`nothing`: none); the old locale of `s` (pl-stream.c)."
 function Ssetlocale(s::IOSTREAM, new::Union{Nothing, PL_locale})::Union{Nothing, PL_locale}
@@ -853,9 +932,13 @@ function S__poll(
     while true
         slice = timeout < 0 ? S_SIGNAL_SLICE : min(left, S_SIGNAL_SLICE)
         any(i -> S__uv_holds(hs[i], fds[i].events), eachindex(hs)) && (slice = 0)
-        rc = GC.@preserve fds @ccall gc_safe = true poll(
-            pointer(fds)::Ptr{Cvoid}, length(fds)::Culong, Cint(slice)::Cint
-        )::Cint
+        rc = @static if Sys.iswindows()
+            win_poll(fds, slice)
+        else
+            GC.@preserve fds @ccall gc_safe = true poll(
+                pointer(fds)::Ptr{Cvoid}, length(fds)::Culong, Cint(slice)::Cint
+            )::Cint
+        end
         rc < 0 && Base.Libc.errno() != Base.Libc.EINTR && return -1
         ready = max(Int(rc), 0)
         for i in eachindex(hs)
@@ -914,6 +997,7 @@ end
 function S__await_fd(
     h::Sjulia_io, fdnum::Cint, events::Cshort, s::Union{Nothing, IOSTREAM}
 )::Int
+    @static Sys.iswindows() && return 0                     # `WSAPoll` knows sockets only: the call waits, as upstream's
     S__may_block(h) || return 0
     S__poll(nothing, h, fdnum, events, 0) == 0 || return 0  # (an error is the call's own to report)
     S__other_way(fdnum, events) && return 0                 # EBADF at once; poll(2) would never report the event
@@ -976,6 +1060,7 @@ end
 "Wait at most `s.timeout` milliseconds until `s` can be read (or written): 0, or -1 with `s`'s error set (pl-stream.c)."
 function S__wait(s::IOSTREAM)::Int
     s.functions == Sbufferfunctions && return 0
+    @static Sys.iswindows() && return S__wait_nt(s)
     h = s.handle
     if h isa IOSTREAM && s.functions == Sstderrfunctions
         h = h.handle
@@ -1640,7 +1725,7 @@ end
 
 # ORIGINAL: the `case ENC_WCHAR:` arm of pl-stream.c Sgetcode as a function of its own, so that `c` is assigned on every path
 # the C reaches `out:` by (its `goto out` is a `return` of `c`).
-"The `ENC_WCHAR` arm of `Sgetcode`: four bytes read as a host-order `wchar_t`, -1 at end of file, `UTF8_MALFORMED_REPLACEMENT` after a short one."
+"The `ENC_WCHAR` arm of `Sgetcode`: four bytes read as a host-order `wchar_t`, -1 at end of file, `UTF8_MALFORMED_REPLACEMENT` after a short one or for no code point."
 function get_wchar_code(s::IOSTREAM)::Int
     chr = Vector{UInt8}(undef, 4)
     for n in 1:4
@@ -1654,7 +1739,12 @@ function get_wchar_code(s::IOSTREAM)::Int
         end
         chr[n] = c1 % UInt8                     # *p++ = (char)c1
     end
-    return Int(reinterpret(Int32, chr)[1])
+    c = Int(reinterpret(Int32, chr)[1])
+    if !VALID_CODE_POINT(c)
+        Sseterr(s, SIO_WARN, "Illegal UCS character")
+        return UTF8_MALFORMED_REPLACEMENT
+    end
+    return c
 end
 
 # ORIGINAL (PORT-F3): the `case ENC_ANSI:` block of pl-stream.c `Sgetcode`: bytes are fed one by one to `mbrtowc`, which keeps
@@ -1682,6 +1772,7 @@ function get_ansi_code(s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c Sgetcode
+# SYNC: 10.1.21 (the checks of ENC_ASCII, ENC_UTF8 and ENC_WCHAR)
 # DIVERGES: ENC_ANSI asks libc's `mbrtowc` under the process LC_CTYPE (`ansi_locale_init`); ENC_WCHAR is `sizeof(wchar_t) == 4`
 # native (little endian) bytes; upstream's `assert(0)` for another encoding is an `error`.
 "The next character of `s` in its encoding, or -1 at end of file (pl-stream.c)."
@@ -1692,23 +1783,24 @@ function Sgetcode(s::IOSTREAM)::Int
             c = get_byte(s)
         elseif enc == ENC_ASCII
             c = get_byte(s)
-            c > 128 && Sseterr(s, SIO_WARN, "non-ASCII character")
+            c >= 128 && Sseterr(s, SIO_WARN, "non-ASCII character")
         elseif enc == ENC_UTF8
             c = get_byte(s)
             if c != EOF && (c & 0x80) != 0
                 extra = UTF8_FBN(c)
-                if extra < 0
+                if extra < 1 || extra > 3               # only up to UNICODE_MAX
                     Sseterr(s, SIO_WARN, "Illegal UTF-8 start")
                     c = UTF8_MALFORMED_REPLACEMENT
                 else
+                    bytes = extra
                     code = UTF8_FBV(c, extra)
                     malformed = false
                     while extra > 0
                         c2 = get_byte(s)
-                        if !ISUTF8_CB(c2)
+                        if c2 == EOF || !ISUTF8_CB(c2)
                             Sseterr(s, SIO_WARN, "Illegal UTF-8 continuation")
                             c = UTF8_MALFORMED_REPLACEMENT
-                            Sungetc(c2, s)
+                            c2 != EOF && Sungetc(c2, s)
                             malformed = true
                             break
                         end
@@ -1716,7 +1808,10 @@ function Sgetcode(s::IOSTREAM)::Int
                         extra -= 1
                     end
                     if !malformed
-                        if IS_UTF16_SURROGATE(code)
+                        if code < utf8_min_code[bytes + 1] || code > UNICODE_MAX
+                            Sseterr(s, SIO_WARN, "Illegal UTF-8 sequence")
+                            c = UTF8_MALFORMED_REPLACEMENT
+                        elseif IS_UTF16_SURROGATE(code)
                             Sseterr(s, SIO_WARN, "UTF-8 surrogate code point")
                             c = UTF8_MALFORMED_REPLACEMENT
                         else
@@ -1992,7 +2087,7 @@ function Sunlock(s::IOSTREAM)::Int
     @assert s.locks > 0 "Sunlock of a stream that is not locked"
     s.locks -= 1
     s.locks == 0 && (rval = S__writeout(s))
-    unalloc = Sunreference(s) == 0 && s.erased
+    unalloc = Sunreference_free(s)
     SUNLOCK(s)
     unalloc && unallocStream(s)
     return rval
@@ -2025,11 +2120,21 @@ function Snew(
     (flags & SIO_RECORDPOS) != 0 && (s.position = s.posbuf)
     (flags & SIO_NOMUTEX) == 0 && (s.mutex = recursiveMutex())
     s.fileno = S__fileno(s)
-    if s.fileno >= 0 && (flags & SIO_STATIC) == 0
+    s.fileno >= 0 && (flags & SIO_STATIC) == 0 && _Snew_fileno!(s)
+    return s
+end
+
+# ORIGINAL (S13PLAT6): the block of `Snew` for a stream on a descriptor (pl-stream.c:3595-3612).
+"`SIO_ISATTY` for a terminal, on Windows a console; child processes do not inherit the descriptor of `s` (pl-stream.c)."
+function _Snew_fileno!(s::IOSTREAM)::Nothing
+    @static if Sys.iswindows()
+        win32_get_console_mode(Swinhandle(s)) === nothing || (s.flags |= SIO_ISATTY)    # win_isconsole(s)
+        win_set_cloexec(s.fileno, true)
+    else
         _c_isatty(s.fileno) && (s.flags |= SIO_ISATTY)
         _c_fcntl(s.fileno, F_SETFD, FD_CLOEXEC)
     end
-    return s
+    return nothing
 end
 
 # A further method of `Snew` (the marker is on the first). DIVERGES: the engine `ld` is an
@@ -2097,10 +2202,7 @@ function Snew(impl::AbstractSfilter, flags::UInt32, functions::IOFUNCTIONS)::IOS
     s = Snew(nothing, flags, functions)
     s.filter = Ref{AbstractSfilter}(impl)
     s.fileno = S__fileno(s)
-    if s.fileno >= 0                            # a socket's (the block `Snew` runs before the filter is set)
-        _c_isatty(s.fileno) && (s.flags |= SIO_ISATTY)
-        _c_fcntl(s.fileno, F_SETFD, FD_CLOEXEC)
-    end
+    s.fileno >= 0 && _Snew_fileno!(s)           # a socket's (the block `Snew` runs before the filter is set)
     return s
 end
 
@@ -2144,11 +2246,16 @@ function Sset_filter(
     return 0
 end
 
+# PORT: pl-stream.c S__mark_closed
+# SYNC: 10.1.21
+"Add `SIO_REF_CLOSED` to the references of `s`: the old value (pl-stream.c). See `Sunreference_free`."
+S__mark_closed(s::IOSTREAM)::Int = Threads.atomic_or!(s.references, SIO_REF_CLOSED)
+
 # PORT: pl-stream.c S__close
 # DIVERGES: the engine a failure is reported in is the argument `ld` (upstream: the calling thread's
 # GLOBAL_LD), by default the engine that registered the stream, and without one nothing is reported; `reportStreamError` is
-# called through `Base.invokelatest` (src/os/pl-file.jl, included later); the stream is marked closed, and
-# `erased` when a reference is held (of `unallocStream` only the erase of the recorded exception is made, at its place, with
+# called through `Base.invokelatest` (src/os/pl-file.jl, included later); the stream is marked closed and
+# `erased` (SYNC: 10.1.21, `S__mark_closed`; of `unallocStream` only the erase of the recorded exception is made, at its place, with
 # `ld`; the hook of pl-file.c, `freeStream`, runs in `run_close_hooks` as upstream's does, for a stream an engine registered
 # (`IOSTREAM.ld`); the kernel's closers call `freeStream` again, which is idempotent).
 "Close `s`: 0, or -1 on error (pl-stream.c)."
@@ -2184,6 +2291,13 @@ function S__close(
 
     s.flags |= SIO_CLOSING
     rval = S__removebuf(s)
+    @static if Sys.iswindows()
+        h = s.handle
+        if (s.flags & SIO_ADVLOCK) != 0 && h isa Sjulia_io
+            win_unlock_fd(S__julia_fd(h))
+            s.flags &= ~SIO_ADVLOCK
+        end
+    end
     if S_close(s) < 0
         S__seterror(s)
         rval = -1
@@ -2201,12 +2315,14 @@ function S__close(
     SUNLOCK(s)
 
     # `free(s->message)` is the collector's
-    Ssetlocale(s, nothing)                      # if ( s->locale ) releaseLocale(s->locale)
-    if s.references[] == 0
+    old = Ssetlocale(s, nothing)                # if ( s->locale ) releaseLocale(s->locale)
+    if old !== nothing && ld !== nothing
+        Base.invokelatest(free_stream_locale, ld, old)      # (the object: src/os/pl-locale.jl)
+    end
+    s.erased = true
+    if SIO_REF_COUNT(S__mark_closed(s)) == 0
         s.mutex = nothing                       # unallocStream(s): recursiveMutexDelete(s->mutex)
         S__erase_exception(s, ld)               # unallocStream(): Julia's GC frees the rest
-    else
-        s.erased = true
     end
     return rval
 end
@@ -2231,9 +2347,18 @@ function Scleanup()::Nothing
 end
 
 # PORT: pl-stream.c Sclose
-"Close `s`, a failure reported in the engine `ld`: 0, or -1 on error (pl-stream.c)."
-Sclose(s::IOSTREAM, @nospecialize(ld::Union{Nothing, AbstractLocalData}=s.ld))::Int =
-    S__close(s, 0, ld)
+"Close `s`, a failure reported in the engine `ld` (by default the calling thread's): 0, or -1 on error (pl-stream.c)."
+Sclose(
+    s::IOSTREAM, @nospecialize(ld::Union{Nothing, AbstractLocalData}=_closing_ld(s.ld))
+)::Int = S__close(s, 0, ld)
+
+# ORIGINAL (S13ARCH): upstream's `LD` in `Sclose`: the engine of the calling thread, found from the engine that registered the
+# stream (a filter's close hook closes its parent without an engine).
+_closing_ld(::Nothing)::Nothing = nothing
+function _closing_ld(@nospecialize(ld::AbstractLocalData))::AbstractLocalData
+    # A dynamic call: this file does not know the term type, and a direct call would make inference go through the kernel without it.
+    return Base.invokelatest(_callback_ld_of, ld)::AbstractLocalData
+end
 
 # PORT: pl-stream.c Sgcclose
 "Close `s` as the garbage collector does, `flags` as `S__close` takes them: 0, or -1 on error (pl-stream.c)."
@@ -2299,6 +2424,24 @@ Sreference(s::IOSTREAM)::Int = Threads.atomic_add!(s.references, 1) + 1
 "Count one reference to `s` less: the references left (SWI-Stream.h)."
 Sunreference(s::IOSTREAM)::Int = Threads.atomic_sub!(s.references, 1) - 1
 
+# PORT: pl-stream.h SIO_REF_CLOSED
+# SYNC: 10.1.21
+"Bit of a stream's references: `S__close` is done with it (pl-stream.h)."
+const SIO_REF_CLOSED = 0x40000000 % Int
+
+# PORT: pl-stream.h SIO_REF_COUNT
+# SYNC: 10.1.21
+"The count in the references `r` of a stream, without `SIO_REF_CLOSED` (pl-stream.h)."
+SIO_REF_COUNT(r::Int)::Int = r & ~SIO_REF_CLOSED
+
+# PORT: pl-stream.h Sunreference_free
+# SYNC: 10.1.21
+"""
+Count one reference to `s` less; true if `s` is closed and that was the last (pl-stream.h). Exactly one of `S__close` and the last `Sunreference`
+finds this state: the one that does must run `unallocStream`.
+"""
+Sunreference_free(s::IOSTREAM)::Bool = Sunreference(s) == SIO_REF_CLOSED
+
 # PORT: pl-stream.c Sacquire
 "Take a reference to `s`, which keeps a closed stream from being freed (pl-stream.c)."
 function Sacquire(s::IOSTREAM)::IOSTREAM
@@ -2311,7 +2454,7 @@ end
 # whether it would have run.
 "Release a reference to `s`; true if `s` was erased and this was the last (pl-stream.c)."
 function Srelease(s::IOSTREAM, ld::Union{Nothing, AbstractLocalData}=nothing)::Bool
-    Sunreference(s) == 0 && s.erased || return false
+    Sunreference_free(s) || return false
     S__erase_exception(s, ld)                   # unallocStream()
     return true
 end
@@ -3007,6 +3150,7 @@ function S__julia_fd(h::Sjulia_io)::Int
     io = h.io
     io isa IOBuffer && return -1
     io isa IOStream && return Int(S__iofd(io))
+    @static Sys.iswindows() && return -1        # a console or a pipe of libuv is a HANDLE, which has no file number
     rawfd::RawFD = Base._fd(io)
     return Int(Base.cconvert(Cint, rawfd))      # RawFD is a primitive type (Julia 1.13): its number is not a field
 end
@@ -3036,7 +3180,7 @@ const EPLEXCEPTION = 1001
 function S__io_errno(e::Union{SystemError, Base.IOError, ArgumentError, EOFError})::Int
     e isa SystemError && return Int(e.errnum)
     if e isa Base.IOError
-        code = -Int(e.code)
+        code = os_uv_errno(e.code)
         0 < code < 4000 && return code
     end
     return EBADF
@@ -3049,6 +3193,10 @@ function S__iofd(io::IOStream)::Cint
     rawfd::RawFD = Base.fd(io)
     return Base.cconvert(Cint, rawfd)
 end
+
+# ORIGINAL (S13PLAT6): the size and the answer of `read` and `write`: `size_t` and `ssize_t`, on Windows `unsigned int` and `int`.
+const _crt_size_t = Sys.iswindows() ? Cuint : Csize_t
+const _crt_ssize_t = Sys.iswindows() ? Cint : Cssize_t
 
 # PORT: pl-stream.c Sread_file as Sread_julia_io
 # DIVERGES: from a Julia IO, where upstream reads a file descriptor. A file (`IOStream`) is read by `read(2)` on its
@@ -3079,11 +3227,11 @@ function Sread_julia_io(
             return held
         end
         while true
-            bytes = Cssize_t(-1)
+            bytes = _crt_ssize_t(-1)
             if S__await_fd(h, fdnum, _POLLIN, s) == 0
-                bytes = GC.@preserve buf @ccall gc_safe = true read(
-                    fdnum::Cint, pointer(buf, from)::Ptr{Cvoid}, size::Csize_t
-                )::Cssize_t
+                bytes = GC.@preserve buf @crt_ccall gc_safe = true read(
+                    fdnum::Cint, pointer(buf, from)::Ptr{Cvoid}, size::_crt_size_t
+                )::_crt_ssize_t
             end
             (bytes == -1 && Base.Libc.errno() == Base.Libc.EINTR) || return Int(bytes)
             if S__handle_signals(s) < 0
@@ -3116,12 +3264,24 @@ function Sread_julia_io(
     end
 end
 
+# ORIGINAL (S13ROWS11): Linux says POLLOUT for a pipe when a page of it is free: its PIPE_BUF.
+"The bytes that a pipe which `poll(2)` calls writable takes without a wait."
+const S_PIPE_ROOM = 4096
+
+"The bytes of `size` to give one `write(2)` on the descriptor `fdnum` of `h`: all, or what a pipe takes without a wait."
+function S__write_step(h::Sjulia_io, fdnum::Cint, size::Int)::Int
+    (Sys.iswindows() || size <= S_PIPE_ROOM || !S__may_block(h)) && return size
+    (_c_fcntl(fdnum, F_GETFL, 0) & Int(Base.Filesystem.JL_O_NONBLOCK)) != 0 && return size  # (it does not wait)
+    return S_PIPE_ROOM
+end
+
 # PORT: pl-stream.c Swrite_file as Swrite_julia_io
 # DIVERGES: to a Julia IO, where upstream writes a file descriptor. A file (`IOStream`) is written by `write(2)` on its
 # descriptor, as upstream, so a device that refuses the bytes fails at once; what Julia code wrote to the IO itself goes
 # first (`flush`). The other IOs are written by Julia: one that throws (closed, a broken pipe) is a write error, -1 with the
-# `errno` it reports. A signal of the engine that `s` leads to ends the wait for a full pipe, -1 with EINTR; more bytes than a
-# pipe takes at once (4096) can still wait inside the write.
+# `errno` it reports. A signal of the engine that `s` leads to ends the wait for a full pipe, -1 with EINTR; the bytes after
+# the first `S_PIPE_ROOM` go in steps with a wait before each, so the other tasks and the garbage collector run. That wait a signal
+# does not end: upstream's write(2) gives a short count then, and the write of the rest waits on (swipl 11.1.0, row big_fifo).
 "Write the `size` bytes of `buf` from `from` to the IO: the count, or -1 on error (`errno` set)."
 function Swrite_julia_io(
     h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int,
@@ -3142,10 +3302,20 @@ function Swrite_julia_io(
                 return -1
             end
             flush(io)
-            bytes = GC.@preserve buf @ccall gc_safe = true write(
-                fdnum::Cint, pointer(buf, from)::Ptr{Cvoid}, size::Csize_t
-            )::Cssize_t
-            return Int(bytes)
+            step = S__write_step(h, fdnum, size)
+            done = 0
+            while true
+                n = min(size - done, step)
+                bytes = GC.@preserve buf Int(
+                    @crt_ccall gc_safe = true write(
+                        fdnum::Cint, pointer(buf, from + done)::Ptr{Cvoid}, n::_crt_size_t
+                    )::_crt_ssize_t
+                )
+                bytes < 0 && return done > 0 ? done : -1    # (the next write reports the error)
+                done += bytes
+                (done >= size || bytes < n) && return done
+                S__poll(nothing, h, fdnum, _POLLOUT, -1)
+            end
         end
         return Int(write(io, view(buf, from:(from + size - 1))))
     catch e
@@ -3242,7 +3412,7 @@ function Sopen_pipe(command::String, type::String)::Tuple{Union{Nothing, IOSTREA
     catch e
         e isa ArgumentError && return (nothing, EINVAL)
         e isa Base.IOError || rethrow()
-        return (nothing, Int(-e.code))
+        return (nothing, os_uv_errno(e.code))
     end
     io = mode == 'r' ? proc.out : proc.in
     io isa Base.PipeEndpoint || error("Sopen_pipe: the child's pipe end is a ", typeof(io))
@@ -3264,22 +3434,23 @@ const EPERM = 1
 "The file is locked with an advisory lock (SWI-Stream.h): set by `Sopen_file`'s lock option; closing the descriptor releases the lock."
 const SIO_ADVLOCK = UInt32(1) << 25
 
-# DIVERGES: `fcntl(2)`'s commands and lock types are Linux's (asm-generic, 64-bit: `F_RDLCK` 0, `F_WRLCK` 1, `F_SETLK` 6,
-# `F_SETLKW` 7), where upstream uses the C library's names; `_fcntl_locks_available` says whether this build can issue them.
-# Upstream's other branches of `Sopen_file` (`!FCNTL_LOCKS`: `LockFileEx` on Windows, else EINVAL) are left out: a build
-# that is not 64-bit little-endian Linux takes the final EINVAL branch. Path to close: the Windows branch.
+# DIVERGES: `fcntl(2)`'s commands and lock types are `os_number`'s (src/os/pl-osnum.jl: Linux and macOS), where upstream uses the
+# C library's names; `_fcntl_locks_available` says whether this build can issue them.
+# Upstream's other branches of `Sopen_file` (`!FCNTL_LOCKS`): `LockFileEx` on Windows is `_win_lock_file`
+# (src/os/windows/pl-stream-win.jl); a build that is not 64-bit little-endian Linux or macOS takes the final EINVAL branch.
 # (a comment, not a docstring, for each constant)
-const F_RDLCK = 0
-const F_WRLCK = 1
-const F_SETLK = 6
-const F_SETLKW = 7
+const F_RDLCK = os_number_ex(:F_RDLCK)
+const F_WRLCK = os_number_ex(:F_WRLCK)
+const F_SETLK = os_number_ex(:F_SETLK)
+const F_SETLKW = os_number_ex(:F_SETLKW)
 const F_GETFL = Cint(3)                                     # (the command `_c_fcntl` takes, src/os/pl-os.jl)
 
-# ORIGINAL: the C's `FCNTL_LOCKS` (a configure test): 64-bit little-endian Linux, where `struct flock` is `short l_type,
-# short l_whence, off_t l_start, off_t l_len, pid_t l_pid` in four 64-bit words, as `_fcntl_lock_file` writes it.
+# ORIGINAL: the C's `FCNTL_LOCKS` (a configure test): 64-bit little-endian Linux and macOS, whose `struct flock` is
+# `os_flock`'s four 64-bit words.
 "True where `Sopen_file`'s lock option can use `fcntl` record locks (the C's `FCNTL_LOCKS`)."
 function _fcntl_locks_available()::Bool
-    return Sys.islinux() && Sys.WORD_SIZE == 64 && ENDIAN_BOM == 0x04030201
+    return (Sys.islinux() || Sys.isapple()) && Sys.WORD_SIZE == 64 &&
+           ENDIAN_BOM == 0x04030201
 end
 
 # PORT: pl-stream.c Sopen_file as _fcntl_lock_file
@@ -3290,8 +3461,7 @@ end
 # for it. It is not cut into slices (see `S__poll`): only the kernel's own wait finds a deadlock (EDEADLK), so a signal is served when the lock is there.
 "Lock the whole file on `io`'s descriptor, a write lock if `wrlock`, waiting for it if `wait`: 0, or the errno (pl-stream.c)."
 function _fcntl_lock_file(io::IOStream, wrlock::Bool, wait::Bool)::Int
-    buf = zeros(Int64, 4)                                   # memset(&buf, 0, sizeof(buf))
-    buf[1] = wrlock ? F_WRLCK : F_RDLCK                     # l_type, the low 16 bits of word 1
+    buf = os_flock(wrlock ? F_WRLCK : F_RDLCK)              # memset(&buf, 0, sizeof(buf)); buf.l_type = ...
     cmd = Cint(wait ? F_SETLKW : F_SETLK)
     fd = Base.cconvert(Cint, Base.fd(io))
     while true
@@ -3305,10 +3475,77 @@ function _fcntl_lock_file(io::IOStream, wrlock::Bool, wait::Bool)::Int
     end
 end
 
+# ORIGINAL (S13ROWS11): the wait inside the `open(2)` of a FIFO, which a signal ends (EINTR). The FIFO is opened without waiting, which its
+# other end sees as the blocking open it replaces. A writer without a reader is refused (ENXIO) and asks again after a pause. A reader gets
+# its descriptor at once and asks it for a writer: `poll(2)` answers for bytes and for a writer that came and left, `tee(2)`, which
+# takes no byte out, says EAGAIN for one that is there and has written nothing, 0 for none. Then the descriptor blocks again.
+"Whether `path` is a FIFO whose open for `op` is waited for by `S__open_fifo`."
+function S__is_fifo(path::String, op::Char)::Bool
+    (Sys.iswindows() || (op == 'r' && !Sys.islinux())) && return false
+    try
+        return isfifo(path)
+    catch e
+        e isa Base.IOError || rethrow()                     # (`open(2)` reports it)
+        return false
+    end
+end
+
+"Whether the FIFO open for reading on `fd` has, or had, a writer; `scratch` is the writing end of a pipe."
+function S__fifo_has_writer(fd::Cint, scratch::Cint)::Bool
+    S__poll(nothing, nothing, fd, _POLLIN, 0) == 0 || return true
+    n = @ccall tee(fd::Cint, scratch::Cint, 1::Csize_t, 2::Cuint)::Cssize_t     # SPLICE_F_NONBLOCK
+    return n != 0
+end
+
+"Let the other tasks run for a slice of the wait: false, with `errno` EINTR, when a signal is pending."
+function S__fifo_pause()::Bool
+    if S__poll(S__engine(nothing), nothing, Cint(-1), Cshort(0), S_SIGNAL_SLICE) ==
+        S_SIGNALLED
+        Base.Libc.errno(Base.Libc.EINTR)
+        return false
+    end
+    yield()
+    return true
+end
+
+"`open(2)` of the FIFO `path`, waiting for its other end: the descriptor, or -1 with `errno`; EINTR when a signal is pending."
+function S__open_fifo(path::String, oflags::Int, mode::Int)::Cint
+    nonblock = Int(Base.Filesystem.JL_O_NONBLOCK)
+    writer = (oflags & Int(Base.Filesystem.JL_O_WRONLY)) != 0
+    fd = Cint(-1)
+    while true
+        fd = @ccall open(path::Cstring, (oflags | nonblock)::Cint; mode::Cuint)::Cint
+        fd >= 0 && break
+        (writer && Base.Libc.errno() == Base.Libc.ENXIO) || return Cint(-1)
+        S__fifo_pause() || return Cint(-1)
+    end
+    if !writer
+        ends = Cint[-1, -1]
+        err = 0
+        cloexec = Int(Base.Filesystem.JL_O_CLOEXEC)
+        if (@ccall pipe2(ends::Ptr{Cint}, cloexec::Cint)::Cint) != 0
+            err = Int(Base.Libc.errno())
+        else
+            while !S__fifo_has_writer(fd, ends[2])
+                S__fifo_pause() || (err=Int(Base.Libc.errno()); break)
+            end
+            foreach(e -> @ccall(close(e::Cint)::Cint), ends)
+        end
+        if err > 0
+            @ccall close(fd::Cint)::Cint
+            Base.Libc.errno(err)
+            return Cint(-1)
+        end
+    end
+    _c_fcntl(fd, F_SETFL, _c_fcntl(fd, F_GETFL, 0) & ~nonblock)
+    return fd
+end
+
 # PORT: pl-stream.c Sopen_file as S__openfd
 # DIVERGES: the `switch(op)` of `Sopen_file` with its four `open(2)` calls; the descriptor is Julia's (`Base.fdio`, an
 # `IOStream` that owns it) and is opened with `O_CLOEXEC`, as Julia opens every file (upstream's is inherited by a child).
-# `O_BINARY` and `O_LARGEFILE` are 0 on 64-bit Linux. The call is `gc_safe`: the open of a FIFO waits for its other end.
+# `O_BINARY` and `O_LARGEFILE` are 0 on 64-bit Linux. The open of a FIFO waits for its other end: `S__open_fifo`; where that has no
+# answer (a reader outside Linux) the call waits itself, `gc_safe`.
 "`open(2)` of `path` for `op` (`w`, `a`, `u` or `r`), a new file with `mode` less the umask: the file, or the errno."
 function S__openfd(path::String, op::Char, mode::Int)::Union{IOStream, Int}
     oflags = Int(Base.Filesystem.JL_O_CLOEXEC)
@@ -3325,7 +3562,11 @@ function S__openfd(path::String, op::Char, mode::Int)::Union{IOStream, Int}
     else
         oflags |= Base.Filesystem.JL_O_RDONLY
     end
-    fdnum = @ccall gc_safe = true open(path::Cstring, oflags::Cint; mode::Cuint)::Cint
+    fdnum = if S__is_fifo(path, op)
+        S__open_fifo(path, oflags, mode)
+    else
+        @ccall gc_safe = true open(path::Cstring, oflags::Cint; mode::Cuint)::Cint
+    end
     fdnum < 0 && return Int(Base.Libc.errno())
     return Base.fdio(string("<file ", path, ">"), fdnum, true)
 end
@@ -3392,7 +3633,11 @@ function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, 
     io isa Int && return (nothing, io)
     if lock != 0
         err = EINVAL                                        # a system without fcntl's locks: close and EINVAL
-        _fcntl_locks_available() && (err = _fcntl_lock_file(io, lock == 2, wait))
+        @static if Sys.iswindows()
+            err = win_lock_fd(Int(S__iofd(io)), lock == 2, wait)
+        else
+            _fcntl_locks_available() && (err = _fcntl_lock_file(io, lock == 2, wait))
+        end
         if err != 0
             try
                 close(io)
@@ -3415,7 +3660,9 @@ end
 function Sfdopen(fd::Int, type::String)::Tuple{Union{Nothing, IOSTREAM}, Int}
     flags = SIO_FILE | SIO_RECORDPOS | SIO_FBUF
     fd < 0 && return (nothing, EINVAL)
-    _c_fcntl(fd, F_GETFL, 0) == -1 && return (nothing, Int(Base.Libc.errno()))
+    @static if !Sys.iswindows()                 # #if defined(HAVE_FCNTL) && defined(F_GETFL)
+        _c_fcntl(fd, F_GETFL, 0) == -1 && return (nothing, Int(Base.Libc.errno()))
+    end
     c = isempty(type) ? '\0' : type[1]
     if c == 'r'
         flags |= SIO_INPUT
@@ -3898,7 +4145,10 @@ end
 # to its first 0 byte (or its end), or a `String` (its UTF-8 bytes). `char` is signed as on x86-64: a format byte >= 0x80
 # reaches `Sputcode` negative and the call fails with -1 (upstream does the same; a non-ASCII literal belongs in a `%Us` argument).
 # The process-global `Soutput` and `Serror` are the arguments
-# `soutput` and `serror` (see `Sgets`). No code yet: `Svfscanf` (`#if 0`). `%As` is pl-write.c's `writeAtomText` (src/pl-write.jl).
+# `soutput` and `serror` (see `Sgets`). No code: `Svfscanf` (`#if 0`). `%As` is pl-write.c's `writeAtomText` (src/pl-write.jl).
+# No code: pl-stream.c's `print_trace` (`DEBUG_IO_LOCKS`, which no build file defines), and pl-stream.h's `dbgfd`, `dbgflush`, `Sreference_`,
+# `Sunreference_`, `S__created` and `S__destroyed` (`O_DEBUG_STREAM_REFERENCES`, likewise), which log each reference to a stream in the file
+# `SWIPL_DEBUG_IOREF` names. Without that macro `Sreference` and `Sunreference` only count.
 
 # ORIGINAL: pl-stream.c's `va_arg` kinds as the arguments of the Julia functions: an integer (`Int64`, or `UInt64` for a
 # pointer or a `size_t`), a `double`, a `char *` (`nothing` is NULL; a `String` or the bytes of a C string), a `wchar_t *` (`Vector{Int32}`).

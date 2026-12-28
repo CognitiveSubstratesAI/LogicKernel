@@ -50,7 +50,8 @@ function _s6_index(
     return LK.ClauseIndex{T}(
         UInt32(buckets), UInt32(size), UInt32(0), UInt32(0), UInt32(0), is_list, false,
         false,
-        false, (0x00, 0x00, 0x00, 0x00), ntuple(_ -> 0xff, 8), 1.0f0, entries
+        false, false, (0x00, 0x00, 0x00, 0x00), ntuple(_ -> 0xff, 8), 1.0f0, UInt64(0),
+        LK.GOOD_NEVER, entries
     )
 end
 
@@ -152,25 +153,25 @@ end
 
 @testset "sizeofClauseIndex (pl-index.c:3797)" begin
     # the LP64 sizes of the structs (pl-incl.h:1569, :1715, :1738, SIZEOF_CREF_* at :1581-1583)
-    @test LK.SIZEOF_CLAUSE_INDEX == 48
+    @test LK.SIZEOF_CLAUSE_INDEX == 64
     @test LK.SIZEOF_CLAUSE_BUCKET == 32
     @test LK.SIZEOF_CREF_LIST == 72
     @test LK.SIZEOF_CREF_CLAUSE_BYTES == 24
     # no entries: sizeof(*ci) only
-    @test LK.sizeofClauseIndex(_s6_index(_R, 0, 0, false, UInt64[])) == 48
-    @test LK.sizeofClauseIndex(_s6_index(_R, 0, 9, true, UInt64[])) == 48
-    # 4 buckets, 3 clauses, no variable key in the first bucket: 48 + 4*32 + 3*24
-    @test LK.sizeofClauseIndex(_s6_index(_R, 4, 3, false, UInt64[11, 12])) == 48 + 128 + 72
+    @test LK.sizeofClauseIndex(_s6_index(_R, 0, 0, false, UInt64[])) == 64
+    @test LK.sizeofClauseIndex(_s6_index(_R, 0, 9, true, UInt64[])) == 64
+    # 4 buckets, 3 clauses, no variable key in the first bucket: 64 + 4*32 + 3*24
+    @test LK.sizeofClauseIndex(_s6_index(_R, 4, 3, false, UInt64[11, 12])) == 64 + 128 + 72
     # a variable clause (key 0) of the first chain is counted in every bucket: two of them add 2 * 4 * 24
     @test LK.sizeofClauseIndex(_s6_index(_R, 4, 3, false, UInt64[0, 11, 0])) ==
-        48 + 128 + 72 + 192
-    # a list index: usize is SIZEOF_CREF_LIST: 48 + 2*32 + 5*72 + 1*2*72
+        64 + 128 + 72 + 192
+    # a list index: usize is SIZEOF_CREF_LIST: 64 + 2*32 + 5*72 + 1*2*72
     @test LK.sizeofClauseIndex(_s6_index(_R, 2, 5, true, UInt64[0, 9])) ==
-        48 + 64 + 360 + 144
+        64 + 64 + 360 + 144
     # only the FIRST bucket's chain is scanned for key 0
     ci = _s6_index(_R, 2, 4, false, UInt64[3])
     ci.entries[2].head = _s6_chain(_R, UInt64[0, 0])
-    @test LK.sizeofClauseIndex(ci) == 48 + 64 + 96
+    @test LK.sizeofClauseIndex(ci) == 64 + 64 + 96
     # the empty first chain adds nothing
-    @test LK.sizeofClauseIndex(_s6_index(_R, 8, 0, false, UInt64[])) == 48 + 256
+    @test LK.sizeofClauseIndex(_s6_index(_R, 8, 0, false, UInt64[])) == 64 + 256
 end

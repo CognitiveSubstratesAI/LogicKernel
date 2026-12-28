@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -730,7 +730,8 @@ function Java_org_jpl7_fli_Prolog_put_1nil(
 end
 
 # PORT: jpl.c Java_org_jpl7_fli_Prolog_put_1atom_1chars
-# DIVERGES: (1), (2), (4). No `PL_unregister_atom` of the new atom: `jni_String_to_atom` has given its reference back.
+# SYNC: 10.1.21 (packages-jpl 1c86cd0)
+# DIVERGES: (1), (2), (4)
 function Java_org_jpl7_fli_Prolog_put_1atom_1chars(
     env::Ptr{Cvoid}, jProlog::jobject, jterm::jobject, chars::jobject
 )::jboolean
@@ -738,8 +739,9 @@ function Java_org_jpl7_fli_Prolog_put_1atom_1chars(
         jpl_ensure_pvm_init(jpl, env) || return jboolean(0)
         term = _jpl_value(getTermValue(jpl, env, jterm))
         term === nothing && return jboolean(0)
-        a = jni_String_to_atom(jpl, ld, env, chars)
-        return jboolean(a !== nothing && PL_put_atom(ld, term, a))
+        return jboolean(
+            PL_put_variable(ld, term) && jni_unify_String(jpl, ld, env, chars, term)
+        )
     end
 end
 

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/sgml2pl.c @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/sgml2pl.c @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -8,7 +8,7 @@
 # the call-backs, the parser stream and the registration of the foreign library.
 
 # DIVERGES (named once here, cited by the functions):
-#   (1) `initConstants` has no counterpart: functors and atoms are made at the point of use;
+#   (1) `initConstants` and `initprops` have no counterpart: functors and atoms are made at the point of use;
 #   (2) the predicates use the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0;
 #   (3) a `PL_POINTER` handle is the address of a Julia object that a table keeps alive; a handle is checked by
 #       looking it up, where upstream reads the magic number at the address;
@@ -83,9 +83,10 @@ mutable struct parser_data{T}
     tail::term_t                                        # tail of the list
     stack::Union{Nothing, env}                          # environment stack
     free_on_close::Bool                                 # sgml_free parser on close
+    in_begin::Int                                       # Running the begin callback
 
-    cache_url::Vector{Union{Nothing, ichars}}           # the static `cache` of put_url
-    cache_canonical::Vector{Union{Nothing, T}}          # its canonical atoms
+    cache_url::Vector{Union{Nothing, ichars}}           # cache for put_url(): `url_cache[i].url`
+    cache_canonical::Vector{Union{Nothing, T}}          # `url_cache[i].canonical`
 
     gd::PL_global_data{T}
     ld::PL_local_data{T}
@@ -94,10 +95,21 @@ mutable struct parser_data{T}
         return new{T}(
             0, nothing, 0, 0, 0, 0, EM_QUIET, false, 0,
             nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing,
-            SA_FILE, false, nothing, 0, 0, nothing, false,
+            SA_FILE, false, nothing, 0, 0, nothing, false, 0,
             Union{Nothing, ichars}[nothing for _ in 1:URL_CACHE],
             Union{Nothing, T}[nothing for _ in 1:URL_CACHE], gd, ld
         )
+    end
+end
+
+# PORT: sgml2pl.c free_env_stack
+# DIVERGES: a record is collected, not freed.
+"Pop the environments of `pd` down to `upto` (sgml2pl.c)."
+function free_env_stack(pd::parser_data{T}, upto::Union{Nothing, env})::Nothing where {T}
+    while true
+        top = pd.stack
+        (top === nothing || top === upto) && return nothing
+        pd.stack = top.parent
     end
 end
 
@@ -105,6 +117,8 @@ end
 
 # ORIGINAL: the parsers and DTDs that a `PL_POINTER` handle names (see DIVERGES (3)). Module-level tables, guarded
 # by `_SGML_HANDLE_LOCK`, as `_QQ_LIVE` of src/pl-read.jl: the parser's type is parametric in the term type.
+# `_SGML_PARSERS` is `live_parsers` of sgml2pl.c: the parsers created by new_sgml_parser/2 are registered, such
+# that a stale handle to a parser that has been freed is detected.
 const _SGML_PARSERS = Dict{Int, dtd_parser}()
 const _SGML_DTDS = Dict{Int, dtd}()
 const _SGML_HANDLE_LOCK = ReentrantLock()
@@ -137,18 +151,35 @@ end
 
 # ── access ───────────────────────────────────────────────────────────────────
 
+# PORT: sgml2pl.c register_parser
+# DIVERGES: a table by address; it cannot run out of memory with a value to return.
+"Register the parser `p` as live (sgml2pl.c)."
+function register_parser(p::dtd_parser)::Bool
+    lock(_SGML_HANDLE_LOCK) do
+        _SGML_PARSERS[_sgml_address(p)] = p
+    end
+    return true
+end
+
+# PORT: sgml2pl.c live_parser
+"True if `p` is a live parser; `unregister` removes it from the table (sgml2pl.c)."
+function live_parser(p::dtd_parser, unregister::Bool)::Bool
+    return lock(_SGML_HANDLE_LOCK) do
+        h = _sgml_address(p)
+        rc = get(_SGML_PARSERS, h, nothing) === p
+        rc && unregister && delete!(_SGML_PARSERS, h)
+        rc
+    end
+end
+
 # PORT: sgml2pl.c unify_parser
 # DIVERGES: (3).
 "Unify `t` with the handle `sgml_parser(Address)` of the parser `p` (sgml2pl.c)."
 function unify_parser(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, p::dtd_parser{parser_data{T}}
 )::Bool where {T}
-    h = _sgml_address(p)
-    lock(_SGML_HANDLE_LOCK) do
-        _SGML_PARSERS[h] = p
-    end
     functor = PL_new_functor(ld, mk_sym(T, :sgml_parser), 1)
-    return PL_unify_termv(gd, ld, t, (PL_FUNCTOR, functor, PL_POINTER, h))
+    return PL_unify_termv(gd, ld, t, (PL_FUNCTOR, functor, PL_POINTER, _sgml_address(p)))
 end
 
 # PORT: sgml2pl.c get_parser
@@ -251,6 +282,10 @@ function pl_new_sgml_parser2_va(
     end
 
     p = new_dtd_parser(parser_data{T}, d)
+    if !register_parser(p)
+        free_dtd_parser(p)
+        return sgml2pl_error(ld, SGML_ERR_ERRNO, Libc.ENOMEM)
+    end
 
     return unify_parser(gd, ld, ref, p)
 end
@@ -263,7 +298,13 @@ function pl_free_sgml_parser1_va(
 )::foreign_t where {T}
     p = get_parser(_query_gd(ld), ld, PL__t0)
     if p !== nothing
-        free_dtd_parser(p)
+        if p.closure !== nothing
+            return PL_permission_error(ld, "free", "sgml_parser", PL__t0)
+        end
+        if live_parser(p, true)
+            p.magic = 0
+            free_dtd_parser(p)
+        end
         return true
     end
 
@@ -276,7 +317,7 @@ end
 function pl_new_dtd2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    dt = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION))
+    dt = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
     dt === nothing && return false
 
     d = new_dtd(dt)
@@ -369,7 +410,7 @@ function pl_set_sgml_parser2_va(
         a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
-        file = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))
+        file = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
         file === nothing && return false
         fs = dtd_add_symbol(p.dtd::dtd, file)           # symbol will be freed
         set_file_dtd_parser(p, IN_FILE, fs.name)
@@ -501,11 +542,25 @@ function pl_set_sgml_parser2_va(
         val = PL_get_integer(ld, a)
         val === nothing && return sgml2pl_error(ld, SGML_ERR_TYPE, "integer", a)
 
+        val < 0 && (val = typemax(Int))         # the C's fields are `size_t`: a limit that no buffer reaches
         p.max_memory = val
         buffer = p.buffer
         buffer === nothing || (buffer.limit = val)
         cdata = p.cdata
         cdata === nothing || (cdata.limit = val)
+    elseif _sgml_is(ld, option, :max_entity_expansion, 1)
+        a = new_term_ref(ld)
+
+        _PL_get_arg(ld, 1, option, a)
+        inf = PL_get_atom(ld, a)
+        if inf !== nothing && _sym_is(inf, :infinite)
+            p.max_entity_expansion = 0
+        else
+            val = PL_get_size_ex(ld, a, UInt64)
+            val === nothing && return false
+            # the field is an `Int`: a size past its range is a limit that no text reaches either
+            p.max_entity_expansion = Int(min(val, UInt64(typemax(Int))))
+        end
     elseif _sgml_is(ld, option, :ignore_doctype, 1)
         a = PL_new_term_ref(ld)
 
@@ -538,7 +593,7 @@ function pl_set_sgml_parser2_va(
         if PL_is_variable(ld, a)
             p.enforce_outer_element = nothing
         else
-            s = PL_get_wchars(ld, a, UInt32(CVT_ATOM))
+            s = PL_get_wchars(ld, a, UInt32(CVT_ATOM), false)
             s === nothing && return sgml2pl_error(ld, SGML_ERR_TYPE, "atom_or_variable", a)
 
             p.enforce_outer_element = dtd_add_symbol(p.dtd::dtd, s)
@@ -548,7 +603,7 @@ function pl_set_sgml_parser2_va(
         ns = ichar[]
 
         _PL_get_arg(ld, 1, option, a)
-        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))
+        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
         uri === nothing && return false
 
         xmlns_push(p, ns, uri)
@@ -556,10 +611,10 @@ function pl_set_sgml_parser2_va(
         a = PL_new_term_ref(ld)
 
         _PL_get_arg(ld, 1, option, a)
-        ns = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))
+        ns = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
         ns === nothing && return false
         _PL_get_arg(ld, 2, option, a)
-        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION))
+        uri = PL_get_wchars(ld, a, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
         uri === nothing && return false
 
         xmlns_push(p, ns, uri)
@@ -702,7 +757,7 @@ function pl_get_sgml_parser2_va(
         if env_ !== nothing
             while env_ !== nothing
                 buf = dtd_element_ref[]                 # MAX_VISITED!
-                n = state_allows_for(env_.state, buf)
+                n = state_allows_for(env_.state, buf, 256)
 
                 for i in 1:n
                     rc = if buf[i] === CDATA_ELEMENT
@@ -763,36 +818,12 @@ end
 
 # ── DTD properties ───────────────────────────────────────────────────────────
 
-# ORIGINAL: the wide texts that `on_entity_`, `dtd_prop_entity` and `dtd_prop_notation` pass as `PL_CHARS`.
-"The bytes of the wide text `w` up to the first zero byte (little-endian), as a `char *` reads them."
-function _sgml_wide_as_chars(w::ichars)::Vector{UInt8}
-    bytes = UInt8[]
-    for c in w
-        for shift in (0, 8, 16, 24)
-            b = (c >> shift) % UInt8
-            b == 0x00 && return bytes
-            push!(bytes, b)
-        end
-    end
-    return bytes
-end
-
-# ORIGINAL: the symbol lookup key of `dtd_prop_notation`, made from the bytes of the atom.
-"The bytes `s` and their closing NUL as wide characters, whole groups of four only (little-endian)."
-function _sgml_chars_as_wide(s::Vector{UInt8})::Vector{ichar}
-    z = findfirst(iszero, s)
-    n = z === nothing ? length(s) : z - 1
-    w = ichar[]
-    for i in 1:4:(4 * div(n + 1, 4))
-        c = UInt32(0)
-        for k in 0:3
-            j = i + k
-            b = j <= n ? s[j] : 0x00
-            c |= UInt32(b) << (8 * k)
-        end
-        push!(w, c)
-    end
-    return w
+# PORT: sgml2pl.c dtd_prop_internal_subset
+"`internal_subset(Bool)`: the DTD was modified by the internal subset of a document (sgml2pl.c)."
+function dtd_prop_internal_subset(
+    ld::PL_local_data{T}, d::dtd, prop::term_t
+)::Bool where {T}
+    return PL_unify_bool(ld, prop, d.internal_subset)
 end
 
 # PORT: sgml2pl.c dtd_prop_doctype
@@ -923,7 +954,7 @@ end
 function get_element(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, name::term_t
 )::Union{Nothing, dtd_element} where {T}
-    s = PL_get_wchars(ld, name, UInt32(CVT_ATOM | CVT_EXCEPTION))
+    s = PL_get_wchars(ld, name, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
     s === nothing && return nothing
 
     id = dtd_find_symbol(d, s)
@@ -1105,7 +1136,7 @@ function dtd_prop_attribute(
 )::Bool where {T}
     e = get_element(gd, ld, d, ename)
     e === nothing && return false
-    achars = PL_get_wchars(ld, aname, UInt32(CVT_ATOM | CVT_EXCEPTION))
+    achars = PL_get_wchars(ld, aname, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
     achars === nothing && return false
     asym = dtd_find_symbol(d, achars)
     asym === nothing && return false
@@ -1148,24 +1179,24 @@ function dtd_prop_entities(
     return PL_unify_nil(ld, tail)
 end
 
-# ORIGINAL: `PL_unify_term(t, PL_FUNCTOR_CHARS, wrap, 1, PL_CHARS, s)` (see `_sgml_wide_as_chars`).
-"Unify `t` with `wrap(A)`, `A` the atom of the bytes `_sgml_wide_as_chars(s)`."
+# ORIGINAL: `PL_unify_term(t, PL_FUNCTOR_CHARS, wrap, 1, PL_NWCHARS, (size_t)-1, s)`.
+"Unify `t` with `wrap(A)`, `A` the atom of the text `s`."
 function _sgml_unify_wrapped(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, wrap::String, s::ichars
 )::Bool where {T}
     return PL_unify_termv(
         gd, ld, t,
-        (PL_FUNCTOR_CHARS, codeunits(wrap), 1, PL_CHARS, _sgml_wide_as_chars(s))
+        (PL_FUNCTOR_CHARS, codeunits(wrap), 1, PL_NWCHARS, -1, s)
     )
 end
 
 # PORT: sgml2pl.c dtd_prop_entity
-# DIVERGES: a missing external identifier or url is false; an unknown content type (upstream `assert(0)`) is false.
+# DIVERGES: an unknown content type (upstream `assert(0)`) is false.
 "`entity(Name, Value)` (sgml2pl.c)."
 function dtd_prop_entity(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, ename::term_t, value::term_t
 )::Bool where {T}
-    s = PL_get_wchars(ld, ename, UInt32(CVT_ATOM | CVT_EXCEPTION))
+    s = PL_get_wchars(ld, ename, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
     s === nothing && return false
 
     id = dtd_find_symbol(d, s)
@@ -1186,14 +1217,14 @@ function dtd_prop_entity(
             return PL_unify_termv(
                 gd, ld, value,
                 (PL_FUNCTOR_CHARS, codeunits("public"), 2,
-                    PL_CHARS, _sgml_wide_as_chars(extid),
-                    PL_CHARS, _sgml_wide_as_chars(exturl))
+                    PL_NWCHARS, -1, extid,
+                    PL_NWCHARS, -1, exturl)
             )
         else
             return PL_unify_termv(
                 gd, ld, value,
                 (PL_FUNCTOR_CHARS, codeunits("public"), 2,
-                    PL_CHARS, _sgml_wide_as_chars(extid),
+                    PL_NWCHARS, -1, extid,
                     PL_VARIABLE)
             )
         end
@@ -1247,15 +1278,14 @@ function dtd_prop_notations(
 end
 
 # PORT: sgml2pl.c dtd_prop_notation
-# DIVERGES: the lookup key is made from the name's own bytes and its NUL only (`_sgml_chars_as_wide`).
 "`notation(Name, Description)` (sgml2pl.c)."
 function dtd_prop_notation(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, nname::term_t, desc::term_t
 )::Bool where {T}
-    s = PL_get_atom_chars(ld, nname)
+    s = PL_get_wchars(ld, nname, UInt32(CVT_ATOM), false)
     s === nothing && return sgml2pl_error(ld, SGML_ERR_TYPE, "atom", nname)
 
-    id = dtd_find_symbol(d, _sgml_chars_as_wide(s))
+    id = dtd_find_symbol(d, s)
     if id !== nothing
         n = d.notations
         while n !== nothing
@@ -1292,6 +1322,7 @@ end
 "The properties of `\$dtd_property/2`: name and arity (sgml2pl.c)."
 const dtd_props = (
     (:doctype, 1),
+    (:internal_subset, 1),
     (:elements, 1),
     (:element, 3),
     (:attributes, 2),
@@ -1308,13 +1339,14 @@ function _sgml_dtd_prop(
     gd::PL_global_data{T}, ld::PL_local_data{T}, d::dtd, i::Int, a::term_t
 )::Bool where {T}
     i == 1 && return dtd_prop_doctype(gd, ld, d, a + 0)
-    i == 2 && return dtd_prop_elements(gd, ld, d, a + 0)
-    i == 3 && return dtd_prop_element(gd, ld, d, a + 0, a + 1, a + 2)
-    i == 4 && return dtd_prop_attributes(gd, ld, d, a + 0, a + 1)
-    i == 5 && return dtd_prop_attribute(gd, ld, d, a + 0, a + 1, a + 2, a + 3)
-    i == 6 && return dtd_prop_entities(gd, ld, d, a + 0)
-    i == 7 && return dtd_prop_entity(gd, ld, d, a + 0, a + 1)
-    i == 8 && return dtd_prop_notations(gd, ld, d, a + 0)
+    i == 2 && return dtd_prop_internal_subset(ld, d, a + 0)
+    i == 3 && return dtd_prop_elements(gd, ld, d, a + 0)
+    i == 4 && return dtd_prop_element(gd, ld, d, a + 0, a + 1, a + 2)
+    i == 5 && return dtd_prop_attributes(gd, ld, d, a + 0, a + 1)
+    i == 6 && return dtd_prop_attribute(gd, ld, d, a + 0, a + 1, a + 2, a + 3)
+    i == 7 && return dtd_prop_entities(gd, ld, d, a + 0)
+    i == 8 && return dtd_prop_entity(gd, ld, d, a + 0, a + 1)
+    i == 9 && return dtd_prop_notations(gd, ld, d, a + 0)
     return dtd_prop_notation(gd, ld, d, a + 0, a + 1)
 end
 
@@ -1355,7 +1387,7 @@ function pl_sgml_register_catalog_file2_va(
 )::foreign_t where {T}
     where_ = PL__t0 + 1
 
-    fn = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION))
+    fn = PL_get_wchars(ld, PL__t0, UInt32(CVT_ATOM | CVT_EXCEPTION), false)
     fn === nothing && return false
     bytes = PL_get_atom_chars(ld, where_)
     bytes === nothing && return sgml2pl_error(ld, SGML_ERR_TYPE, "atom", where_)
@@ -1399,6 +1431,15 @@ function call_prolog(pd::parser_data{T}, pred::Procedure{T}, av::term_t)::Bool w
     return rc
 end
 
+# PORT: sgml2pl.c call_begin
+function call_begin(pd::parser_data{T}, pred::Procedure{T}, av::term_t)::Bool where {T}
+    pd.in_begin += 1
+    rc = call_prolog(pd, pred, av)
+    pd.in_begin -= 1
+
+    return rc
+end
+
 # PORT: sgml2pl.c end_frame
 # (`on_xmlns_` and `on_decl` do not call it here, see there)
 function end_frame(ld::PL_local_data{T}, fid::Int, ex::term_t)::Nothing where {T}
@@ -1411,8 +1452,7 @@ function end_frame(ld::PL_local_data{T}, fid::Int, ex::term_t)::Nothing where {T
 end
 
 # PORT: sgml2pl.c reset_url_cache
-# DIVERGES: the static `cache` holds atoms, which belong to a database, so it lives in the parser data
-# (`cache_url`, `cache_canonical`, both of length `URL_CACHE`; a recursive parse shares them).
+# (the `url_cache` of the parser data is `cache_url` and `cache_canonical`, both of length `URL_CACHE`)
 function reset_url_cache(pd::parser_data{T})::Nothing where {T}
     for i in 1:URL_CACHE
         pd.cache_url[i] = nothing
@@ -1771,7 +1811,7 @@ function on_begin_(p::dtd_parser{parser_data{T}}, e::dtd_element,
                 put_element_name(p, av + 0, e) &&
                 unify_attribute_list(p, av + 1, argc, argv) &&
                 unify_parser(gd, ld, av + 2, p) &&
-                call_prolog(pd, on_begin_pred, av)
+                call_begin(pd, on_begin_pred, av)
 
             PL_discard_foreign_frame(ld, fid)
             rc && return true
@@ -1838,8 +1878,6 @@ function sgml_on_end_element(
 end
 
 # PORT: sgml2pl.c on_entity_
-# The call-back called is `on_end`, as written. DIVERGES: with `on_end` NULL the C passes a NULL predicate
-# to `PL_open_query`; here the call fails.
 function on_entity_(
     p::dtd_parser{parser_data{T}}, e::Union{Nothing, dtd_entity}, chr::Int
 )::Bool where {T}
@@ -1848,7 +1886,8 @@ function on_entity_(
 
     pd.stopped && return true
 
-    if pd.on_entity !== nothing
+    on_entity_pred = pd.on_entity
+    if on_entity_pred !== nothing
         fid = PL_open_foreign_frame(ld)
         if fid != 0
             av = PL_new_term_refs(ld, 2)
@@ -1860,11 +1899,9 @@ function on_entity_(
             end
 
             if rc
-                on_end_pred = pd.on_end
                 rc =
-                    on_end_pred !== nothing &&
                     unify_parser(gd, ld, av + 1, p) &&
-                    call_prolog(pd, on_end_pred, av)
+                    call_prolog(pd, on_entity_pred, av)
             end
 
             PL_discard_foreign_frame(ld, fid)
@@ -1886,7 +1923,7 @@ function on_entity_(
         rc = if e !== nothing
             PL_unify_term(gd, ld, h,
                 PL_FUNCTOR, _sgml_mkfunctor(ld, :entity, 1),
-                PL_CHARS, _sgml_wide_as_chars((e.name::dtd_symbol).name))
+                PL_NWCHARS, -1, (e.name::dtd_symbol).name)
         else
             PL_unify_term(gd, ld, h,
                 PL_FUNCTOR, _sgml_mkfunctor(ld, :entity, 1),
@@ -1996,7 +2033,6 @@ _sgml_location_name(l::dtd_srcloc)::Union{Nothing, Vector{ichar}} =
     l.name_file === nothing ? l.name_entity : l.name_file
 
 # PORT: sgml2pl.c on_error_
-# With `max_errors` 0 the foreign frame is not discarded, as written.
 function on_error_(p::dtd_parser{parser_data{T}}, error::dtd_error)::Bool where {T}
     pd = p.closure::parser_data{T}
     gd, ld = pd.gd, pd.ld
@@ -2072,6 +2108,7 @@ function on_error_(p::dtd_parser{parser_data{T}}, error::dtd_error)::Bool where 
                 if rc
                     rc = PL_raise_exception(ld, ex)
                 end
+                PL_close_foreign_frame(ld, fid)
             else
                 pred = PL_predicate(ld, "print_message", 2, "user")
                 av = PL_new_term_refs(ld, 2)
@@ -2338,7 +2375,7 @@ function new_parser_data(gd::PL_global_data{T}, ld::PL_local_data{T},
 end
 
 # PORT: sgml2pl.c new_parser_data as _copy_parser_data
-# `*pd = *oldpd` of a recursive `sgml_parse/2`.
+# `*pd = *oldpd` of a recursive `sgml_parse/2`, with `in_begin` 0 and an empty `url_cache` after it.
 function _copy_parser_data(o::parser_data{T})::parser_data{T} where {T}
     pd = parser_data{T}(o.gd, o.ld)
     pd.magic = o.magic
@@ -2366,8 +2403,6 @@ function _copy_parser_data(o::parser_data{T})::parser_data{T} where {T}
     pd.tail = o.tail
     pd.stack = o.stack
     pd.free_on_close = o.free_on_close
-    pd.cache_url = o.cache_url
-    pd.cache_canonical = o.cache_canonical
     return pd
 end
 
@@ -2386,10 +2421,7 @@ function pl_open_dtd3_va(
 
     d = get_dtd(gd, ld, ref)
     d === nothing && return FFALSE
-    p = new_dtd_parser(parser_data{T}, d)
-    p.dmode = DM_DTD
-    pd = new_parser_data(gd, ld, p)
-    pd.free_on_close = true
+    dl = DL_SGML
 
     values = PL_scan_options(ld, options, 0, "dtd_option", open_dtd_options)
     values === nothing && return FFALSE
@@ -2403,15 +2435,23 @@ function pl_open_dtd3_va(
         s = _sgml_cstr(dia)
 
         if s == "xml"
-            set_dialect_dtd(d, p, DL_XML)
+            dl = DL_XML
         elseif s == "xmlns"
-            set_dialect_dtd(d, p, DL_XMLNS)
+            dl = DL_XMLNS
         elseif s == "sgml"
-            set_dialect_dtd(d, p, DL_SGML)
+            dl = DL_SGML
         else
             sgml2pl_error(ld, SGML_ERR_DOMAIN, "sgml_dialect", dialect)
             return FFALSE
         end
+    end
+
+    p = new_dtd_parser(parser_data{T}, d)
+    p.dmode = DM_DTD
+    pd = new_parser_data(gd, ld, p)
+    pd.free_on_close = true
+    if dialect isa Int && dialect != 0
+        set_dialect_dtd(d, p, dl)
     end
 
     s_out = Snew(sgml_stream_functions{T}(pd), SIO_OUTPUT | SIO_FBUF, Sfilterfunctions)
@@ -2586,8 +2626,7 @@ end
 
 # PORT: sgml2pl.c pl_sgml_parse as pl_sgml_parse2_va
 # (PL_register_foreign("sgml_parse", 2, pl_sgml_parse, PL_FA_TRANSPARENT))
-# DIVERGES: `sgml_free` has nothing to do (the record is collected). The domain errors of `cdata/1` and
-# `attribute_value/1` carry the option's argument, where the C passes the atom as a term reference.
+# DIVERGES: `sgml_free` has nothing to do (the record is collected).
 "`sgml_parse(+Parser, +Options)` (sgml2pl.c)."
 function pl_sgml_parse2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2612,6 +2651,12 @@ function pl_sgml_parse2_va(
     if oldpd !== nothing                                    # recursive call
         if oldpd.magic != PD_MAGIC || oldpd.parser !== p
             sgml2pl_error(ld, SGML_ERR_MISC, "sgml", "Parser associated with illegal data")
+            return FFALSE
+        end
+
+        if oldpd.in_begin == 0
+            sgml2pl_error(ld, SGML_ERR_MISC, "sgml",
+                "sgml_parse/2 can only be called recursively from the begin callback")
             return FFALSE
         end
 
@@ -2651,15 +2696,22 @@ function pl_sgml_parse2_va(
             len = PL_get_int64(ld, a)
             if len === nothing
                 sgml2pl_error(ld, SGML_ERR_TYPE, "integer", a)
-                return FFALSE
+                rc = false
+                @goto out
             end
             content_length = len
             has_content_length = true
         elseif _sgml_is(ld, head, :call, 2)
-            set_callback_predicates(pd, head) || return FFALSE
+            if !set_callback_predicates(pd, head)
+                rc = false
+                @goto out
+            end
         elseif _sgml_is(ld, head, :xml_no_ns, 1)
             opt = _sgml_atom_arg(ld, head)
-            opt === nothing && return FFALSE
+            if opt === nothing
+                rc = false
+                @goto out
+            end
             a, s = opt
             if s == "error"
                 p.xml_no_ns = NONS_ERROR
@@ -2667,11 +2719,15 @@ function pl_sgml_parse2_va(
                 p.xml_no_ns = NONS_QUIET
             else
                 sgml2pl_error(ld, SGML_ERR_DOMAIN, "xml_no_ns", a)
-                return FFALSE
+                rc = false
+                @goto out
             end
         elseif _sgml_is(ld, head, :parse, 1)
             opt = _sgml_atom_arg(ld, head)
-            opt === nothing && return FFALSE
+            if opt === nothing
+                rc = false
+                @goto out
+            end
             a, s = opt
             if s == "element"
                 pd.stopat = SA_ELEMENT
@@ -2685,7 +2741,8 @@ function pl_sgml_parse2_va(
                 pd.stopat = SA_DECL
             else
                 sgml2pl_error(ld, SGML_ERR_DOMAIN, "parse", a)
-                return FFALSE
+                rc = false
+                @goto out
             end
         elseif _sgml_is(ld, head, :max_errors, 1)
             a = PL_new_term_ref(ld)
@@ -2694,12 +2751,16 @@ function pl_sgml_parse2_va(
             n = PL_get_integer(ld, a)
             if n === nothing
                 sgml2pl_error(ld, SGML_ERR_TYPE, "integer", a)
-                return FFALSE
+                rc = false
+                @goto out
             end
             pd.max_errors = n
         elseif _sgml_is(ld, head, :syntax_errors, 1)
             opt = _sgml_atom_arg(ld, head)
-            opt === nothing && return FFALSE
+            if opt === nothing
+                rc = false
+                @goto out
+            end
             a, s = opt
 
             if s == "quiet"
@@ -2710,11 +2771,15 @@ function pl_sgml_parse2_va(
                 pd.error_mode = EM_STYLE
             else
                 sgml2pl_error(ld, SGML_ERR_DOMAIN, "syntax_error", a)
-                return FFALSE
+                rc = false
+                @goto out
             end
         elseif _sgml_is(ld, head, :positions, 1)
             opt = _sgml_atom_arg(ld, head)
-            opt === nothing && return FFALSE
+            if opt === nothing
+                rc = false
+                @goto out
+            end
             a, s = opt
 
             if s == "true"
@@ -2723,47 +2788,59 @@ function pl_sgml_parse2_va(
                 pd.positions = false
             else
                 sgml2pl_error(ld, SGML_ERR_DOMAIN, "positions", a)
-                return FFALSE
+                rc = false
+                @goto out
             end
         elseif _sgml_is(ld, head, :cdata, 1)
             arg = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, head, arg)
             v = PL_get_atom_ex(ld, arg)
-            v === nothing && return FFALSE
+            if v === nothing
+                rc = false
+                @goto out
+            end
             if _sym_is(v, :atom)
                 p.cdata_rep = PL_ATOM
             elseif _sym_is(v, :string)
                 p.cdata_rep = PL_STRING
             else
                 sgml2pl_error(ld, SGML_ERR_DOMAIN, "representation", arg)
-                return FFALSE
+                rc = false
+                @goto out
             end
         elseif _sgml_is(ld, head, :attribute_value, 1)
             arg = PL_new_term_ref(ld)
             _PL_get_arg(ld, 1, head, arg)
             v = PL_get_atom_ex(ld, arg)
-            v === nothing && return FFALSE
+            if v === nothing
+                rc = false
+                @goto out
+            end
             if _sym_is(v, :atom)
                 p.att_rep = PL_ATOM
             elseif _sym_is(v, :string)
                 p.att_rep = PL_STRING
             else
                 sgml2pl_error(ld, SGML_ERR_DOMAIN, "representation", arg)
-                return FFALSE
+                rc = false
+                @goto out
             end
         elseif _sgml_is(ld, head, :source, 1)
             a = PL_new_term_ref(ld)
 
             _PL_get_arg(ld, 1, head, a)
             s_in = PL_get_stream(ld, a, SIO_INPUT)
-            s_in === nothing && return FFALSE
+            if s_in === nothing
+                rc = false
+                @goto out
+            end
             in_ = s_in
             release = s_in
         end                                                 # else ignored option
     end
     if !PL_get_nil_ex(ld, tail)
-        release === nothing || PL_release_stream(ld, release)
-        return FFALSE
+        rc = false
+        @goto out
     end
 
     # Parsing input from a stream
@@ -2771,13 +2848,9 @@ function pl_sgml_parse2_va(
         # goto out
     elseif in_ !== nothing
         rc = _sgml_parse_stream(pd, p, in_, recursive, has_content_length, content_length)
-    else
-        reset_url_cache(pd)
-
-        return FTRUE
     end
 
-    # out:
+    @label out
     if release !== nothing
         rc = PL_release_stream(ld, release) && rc
     end
@@ -2787,9 +2860,11 @@ function pl_sgml_parse2_va(
         rc = PL_unify_nil(ld, pd.tail)
     end
 
-    if recursive
+    if oldpd !== nothing                                    # recursive
+        free_env_stack(pd, oldpd.stack)
         p.closure = oldpd
     else
+        free_env_stack(pd, nothing)
         p.closure = nothing
     end
 

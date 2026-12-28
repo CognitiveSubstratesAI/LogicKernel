@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/poly_10.pl @ d74163e6d756
+# UPSTREAM: swipl-bench programs/poly_10.pl @ d7109d7704c1
 # CLASS: design
 #
 # The van Roy "poly" benchmark (Ralph Haygood, after Rick McGeer, 1990): raise the polynomial

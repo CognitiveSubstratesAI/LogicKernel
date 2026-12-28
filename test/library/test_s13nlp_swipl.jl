@@ -1,8 +1,9 @@
-# ORIGINAL: a differential of the foreign libraries of packages/nlp (isub.c, pl-isub.c) against swipl 10.1.20 with
+# ORIGINAL: a differential of the foreign libraries of packages/nlp (isub.c, pl-isub.c) against swipl 11.1.0 with
 # these C files built by swipl-ld.
 # test/library/test_s13nlp_swipl.jl — one program (test_s13nlp_swipl.pl: rows t(Name, Line)), the kernel's lines compared
 # with test_s13nlp_swipl.out. The .out is written by that swipl; the swipl on PATH has no nlp package, so no live run.
 # NOT RUN when written (edit-only, S13NLP): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -64,4 +65,43 @@ end
     @test count(contains(" yes("), want) >= 18
     @test count(contains(" ex("), want) >= 5
     _nlp_same(_nlp_kernel(_NLP), want)
+end
+
+# 10.1.21 (packages-nlp f162d40), from the C: the installed swipl is 10.1.20 and looks for no signal here.
+@testset "S13SYNCP: isub looks for signals while it computes" begin
+    a = UInt32[fill(UInt32('a'), 200); UInt32(0)]
+    b = UInt32[fill(UInt32('b'), 200); UInt32(0)]
+    calls = Ref(0)
+    never() = (calls[] += 1; false)
+    second() = (calls[] += 1; calls[] == 2)
+    want = LK.isub_score(a, b, 0, 2)
+    @test want == -1.0                                      # nothing in common: not the 0.0 of an interrupt
+    @test LK.isub_score_inplace(copy(a), copy(b), 0, 2, never) == want
+    @test calls[] == 4                                      # at 0, 64, 128 and 192 of the one pass
+    calls[] = 0
+    @test LK.isub_score_inplace(copy(a), copy(b), 0, 2, second) == 0.0
+    @test calls[] == 2
+
+    # `'$isub'/5` itself: SIGALRM's entry of initSignals has PLSIG_THROW, so serving it raises
+    gd = LK.PL_global_data{_NLP}()
+    ld = LK.PL_local_data{_NLP}(gd)
+    LK.PL_open_foreign_frame(ld)
+    @test (gd.signals_handlers[LK.SIGNAL_INDEX(14)].flags & LK.PLSIG_THROW) != 0
+    ctx = LK.foreign_context{_NLP}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    function args()
+        t = LK.PL_new_term_refs(ld, 5)
+        LK.PL_put_atom(ld, t, lk_sym(_NLP, :abc))
+        LK.PL_put_atom(ld, t + 1, lk_sym(_NLP, :abd))
+        LK.PL_put_int64(ld, t + 3, 0)
+        LK.PL_put_int64(ld, t + 4, 2)
+        return t
+    end
+    t = args()
+    @test !LK.isub_interrupted(ld)
+    @test LK.pl_isub5_va(ld, t, 5, ctx) == LK.FTRUE
+    @test ld.exception_term == 0 && !LK.PL_is_variable(ld, t + 2)
+    t = args()
+    LK.raiseSignal(ld, 14)
+    @test LK.pl_isub5_va(ld, t, 5, ctx) == LK.FFALSE
+    @test ld.exception_term != 0 && LK.PL_is_variable(ld, t + 2)
 end

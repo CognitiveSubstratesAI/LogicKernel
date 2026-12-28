@@ -5,6 +5,7 @@
 # the errors. The .out is written by that swipl; the swipl on PATH has no nlp package, so no live run. Finnish rows reach
 # the `among` functions (the number dispatch of packages/nlp/snowball_runtime.jl, a forced difference from C pointers).
 # NOT RUN when written (edit-only, S13SNOW1): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

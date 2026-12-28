@@ -617,6 +617,7 @@ index(format_types(?,?), prolog_format, prolog_format).
 index(prolog_history(?), prolog_history, prolog_history).
 index(jiti_list, prolog_jiti, prolog_jiti).
 index(jiti_list(:), prolog_jiti, prolog_jiti).
+index(jiti_index_columns(?,?), prolog_jiti, prolog_jiti).
 index(jiti_suggest_modes(:), prolog_jiti, prolog_jiti).
 index(jiti_suggest_modes, prolog_jiti, prolog_jiti).
 index(setup_prolog_integer_grouping, prolog_locale, prolog_locale).

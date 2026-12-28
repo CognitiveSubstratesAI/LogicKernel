@@ -1,7 +1,7 @@
 # ORIGINAL: a differential of library(time) (packages/clib/time.c, time.pl) against swipl.
 # test/library/test_s13ctime_swipl.jl — call_with_time_limit/2,3, alarm/3,4, install_alarm/1, uninstall_alarm/1,
 # remove_alarm/1, current_alarm/4 through ONE program (test_s13ctime_swipl.pl: row(Name, Line)). The expected lines
-# below are swipl 10.1.20's answers (2026-12-22; k18-k20: S13PAUSE, an interruptible sleep/1 and on_alarm); an alarm's printed address is left out of the rows. The times are
+# below are swipl 10.1.20's answers, k22 to k27 those of the clib C of 10.1.21 (packages-clib 5ff56f1) (2026-12-22; k18-k20: S13PAUSE, an interruptible sleep/1 and on_alarm); an alarm's printed address is left out of the rows. The times are
 # short: k18 and k19 compare a duration with a wide bound; a loop row ends only when its alarm fires. In k20 the
 # first goal's exception is gone once the second goal calls a foreign predicate (swipl warns "did not clear").
 #
@@ -37,6 +37,15 @@ const _CT_WANT = [
     "k19" => "2-full",
     "k20" => "3-none",
     "k21" => "[no,no,no,yes(A)]",
+    "k22" => "[domain_error(time,1.5NaN),domain_error(time,1.5NaN),domain_error(time,1.5NaN),domain_error(time,1.5NaN)]",
+    "k23" => "[0.0,0.0,0.0,0.25,1.0e+15,4.0e+18]",
+    "k24" => "install-alarm-'already installed'-same",
+    "k25" => "later",
+    "k26" => "[0,0]",
+    "k27" => "far",
+    # KNOWN DIFFERENCE: the latest time is LONG_MAX seconds; upstream's conversion of 2^63 to a `long` is undefined
+    "l01" => "9223372036854776000.0-scheduled",
+    "l02" => "9223372036854776000.0-scheduled",
     "d01" => "[]"                                      # on `Serror`, not on `user_error`: see the row below
 ]
 
@@ -105,7 +114,7 @@ end
 @testset "S13CTIME: the event list is ordered on time, equal times in insertion order" begin
     s = LK.clib_schedule{_CT}()
     ev(n, at) = LK.clib_event{_CT}(
-        n, LK.word(0), nothing, 0, nothing, nothing, 0, LK.EV_MAGIC, Int64(at), 0
+        n, LK.word(0), nothing, 0, nothing, nothing, 0, LK.EV_MAGIC, at, 0
     )
     a, b, c, d = ev(1, 20), ev(2, 10), ev(3, 20), ev(4, 30)
     for e in (a, b, c, d)
@@ -130,14 +139,18 @@ end
 const _CT_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
+# (k22 to k24 and k26: 10.1.20 answers otherwise)
 const _CT_DRIVER = raw"""
 main :- current_prolog_flag(argv, [P]), consult(P),
-    forall(( between(1, 21, I), format(atom(N), "k~|~`0t~d~2+", [I]), row(N, L) ),
+    forall(( ( between(1, 21, I) ; I = 25 ; I = 27 ), format(atom(N), "k~|~`0t~d~2+", [I]), row(N, L) ),
            format("~w ~w~n", [N, L])).
 """
 
 @testset "S13CTIME oracle: swipl gives the expected lines again" begin
-    @test length(_CT_WANT) == 22                                # the 21 rows k.. and d01, which prints nothing on the standard output
+    pinned = filter(_CT_WANT) do (n, _)
+        n[1] == 'k' && !(n in ("k22", "k23", "k24", "k26"))
+    end
+    @test length(pinned) == 23
     if _CT_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: the expected lines above)"
     else
@@ -147,6 +160,6 @@ main :- current_prolog_flag(argv, [P]), consult(P),
         live = split(
             chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n'
         )
-        @test live == [n * " " * w for (n, w) in _CT_WANT if startswith(n, "k")]
+        @test live == [n * " " * w for (n, w) in pinned]
     end
 end

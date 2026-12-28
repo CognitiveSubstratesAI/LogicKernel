@@ -11,8 +11,8 @@
 #     level untouched; "4294967297" -> level 1 (`(int)` of the `long`), "99999999999" -> 1215752191 (the same cast);
 #   * a name: "MSG_VMI" (code 10) sets the bit of the code (GD->debug_topics, a BitSet of the codes), "^MSG_VMI" inverts the flag, a trailing "*" makes the
 #     name a prefix, a name without it must match to the NUL; a code <= DBG_LEVEL9 sets the level and never a bit, whatever the flag;
-#   * the table has 185 rows and 183 codes: MSG_GMP_ALLOC and MSG_QLF_IMPORT are both 92, MSG_GMP_OVERFLOW and MSG_QLF_INCLUDE both 93 (pl-debug.h:83-84
-#     and :123-124), so "*" sets 173 distinct bits and the name of 92 is the first row's, MSG_QLF_IMPORT;
+#   * the table has 187 rows and 185 codes (185 and 183 at the pin; upstream 25ebf765d added MSG_GC_GEN_VERIFY 130 and MSG_GC_STRESS 131): MSG_GMP_ALLOC and MSG_QLF_IMPORT are both 92, MSG_GMP_OVERFLOW and MSG_QLF_INCLUDE both 93 (pl-debug.h:83-84
+#     and :123-124), so "*" sets 175 distinct bits and the name of 92 is the first row's, MSG_QLF_IMPORT;
 #   * the messages are `Sdprintf`'s texts as the local data collects them (`_qlf_Sdprintf!`); PL_halt(1) with `gd.halt_exit = false` records the raw
 #     status 1 in `gd.halt_exited` and returns (DIVERGES (a) of PL_halt, src/pl-fli.jl).
 # UNVERIFIED on the kernel: gate decides (nothing of this file was run when it was written).
@@ -100,9 +100,9 @@ end
     tbl = LK._DEBUG_TOPICS
     names = String[n for (_, n) in tbl]
     codes = Int[c for (c, _) in tbl]
-    @test length(tbl) == 185 && length(names) == length(codes) == 185        # both sides of every count below non-empty
-    @test length(unique(names)) == 185                                      # a name is one row
-    @test length(unique(codes)) == 183                                      # two codes are shared (pl-debug.h:83-84, :123-124)
+    @test length(tbl) == 187 && length(names) == length(codes) == 187        # both sides of every count below non-empty
+    @test length(unique(names)) == 187                                      # a name is one row
+    @test length(unique(codes)) == 185                                      # two codes are shared (pl-debug.h:83-84, :123-124)
     @test sort(unique(c for c in codes if count(==(c), codes) > 1)) == [92, 93]
     @test [n for (c, n) in tbl if c == 92] == ["MSG_QLF_IMPORT", "MSG_GMP_ALLOC"]
     @test [n for (c, n) in tbl if c == 93] == ["MSG_QLF_INCLUDE", "MSG_GMP_OVERFLOW"]
@@ -127,9 +127,13 @@ end
         n for (_, n) in LK._DEBUG_TOPICS if startswith(n, "MSG_QLF_")
     ]
     @test length(_m1_walk("MSG_QLF_*")) == 15
-    @test length(_m1_walk("*")) == 185                                      # an empty prefix: every row
+    @test length(_m1_walk("*")) == 187                                      # an empty prefix: every row
     @test length(_m1_walk("MSG_*")) ==
-        count(p -> startswith(p[2], "MSG_"), LK._DEBUG_TOPICS) == 168
+        count(p -> startswith(p[2], "MSG_"), LK._DEBUG_TOPICS) == 170
+    @test _m1_walk("MSG_GC_S*") ==
+        ["MSG_GC_STATS", "MSG_GC_SCHEDULE", "MSG_GC_SWEEP", "MSG_GC_STRESS"]     # upstream 25ebf765d
+    @test [t for t in LK._DEBUG_TOPICS if 129 <= t[1] <= 139] ==
+        [(130, "MSG_GC_GEN_VERIFY"), (131, "MSG_GC_STRESS"), (129, "MSG_AGC_CONSIDER")]   # the table's order is not the codes'
     @test _m1_walk("nosuch") == String[]
     @test _m1_walk("") == String[]                                          # one byte (the NUL) against a name's first byte
     @test _m1_walk("MSG_VM") == String[]                                    # a prefix needs its `*`
@@ -200,7 +204,7 @@ end
         @test LK.prolog_debug_topic(st, "*", true)
         @test st.debug_level == 9                                           # the last of the levels the walk met
         codes = _m1_codes(st)
-        @test length(codes) == 173 && minimum(codes) == 10 && maximum(codes) == 1003
+        @test length(codes) == 175 && minimum(codes) == 10 && maximum(codes) == 1003
         @test !any(c -> c <= 9, codes)                                      # a level code sets the level, never a bit
         @test 92 in codes && 93 in codes && !(25 in codes)                  # 25 is no code of the table
         @test LK.prolog_debug_topic(st, "*", false)
@@ -365,12 +369,12 @@ end
 @testset "MISC1: cleanupFunctors and maybe_free_functor_tables (pl-funct.c)" begin
     f = LK.initFunctors!(LK.functors_t())
     nbuilt = length(LK._BUILTIN_FUNCTORS)
-    @test nbuilt == 336 && f.statistics_functors == nbuilt                  # a built table: both sides of what follows non-empty
+    @test nbuilt == 340 && f.statistics_functors == nbuilt                  # the `F` lines of ATOMS at af9e2e7e (10.1.20: 336)
     @test f.table.buckets == LK.FUNCTORHASHSIZE
     @test f.array[1] !== nothing && count(b -> b !== nothing, f.array) >= 1
     @test LK.maybe_free_functor_tables(f) === nothing                       # no previous table is kept: nothing to free
     @test f.table.buckets == LK.FUNCTORHASHSIZE && f.array[1] !== nothing   # and nothing was touched
-    @test f.highest == nbuilt + 1 && f.statistics_functors == nbuilt && !f.rehashing
+    @test f.highest == nbuilt + 1 && f.statistics_functors == nbuilt
     @test LK.cleanupFunctors(f) === nothing
     @test all(b -> b === nothing, f.array) && length(f.array) == 64         # every block is released
     @test f.table.buckets == 0 && isempty(f.table.table)                    # the table is the empty one

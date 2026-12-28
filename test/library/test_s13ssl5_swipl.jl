@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of the modular inverse, primes, elliptic curves, crypto_set_debug and ECDSA of crypto4pl
-# (packages/ssl/crypto4pl.c) against swipl 10.1.20. One program (test_s13ssl5_swipl.pl), the kernel's lines compared
+# (packages/ssl/crypto4pl.c) against swipl 11.1.0. One program (test_s13ssl5_swipl.pl), the kernel's lines compared
 # with test_s13ssl5_swipl.out, written by that swipl with its crypto4pl.so. NOT RUN when written (edit-only, S13SSL5).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -66,15 +67,14 @@ end
     _ssl5_same(_ssl5_kernel(_SSL5), want)
 end
 
-# The rows u/2 of the program: the kernel's own answers. u01 and u02 give a key and an IV shorter than aes-256-cbc
-# takes: the bytes are those swipl gives for the same key and IV extended with zero bytes to the full length
-# (crypto4pl.jl `crypto_padded`). u03 names a curve into a bound argument.
+# The rows u/2 of the program. u01 and u02 give a key shorter than aes-256-cbc takes: the C of 10.1.21 (packages-ssl
+# f855d2b) refuses it. u03 names a curve into a bound argument.
 @testset "crypto4pl short key and IV, and a bound curve argument" begin
     _ssl5_same(
         _ssl5_kernel(_SSL5, :u, 3),
         [
-            "u01 yes([92,88,219,186,107,89,165,75,134,224,9,4,150,236,17,221,162,156,122,99,185,28,245,216,67,96,222,65,161,15,195,230])",
-            "u02 yes(\"some secret text\")",
+            "u01 ex(domain_error(cipher_key_length,abc))",
+            "u02 ex(domain_error(cipher_key_length,abc))",
             "u03 ex(uninstantiation_error(foo))"
         ]
     )

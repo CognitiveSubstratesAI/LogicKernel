@@ -9,7 +9,7 @@ MUTANTS = [
     dict(id='S13LEAFM2-time-2 a new schedule is stopped', file=F, targets=T,
          old='nothing, nothing, false, Threads.Condition(), false, UInt(0)', new='nothing, nothing, true, Threads.Condition(), false, UInt(0)'),
     dict(id='S13LEAFM2-time-3 a new schedule prints its messages', file=F, targets=T,
-         old='Union{Nothing, clib_event{T}}[], false, 0\n', new='Union{Nothing, clib_event{T}}[], false, 1\n'),
+         old='Union{Nothing, clib_event{T}}[], ReentrantLock(), false, 0\n', new='Union{Nothing, clib_event{T}}[], ReentrantLock(), false, 1\n'),
     dict(id='S13LEAFM2-time-4 a copy is not remembered', file=F, targets=T,
          old='    stay[s] = y\n', new=''),
     dict(id='S13LEAFM2-time-5 a copy is the schedule itself', file=F, targets=T,

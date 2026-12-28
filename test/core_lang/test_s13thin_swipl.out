@@ -1,0 +1,10 @@
+active one
+two_threads (2-1)/(2-2)
+stopped 2-1
+child_reads same
+child_resets true/(2-2)
+not_active no
+reset none-none
+kept 1-1
+warned_on tracing-existence_error(procedure,s13_nowhere/0)
+warned_off not_tracing-existence_error(procedure,s13_nowhere/0)

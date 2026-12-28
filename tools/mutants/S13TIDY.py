@@ -33,9 +33,9 @@ MUTANTS = [
          old="        release_string_buffers_from_frame(ld.fli, ld.frames[FR].base)   # consTermRef(FR)\n    end\n    if UNDO_SCHEDULED(ld)",
          new="    end\n    if UNDO_SCHEDULED(ld)"),
     dict(id="S13TIDY-T1 a running engine has no thread property (KILL r01b: true)", file="src/pl-thread.jl", targets=TS,
-         old="        if thread !== nothing                       # if ( th->interactor.thread )", new="        if false"),
+         old="        th === nothing || (thread = th.interactor_thread)   # (thread=th->interactor.thread)\n", new=""),
     dict(id="S13TIDY-T2 the thread's alias is not read (KILL r01b: main)", file="src/pl-thread.jl", targets=TS,
-         old="PL_unify_atom(ld, prop, alias === nothing ? thread::T : alias::T)", new="PL_unify_atom(ld, prop, thread::T)"),
-    dict(id="S13TIDY-T3 the alias on the record of the running thread is not read (KILL r01b: main)", file="src/pl-thread.jl", targets=TS,
-         old="                alias = symbol_alias(h.info::PL_thread_info{T})\n", new="                alias = nothing\n"),
+         old="    alias === nothing || return PL_unify_atom(ld, prop, alias::T)\n", new=""),
+    dict(id="S13TIDY-T3 the alias of the running thread is not read (KILL r01b: main)", file="src/pl-thread.jl", targets=TS,
+         old="            alias = symbol_alias(gd, blob_handle(thread::T))\n", new=""),
 ]

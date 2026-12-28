@@ -1,4 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-transaction.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-transaction.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2020-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -16,8 +17,7 @@
 # `merge_tabling_trail`) is in src/pl-tabling.jl (TAB1 TB9), where its pl-tabling.c functions are.
 #
 # Left to the named owners (docs/architecture.md TX1):
-#   * `acquire_clause`/`release_clause`/`tr_erased_no` — no reference counts: a clause the tables hold stays alive in the
-#     tables; `transaction_visible_clause` always looks the clause up in the tables where upstream skips that when
+#   * `tr_erased_no` — `transaction_visible_clause` always looks the clause up in the tables where upstream skips that when
 #     `tr_erased_no` is 0, the same answer.
 #   * the debug predicate `pred_generations/1` (`O_DEBUG`): the oracle's release build has none (see `PL_predicates_from_transaction`).
 
@@ -28,7 +28,7 @@
 IS_ASSERT_GEN(g::tr_gen_t)::Bool = g == GEN_ASSERTA || g == GEN_ASSERTZ
 
 # PORT: pl-transaction.c tr_clause_table
-# DIVERGES: the table of `tr` is made on demand as upstream's, without `free_symbol` (`release_clause`: no reference counts).
+# DIVERGES: the table of `tr` is made on demand as upstream's; its `free_symbol` is called by `tr_destroy_clause_table`.
 "The changed-clauses table of the transaction `tr`, made when it has none (pl-transaction.c)."
 function tr_clause_table(tr::ld_transaction{T})::Dict{Clause{T}, tr_gen_t} where {T}
     t = tr.clauses
@@ -39,9 +39,28 @@ function tr_clause_table(tr::ld_transaction{T})::Dict{Clause{T}, tr_gen_t} where
     return t
 end
 
+# PORT: pl-transaction.c tr_free_clause_symbol
+# DIVERGES: the database and the engine are arguments; the value, which upstream ignores, is not passed.
+"The `free_symbol` of the changed-clauses table: release the clause `cl` (pl-transaction.c)."
+tr_free_clause_symbol(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, cl::Clause{T}
+) where {T} =
+    release_clause!(gd, cl, ld)
+
+# ORIGINAL (S13HOLD): `destroyHTablePW` of a changed-clauses table, which calls the table's `free_symbol` for each entry.
+"Release the clauses of the changed-clauses table `clauses`, which is not used any more."
+function tr_destroy_clause_table(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, clauses::Dict{Clause{T}, tr_gen_t}
+)::Nothing where {T}
+    for cl in keys(clauses)
+        tr_free_clause_symbol(gd, ld, cl)
+    end
+    return nothing
+end
+
 # PORT: pl-transaction.c transaction_retract_clause
 # DIVERGES: `rc` is 1 (true), 0 (false) or -1 (an error: upstream's `PL_representation_error` is raised in `ld`); no
-# `acquire_clause` or `ATOMIC_INC(&clause->tr_erased_no)`; `next_generation(clause->predicate)` is `next_generation!`'s
+# `ATOMIC_INC(&clause->tr_erased_no)`; `next_generation(clause->predicate)` is `next_generation!`'s
 # transaction branch: the generation after the transaction's own, or 0 when its space is used up.
 """
     transaction_retract_clause(gd, ld, clause) -> Int
@@ -56,7 +75,8 @@ function transaction_retract_clause(
     tr = ld.transaction
     if clause.generation_created < tr.gen_base
         lgen = next_generation!(gd, ld, clause.predicate) - tr.gen_base
-        tr_clause_table(tr)[clause] = lgen                  # addHTablePW(tr_clause_table(), clause, lgen)
+        acquire_clause(clause)
+        get!(tr_clause_table(tr), clause, lgen)             # addHTablePW(tr_clause_table(), clause, lgen): the first one stays
         return 1
     elseif clause.generation_created <= tr.gen_nest
         egen = next_generation!(gd, ld, clause.predicate)
@@ -65,7 +85,8 @@ function transaction_retract_clause(
             return -1
         end
         clause.generation_erased = egen
-        tr_clause_table(tr)[clause] = GEN_NESTED_RETRACT
+        acquire_clause(clause)
+        get!(tr_clause_table(tr), clause, GEN_NESTED_RETRACT)
         return 1
     end
     return 0
@@ -77,7 +98,8 @@ function transaction_assert_clause(
     ld::PL_local_data{T}, clause::Clause{T}, where_::Union{Int, ClauseRef{T}}
 )::Bool where {T}
     lgen = where_ === CL_START ? GEN_ASSERTA : GEN_ASSERTZ
-    tr_clause_table(ld.transaction)[clause] = lgen
+    acquire_clause(clause)
+    get!(tr_clause_table(ld.transaction), clause, lgen)
     return true
 end
 
@@ -189,8 +211,7 @@ end
 # PORT: pl-transaction.c transaction_commit
 # (pl-transaction.c:302-359 at the pin) The commit runs under `L_GENERATION` (pl-transaction.c:308-343), a try/finally (DIVERGES,
 # forced: a Julia exception inside it would leave the C lock held); the final `MEMORY_RELEASE(); GD->_generation = ...` is a
-# release store. DIVERGES: the two `MEMORY_RELEASE()` between a clause's `erased` and `created` writes are left out (the clause
-# generations are plain fields; path to close: atomic clause generations, a later THR step); the debug messages are not kept;
+# release store. DIVERGES: the debug messages are not kept;
 # the branches for `GEN_NESTED_RETRACT` and the erased clause do the same here (no `tr_erased_no` to decrement).
 "Make the changes of the outermost transaction global, from one new generation of the database on (pl-transaction.c)."
 function transaction_commit(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
@@ -205,9 +226,11 @@ function transaction_commit(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
                 if IS_ASSERT_GEN(lgen)
                     if (cl.flags & CL_ERASED) == 0
                         cl.generation_erased = GEN_MAX
+                        MEMORY_RELEASE()
                         cl.generation_created = gen_commit
                     else
                         cl.generation_erased = GEN_TR_ASSERT_ERASE
+                        MEMORY_RELEASE()
                         cl.generation_created = GEN_TR_ASSERT_ERASE
                     end
                 else
@@ -219,54 +242,80 @@ function transaction_commit(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
             PL_UNLOCK(gd, L_GENERATION)
         end
 
-        for (cl, lgen) in clauses
-            if !IS_ASSERT_GEN(lgen)
-                retract_clause!(gd, ld, cl, cl.generation_erased)
+        try                                                 # a listener of the erase event may raise a Julia error: committed it is (S13HOLD7)
+            for (cl, lgen) in collect(clauses)              # collect: see transaction_discard
+                if !IS_ASSERT_GEN(lgen)
+                    retract_clause!(gd, ld, cl, cl.generation_erased)
+                end
             end
-        end
 
-        set_modified(gd, ld, gen_commit)
-        tr.clauses = nothing
+            set_modified(gd, ld, gen_commit)
+        finally
+            tr_destroy_clause_table(gd, ld, clauses)
+            tr.clauses = nothing
+        end
     end
     return true
 end
 
 # PORT: pl-transaction.c transaction_discard
 # DIVERGES: the debug messages are not kept; `predicate_update_event` takes `gd` and `ld` and the action as the atom of its name.
+# The walk goes over the entries the table has when it starts (upstream's enumeration: the table it was started on): a listener's own changes
+# go into the table of a nested transaction, not into the walk. The outermost transaction (`generation` is 0 by now) sets its tables
+# apart for the walk, so a transaction a listener runs has tables of its own. A Julia error of a listener, which the C has no exit for, puts
+# them back: `_transaction_unwind!` discards the rest; what was discarded already is left as it is by a second time (S13HOLD7).
 "Undo the changes of the (innermost) transaction, raising the rollback events of the predicates that have listeners (pl-transaction.c)."
 function transaction_discard(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
     rc = true
     tr = ld.transaction
     clauses = tr.clauses
     if clauses !== nothing
-        for (cl, lgen) in clauses
-            def = cl.predicate
-            action = nothing
-            if IS_ASSERT_GEN(lgen)
-                if (cl.flags & CL_ERASED) == 0
-                    cl.generation_erased = GEN_TR_DISCARD_ASSERT
-                    cl.generation_created = GEN_TR_DISCARD_ASSERT
-                    retract_clause!(gd, ld, cl, cl.generation_created)
-                    action = lgen == GEN_ASSERTA ? :asserta : :assertz
-                else
-                    cl.generation_erased = GEN_TR_DISCARD_ASSERT_ERASE
-                    cl.generation_created = GEN_TR_DISCARD_ASSERT_ERASE
-                end
-            elseif lgen == GEN_NESTED_RETRACT
-                cl.generation_erased = tr.gen_max
-                action = :retract
-            else
-                action = :retract
-            end
-
-            if def.events !== nothing && action !== nothing && (tr.flags & TR_BULK) == 0
-                if !predicate_update_event(
-                    gd, ld, def, mk_sym(T, action), cl, P_EVENT_ROLLBACK
-                )
-                    rc = false
-                end
-            end
+        gen_max = tr.gen_max
+        trail = tr.table_trail
+        apart = tr.generation == 0
+        if apart
+            tr.clauses = nothing
+            tr.predicates = nothing
+            tr.table_trail = nothing
         end
+        try
+            for (cl, lgen) in collect(clauses)
+                def = cl.predicate
+                action = nothing
+                if IS_ASSERT_GEN(lgen)
+                    if (cl.flags & CL_ERASED) == 0
+                        cl.generation_erased = GEN_TR_DISCARD_ASSERT
+                        MEMORY_RELEASE()
+                        cl.generation_created = GEN_TR_DISCARD_ASSERT
+                        retract_clause!(gd, ld, cl, cl.generation_created)
+                        action = lgen == GEN_ASSERTA ? :asserta : :assertz
+                    else
+                        cl.generation_erased = GEN_TR_DISCARD_ASSERT_ERASE
+                        MEMORY_RELEASE()
+                        cl.generation_created = GEN_TR_DISCARD_ASSERT_ERASE
+                    end
+                elseif lgen == GEN_NESTED_RETRACT
+                    cl.generation_erased = gen_max
+                    action = :retract
+                else
+                    action = :retract
+                end
+
+                if def.events !== nothing && action !== nothing && (tr.flags & TR_BULK) == 0
+                    if !predicate_update_event(
+                        gd, ld, def, mk_sym(T, action), cl, P_EVENT_ROLLBACK
+                    )
+                        rc = false
+                    end
+                end
+            end
+        catch
+            tr.clauses = clauses
+            apart && (tr.table_trail = trail)
+            rethrow()
+        end
+        apart && (tr.table_trail = trail)
+        tr_destroy_clause_table(gd, ld, clauses)
         tr.clauses = nothing
         tr.predicates = nothing
     end
@@ -274,13 +323,16 @@ function transaction_discard(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool 
 end
 
 # PORT: pl-transaction.c merge_clause_tables
-# DIVERGES: no reference counts: a clause new in the outer table and one already there are both stored.
 "Merge the changed clauses of a nested transaction into its parent's table (pl-transaction.c)."
 function merge_clause_tables(
     into::Dict{Clause{T}, tr_gen_t}, from::Dict{Clause{T}, tr_gen_t}
 )::Nothing where {T}
     for (cl, v) in from
-        into[cl] = v
+        if get!(into, cl, v) == v
+            acquire_clause(cl)                              # new in outer table
+        else
+            into[cl] = v                                    # already in outer table
+        end
     end
     return nothing
 end
@@ -314,9 +366,11 @@ update_gen(u::tr_update)::gen_t =
 "Order two updates by their generation (pl-transaction.c)."
 cmp_updates(u1::tr_update, u2::tr_update)::Bool = update_gen(u1) < update_gen(u2)
 
-# PORT: pl-transaction.c is_trie_clause
+# PORT: pl-trie.h is_trie_clause
+# SYNC: 10.1.21 93a1afc0c
+# (in pl-transaction.c at 10.1.20)
 # DIVERGES: the database is an argument (`GD->procedures`).
-"True when `cl` is a clause that stands for a trie: a clause of `trie_gen_compiled/2,3` (pl-transaction.c)."
+"True when `cl` is a clause that stands for a trie: a clause of `trie_gen_compiled/2,3` (pl-trie.h)."
 function is_trie_clause(gd::PL_global_data{T}, cl::Clause{T})::Bool where {T}
     return cl.predicate === gd.procedures_trie_gen_compiled3.definition ||
            cl.predicate === gd.procedures_trie_gen_compiled2.definition
@@ -362,6 +416,26 @@ end
 
 
 # ── the Prolog connection (TX1b) ────────────────────────────────────────────────────────────────
+
+# PORT: pl-transaction.c setTransactionStart
+# SYNC: 11.1.0 0e32701c4
+# DIVERGES: the database is an argument; `MEMORY_BARRIER()` is `Threads.atomic_fence()`.
+"""
+    setTransactionStart(gd, ld)
+
+Set the start generation of the transaction (pl-transaction.c). It pins the global view of its goal: clause GC marks it for every dirty predicate
+(see `markPredicatesInEnvironments`). A clause GC that read the global generation before our store became visible may not see the store when it marks.
+We therefore store, execute a full barrier and read the global generation again until it is unchanged, which pairs with the barrier clause GC
+executes after reading the start generation.
+"""
+function setTransactionStart(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    while true
+        gen = global_generation(gd)
+        ld.transaction.gen_start = gen
+        Threads.atomic_fence()                              # MEMORY_BARRIER()
+        gen == global_generation(gd) && return nothing
+    end
+end
 
 # PORT: pl-transaction.c transaction
 # DIVERGES: `constraint` and `lock` are 0 for upstream's NULL. The tables'
@@ -435,6 +509,7 @@ function transaction(
                     end
                     if !discard
                         merge_clause_tables(parent_clauses, tr_clauses)
+                        tr_destroy_clause_table(gd, ld, tr_clauses)
                     end
                 else
                     parent.clauses = tr_clauses
@@ -460,12 +535,12 @@ function transaction(
             mutex = get_mutex(ld, lock, true)
             mutex === nothing && return false
         end
-        tr.gen_start = global_generation(gd)
+        setTransactionStart(gd, ld)                         # (SYNC: 11.1.0 0e32701c4)
         tr.gen_base = GEN_TRANSACTION_BASE + tid * GEN_TRANSACTION_SIZE
         tr.gen_max = tr.gen_base + GEN_TRANSACTION_SIZE - gen_t(6)
         tr.generation = tr.gen_base
         tr.id = goal
-        rc = callProlog(gd, ld, 0, goal, PL_Q_PASS_EXCEPTION)
+        rc = _transaction_goal(gd, ld, goal, mutex, false)
         if rc && (flags & TR_TRANSACTION) != 0
             locked = false
             if constraint != 0
@@ -474,8 +549,8 @@ function transaction(
                     locked = rc
                 end
                 if rc
-                    tr.gen_start = global_generation(gd)
-                    rc = callProlog(gd, ld, 0, constraint, PL_Q_PASS_EXCEPTION)
+                    setTransactionStart(gd, ld)
+                    rc = _transaction_goal(gd, ld, constraint, mutex, locked)
                 end
             end
             if rc && (flags & TR_BULK) != 0
@@ -502,9 +577,82 @@ function transaction(
         tr.gen_base = GEN_INFINITE
         tr.gen_start = 0
         tr.flags = 0
+        if mutex !== nothing
+            put_mutex(ld, mutex)                            # SYNC: 10.1.21 c6b1ae7d6
+        end
     end
 
     return rc
+end
+
+# ORIGINAL (S13HOLD5): `callProlog` of the outermost transaction. A Julia error leaves it, which the C has no exit for: the mutex goes back.
+"Run `goal`; a Julia error unlocks `mutex` if it is `locked` and gives up the hold on it."
+function _transaction_goal(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, goal::term_t,
+    mutex::M, locked::Bool                                  # M: Nothing or pl_mutex{T}, a type of the later pl-mutex.jl
+)::Bool where {T, M}
+    try
+        return callProlog(gd, ld, 0, goal, PL_Q_PASS_EXCEPTION)
+    catch
+        if mutex !== nothing
+            locked && PL_mutex_unlock(ld, mutex)
+            put_mutex(ld, mutex)
+        end
+        rethrow()
+    end
+end
+
+# ORIGINAL (S13HOLD5): a Julia error of the goal or of a listener leaves `transaction`, which the C has no exit for. The engine goes on after
+# it, so the transaction is rolled back as when its goal raises: else its clauses stay held and every later goal runs inside it.
+"`transaction`, rolled back when a Julia error leaves it."
+function _run_transaction(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, goal::term_t, constraint::term_t,
+    lock::term_t, flags::UInt32
+)::Bool where {T}
+    tr = ld.transaction
+    outer = tr.stack
+    nested = tr.generation != 0
+    try
+        return transaction(gd, ld, goal, constraint, lock, flags)
+    catch
+        _transaction_unwind!(gd, ld, outer, nested)
+        rethrow()
+    end
+end
+
+# ORIGINAL (S13HOLD5): the ends of the two arms of `transaction` after a failed goal. No listener is told of the roll back: one may be what raised.
+"Roll back the transaction a Julia error left; `outer` is the stack it was started on, `nested` whether inside another one."
+function _transaction_unwind!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, outer::Union{Nothing, tr_stack{T}},
+    nested::Bool
+)::Nothing where {T}
+    trans = ld.transaction
+    parent = trans.stack
+    if nested
+        (parent === nothing || parent === outer) && return nothing  # not entered, or left
+        trans.flags |= TR_BULK                                 # no events
+        transaction_discard(gd, ld)
+        transaction_rollback_tables(ld)
+        trans.generation = parent.generation
+        trans.gen_nest = parent.gen_nest
+        trans.clauses = parent.clauses
+        trans.predicates = parent.predicates
+        trans.table_trail = parent.table_trail
+        trans.stack = parent.parent
+        trans.id = parent.id
+        trans.flags = parent.flags
+    elseif trans.gen_base != GEN_INFINITE || trans.clauses !== nothing     # entered; a transaction of a listener may have reset gen_base
+        trans.flags |= TR_BULK                                 # no events
+        trans.generation = 0                                   # avoid recording the rollback
+        transaction_discard(gd, ld)
+        transaction_rollback_tables(ld)
+        trans.id = 0
+        trans.gen_max = 0
+        trans.gen_base = GEN_INFINITE
+        trans.gen_start = 0
+        trans.flags = 0
+    end
+    return nothing
 end
 
 # PORT: pl-transaction.c transaction_options
@@ -526,7 +674,7 @@ function pl_transaction2_va(
         flags |= TR_BULK
     end
 
-    return transaction(_query_gd(ld), ld, A1, 0, 0, flags) ? FTRUE : FFALSE
+    return _run_transaction(_query_gd(ld), ld, A1, 0, 0, flags) ? FTRUE : FFALSE
 end
 
 # PORT: pl-transaction.c $transaction as pl_transaction3_va
@@ -537,7 +685,7 @@ function pl_transaction3_va(
 )::foreign_t where {T}
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
 
-    return transaction(_query_gd(ld), ld, A1, A2, A3, TR_TRANSACTION) ? FTRUE : FFALSE
+    return _run_transaction(_query_gd(ld), ld, A1, A2, A3, TR_TRANSACTION) ? FTRUE : FFALSE
 end
 
 # PORT: pl-transaction.c snapshot as pl_snapshot1_va
@@ -548,7 +696,7 @@ function pl_snapshot1_va(
 )::foreign_t where {T}
     A1 = PL__t0
 
-    return transaction(_query_gd(ld), ld, A1, 0, 0, TR_SNAPSHOT) ? FTRUE : FFALSE
+    return _run_transaction(_query_gd(ld), ld, A1, 0, 0, TR_SNAPSHOT) ? FTRUE : FFALSE
 end
 
 # PORT: pl-transaction.c add_update

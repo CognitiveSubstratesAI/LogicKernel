@@ -47,34 +47,38 @@ end
 _dg_garbage!(ld, n) = LK.allocGlobalCells!(ld, n)
 
 const _DG_USER = Int(LK.GC_USER)
-# swipl: % GC: gained (g+t) 58608+3496 in 0.003 sec; used 6832+288; free 58672+34504
-const _DG_GC_LINE = r"^% GC: gained \(g\+t\) (-?\d+)\+(-?\d+) in \d+\.\d{3} sec; used (\d+)\+(\d+); free (\d+)\+(\d+)\n$"
+# Since V10.1.21 a collection and a shift queue an event that `SIG_TRACE_GC` prints as a message (pl-gc.c `queue_gc_trace`); 10.1.20 wrote a line at once.
+"The queued `trace_gc` events of `ld`, taken out."
+function _dg_events(ld)
+    evs = copy(ld.gc.trace.events)
+    empty!(ld.gc.trace.events)
+    return evs
+end
 
-@testset "trace_gc: one line for a collection, with the numbers of its statistics" begin
+@testset "trace_gc: one event for a collection, with the numbers of its statistics" begin
     ld = _dg_engine()
     @test !LK.truePrologFlag(ld, LK.PLFLAG_TRACE_GC)
     _dg_garbage!(ld, 100)
     n0 = ld.gc.stats.totals.collections
-    @test _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld) == ""          # the flag is off
+    @test LK.garbageCollect(ld, _DG_USER) == LK.BOOLEX_TRUE
+    @test isempty(_dg_events(ld)) && !LK.pendingGcSignal(ld, LK.SIG_TRACE_GC)  # the flag is off
     @test ld.gc.stats.totals.collections == n0 + 1
 
     LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC)
     _dg_garbage!(ld, 100)
-    out = _dg_stderr(ld) do
-        @test LK.garbageCollect(ld, _DG_USER) == LK.BOOLEX_TRUE
-    end
+    @test _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld) == ""          # nothing is written at once
     @test ld.gc.stats.totals.collections == n0 + 2
-    m = match(_DG_GC_LINE, out)
-    @test m !== nothing
-    if m !== nothing
-        st = LK.last_gc_stats(ld.gc.stats)
-        v = parse.(Int, m.captures)
-        @test v[1] == st.global_before - st.global_after >= 800                 # 100 cells of 8 bytes
-        @test v[2] == st.trail_before - st.trail_after
-        @test v[3] == st.global_after && v[4] == st.trail_after
-        @test v[5] == 8 * (LK._globalMax(ld) - ld.gTop)                         # nothing was tight, so the sizes are still those
-        @test v[6] == 8 * (LK._trailMax(ld) - length(ld.trail))
-    end
+    @test LK.pendingGcSignal(ld, LK.SIG_TRACE_GC)
+    evs = _dg_events(ld)
+    @test length(evs) == 1 && evs[1].type == LK.GC_TRACE_GC
+    st = LK.last_gc_stats(ld.gc.stats)
+    v = evs[1].v
+    @test v[1] == st.global_before - st.global_after >= 800                     # 100 cells of 8 bytes
+    @test v[2] == st.trail_before - st.trail_after
+    @test v[3] == st.global_after && v[4] == st.trail_after
+    @test v[5] == 8 * (LK._globalMax(ld) - ld.gTop)                             # nothing was tight, so the sizes are still those
+    @test v[6] == 8 * (LK._trailMax(ld) - length(ld.trail))
+    @test evs[1].time == st.gc_time
 end
 
 @testset "trace_gc: silent while a message is printed; a collection that is not due writes nothing" begin
@@ -82,16 +86,17 @@ end
     LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC)
     n0 = ld.gc.stats.totals.collections
     ld.in_print_message = 1
-    @test _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld) == ""
+    LK.garbageCollect(ld, _DG_USER)
+    @test isempty(_dg_events(ld))
     @test ld.gc.stats.totals.collections == n0 + 1
     ld.in_print_message = 0
     ld.gc.status.blocked = 1
-    @test _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld) == ""
+    LK.garbageCollect(ld, _DG_USER)
+    @test isempty(_dg_events(ld))
     @test ld.gc.stats.totals.collections == n0 + 1
     ld.gc.status.blocked = 0
-    @test startswith(
-        _dg_stderr(() -> LK.garbageCollect(ld, _DG_USER), ld), "% GC: gained (g+t) "
-    )
+    LK.garbageCollect(ld, _DG_USER)
+    @test [ev.type for ev in _dg_events(ld)] == [LK.GC_TRACE_GC]
 end
 
 @testset "the signal mask after a collection is the one before it, also when the collection throws" begin
@@ -125,7 +130,7 @@ end
     LK.blockSignals(ld, ld.gc.saved_sigmask)
     try
         blocked = _dg_sigmask()
-        @test blocked != before && LK._c_sigismember(Ref(blocked), Int(Base.SIGINT)) == 1
+        @test blocked != before && LK._c_sigismember(Ref(blocked), Int(Base.SIGHUP)) == 1
         ld.gc.status.active = true                  # pl-init.c:2171-2176: a fatal error in a collection
         _dg_stderr(() -> LK.printCrashContext(LK._query_gd(ld), ld, "test"), ld)
         @test _dg_sigmask() == before
@@ -135,7 +140,7 @@ end
     end
 end
 
-# ---- grow_stacks: the SHIFT lines ----
+# ---- grow_stacks: the shift event; PrintStackParms ----
 
 "What `f()` writes to the error and to the output stream of `ld`; `linepos` is the column the error stream is at before."
 function _dg_streams(f, ld; linepos=0)
@@ -160,133 +165,115 @@ function _dg_streams(f, ld; linepos=0)
     return ntuple(i -> bufs[i][] === nothing ? "" : String(bufs[i][][1:sizes[i][]]), 2)
 end
 
-"The lines of one shift, addresses and times left out."
-function _dg_shift(out)::Vector{String}
-    out = replace(
-        out, r"0x[0-9a-f]+\.\.\.0x[0-9a-f]+" => "A", r"\(\d+\.\d{3} sec\)" => "(S)"
-    )
-    return split(out, '\n'; keepempty=false)
-end
-
 "The fill of the stack `which`, as `%f` writes it."
 function _dg_fill(ld, which)::String
     p = round(Int, 1e6 * (100.0 * LK._usedStackP(ld, which)) / LK._sizeStackP(ld, which))
     return string(p ÷ 1_000_000, ".", lpad(p % 1_000_000, 6, '0'))
 end
 
-# The sizes and the percentages of the growth are swipl's for the same shifts of a fresh engine (`trace_gc` on): 69616 -> 135152 (194.139278%),
-# 32768 -> 65536 (200.000000%), 36848 -> 69616 (188.927486%). swipl moves the block of the global and the local stack at every shift of either; here the
-# global stack stays where it is, so its own line says `(no change)` when the local stack alone grows.
-@testset "trace_gc: the lines of a shift" begin
+@testset "trace_gc: the event of a shift" begin
     traced() = (ld=_dg_engine(); LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC); ld)
     shifts(ld) = (
         ld.shift_status.local_shifts, ld.shift_status.global_shifts,
         ld.shift_status.trail_shifts
     )
-    for (req, flags, l, g, t, sizes) in (
-        ((0, 1, 0), "0:1:0", "[32768] (100.000000%)", "[135152] (194.139278%)", nothing,
-            (32768, 135152, 36848)),
-        (
-            (1, 0, 0),
-            "1:0:0",
-            "[65536] (200.000000%)",
-            nothing,
-            nothing,
-            (65536, 69616, 36848)
-        ),
-        (
-            (0, 0, 1),
-            "0:0:1",
-            nothing,
-            nothing,
-            "[69616] (188.927486%)",
-            (32768, 69616, 69616)
-        )
+    for (req, sizes) in (
+        ((0, 1, 0), (32768, 135152, 36848)),
+        ((1, 0, 0), (65536, 69616, 36848)),
+        ((0, 0, 1), (32768, 69616, 69616))
     )
         ld = traced()
-        fills = [_dg_fill(ld, w) for w in (:global, :local, :trail)]
         ld.statistics.inferences = 4711
-        err, out = _dg_streams(ld) do
+        streams = _dg_streams(ld) do
             @test LK.growStacks(ld, req...) == LK.BOOLEX_TRUE
         end
-        to(x) = x === nothing ? "(no change)" : "A " * x
-        @test out == "\n"                                       # Sputchar('\n')
-        @test startswith(err, "% SHIFT: l:g:t = $flags ...global: 0x")
-        lines = _dg_shift(replace(err, " ...global" => " ...\nglobal"))
-        @test lines == [
-            "% SHIFT: l:g:t = $flags ...",
-            "global: A [69616] ($(fills[1])%) --> " * to(g),
-            "local : A [32768] ($(fills[2])%) --> " * to(l),
-            "trail : A [36848] ($(fills[3])%) --> " * to(t),
-            "l+g+t = $(sizes[1])+$(sizes[2])+$(sizes[3]) (S)"
-        ]
+        @test streams == ("", "")                               # nothing is written at once
+        evs = _dg_events(ld)
+        @test length(evs) == 1 && evs[1].type == LK.GC_TRACE_SHIFT
+        @test evs[1].v == (sizes..., 0, 0, 0) && evs[1].time >= 0.0
+        @test LK.pendingGcSignal(ld, LK.SIG_TRACE_GC)
         @test shifts(ld) == req                                 # one tick for the stack that grew
         @test ld.shift_status.inferences == 4711 && ld.shift_status.time >= 0.0
-        for m in eachmatch(r"0x([0-9a-f]+)\.\.\.0x([0-9a-f]+) \[(\d+)\]", err)
-            @test parse(Int, m[2]; base=16) - parse(Int, m[1]; base=16) == parse(Int, m[3])
-        end
     end
-    # the flag off: the same growth, no line
+    # the flag off: the same growth, no event
     ld = _dg_engine()
-    @test _dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld) == ("", "") &&
-        shifts(ld) == (0, 1, 0)
-    # no request: no shift, no line
+    LK.growStacks(ld, 0, 1, 0)
+    @test isempty(_dg_events(ld)) && shifts(ld) == (0, 1, 0)
+    # no request: no shift, no event
     ld = traced()
-    @test _dg_streams(() -> LK.growStacks(ld, 0, 0, 0), ld) == ("", "") &&
-        shifts(ld) == (0, 0, 0)
-    # `garbageCollect` looks at `in_print_message`, `grow_stacks` does not
+    LK.growStacks(ld, 0, 0, 0)
+    @test isempty(_dg_events(ld)) && shifts(ld) == (0, 0, 0)
+    # silent while a message is printed
     ld = traced()
     ld.in_print_message = 1
-    @test startswith(_dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld)[1], "% SHIFT: ")
-    # in the middle of a line, the line starts on a new one
-    ld = traced()
-    @test startswith(
-        _dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld; linepos=6)[1], "\n% SHIFT: "
-    )
-    # another thread than the first names itself (swipl: `% [2] SHIFT: l:g:t = 0:1:0 ...`)
-    ld = traced()
-    info = LK.alloc_thread(ld.GD)
-    ld.thread_info = info
-    @test info.pl_tid != 1
-    @test startswith(
-        _dg_streams(() -> LK.growStacks(ld, 0, 1, 0), ld)[1],
-        "% [$(info.pl_tid)] SHIFT: l:g:t = 0:1:0 ..."
-    )
+    LK.growStacks(ld, 0, 1, 0)
+    @test isempty(_dg_events(ld)) && shifts(ld) == (0, 1, 0)
 end
 
-"An error stream that notes, at each write, whether the calling thread blocks signals and the collector is held off."
-struct _DGProbe <: LK.AbstractSfilter
-    ld::LK.PL_local_data{_DG}
-    seen::Vector{Tuple{Bool, Int, Int, Int}}
-end
-function LK.Sfilter_write(h::_DGProbe, ::Vector{UInt8}, ::Int, size::Int)::Int
-    blocked = LK._c_sigismember(Ref(_dg_sigmask()), Int(Base.SIGINT)) == 1
-    st = (h.ld.gc.status.blocked, h.ld.shift_status.blocked, h.ld.gc.active)
-    push!(h.seen, (blocked, st...))
-    return size
+@testset "trace_gc: the queue holds eight events and counts the others" begin
+    ld = _dg_engine()
+    ev(i) = LK.gc_trace_event(LK.GC_TRACE_SHIFT, (i, 0, 0, 0, 0, 0), 0.0)
+    foreach(i -> LK.queue_gc_trace(ld, ev(i)), 1:11)
+    @test [x.v[1] for x in ld.gc.trace.events] == 1:8 && ld.gc.trace.dropped == 3
 end
 
-@testset "a shift holds off signals, the collector and the scans of other threads, and clears the pending SIG_GC" begin
+# The percentages of the growth are swipl's (10.1.20) for the same shifts: 69616 -> 135152 (194.139278%), 36848 -> 69616 (188.927486%).
+@testset "PrintStackParms: one line for a stack" begin
+    ld = _dg_engine()
+    for (which, to, perc) in
+        ((:global, 135152, "194.139278"), (:trail, 69616, "188.927486"))
+        base = LK._stackBase(ld, which)
+        size = 8 * LK._sizeStackP(ld, which)
+        range(n) = "0x$(string(base; base=16))...0x$(string(base + UInt64(n); base=16))"
+        head =
+            rpad(String(which), 6) *
+            ": $(range(size)) [$size] ($(_dg_fill(ld, which))%) --> "
+        @test _dg_stderr(() -> LK.PrintStackParms(ld, which, base, to), ld) ==
+            head * "$(range(to)) [$to] ($perc%)\n"
+        @test _dg_stderr(() -> LK.PrintStackParms(ld, which, base, size), ld) ==
+            head * "(no change)\n"
+    end
+end
+
+@testset "after a shift signals, the collector and the scans of other threads go on; the pending SIG_GC is cleared" begin
     ld = _dg_engine()
     LK.setPrologFlagMask!(ld, LK.PLFLAG_TRACE_GC)
-    probe = _DGProbe(ld, Tuple{Bool, Int, Int, Int}[])
-    s = LK.Snew(probe, LK.SIO_OUTPUT | LK.SIO_NBUF, LK.Sfilterfunctions)
-    old = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     before = _dg_sigmask()
     LK.raiseSignal(ld, LK.SIG_GC)
     LK.raiseSignal(ld, LK.SIG_TUNE_GC)
-    ld.IO_streams[LK.SNO_USER_ERROR + 1] = s
-    ld.S__iob[LK.SNO_USER_ERROR + 1] = s
-    try
-        @test LK.growStacks(ld, 0, 1, 0) == LK.BOOLEX_TRUE
-    finally
-        ld.IO_streams[LK.SNO_USER_ERROR + 1] = old
-        ld.S__iob[LK.SNO_USER_ERROR + 1] = old
-    end
-    @test !isempty(probe.seen) && all(==((true, 1, 1, 1)), probe.seen)
+    @test LK.growStacks(ld, 0, 1, 0) == LK.BOOLEX_TRUE
     @test _dg_sigmask() == before
     @test (ld.gc.status.blocked, ld.shift_status.blocked, ld.gc.active) == (0, 0, 0)
     @test !LK.pendingGcSignal(ld, LK.SIG_GC) && LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
+end
+
+# A shift writes nothing while it runs (V10.1.21), so no stream sees its state. `_shift_stacks!`, what `grow_stacks!` runs inside its guards,
+# gets a method for one more term type, which notes the state and goes on to the kernel's (the alternative term types are one type for every
+# payload: there it serves the whole file, and only adds the note).
+struct _DGShift end
+# payload: one more type, so that this method is for the databases of this testset alone
+const _DGS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, _DGShift})
+const _DGS_SEEN = Tuple{Bool, Int, Int, Int, Bool}[]
+function LK._shift_stacks!(ld::LK.PL_local_data{_DGS}, l::Int, g::Int, t::Int)::LK.boolex_t
+    held = LK._c_sigismember(Ref(_dg_sigmask()), Int(Base.SIGHUP)) == 1
+    st = ld.gc.status.blocked, ld.shift_status.blocked, ld.gc.active
+    push!(_DGS_SEEN, (held, st..., LK.pendingGcSignal(ld, LK.SIG_GC)))
+    return invoke(LK._shift_stacks!, Tuple{LK.PL_local_data, Int, Int, Int}, ld, l, g, t)
+end
+
+@testset "a shift holds off signals, the collector and the scans of other threads, and clears the pending SIG_GC" begin
+    gd = LK.setupProlog(_DGS)                       # not booted: a boot compiles the kernel once more for this type (22 minutes, 2026-12-25)
+    ld = LK.PL_local_data{_DGS}(gd)
+    ld.GD = gd
+    empty!(_DGS_SEEN)
+    before = _dg_sigmask()
+    # SIGHUP: Julia blocks SIGINT, SIGQUIT, SIGUSR1 and SIGTERM in every thread of its own (/proc/PID/status), so they would tell nothing
+    @test LK._c_sigismember(Ref(before), Int(Base.SIGHUP)) == 0      # else the row below says nothing
+    LK.raiseSignal(ld, LK.SIG_GC)
+    @test LK.growStacks(ld, 0, 1, 0) == LK.BOOLEX_TRUE
+    @test !isempty(_DGS_SEEN) && all(==((true, 1, 1, 1, false)), _DGS_SEEN)
+    @test _dg_sigmask() == before
+    @test (ld.gc.status.blocked, ld.shift_status.blocked, ld.gc.active) == (0, 0, 0)
 end
 
 @testset "growStacks: the answers, and the spares taken in and reserved again" begin

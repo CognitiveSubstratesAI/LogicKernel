@@ -8,11 +8,13 @@
 # TARGETS (audit D-0238): every test file that pins or reads the rank of a non-text blob type of a fresh database: the rank chain files
 # (clause and record references, test_wrap_swipl, test_trie_preds_swipl), the fresh atom table (test_atom_table: `nontext_rank`), the files
 # that compare blobs (test_blob, test_compare_swipl) and the mutex files (test_mutex1, THR-T12, THR-T13).
-# NOT MUTATED: a call placed BEFORE `do_init_atoms!` (the atom table does not exist yet: a Julia error at every database, a "noload" style
-# verdict, not a kill); the loops and lock waits of pl-mutex.jl (none touched by this step).
+# NOT MUTATED: the registration without a name atom (since S13CSTACK it runs before the atom table is filled: a Julia error at every database,
+# a "noload" style verdict, not a kill); the loops and lock waits of pl-mutex.jl (none touched by this step).
 T = ["test/core_lang/test_mutex3.jl"]
 TARGETS = T + [
     "test/core_lang/test_mutex1.jl",
+    "test/core_lang/test_mutex4.jl",
+    "test/library/test_s13cstack_order_swipl.jl",
     "test/core_lang/test_thr_t12_class_a_swipl.jl",
     "test/core_lang/test_thr_t13_class_a_swipl.jl",
     "test/core_lang/test_blob.jl",
@@ -43,7 +45,11 @@ ZIP = (
     "        mk_sym(T, :zipper)\n"
     "    )   # the symbol of the atom initZip made (as the built-ins')\n"
 )
+INIT = (
+    "    do_init_atoms!(atoms, traditional)         # initAtoms: the rest of do_init_atoms\n"
+)
 SYMS = MQ + (
+    "    do_init_atoms!(atoms, traditional)         # initAtoms: the rest of do_init_atoms\n"
     "    syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)\n"
     "    registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)\n"
     "    functors = initFunctors!(functors_t(atoms))    # initFunctors (after the atoms, as upstream's)\n"
@@ -83,7 +89,6 @@ MUTANTS = [
     m("MUTEX3-call-between-record-and-clause (KILL r01: mutex sits between record and clause)",
       CALL + SYMS + DBREF, SYMS + "    PL_register_blob_type(atoms, record_blob, builtin_atom(\"record\"))\n"
       + CALL + "    PL_register_blob_type(atoms, clause_blob, builtin_atom(\"clause\"))\n"),
-    m("MUTEX3-call-registers-no-name-atom (EQUIVALENT: lookupAtom of the type's name finds the built-in `mutex` atom)",
-      CALL, "    PL_register_blob_type(atoms, mutex_blob)\n",
-      equivalent="src/pl-atom.jl:2359-2361 (PL_register_blob_type): a type given no name atom gets `lookupAtom(atoms, codeunits(type.name))`, and the text `mutex` is the built-in atom `builtin_atom(\"mutex\")` (the registerBuiltinAtoms table), so the same word is stored"),
+    m("MUTEX3-call-after-init (KILL MUTEX4 r01: text and reserved_symbol come before mutex)",
+      CALL + MQ + INIT, INIT + CALL + MQ),
 ]

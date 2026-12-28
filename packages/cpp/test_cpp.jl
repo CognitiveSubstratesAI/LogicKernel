@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/cpp/test_cpp.cpp @ 362e083c11f7
-# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 362e083c11f7
+# UPSTREAM: swipl-devel packages/cpp/test_cpp.cpp @ 264f8d3b74d5
+# UPSTREAM: swipl-devel packages/cpp/SWI-cpp2.h @ 264f8d3b74d5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2024, SWI-Prolog Solutions b.v.
 # Also (SWI-cpp2.h): Copyright (c)  2000-2024, University of Amsterdam, VU University Amsterdam, SWI-Prolog Solutions b.v.
@@ -44,7 +44,7 @@ end
 
 # ORIGINAL (S13CPPX3): `new char[n]` and `malloc(n)`.
 "The address of `n` bytes from the C allocator."
-_cpp_new_chars(n::UInt64)::Int = Int(UInt(Libc.malloc(n % Int)))
+_cpp_new_chars(n::UInt64)::Int = Int(UInt(Libc.malloc(n)))
 
 # PORT: SWI-cpp2.h unify_functor as PlTerm_unify_functor
 "Unify `t` with a term of the functor `f` and new arguments (SWI-cpp2.h)."
@@ -310,8 +310,9 @@ end
 
 # PORT: test_cpp.cpp call_cpp_obj as pl_call_cpp_obj__1
 "`call_cpp_obj(:Goal)`."
-pl_call_cpp_obj__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
-    PlTerm_call(ld, PL_A(av, 1))
+function pl_call_cpp_obj__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    return PlTerm_call(ld, PL_A(av, 1))
+end
 
 # PORT: test_cpp.cpp call_cpp_ex as pl_call_cpp_ex__2
 "`call_cpp_ex(:Goal, -Ex)`: the exception of `Goal`, or a string that says there was none."
@@ -1435,9 +1436,12 @@ mutable struct MapStrStrEnumState
     it::Union{Nothing, Vector{UInt8}}
     const prefix::Vector{UInt8}
 end
-function MapStrStrEnumState(
+
+# PORT: test_cpp.cpp MapStrStrEnumState as MapStrStrEnumState_new
+"`new MapStrStrEnumState(ref, prefix)`: at the first key that is not before `prefix`, with a reference on the map."
+function MapStrStrEnumState_new(
     ld::PL_local_data{T}, ref::MapStrStr, prefix::Vector{UInt8}
-) where {T}
+)::MapStrStrEnumState where {T}
     state = MapStrStrEnumState(ref, MapStrStr_lower_bound(ref, prefix), prefix)
     MapStrStr_incr_ref(ld, ref)
     return state
@@ -1482,3 +1486,1213 @@ test_cpp_statics{T}() where {T} = test_cpp_statics{T}(
 "The statics of the plugin in the database of `ld`."
 _test_cpp(ld::PL_local_data{T}) where {T} =
     cpp_state(_query_gd(ld), test_cpp_statics{T})::test_cpp_statics{T}
+
+# PORT: test_cpp.cpp name_to_term as _init_name_to_term!
+"Fill the static map `name_to_term`, as the plugin's load does upstream."
+function _init_name_to_term!(ld::PL_local_data{T})::Nothing where {T}
+    st = _test_cpp(ld)
+    @lock st.lock_ begin
+        isempty(st.name_to_term) || return nothing
+        for (name, i, s) in (("one", 1, "eins"), ("two", 2, "zwei"))
+            first_ = PlTerm_record(ld, PlTerm_integer(ld, i))
+            second = PlTerm_record(ld, PlTerm_string(ld, s))
+            push!(st.name_to_term, (name, first_, second))
+        end
+    end
+    return nothing
+end
+
+# ORIGINAL (S13CPPX3): `name_to_term.find(key)`.
+"The two records of `key`, or `nothing`."
+function _name_to_term_find(
+    ld::PL_local_data{T}, key::Vector{UInt8}
+)::Union{Nothing, Tuple{record{T}, record{T}}} where {T}
+    for (name, first_, second) in _test_cpp(ld).name_to_term
+        codeunits(name) == key && return (first_, second)
+    end
+    return nothing
+end
+
+# PORT: test_cpp.cpp name_to_terms as pl_name_to_terms__3
+"`name_to_terms(+Name, -Int, -String)`: two recorded terms."
+function pl_name_to_terms__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlTerm_must_be_atom_or_string(ld, PL_A(av, 1))
+    it = _name_to_term_find(ld, PlTerm_as_string(ld, PL_A(av, 1)))
+    it === nothing && return false
+    return PlRewindOnFail(ld) do
+        PlTerm_unify_term(ld, PL_A(av, 2), PlRecord_term(ld, it[1])) &&
+            PlTerm_unify_term(ld, PL_A(av, 3), PlRecord_term(ld, it[2]))
+    end
+end
+
+# PORT: test_cpp.cpp name_to_terms2 as pl_name_to_terms2__3
+"`name_to_terms2(+Name, -Int, -String)`: the same with a frame."
+function pl_name_to_terms2__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlTerm_must_be_atom_or_string(ld, PL_A(av, 1))
+    it = _name_to_term_find(ld, PlTerm_as_string(ld, PL_A(av, 1)))
+    it === nothing && return false
+    PlTerm_unify_term(ld, PL_A(av, 2), PlRecord_term(ld, it[1])) || return false
+    return PlFrame_scope(ld) do fr
+        PlTerm_unify_term(ld, PL_A(av, 3), PlRecord_term(ld, it[2])) && return true
+        PlFrame_discard(ld, fr)
+        return false
+    end
+end
+
+# ── int_info/2 ────────────────────────────────────────
+
+# PORT: test_cpp.cpp DECLS_ROW as _decls_row
+"The name, size and limits of the C integer type `ty`."
+_decls_row(name::String, ::Type{ty}) where {ty <: Integer} =
+    (name, sizeof(ty), Int128(typemin(ty)), Int128(typemax(ty)))
+
+# PORT: test_cpp.cpp DECLS as test_cpp_decls
+const test_cpp_decls = (
+    _decls_row("bool", Bool),
+    _decls_row("char", Cchar),
+    _decls_row("signed char", Int8),
+    _decls_row("unsigned char", Cuchar),
+    _decls_row("wchar_t", Cwchar_t),
+    _decls_row("char16_t", UInt16),
+    _decls_row("char32_t", UInt32),
+    _decls_row("short", Cshort),
+    _decls_row("unsigned short", Cushort),
+    _decls_row("int", Cint),
+    _decls_row("unsigned int", Cuint),
+    _decls_row("long", Clong),
+    _decls_row("unsigned long", Culong),
+    _decls_row("long long", Clonglong),
+    _decls_row("unsigned long long", Culonglong),
+    _decls_row("size_t", Csize_t),
+    _decls_row("int16_t", Int16),
+    _decls_row("uint16_t", UInt16),
+    _decls_row("int32_t", Int32),
+    _decls_row("uint32_t", UInt32),
+    _decls_row("uint64_t", UInt64),
+    _decls_row("int64_t", Int64),
+    _decls_row("intptr_t", Cptrdiff_t),
+    _decls_row("uintptr_t", Csize_t)
+)
+
+# PORT: test_cpp.cpp IntInfoCtxt
+"The state of `int_info/2`: the place in the map of the next entry, from 1; the map is `int_info_static` of the statics."
+struct IntInfoCtxt
+    it::Clong
+end
+
+# PORT: test_cpp.cpp IntInfoCtxt as _int_info
+"The map `int_info_static` in the order of its names, filled on first use."
+function _int_info(ld::PL_local_data{T})::Vector{Tuple{String, record{T}}} where {T}
+    st = _test_cpp(ld)
+    @lock st.lock_ begin
+        isempty(st.int_info_static) || return st.int_info_static
+        num =
+            (v::Int128) ->
+                v < 0 ? PlTerm_integer(ld, Int64(v)) : PlTerm_integer(ld, UInt64(v))
+        for (name, size, x_min, x_max) in test_cpp_decls
+            args = PlTermv(
+                ld,
+                (PlTerm_atom(ld, name), PlTerm_integer(ld, size), num(x_min), num(x_max))
+            )
+            push!(
+                st.int_info_static,
+                (name, PlTerm_record(ld, PlCompound(ld, "int_info", args)))
+            )
+        end
+        sort!(st.int_info_static; by=first)
+        return st.int_info_static
+    end
+end
+
+# ORIGINAL (S13CPPX3): `ctxt->int_info->find(name)`; the map is read from the statics, so also on a call with a given name.
+"The record of the integer type `name`, or `nothing`."
+function _int_info_find(
+    ld::PL_local_data{T}, name::Vector{UInt8}
+)::Union{Nothing, record{T}} where {T}
+    for (n, r) in _int_info(ld)
+        codeunits(n) == name && return r
+    end
+    return nothing
+end
+
+# PORT: test_cpp.cpp int_info_RewindOnFail
+"Unify `result` with the entry of `name`; where that fails, without its bindings."
+function int_info_RewindOnFail(
+    ld::PL_local_data{T}, name::Vector{UInt8}, result::term_t
+)::Bool where {T}
+    r = _int_info_find(ld, name)
+    r === nothing && return false
+    return PlRewindOnFail(() -> PlTerm_unify_term(ld, result, PlRecord_term(ld, r)), ld)
+end
+
+# PORT: test_cpp.cpp int_info_noRewind
+"Unify `result` with the entry of `name`."
+function int_info_noRewind(
+    ld::PL_local_data{T}, name::Vector{UInt8}, result::term_t
+)::Bool where {T}
+    r = _int_info_find(ld, name)
+    r === nothing && return false
+    return PlTerm_unify_term(ld, result, PlRecord_term(ld, r))
+end
+
+# PORT: test_cpp.cpp int_info as pl_int_info__2
+"`int_info(?Name, ?Info)`: `Info` is `int_info(Name, Size, Min, Max)`."
+function pl_int_info__2(
+    ld::PL_local_data{T}, av::PlTermv, handle::control_t{T}
+)::foreign_t where {T}
+    return PlControl_context_unique_ptr(handle, IntInfoCtxt) do ctxt
+        control = PL_foreign_control(handle)
+        control == FRG_CUTTED && return FTRUE               # PL_PRUNED: A1 is not bound
+        A1, A2 = PL_A(av, 1), PL_A(av, 2)
+        if control == FRG_FIRST_CALL
+            PL_is_variable(ld, A1) ||
+                return _cpp_rc(int_info_RewindOnFail(ld, PlTerm_as_string(ld, A1), A2))
+            cpp_reset_new!(ctxt, IntInfoCtxt(1))
+        end
+        @assert PL_is_variable(ld, A1)
+        int_info = _int_info(ld)
+        it = Int(unsafe_load(ctxt.ptr).it)
+        while it <= length(int_info)
+            name = int_info[it][1]
+            it += 1
+            int_info_RewindOnFail(ld, Vector{UInt8}(name), A2) || continue
+            PlTerm_unify_atom(ld, A1, name) || return FFALSE
+            it > length(int_info) && return FTRUE           # last result: no choice point
+            unsafe_store!(ctxt.ptr, IntInfoCtxt(it))
+            return PL_retry_address(cpp_release!(ctxt))     # succeed with choice point
+        end
+        return FFALSE
+    end
+end
+
+# PORT: test_cpp.cpp int_info2 as pl_int_info2__2
+"`int_info2(?Name, ?Info)`: the same with a frame."
+function pl_int_info2__2(
+    ld::PL_local_data{T}, av::PlTermv, handle::control_t{T}
+)::foreign_t where {T}
+    return PlControl_context_unique_ptr(handle, IntInfoCtxt) do ctxt
+        PlFrame_scope(ld) do fr
+            control = PL_foreign_control(handle)
+            control == FRG_CUTTED && return FTRUE
+            A1, A2 = PL_A(av, 1), PL_A(av, 2)
+            if control == FRG_FIRST_CALL
+                PL_is_variable(ld, A1) ||
+                    return _cpp_rc(int_info_noRewind(ld, PlTerm_as_string(ld, A1), A2))
+                cpp_reset_new!(ctxt, IntInfoCtxt(1))
+            end
+            @assert PL_is_variable(ld, A1)
+            int_info = _int_info(ld)
+            it = Int(unsafe_load(ctxt.ptr).it)
+            while it <= length(int_info)
+                name = int_info[it][1]
+                it += 1
+                if int_info_noRewind(ld, Vector{UInt8}(name), A2)
+                    PlTerm_unify_atom(ld, A1, name) || return FFALSE
+                    it > length(int_info) && return FTRUE
+                    unsafe_store!(ctxt.ptr, IntInfoCtxt(it))
+                    return PL_retry_address(cpp_release!(ctxt))
+                end
+                PlFrame_rewind(ld, fr)
+            end
+            return FFALSE
+        end
+    end
+end
+
+# ── exceptions and options ────────────────────────────────────────
+
+# PORT: test_cpp.cpp type_error_string as pl_type_error_string__3
+"`type_error_string(+T, -String, -Term)`: a type error as text and as a term."
+function pl_type_error_string__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    e = PlTypeError(ld, "foofoo", PL_A(av, 1))
+    try
+        PlCheckFail(PlTerm_unify_string(ld, PL_A(av, 2), PlException_as_string(ld, e)))
+        PlCheckFail(PlTerm_unify_term(ld, PL_A(av, 3), PlException_term(ld, e)))
+    finally
+        PlException_erase(ld, e)
+    end
+    return true
+end
+
+# PORT: test_cpp.cpp w_atom_cpp_ as pl_w_atom_cpp___2
+"`w_atom_cpp_(+Stream, +Atom)`: write `/Atom/Length` from the atom's wide characters."
+function pl_w_atom_cpp___2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    return PlStream_scope(ld, PL_A(av, 1), SIO_OUTPUT) do strm
+        sa = PlAtom_as_wstring(ld, PlTerm_as_atom(ld, PL_A(av, 2)))
+        s = PlStream_check_stream(ld, strm)
+        if SfprintfX(s, "/%Ws/%zd", Int32[c % Int32 for c in sa], length(sa)) < 0      # strm.printfX()
+            PlStream_release(ld, strm)
+            throw(PlUnknownError(ld, "Stream error"))
+        end
+        return true
+    end
+end
+
+# PORT: test_cpp.cpp scan_options as test_cpp_scan_options
+const test_cpp_scan_options = (
+    PL_option_t(:quoted, OPT_BOOL),
+    PL_option_t(:length, OPT_SIZE),
+    PL_option_t(:callback, OPT_TERM),
+    PL_option_t(:token, OPT_ATOM),
+    PL_option_t(:descr, OPT_STRING)
+)
+
+# PORT: test_cpp.cpp cpp_options as pl_cpp_options__3
+# DIVERGES: `OPT_ALL` is the old name of `OPT_UNKNOWN_ERROR` (SWI-Prolog.h).
+"`cpp_options(+Options, +OptAll, -Result)`: scan `Options` and give `options(Quoted, Length, Callback, Token, Descr)`."
+function pl_cpp_options__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    callback = PlTerm_var(ld)
+    flags = PlTerm_integer_as(ld, PL_A(av, 2), Bool) ? OPT_UNKNOWN_ERROR : 0
+    v = PlEx_value(
+        ld, PL_scan_options(ld, PL_A(av, 1), flags, "cpp_options", test_cpp_scan_options)
+    )
+    len, cb, token, descr = v[2], v[3], v[4], v[5]
+    args = PlTermv(
+        ld,
+        (
+            PlTerm_integer(ld, Int(v[1] === true)),
+            PlTerm_integer(ld, len isa Int ? len : 10),
+            cb isa Int ? cb : callback,
+            token isa T ? PlTerm_atom_t(ld, token) : PlTerm_var(ld),
+            PlTerm_string(ld, descr isa Vector{UInt8} ? descr : UInt8[])
+        )
+    )
+    PlCheckFail(PlTerm_unify_term(ld, PL_A(av, 3), PlCompound(ld, "options", args)))
+    return true
+end
+
+# PORT: test_cpp.cpp cvt_i_bool as pl_cvt_i_bool__2
+"`cvt_i_bool(+T, -I)`."
+pl_cvt_i_bool__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_integer(ld, PL_A(av, 2), PlTerm_integer_as(ld, PL_A(av, 1), Bool))
+
+# PORT: test_cpp.cpp throw_domain_cpp0 as pl_throw_domain_cpp0__1
+pl_throw_domain_cpp0__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PL_domain_error(ld, "footype", PL_A(av, 1))
+
+# PORT: test_cpp.cpp throw_domain_cpp1 as pl_throw_domain_cpp1__1
+pl_throw_domain_cpp1__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlDomainError(ld, "footype", PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_domain_cpp2 as pl_throw_domain_cpp2__1
+function pl_throw_domain_cpp2__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlEx(ld, PL_domain_error(ld, "footype", PL_A(av, 1)))
+    return false                                            # never reached
+end
+
+# PORT: test_cpp.cpp throw_domain_cpp3 as pl_throw_domain_cpp3__1
+function pl_throw_domain_cpp3__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PL_domain_error(ld, "footype", PL_A(av, 1)) || throw(PlFail())
+    PL_clear_exception(ld)                                  # never reached
+    return true
+end
+
+# PORT: test_cpp.cpp throw_domain_cpp4 as pl_throw_domain_cpp4__1
+pl_throw_domain_cpp4__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlException_plThrow(ld, PlDomainError(ld, "footype", PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_instantiation_error_cpp as pl_throw_instantiation_error_cpp__1
+pl_throw_instantiation_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlInstantiationError(ld, PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_uninstantiation_error_cpp as pl_throw_uninstantiation_error_cpp__1
+pl_throw_uninstantiation_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlUninstantiationError(ld, PL_A(av, 1)))
+
+# PORT: test_cpp.cpp throw_representation_error_culprit_cpp as pl_throw_representation_error_culprit_cpp__2
+# SYNC: 10.1.21 (packages-cpp 264f8d3)
+pl_throw_representation_error_culprit_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlRepresentationError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_representation_error_cpp as pl_throw_representation_error_cpp__1
+pl_throw_representation_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlRepresentationError(ld, PlTerm_as_string(ld, PL_A(av, 1))))
+
+# PORT: test_cpp.cpp throw_type_error_cpp as pl_throw_type_error_cpp__2
+pl_throw_type_error_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlTypeError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_and_check_error_cpp as pl_throw_and_check_error_cpp__2
+"`throw_and_check_error_cpp(+Type, +T)`: a type error, its term looked at on the way."
+function pl_throw_and_check_error_cpp__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    A1, A2 = PL_A(av, 1), PL_A(av, 2)
+    try
+        throw(PlTypeError(ld, PlTerm_as_string(ld, A1), A2))
+    catch e
+        e isa PlException{T} || rethrow()
+        e_t = PlException_term(ld, e)                       # error(type_error(A1, A2), _)
+        PlCheckFail(_sym_is(PlTerm_name(ld, e_t), :error))
+        PlCheckFail(PlTerm_arity(ld, e_t) == 2)
+        e1 = PlTerm_at(ld, e_t, 1)
+        PlCheckFail(_sym_is(PlTerm_name(ld, e1), :type_error))
+        PlCheckFail(PlTerm_as_string(ld, PlTerm_at(ld, e1, 1)) == PlTerm_as_string(ld, A1))
+        PlCheckFail(PL_compare(ld, PlTerm_at(ld, e1, 2), A2) == 0)
+        rethrow()
+    end
+    return true
+end
+
+# PORT: test_cpp.cpp throw_domain_error_cpp as pl_throw_domain_error_cpp__2
+pl_throw_domain_error_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlDomainError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_existence_error_cpp as pl_throw_existence_error_cpp__2
+pl_throw_existence_error_cpp__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlExistenceError(ld, PlTerm_as_string(ld, PL_A(av, 1)), PL_A(av, 2)))
+
+# PORT: test_cpp.cpp throw_permission_error_cpp as pl_throw_permission_error_cpp__3
+pl_throw_permission_error_cpp__3(ld::PL_local_data{T}, av::PlTermv) where {T} = throw(
+    PlPermissionError(
+        ld, PlTerm_as_string(ld, PL_A(av, 1)), PlTerm_as_string(ld, PL_A(av, 2)),
+        PL_A(av, 3)
+    )
+)
+
+# PORT: test_cpp.cpp throw_resource_error_cpp as pl_throw_resource_error_cpp__1
+pl_throw_resource_error_cpp__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    throw(PlResourceError(ld, PlTerm_as_string(ld, PL_A(av, 1))))
+
+# PORT: test_cpp.cpp ten as pl_ten__10
+"`ten(-A1, ..., -A10)`: a term of each kind."
+function pl_ten__10(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    PlCheckFail(PlTerm_unify_term(ld, PL_A(av, 1), PlTerm_atom_t(ld, PlAtom(ld, "one"))))
+    PlCheckFail(PlTerm_unify_atom_t(ld, PL_A(av, 2), PlAtom(ld, "two")))
+    PlCheckFail(PlTerm_unify_atom(ld, PL_A(av, 3), "three"))
+    PlCheckFail(PlTerm_unify_integer(ld, PL_A(av, 4), 4))
+    PlCheckFail(PlTerm_unify_float(ld, PL_A(av, 5), 5.0))
+    PlCheckFail(PlTerm_unify_string(ld, PL_A(av, 6), "six"))
+    PlCheckFail(PlTerm_unify_functor(ld, PL_A(av, 7), PlFunctor(ld, "seven", 1)))
+    PlCheckFail(PlTerm_unify_string(ld, PlTerm_at(ld, PL_A(av, 7), 1), "SEVEN"))
+    PlCheckFail(PlTerm_unify_nil(ld, PL_A(av, 8)))
+    PlCheckFail(PlWrap(ld, PL_unify_bool(ld, PL_A(av, 9), true)))
+    hd = PlTerm_var(ld)
+    tl = PlTerm_var(ld)
+    PlCheckFail(PlWrap(ld, PL_unify_list(ld, PL_A(av, 10), hd, tl)))
+    PlCheckFail(PlTerm_unify_atom(ld, hd, "hd"))
+    PlCheckFail(PlTerm_unify_nil(ld, tl))
+    return true
+end
+
+# ── the atom maps ────────────────────────────────────────
+
+# PORT: test_cpp.cpp atom_atom_find as pl_atom_atom_find__2
+"`atom_atom_find(+Key, -Value)`."
+function pl_atom_atom_find__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    value = AtomMap_find(ld, _test_cpp(ld).map_atom_atom, PlTerm_as_atom(ld, PL_A(av, 1)))
+    return value !== nothing && PlTerm_unify_atom_t(ld, PL_A(av, 2), value)
+end
+
+# PORT: test_cpp.cpp atom_atom_add as pl_atom_atom_add__2
+"`atom_atom_add(+Key, +Value)`: another value under `Key` is a permission error."
+function pl_atom_atom_add__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    AtomMap_insert(
+        ld, _test_cpp(ld).map_atom_atom, PlTerm_as_atom(ld, PL_A(av, 1)),
+        PlTerm_as_atom(ld, PL_A(av, 2))
+    )
+    return true
+end
+
+# PORT: test_cpp.cpp atom_atom_erase as pl_atom_atom_erase__1
+"`atom_atom_erase(+Key)`."
+function pl_atom_atom_erase__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    AtomMap_erase(ld, _test_cpp(ld).map_atom_atom, PlTerm_as_atom(ld, PL_A(av, 1)))
+    return true
+end
+
+# PORT: test_cpp.cpp atom_atom_size as pl_atom_atom_size__1
+"`atom_atom_size(-Size)`."
+pl_atom_atom_size__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_integer(ld, PL_A(av, 1), AtomMap_size(_test_cpp(ld).map_atom_atom))
+
+# PORT: test_cpp.cpp atom_term_find as pl_atom_term_find__2
+"`atom_term_find(+Key, -Value)`."
+function pl_atom_term_find__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    value = AtomMap_find(ld, _test_cpp(ld).map_atom_term, PlTerm_as_atom(ld, PL_A(av, 1)))
+    return value != 0 && PlTerm_unify_term(ld, PL_A(av, 2), value)
+end
+
+# PORT: test_cpp.cpp atom_term_insert as pl_atom_term_insert__2
+"`atom_term_insert(+Key, +Value)`: another value under `Key` is a permission error."
+function pl_atom_term_insert__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    AtomMap_insert(
+        ld, _test_cpp(ld).map_atom_term, PlTerm_as_atom(ld, PL_A(av, 1)), PL_A(av, 2)
+    )
+    return true
+end
+
+# PORT: test_cpp.cpp atom_term_erase as pl_atom_term_erase__1
+"`atom_term_erase(+Key)`."
+function pl_atom_term_erase__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    AtomMap_erase(ld, _test_cpp(ld).map_atom_term, PlTerm_as_atom(ld, PL_A(av, 1)))
+    return true
+end
+
+# PORT: test_cpp.cpp atom_term_size as pl_atom_term_size__1
+"`atom_term_size(-Size)`."
+pl_atom_term_size__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_integer(ld, PL_A(av, 1), AtomMap_size(_test_cpp(ld).map_atom_term))
+
+# ── the map of strings: predicates ────────────────────────────────────────
+
+# PORT: test_cpp.cpp create_map_str_str as pl_create_map_str_str__1
+"`create_map_str_str(-Map)`."
+pl_create_map_str_str__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_blob(ld, PL_A(av, 1), PlBlob_new!(ld, MapStrStr()))
+
+# PORT: test_cpp.cpp insert_or_assign_map_str_str as pl_insert_or_assign_map_str_str__3
+"`insert_or_assign_map_str_str(+Map, +Key, +Value)`."
+function pl_insert_or_assign_map_str_str__3(
+    ld::PL_local_data{T}, av::PlTermv
+)::Bool where {T}
+    ref = PlBlobV_cast_ex(ld, MapStrStr, PL_A(av, 1))
+    MapStrStr_insert_or_assign(
+        ref, PlTerm_as_string(ld, PL_A(av, 2)), PlTerm_as_string(ld, PL_A(av, 3))
+    )
+    return true
+end
+
+# PORT: test_cpp.cpp erase_if_present_map_str_str as pl_erase_if_present_map_str_str__2
+"`erase_if_present_map_str_str(+Map, +Key)`."
+function pl_erase_if_present_map_str_str__2(
+    ld::PL_local_data{T}, av::PlTermv
+)::Bool where {T}
+    ref = PlBlobV_cast_ex(ld, MapStrStr, PL_A(av, 1))
+    MapStrStr_erase_if_present(ref, PlTerm_as_string(ld, PL_A(av, 2)))
+    return true
+end
+
+# PORT: test_cpp.cpp find_map_str_str as pl_find_map_str_str__3
+"`find_map_str_str(+Map, +Key, -Value)`."
+function pl_find_map_str_str__3(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    ref = PlBlobV_cast_ex(ld, MapStrStr, PL_A(av, 1))
+    value = MapStrStr_find(ref, PlTerm_as_string(ld, PL_A(av, 2)))
+    value === nothing && return false
+    return PlTerm_unify_string(ld, PL_A(av, 3), value)
+end
+
+# ORIGINAL: `new`, `release()` and `context_unique_ptr` of the state of `enum_map_str_str/4`: it holds Julia objects, so the
+# context of a choice point is its number in `enum_states`, not its address.
+"Keep `state` for the next call: the number to find it by."
+function _enum_state_release!(st::test_cpp_statics, state::MapStrStrEnumState)::Int
+    @lock st.lock_ begin
+        st.last_state += 1
+        st.enum_states[st.last_state] = state
+        return st.last_state
+    end
+end
+"The state the last answer kept under the number `n`, which is given up."
+_enum_state_acquire!(st::test_cpp_statics, n::Int)::MapStrStrEnumState =
+    @lock st.lock_ pop!(st.enum_states, n)
+
+# PORT: test_cpp.cpp enum_map_str_str as pl_enum_map_str_str__4
+# DIVERGES: the states are in `test_cpp_statics.enum_states`; `~MapStrStrEnumState` (`decr_ref`) is the `finally`, which runs unless
+# the state is kept for a choice point.
+"`enum_map_str_str(+Map, +Prefix, -Key, -Value)`: the entries whose key begins with `Prefix`, in the order of the keys."
+function pl_enum_map_str_str__4(
+    ld::PL_local_data{T}, av::PlTermv, handle::control_t{T}
+)::foreign_t where {T}
+    st = _test_cpp(ld)
+    control = PL_foreign_control(handle)
+    state = Ref{Union{Nothing, MapStrStrEnumState}}(nothing)
+    control == FRG_FIRST_CALL ||
+        (state[] = _enum_state_acquire!(st, PL_foreign_context_address(handle)))
+    try
+        control == FRG_CUTTED && return FTRUE               # PL_PRUNED: A1 is not bound
+        return _enum_map_str_str(ld, av, control, st, state)
+    finally
+        s = state[]
+        s === nothing || MapStrStr_decr_ref(ld, s.ref)
+    end
+end
+
+# PORT: test_cpp.cpp enum_map_str_str as _enum_map_str_str
+# DIVERGES: an entry erased while a choice point stands on it is passed over (upstream's iterator is no longer valid then).
+"`enum_map_str_str/4` but for its pruned call; `state` is null where the choice point has taken it."
+function _enum_map_str_str(
+    ld::PL_local_data{T}, av::PlTermv, control::Int, st::test_cpp_statics{T},
+    state::Ref{Union{Nothing, MapStrStrEnumState}}
+)::foreign_t where {T}
+    ref = PlBlobV_cast_ex(ld, MapStrStr, PL_A(av, 1))
+    prefix, key, value = PL_A(av, 2), PL_A(av, 3), PL_A(av, 4)
+    prefix_str = PlTerm_get_nchars(ld, prefix, CVT_STRING | CVT_ATOM | REP_UTF8)
+    if PL_is_ground(ld, key)
+        @assert control == FRG_FIRST_CALL
+        key_str = PlTerm_get_nchars(ld, key, CVT_STRING | CVT_ATOM | REP_UTF8)
+        str_starts_with(key_str, prefix_str) || return FFALSE
+        f = MapStrStr_find(ref, key_str)
+        return _cpp_rc(f !== nothing && PlTerm_unify_string(ld, value, f))
+    end
+    if control == FRG_FIRST_CALL
+        state[] = MapStrStrEnumState_new(ld, ref, prefix_str)
+    else
+        @assert control == FRG_REDO
+    end
+    s = state[]::MapStrStrEnumState
+    return PlFrame_scope(ld) do fr
+        while MapStrStrEnumState_key_starts_with_prefix(s)
+            first_ = s.it::Vector{UInt8}
+            second = MapStrStr_find(s.ref, first_)
+            _enum_state_next!(s)                            # state->it++, in the answer and in the loop
+            if second !== nothing && PlTerm_unify_string(ld, key, first_) &&
+                PlTerm_unify_string(ld, value, second)
+                MapStrStrEnumState_key_starts_with_prefix(s) || return FTRUE
+                n = _enum_state_release!(st, s)
+                state[] = nothing
+                return PL_retry_address(n)
+            end
+            PlFrame_rewind(ld, fr)
+        end
+        return FFALSE
+    end
+end
+
+# ── the flags of get_nchars() ────────────────────────────────────────
+
+# PORT: test_cpp.cpp nchars_flags
+const nchars_flags = PlOptionsFlag{UInt32, 22}(
+    "nchars-flags",
+    # compound flags are first, so, e.g. CVT_NUMBER subsumes CVT_RATIONAL, CVT_FLOAT
+    (
+        "xinteger" => CVT_XINTEGER,                         # must be before CVT_INTEGER, CVT_NUMBER
+        "all" => CVT_ALL,
+        "atomic" => CVT_ATOMIC,
+        "number" => CVT_NUMBER,
+        "atom" => CVT_ATOM,
+        "string" => CVT_STRING,
+        "integer" => CVT_INTEGER,
+        "list" => CVT_LIST,
+        "rational" => CVT_RATIONAL,
+        "float" => CVT_FLOAT,
+        "variable" => CVT_VARIABLE,
+        "write" => CVT_WRITE,
+        "write_canonical" => CVT_WRITE_CANONICAL,
+        "writeq" => CVT_WRITEQ,
+        "exception" => CVT_EXCEPTION,
+        "varnofail" => CVT_VARNOFAIL,
+        "stack" => UInt32(BUF_STACK),
+        "malloc" => UInt32(BUF_MALLOC),
+        "allow_stack" => UInt32(BUF_ALLOW_STACK),
+        "utf8" => REP_UTF8,
+        "mb" => REP_MB,
+        "diff_list" => PL_DIFF_LIST
+    )
+)
+
+# PORT: test_cpp.cpp nchars_flags_string
+"The names of the bits of `flags`."
+nchars_flags_string(flags::UInt32)::Vector{UInt8} =
+    PlOptionsFlag_as_string(nchars_flags, flags)
+
+# PORT: test_cpp.cpp write_option_to_flag
+# DIVERGES: `std::map` as a tuple of pairs, read from the front: no name is in it twice.
+const write_option_to_flag = (
+    "atom" => CVT_ATOM,
+    "string" => CVT_STRING,
+    "list" => CVT_LIST,
+    "integer" => CVT_INTEGER,
+    "rational" => CVT_RATIONAL,
+    "float" => CVT_FLOAT,
+    "variable" => CVT_VARIABLE,
+    "write" => CVT_WRITE,
+    "write_canonical" => CVT_WRITE_CANONICAL,
+    "writeq" => CVT_WRITEQ,
+    "exception" => CVT_EXCEPTION,
+    "varnofail" => CVT_VARNOFAIL,
+    "stack" => UInt32(BUF_STACK),
+    "malloc" => UInt32(BUF_MALLOC),
+    "allow_stack" => UInt32(BUF_ALLOW_STACK),
+    "utf8" => REP_UTF8,
+    "mb" => REP_MB,
+    "diff_list" => PL_DIFF_LIST,
+    # combination flags:
+    "number" => CVT_NUMBER,
+    "atomic" => CVT_ATOMIC,
+    "all" => CVT_ALL,
+    "xinteger" => CVT_XINTEGER
+)
+
+# PORT: test_cpp.cpp nchars_flag
+"The bits of the flags a list names, or-ed; an unknown name is a domain error."
+function nchars_flag(ld::PL_local_data{T}, list::term_t)::UInt32 where {T}
+    flags = UInt32(0)
+    tail = PlTerm_tail(ld, list)
+    e = PlTerm_var(ld)
+    while PlTerm_tail_next(ld, tail, e)
+        PlTerm_must_be_atomic(ld, e)
+        name = PlTerm_as_string(ld, e)
+        i = findfirst(p -> codeunits(p.first) == name, write_option_to_flag)
+        i === nothing && throw(PlDomainError(ld, "write-option", e))
+        flags |= write_option_to_flag[i].second
+    end
+    PlCheckFail(PlTerm_unify_nil(ld, tail))                 # tail.close()
+    return flags
+end
+
+# PORT: test_cpp.cpp nchars_flags as pl_nchars_flags__2
+"`nchars_flags(+Names, -Flags)`."
+pl_nchars_flags__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_integer(ld, PL_A(av, 2), nchars_flag(ld, PL_A(av, 1)))
+
+# PORT: test_cpp.cpp nchars_flags_string as pl_nchars_flags_string__2
+"`nchars_flags_string(+Flags, -String)`."
+pl_nchars_flags_string__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_string(
+        ld, PL_A(av, 2), nchars_flags_string(PlTerm_integer_as(ld, PL_A(av, 1), UInt32))
+    )
+
+# PORT: test_cpp.cpp get_nchars_string as pl_get_nchars_string__4
+"`get_nchars_string(+T, +Flags, -String, -FlagsString)`: the text of `T` by `Flags`, a number or a list of names."
+function pl_get_nchars_string__4(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    A2 = PL_A(av, 2)
+    flags = PL_is_integer(ld, A2) ? PlTerm_integer_as(ld, A2, UInt32) : nchars_flag(ld, A2)
+    return PlTerm_unify_string(
+        ld, PL_A(av, 3), PlTerm_get_nchars(ld, PL_A(av, 1), flags)
+    ) && PlTerm_unify_string(ld, PL_A(av, 4), nchars_flags_string(flags))
+end
+
+# PORT: test_cpp.cpp hash as pl_hash__2
+"`#(+T, -String)`: a predicate whose name is no C name."
+pl_hash__2(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PlTerm_unify_string(ld, PL_A(av, 2), PlTerm_as_string(ld, PL_A(av, 1)))
+
+# PORT: test_cpp.cpp malloc_free as pl_malloc_free__2
+# DIVERGES: the text of `PL_get_nchars` is Julia's: only `ptr` is freed.
+"`malloc_free(+T, -String)`: the text of `T` in memory of its own, with a block that is freed at the end."
+function pl_malloc_free__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    ptr = PL_malloc(100)
+    try
+        r = PL_get_nchars(
+            ld, PL_A(av, 1),
+            UInt32(BUF_MALLOC) | CVT_ALL | CVT_WRITEQ | CVT_VARIABLE | REP_UTF8 |
+            CVT_EXCEPTION
+        )
+        r === nothing && return false
+        return PlTerm_unify_string(ld, PL_A(av, 2), r[2][1:r[1]])
+    finally
+        PL_free(ptr)
+    end
+end
+
+# ── frames, blobs, scoped references, external records ────────────────────────────────────────
+
+# PORT: test_cpp.cpp lookup_unifies
+const lookup_unifies = ("item(one, 1)", "item(two, 2)", "item(three, 3)")
+
+# PORT: test_cpp.cpp lookup_unify as pl_lookup_unify__1
+"`lookup_unify(?Item)`: the first of three terms that unifies."
+function pl_lookup_unify__1(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    return PlFrame_scope(ld) do fr
+        for s in lookup_unifies
+            PlTerm_unify_term(ld, PL_A(av, 1), PlCompound(ld, s)) && return true
+            PlFrame_rewind(ld, fr)
+        end
+        return false
+    end
+end
+
+# PORT: test_cpp.cpp free_blob as pl_free_blob__1
+"`free_blob(+Blob)`: release the data of `Blob` now."
+pl_free_blob__1(ld::PL_local_data{T}, av::PlTermv) where {T} =
+    PL_free_blob(ld, _atom_word!(ld, PlTerm_as_atom(ld, PL_A(av, 1))))
+
+# PORT: test_cpp.cpp unify_atom_list
+"Unify `list` with the list of the atoms of `array`, by scoped term references."
+function unify_atom_list(
+    ld::PL_local_data{T}, array::Vector{Vector{UInt8}}, list::term_t
+)::Bool where {T}
+    tail = PlTermScoped_copy(ld, list)
+    save_head = 0                                           # for checking that PL_free_term_ref() is called
+    try
+        for item in array
+            head = PlTermScoped_var(ld)
+            try
+                save_head != 0 && save_head != head.C_ &&
+                    throw(PlUnknownError(ld, "unify_atom_list head not reused"))
+                save_head = head.C_
+                PlCheckFail(PlWrap(ld, PL_unify_list(ld, tail.C_, head.C_, tail.C_)))
+                PlCheckFail(PlTerm_unify_chars(ld, head.C_, PL_ATOM, item))
+            finally
+                PlTermScoped_reset(ld, head)
+            end
+        end
+        return PlTerm_unify_nil(ld, tail.C_)
+    finally
+        PlTermScoped_reset(ld, tail)
+    end
+end
+
+# PORT: test_cpp.cpp unify_atom_list_c
+"The same by the C interface."
+function unify_atom_list_c(
+    ld::PL_local_data{T}, array::Vector{Vector{UInt8}}, list::term_t
+)::Bool where {T}
+    tail = PL_copy_term_ref(ld, list)
+    tail == 0 && return false
+    for item in array
+        head = PL_new_term_ref(ld)
+        if head == 0 || !PL_unify_list(ld, tail, head, tail) ||
+            !PL_unify_chars(ld, head, PL_ATOM, -1, item)
+            head == 0 || PL_free_term_ref(ld, head)
+            return false
+        end
+        PL_free_term_ref(ld, head)
+    end
+    if PL_unify_nil(ld, tail)
+        PL_free_term_ref(ld, tail)
+        return true
+    end
+    PL_free_term_ref(ld, tail)
+    return false
+end
+
+# ORIGINAL: the loop both predicates begin with: `array.push_back(e.as_string())` over `PlTerm_tail tail(A1)`.
+"The texts of the elements of the list `l`, and what is left of it, to be closed."
+function _cpp_string_array(
+    ld::PL_local_data{T}, l::term_t
+)::Tuple{Vector{Vector{UInt8}}, term_t} where {T}
+    array = Vector{UInt8}[]
+    tail = PlTerm_tail(ld, l)
+    e = PlTerm_var(ld)
+    while PlTerm_tail_next(ld, tail, e)
+        push!(array, PlTerm_as_string(ld, e))
+    end
+    return (array, tail)
+end
+
+# PORT: test_cpp.cpp unify_atom_list as pl_unify_atom_list__2
+"`unify_atom_list(+In, -Out)`: `Out` is the list of the atoms of the elements' texts."
+function pl_unify_atom_list__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    array, tail = _cpp_string_array(ld, PL_A(av, 1))
+    return PlTerm_unify_nil(ld, tail) && unify_atom_list(ld, array, PL_A(av, 2))
+end
+
+# PORT: test_cpp.cpp unify_atom_list_c as pl_unify_atom_list_c__2
+# DIVERGES: no copy in C memory: a text ends at its first 0, as `strdup()` leaves it.
+"`unify_atom_list_c(+In, -Out)`: the same by the C interface."
+function pl_unify_atom_list_c__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    array, tail = _cpp_string_array(ld, PL_A(av, 1))
+    PlTerm_unify_nil(ld, tail) || return false
+    array2 = Vector{UInt8}[_cpp_c_str(a) for a in array]
+    return unify_atom_list_c(ld, array2, PL_A(av, 2))
+end
+
+# ORIGINAL: `if ( failed ) throw PlUnknownError(msg)`.
+_term_release_check(ld::PL_local_data{T}, failed::Bool, msg::String) where {T} =
+    failed ? throw(PlUnknownError(ld, msg)) : nothing
+
+# PORT: test_cpp.cpp term_release as pl_term_release__0
+# (The second check after `t1.swap(t2)` does not hold: see `PlTermScoped_swap`. Upstream's test is blocked.)
+"`term_release`: the operations of `PlTermScoped`, each with its check."
+function pl_term_release__0(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    return PlStream_scope(ld, Scurout(ld)) do strm
+        live = PlTermScoped[]                               # what the destructors give back, the last first
+        scoped = (t::PlTermScoped) -> (push!(live, t); t)
+        chk = (failed::Bool, msg::String) -> _term_release_check(ld, failed, msg)
+        try
+            t1 = scoped(PlTermScoped_var(ld))
+            PlStream_printf(ld, strm, "term_release: t1=%zd\n", t1.C_)
+            chk(t1.C_ == 0, "PlTermScoped t1 ctor didn't get a term")
+            t2 = scoped(PlTermScoped_var(ld))
+            chk(t2.C_ == 0, "PlTermScoped t2 ctor didn't get a term")
+            chk(t1.C_ == t2.C_, "PlTermScoped t1 == t2")
+            save_t1, save_t2 = t1.C_, t2.C_
+            PlTermScoped_swap(t1, t2)
+            chk(t1.C_ != save_t2, "PlTermScoped t1.swap(t2) 1 failed (1)")
+            chk(t2.C_ != save_t1, "PlTermScoped t1.swap(t2) 1 failed (2)")
+            tmp = PlTermScoped_move(ld, t1)                 # std::swap(t1, t2)
+            PlTermScoped_assign(ld, t1, t2)
+            PlTermScoped_assign(ld, t2, tmp)
+            chk(t1.C_ != save_t1, "PlTermScoped swap(t1,t2) failed (1)")
+            chk(t2.C_ != save_t2, "PlTermScoped swap(t1,t2) failed (2)")
+            t3 = scoped(PlTermScoped_release(ld, t1))
+            chk(t1.C_ != 0, "PlTermScoped t3(t1.release()) failed")
+            chk(t3.C_ != save_t1, "PlTermScoped t3 ctor failed")
+            t4 = scoped(PlTermScoped_var(ld))
+            PlTermScoped_reset(ld, t4)
+            chk(t4.C_ != 0, "PlTermScoped t4.reset() failed")
+            PlTermScoped_reset(ld, t4, PlTermScoped_release(ld, t3).C_)
+            chk(t3.C_ != 0, "PlTermScoped t4.reset(t3.release()) failed")
+            chk(t4.C_ != save_t1, "PlTermScoped t4 != save_t1")
+            t5 = scoped(PlTermScoped_move(ld, t4))
+            chk(t4.C_ != 0, "PlTermScoped std::move(t4) failed")
+            chk(t5.C_ != save_t1, "PlTermScoped t5 != save_t1")
+            t6 = scoped(PlTermScoped_var(ld))
+            PlTermScoped_assign(ld, t6, t5)
+            chk(t5.C_ != 0, "PlTermScoped std::move(t5) failed")
+            chk(t6.C_ != save_t1, "PlTermScoped t6 != save_t1")
+            return true
+        finally
+            for t in Iterators.reverse(live)
+                PlTermScoped_reset(ld, t)
+            end
+        end
+    end
+end
+
+# PORT: test_cpp.cpp record_ext as pl_record_ext__2
+"`record_ext(?T, ?External)`: the external record of `T` as a string, or `T` from such a string."
+function pl_record_ext__2(ld::PL_local_data{T}, av::PlTermv)::Bool where {T}
+    term, external = PL_A(av, 1), PL_A(av, 2)
+    PL_is_variable(ld, external) &&
+        return PlTerm_unify_string(ld, external, PlRecordExternalCopy(ld, term))
+    data = PlTerm_get_nchars(ld, external, CVT_STRING | CVT_EXCEPTION)
+    return PlTerm_unify_term(ld, term, PlRecordExternalCopy_term(ld, data))
+end
+
+# PORT: test_cpp.cpp record_ext2 as pl_record_ext2__2
+# DIVERGES: the external copy made from the string is its bytes, and `ext.term()` the same function as `PlRecordExternalCopy::term`.
+"`record_ext2(?T, ?External)`: the same through an object made from the string."
+pl_record_ext2__2(ld::PL_local_data{T}, av::PlTermv) where {T} = pl_record_ext__2(ld, av)
+
+# ── the table ────────────────────────────────────────
+
+# ORIGINAL: upstream registers each predicate by the static `PlRegister` object its macro makes, in this order.
+"The predicates of the plugin test_cpp."
+const test_cpp_extension = (
+    PL_extension("unwrap", 1, NAMED_PREDICATE(pl_unwrap__1), PL_FA_VARARGS),
+    PL_extension("hello", 0, NAMED_PREDICATE(pl_hello__0), PL_FA_VARARGS),
+    PL_extension("hello", 2, NAMED_PREDICATE(pl_hello__2), PL_FA_VARARGS),
+    PL_extension("helloex", 0, NAMED_PREDICATE(pl_helloex__0), PL_FA_VARARGS),
+    PL_extension("helloex", 1, NAMED_PREDICATE(pl_helloex__1), PL_FA_VARARGS),
+    PL_extension("hello2", 2, NAMED_PREDICATE(pl_hello2__2), PL_FA_VARARGS),
+    PL_extension("hello3", 2, NAMED_PREDICATE(pl_hello3__2), PL_FA_VARARGS),
+    PL_extension("hello4", 1, NAMED_PREDICATE(pl_hello4__1), PL_FA_VARARGS),
+    PL_extension("hello5", 4, NAMED_PREDICATE(pl_hello5__4), PL_FA_VARARGS),
+    PL_extension("hello6", 3, NAMED_PREDICATE(pl_hello6__3), PL_FA_VARARGS),
+    PL_extension("hello7", 3, NAMED_PREDICATE(pl_hello7__3), PL_FA_VARARGS),
+    PL_extension("hello8", 3, NAMED_PREDICATE(pl_hello8__3), PL_FA_VARARGS),
+    PL_extension("as_string", 2, NAMED_PREDICATE(pl_as_string__2), PL_FA_VARARGS),
+    PL_extension("as_wstring", 2, NAMED_PREDICATE(pl_as_wstring__2), PL_FA_VARARGS),
+    PL_extension("add", 3, NAMED_PREDICATE(pl_add__3), PL_FA_VARARGS),
+    PL_extension("add_num", 3, NAMED_PREDICATE(pl_add_num__3), PL_FA_VARARGS),
+    PL_extension("name_arity", 1, NAMED_PREDICATE(pl_name_arity__1), PL_FA_VARARGS),
+    PL_extension("name_arity", 2, NAMED_PREDICATE(pl_name_arity__2), PL_FA_VARARGS),
+    PL_extension("name_arity", 3, NAMED_PREDICATE(pl_name_arity__3), PL_FA_VARARGS),
+    PL_extension(
+        "name_arity_bool", 3, NAMED_PREDICATE(pl_name_arity_bool__3),
+        PL_FA_VARARGS
+    ),
+    PL_extension("list_modules", 1, NAMED_PREDICATE(pl_list_modules__1), PL_FA_VARARGS),
+    PL_extension("average", 3, NAMED_PREDICATE(pl_average__3), PL_FA_VARARGS),
+    PL_extension("call_cpp", 2, NAMED_PREDICATE(pl_call_cpp__2), PL_FA_VARARGS),
+    PL_extension("call_cut", 1, NAMED_PREDICATE(pl_call_cut__1), PL_FA_VARARGS),
+    PL_extension("call_cpp", 1, NAMED_PREDICATE(pl_call_cpp__1), PL_FA_VARARGS),
+    PL_extension("call_cpp_obj", 1, NAMED_PREDICATE(pl_call_cpp_obj__1), PL_FA_VARARGS),
+    PL_extension("call_cpp_ex", 2, NAMED_PREDICATE(pl_call_cpp_ex__2), PL_FA_VARARGS),
+    PL_extension("atom_to_string", 2, NAMED_PREDICATE(pl_atom_to_string__2), PL_FA_VARARGS),
+    PL_extension("term_to_string", 2, NAMED_PREDICATE(pl_term_to_string__2), PL_FA_VARARGS),
+    PL_extension("term1", 1, NAMED_PREDICATE(pl_term1__1), PL_FA_VARARGS),
+    PL_extension("term2", 1, NAMED_PREDICATE(pl_term2__1), PL_FA_VARARGS),
+    PL_extension("term3", 1, NAMED_PREDICATE(pl_term3__1), PL_FA_VARARGS),
+    PL_extension("term1", 2, NAMED_PREDICATE(pl_term1__2), PL_FA_VARARGS),
+    PL_extension("term2", 2, NAMED_PREDICATE(pl_term2__2), PL_FA_VARARGS),
+    PL_extension(
+        "call_chars_discard", 1, NAMED_PREDICATE(pl_call_chars_discard__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension("call_chars", 1, NAMED_PREDICATE(pl_call_chars__1), PL_FA_VARARGS),
+    PL_extension("can_unify", 2, NAMED_PREDICATE(pl_can_unify__2), PL_FA_VARARGS),
+    PL_extension("can_unify_ffi", 2, NAMED_PREDICATE(pl_can_unify_ffi__2), PL_FA_VARARGS),
+    PL_extension("if_then_a", 4, NAMED_PREDICATE(pl_if_then_a__4), PL_FA_VARARGS),
+    PL_extension("if_then_b", 4, NAMED_PREDICATE(pl_if_then_b__4), PL_FA_VARARGS),
+    PL_extension("if_then_ffi", 4, NAMED_PREDICATE(pl_if_then_ffi__4), PL_FA_VARARGS),
+    PL_extension("eq1", 2, NAMED_PREDICATE(pl_eq1__2), PL_FA_VARARGS),
+    PL_extension("eq2", 2, NAMED_PREDICATE(pl_eq2__2), PL_FA_VARARGS),
+    PL_extension("eq3", 2, NAMED_PREDICATE(pl_eq3__2), PL_FA_VARARGS),
+    PL_extension("eq4", 2, NAMED_PREDICATE(pl_eq4__2), PL_FA_VARARGS),
+    PL_extension("write_list", 1, NAMED_PREDICATE(pl_write_list__1), PL_FA_VARARGS),
+    PL_extension("cappend", 3, NAMED_PREDICATE(pl_cappend__3), PL_FA_VARARGS),
+    PL_extension("cpp_call_", 3, NAMED_PREDICATE(pl_cpp_call___3), PL_FA_VARARGS),
+    PL_extension("cpp_atom_codes", 2, NAMED_PREDICATE(pl_cpp_atom_codes__2), PL_FA_VARARGS),
+    PL_extension("square_roots", 2, NAMED_PREDICATE(pl_square_roots__2), PL_FA_VARARGS),
+    PL_extension("malloc_malloc", 2, NAMED_PREDICATE(pl_malloc_malloc__2), PL_FA_VARARGS),
+    PL_extension("free_malloc", 1, NAMED_PREDICATE(pl_free_malloc__1), PL_FA_VARARGS),
+    PL_extension(
+        "malloc_PL_malloc", 2, NAMED_PREDICATE(pl_malloc_PL_malloc__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension("free_PL_malloc", 1, NAMED_PREDICATE(pl_free_PL_malloc__1), PL_FA_VARARGS),
+    PL_extension("malloc_new", 2, NAMED_PREDICATE(pl_malloc_new__2), PL_FA_VARARGS),
+    PL_extension("free_delete", 1, NAMED_PREDICATE(pl_free_delete__1), PL_FA_VARARGS),
+    PL_extension("new_chars", 2, NAMED_PREDICATE(pl_new_chars__2), PL_FA_VARARGS),
+    PL_extension("delete_chars", 1, NAMED_PREDICATE(pl_delete_chars__1), PL_FA_VARARGS),
+    PL_extension("make_my_object", 1, NAMED_PREDICATE(pl_make_my_object__1), PL_FA_VARARGS),
+    PL_extension(
+        "my_object_contents", 2, NAMED_PREDICATE(pl_my_object_contents__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension("free_my_object", 1, NAMED_PREDICATE(pl_free_my_object__1), PL_FA_VARARGS),
+    PL_extension("make_functor", 3, NAMED_PREDICATE(pl_make_functor__3), PL_FA_VARARGS),
+    PL_extension("cpp_arg", 3, NAMED_PREDICATE(pl_cpp_arg__3), PL_FA_VARARGS),
+    PL_extension("make_uint64", 2, NAMED_PREDICATE(pl_make_uint64__2), PL_FA_VARARGS),
+    PL_extension("make_int64", 2, NAMED_PREDICATE(pl_make_int64__2), PL_FA_VARARGS),
+    PL_extension("hostname", 1, NAMED_PREDICATE(pl_hostname__1), PL_FA_VARARGS),
+    PL_extension("hostname2", 1, NAMED_PREDICATE(pl_hostname2__1), PL_FA_VARARGS),
+    PL_extension("eq_int64", 2, NAMED_PREDICATE(pl_eq_int64__2), PL_FA_VARARGS),
+    PL_extension("lt_int64", 2, NAMED_PREDICATE(pl_lt_int64__2), PL_FA_VARARGS),
+    PL_extension("get_atom_ex", 2, NAMED_PREDICATE(pl_get_atom_ex__2), PL_FA_VARARGS),
+    PL_extension("unify_int_set", 1, NAMED_PREDICATE(pl_unify_int_set__1), PL_FA_VARARGS),
+    PL_extension("c_PL_unify_nil", 1, NAMED_PREDICATE(pl_c_PL_unify_nil__1), PL_FA_VARARGS),
+    PL_extension("cpp_unify_nil", 1, NAMED_PREDICATE(pl_cpp_unify_nil__1), PL_FA_VARARGS),
+    PL_extension(
+        "check_c_PL_unify_nil", 1, NAMED_PREDICATE(pl_check_c_PL_unify_nil__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "c_PL_unify_nil_ex", 1, NAMED_PREDICATE(pl_c_PL_unify_nil_ex__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "cpp_unify_nil_ex", 1, NAMED_PREDICATE(pl_cpp_unify_nil_ex__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "check_c_PL_unify_nil_ex", 1, NAMED_PREDICATE(pl_check_c_PL_unify_nil_ex__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension("c_PL_get_nil", 1, NAMED_PREDICATE(pl_c_PL_get_nil__1), PL_FA_VARARGS),
+    PL_extension("cpp_as_nil", 1, NAMED_PREDICATE(pl_cpp_as_nil__1), PL_FA_VARARGS),
+    PL_extension(
+        "check_c_PL_get_nil", 1, NAMED_PREDICATE(pl_check_c_PL_get_nil__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "check_c_PL_get_nil_ex", 1, NAMED_PREDICATE(pl_check_c_PL_get_nil_ex__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "range_cpp", 3, NAMED_PREDICATE_NONDET(pl_range_cpp__3),
+        PL_FA_VARARGS | PL_FA_NONDETERMINISTIC
+    ),
+    PL_extension("unify_zero_0", 1, NAMED_PREDICATE(pl_unify_zero_0__1), PL_FA_VARARGS),
+    PL_extension("unify_zero_1", 1, NAMED_PREDICATE(pl_unify_zero_1__1), PL_FA_VARARGS),
+    PL_extension("unify_zero_2", 1, NAMED_PREDICATE(pl_unify_zero_2__1), PL_FA_VARARGS),
+    PL_extension("unify_zero_3", 1, NAMED_PREDICATE(pl_unify_zero_3__1), PL_FA_VARARGS),
+    PL_extension("unify_zero_4", 1, NAMED_PREDICATE(pl_unify_zero_4__1), PL_FA_VARARGS),
+    PL_extension("unify_zero_5", 1, NAMED_PREDICATE(pl_unify_zero_5__1), PL_FA_VARARGS),
+    PL_extension(
+        "unify_foo_atom_1", 1, NAMED_PREDICATE(pl_unify_foo_atom_1__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_string_1", 1, NAMED_PREDICATE(pl_unify_foo_string_1__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_atom_2a1", 1, NAMED_PREDICATE(pl_unify_foo_atom_2a1__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_atom_2a2", 1, NAMED_PREDICATE(pl_unify_foo_atom_2a2__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_atom_2b", 1, NAMED_PREDICATE(pl_unify_foo_atom_2b__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_string_2a", 1, NAMED_PREDICATE(pl_unify_foo_string_2a__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_string_2b", 1, NAMED_PREDICATE(pl_unify_foo_string_2b__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_foo_string_2c", 1, NAMED_PREDICATE(pl_unify_foo_string_2c__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "pl_write_atoms_cpp", 1, NAMED_PREDICATE(pl_pl_write_atoms_cpp__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "pl_write_atoms_c", 1, NAMED_PREDICATE(pl_pl_write_atoms_c__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension("name_to_terms", 3, NAMED_PREDICATE(pl_name_to_terms__3), PL_FA_VARARGS),
+    PL_extension("name_to_terms2", 3, NAMED_PREDICATE(pl_name_to_terms2__3), PL_FA_VARARGS),
+    PL_extension(
+        "int_info", 2, NAMED_PREDICATE_NONDET(pl_int_info__2),
+        PL_FA_VARARGS | PL_FA_NONDETERMINISTIC
+    ),
+    PL_extension(
+        "int_info2", 2, NAMED_PREDICATE_NONDET(pl_int_info2__2),
+        PL_FA_VARARGS | PL_FA_NONDETERMINISTIC
+    ),
+    PL_extension(
+        "type_error_string", 3, NAMED_PREDICATE(pl_type_error_string__3),
+        PL_FA_VARARGS
+    ),
+    PL_extension("w_atom_cpp_", 2, NAMED_PREDICATE(pl_w_atom_cpp___2), PL_FA_VARARGS),
+    PL_extension("cpp_options", 3, NAMED_PREDICATE(pl_cpp_options__3), PL_FA_VARARGS),
+    PL_extension("cvt_i_bool", 2, NAMED_PREDICATE(pl_cvt_i_bool__2), PL_FA_VARARGS),
+    PL_extension(
+        "throw_domain_cpp0", 1, NAMED_PREDICATE(pl_throw_domain_cpp0__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_domain_cpp1", 1, NAMED_PREDICATE(pl_throw_domain_cpp1__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_domain_cpp2", 1, NAMED_PREDICATE(pl_throw_domain_cpp2__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_domain_cpp3", 1, NAMED_PREDICATE(pl_throw_domain_cpp3__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_domain_cpp4", 1, NAMED_PREDICATE(pl_throw_domain_cpp4__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_instantiation_error_cpp", 1,
+        NAMED_PREDICATE(pl_throw_instantiation_error_cpp__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_uninstantiation_error_cpp", 1,
+        NAMED_PREDICATE(pl_throw_uninstantiation_error_cpp__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_representation_error_culprit_cpp", 2,
+        NAMED_PREDICATE(pl_throw_representation_error_culprit_cpp__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_representation_error_cpp", 1,
+        NAMED_PREDICATE(pl_throw_representation_error_cpp__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_type_error_cpp", 2, NAMED_PREDICATE(pl_throw_type_error_cpp__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_and_check_error_cpp", 2, NAMED_PREDICATE(pl_throw_and_check_error_cpp__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_domain_error_cpp", 2, NAMED_PREDICATE(pl_throw_domain_error_cpp__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_existence_error_cpp", 2, NAMED_PREDICATE(pl_throw_existence_error_cpp__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_permission_error_cpp", 3, NAMED_PREDICATE(pl_throw_permission_error_cpp__3),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "throw_resource_error_cpp", 1, NAMED_PREDICATE(pl_throw_resource_error_cpp__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension("ten", 10, NAMED_PREDICATE(pl_ten__10), PL_FA_VARARGS),
+    PL_extension("create_my_blob", 2, NAMED_PREDICATE(pl_create_my_blob__2), PL_FA_VARARGS),
+    PL_extension("close_my_blob", 1, NAMED_PREDICATE(pl_close_my_blob__1), PL_FA_VARARGS),
+    PL_extension(
+        "portray_my_blob", 2, NAMED_PREDICATE(pl_portray_my_blob__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension("my_file_open", 4, NAMED_PREDICATE(pl_my_file_open__4), PL_FA_VARARGS),
+    PL_extension("my_file_close", 1, NAMED_PREDICATE(pl_my_file_close__1), PL_FA_VARARGS),
+    PL_extension(
+        "my_file_filename_atom", 2, NAMED_PREDICATE(pl_my_file_filename_atom__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "my_file_filename_string", 2, NAMED_PREDICATE(pl_my_file_filename_string__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension("my_file_read", 3, NAMED_PREDICATE(pl_my_file_read__3), PL_FA_VARARGS),
+    PL_extension(
+        "my_file_blob_portray", 2, NAMED_PREDICATE(pl_my_file_blob_portray__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension("atom_atom_find", 2, NAMED_PREDICATE(pl_atom_atom_find__2), PL_FA_VARARGS),
+    PL_extension("atom_atom_add", 2, NAMED_PREDICATE(pl_atom_atom_add__2), PL_FA_VARARGS),
+    PL_extension(
+        "atom_atom_erase", 1, NAMED_PREDICATE(pl_atom_atom_erase__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension("atom_atom_size", 1, NAMED_PREDICATE(pl_atom_atom_size__1), PL_FA_VARARGS),
+    PL_extension("atom_term_find", 2, NAMED_PREDICATE(pl_atom_term_find__2), PL_FA_VARARGS),
+    PL_extension(
+        "atom_term_insert", 2, NAMED_PREDICATE(pl_atom_term_insert__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "atom_term_erase", 1, NAMED_PREDICATE(pl_atom_term_erase__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension("atom_term_size", 1, NAMED_PREDICATE(pl_atom_term_size__1), PL_FA_VARARGS),
+    PL_extension(
+        "create_map_str_str", 1, NAMED_PREDICATE(pl_create_map_str_str__1),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "insert_or_assign_map_str_str", 3,
+        NAMED_PREDICATE(pl_insert_or_assign_map_str_str__3),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "erase_if_present_map_str_str", 2,
+        NAMED_PREDICATE(pl_erase_if_present_map_str_str__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "find_map_str_str", 3, NAMED_PREDICATE(pl_find_map_str_str__3),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "enum_map_str_str", 4, NAMED_PREDICATE_NONDET(pl_enum_map_str_str__4),
+        PL_FA_VARARGS | PL_FA_NONDETERMINISTIC
+    ),
+    PL_extension("nchars_flags", 2, NAMED_PREDICATE(pl_nchars_flags__2), PL_FA_VARARGS),
+    PL_extension(
+        "nchars_flags_string", 2, NAMED_PREDICATE(pl_nchars_flags_string__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "get_nchars_string", 4, NAMED_PREDICATE(pl_get_nchars_string__4),
+        PL_FA_VARARGS
+    ),
+    PL_extension("#", 2, NAMED_PREDICATE(pl_hash__2), PL_FA_VARARGS),
+    PL_extension("malloc_free", 2, NAMED_PREDICATE(pl_malloc_free__2), PL_FA_VARARGS),
+    PL_extension("lookup_unify", 1, NAMED_PREDICATE(pl_lookup_unify__1), PL_FA_VARARGS),
+    PL_extension("free_blob", 1, NAMED_PREDICATE(pl_free_blob__1), PL_FA_VARARGS),
+    PL_extension(
+        "unify_atom_list", 2, NAMED_PREDICATE(pl_unify_atom_list__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension(
+        "unify_atom_list_c", 2, NAMED_PREDICATE(pl_unify_atom_list_c__2),
+        PL_FA_VARARGS
+    ),
+    PL_extension("term_release", 0, NAMED_PREDICATE(pl_term_release__0), PL_FA_VARARGS),
+    PL_extension("record_ext", 2, NAMED_PREDICATE(pl_record_ext__2), PL_FA_VARARGS),
+    PL_extension("record_ext2", 2, NAMED_PREDICATE(pl_record_ext2__2), PL_FA_VARARGS)
+)
+
+# PORT: SWI-cpp2.h PlRegister as install_test_cpp
+# DIVERGES: the constructors of the plugin's statics as one function. They bind in `user` (`#define PROLOG_MODULE "user"`), not in the
+# module `m` that loads the plugin, at `_EXT_TEST_CPP_FIRST + k` (src/pl-ext.jl). `unify_zero_0` is registered with no module: in the
+# context of `open_shared_object/2`, whose `dlopen()` runs the constructors, which is `system` (asked of swipl: its plugin defines
+# `system:unify_zero_0/1` and `user:add/3`).
+"Register the predicates of test_cpp and fill its map of names."
+function install_test_cpp(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
+    for (k, e) in enumerate(test_cpp_extension)
+        module_ = e.predicate_name == "unify_zero_0" ? MODULE_system(gd) : MODULE_user(gd)
+        bindForeign!(
+            gd, ld, module_, e.predicate_name, e.arity, _EXT_TEST_CPP_FIRST + k, e.flags
+        )
+    end
+    _init_name_to_term!(ld)
+    return nothing
+end

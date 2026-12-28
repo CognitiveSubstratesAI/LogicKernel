@@ -64,12 +64,13 @@ function _rc_statistics(ld, key::Symbol)::Float64
     return v.f
 end
 
-"The user time of the OS thread `tid` in seconds, read from /proc without the kernel's reader."
-function _rc_ticks(tid::Int)::Float64
-    text = read("/proc/self/task/$tid/stat", String)
-    rest = split(text[(findlast(')', text) + 2):end])
-    return parse(Int, rest[12]) / 100.0
-end
+# (11.1.0 reads the thread's CPU clock, user and system time in one: pl-thread.c ThreadCPUTime with NO_THREAD_SYSTEM_TIME; schedstat's first
+# number is that clock in nanoseconds, brought up to date at a scheduler tick, so a reading may lag behind the clock by one tick)
+"The CPU time of the OS thread `tid` in seconds, read from /proc without the kernel's reader."
+_rc_ticks(tid::Int)::Float64 =
+    parse(Int, first(split(read("/proc/self/task/$tid/schedstat", String)))) / 1e9
+"The most a reading of `_rc_ticks` lags behind the clock: a scheduler tick at 100 Hz."
+const _RC_LAG = 0.01
 
 "Use CPU on the calling OS thread `tid` until its user clock reads `upto`."
 function _rc_burn(tid::Int, upto::Float64)::Bool
@@ -132,6 +133,20 @@ end
     @test seen == [info.pl_tid]
 end
 
+@testset "S13LAST a thread's transaction stack of library(bdb) goes when the thread ends (bdb4pl.c:1823)" begin
+    gd, ld = _rc_load()
+    LK.install_bdb4pl(gd, ld, LK.MODULE_user(gd))           # pthread_key_create(&transaction_key, free_transaction_stack)
+    own = LK.my_tr_stack(ld)
+    info, e = _rc_created(gd)
+    @atomic e.magic = LK.LD_MAGIC
+    @test isempty(LK.my_tr_stack(e)) && LK.my_tr_stack(e) !== own
+    @test sort!(collect(keys(gd.bdb.transactions))) ==
+        sort!([ld.thread_info.pl_tid, info.pl_tid])
+    LK.freePrologThread!(gd, e)
+    @test collect(keys(gd.bdb.transactions)) == [ld.thread_info.pl_tid]
+    @test LK.my_tr_stack(ld) === own
+end
+
 @testset "R8 free_thread_info frees a thread's engine as freePrologThread does (pl-thread.c:2800-2802)" begin
     gd, ld = _rc_load()
     info, e = _rc_created(gd)
@@ -188,14 +203,14 @@ if Sys.islinux()
         before = _rc_ticks(tid)
         LK._keep_cputime_base!(gd, info)
         @test info.cputime_tid == tid
-        @test before <= info.cputime_base <= _rc_ticks(tid)
+        @test before <= info.cputime_base <= _rc_ticks(tid) + _RC_LAG
         base = info.cputime_base
         @test _rc_burn(tid, base + 0.1)
         low = _rc_ticks(tid)
         LK.freePrologThread!(gd, e)
         high = _rc_ticks(tid)
         t = info.statistics.cputime
-        @test low - base - 1e-6 <= t <= high - base + 1e-6
+        @test low - base - 1e-6 <= t <= high - base + _RC_LAG
         @test t >= 0.09
         @test gd.statistics_thread_cputime == t             # GD->statistics.thread_cputime += time
 
@@ -251,7 +266,7 @@ if Sys.islinux()
             @test info.cputime_tid == info.tid != 0         # start_thread kept the base
             # at most what its OS thread used since the start, never what it used before
             @test 0.0 <= info.statistics.cputime <=
-                _rc_ticks(info.tid) - info.cputime_base + 1e-6
+                _rc_ticks(info.tid) - info.cputime_base + _RC_LAG
             @test _rc_ok(gd, ld, "jn")
             info
         end

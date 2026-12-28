@@ -139,7 +139,7 @@ end
         end
         # the arguments are ALL the children, head included: `(X a)` has two
         @test [i[1] for i in _qcode(p(_qe(X, a)))] ==
-            [:H_FUNCTOR, :H_VOID, :H_ATOM, :H_POP, :I_EXITFACT]
+            [:H_RFUNCTOR, :H_VOID, :H_ATOM, :I_EXITFACT]     # the last head argument: no H_POP (10.1.21)
     end
 
     @testset "index: a \$expr/n argument is a WILDCARD" begin
@@ -234,7 +234,7 @@ end
         end
         for t in expr_heads
             cl = _qclause(_qf(:p, t))
-            @test LK.decode(LK.Code(cl, 1)) == LK.H_FUNCTOR
+            @test LK.decode(LK.Code(cl, 1)) == LK.H_RFUNCTOR      # the last argument (10.1.21)
             @test LK.functor_literal(cl.codes[2]) == 0
             @test LK.argKey(_QGD, LK.Code(cl, 1), 0) == ix_key(_QLD, t) == 0   # a wildcard
         end

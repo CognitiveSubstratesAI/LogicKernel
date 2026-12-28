@@ -1,0 +1,3 @@
+a01 [resource_error(stack),resource_error(stack)]
+a02 [resource_error(stack),resource_error(stack)]
+a03 exited(resource_error(stack))

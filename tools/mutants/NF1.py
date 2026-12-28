@@ -53,8 +53,8 @@ MUTANTS = [
          new='''    nothing
 '''),
     dict(id="NF1-10 the context survives its FRG_CUTTED call", file=W, targets=T,
-         old='''            f.fctx = UInt(0)                        # fr->clause = NULL''',
-         new='''            nothing                                 # fr->clause = NULL'''),
+         old="    f.fctx = UInt(0)                                # fr->clause = NULL",
+         new="    nothing                                         # fr->clause = NULL"),
     dict(id="NF1-11 a retry exit keeps the foreign frame", file=W, targets=T,
          old='''    setLTop!(ld, ld.choices[ld.BFR].base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)\n    @goto exit_checking_wakeup''',
          new='''    nothing                                                 # lTop = (LocalFrame)(BFR+1)\n    @goto exit_checking_wakeup'''),

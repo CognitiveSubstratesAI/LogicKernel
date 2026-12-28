@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-vmi.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-codetable.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-codetable.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -45,10 +45,8 @@
 # `I_EXITRESET` run since TB2c (pl-vmi.c:5768, :5812 at the pin).
 #
 # NOT EMITTED, so not declared: `I_USERCALL0` (its work is `I_CALL1`'s
-# here). `H_PTRINT`, `B_PTRINT`, `T_PTRINT` and `T_TRY_PTRINT` (pl-vmi.c af9e2e7e:487-494, 973-974, 6847-6856: each builds
-# `consPtrInt((uint64_t)*PC++)`) are NOT DECLARED either (TAG1, docs/tag1_design.md Q1(a), deferred): no kernel term is a pointer integer, so
-# the compiler (pl-comp.jl `_gnd_code`) and the trie compiler never emit them and the table has no row to run. A second thread executing a
-# clause and GC meet no such operand: the code array holds none, and `consPtrInt` of an operand is a word of no stack.
+# here). `H_PTRINT`, `B_PTRINT`, `T_PTRINT` and `T_TRY_PTRINT` take the tagged word (`consPtrInt`) as their operand, as
+# `H_SMALLINT` takes `consInt`'s (pl-vmi.c af9e2e7e:487-494, 973-974, 6847-6856 build it from the integer).
 # `I_CUT` is declared and compiled (a clause-level `!`, user
 # 2026-10-05) and, since V6a, executed.
 #
@@ -632,132 +630,144 @@ const H_SMALLINTW = code(159)
 # PORT: pl-vmi.c B_SMALLINTW
 "`B_SMALLINT` with the integer in its own words (pl-vmi.c). Not executed: `CODES_PER_WORD` is 1, so the compiler emits `B_SMALLINT`."
 const B_SMALLINTW = code(160)
+# PORT: pl-vmi.c H_PTRINT
+"Head: unify with a pointer integer; operand: its tagged word (`consPtrInt`; pl-vmi.c)."
+const H_PTRINT = code(161)
+# PORT: pl-vmi.c B_PTRINT
+"Body: write a pointer integer; operand: its tagged word (pl-vmi.c)."
+const B_PTRINT = code(162)
 # PORT: pl-vmi.c B_ARG_CF
 "`arg(Int, Var, FirstVar)` inline in a body: operands the integer, the compound's variable, the first variable (pl-vmi.c)."
-const B_ARG_CF = code(161)
+const B_ARG_CF = code(163)
 # PORT: pl-vmi.c B_ARG_VF
 "`arg(Var, Var, FirstVar)` inline in a body: operands the index variable, the compound's variable, the first variable (pl-vmi.c)."
-const B_ARG_VF = code(162)
+const B_ARG_VF = code(164)
 # PORT: pl-vmi.c I_YIELD
 "`'\$yield'`: yield control from this engine (pl-vmi.c; `'\$engine_yield'/2`'s body). Compiled since LB4 b2; run: CONT1, in an engine S13YLD."
-const I_YIELD = code(163)
+const I_YIELD = code(165)
 # PORT: pl-vmi.c L_SMALLINTW
 "`L_SMALLINT` with the integer in its own words (pl-vmi.c). Not executed: `CODES_PER_WORD` is 1, so the compiler emits `L_SMALLINT`."
-const L_SMALLINTW = code(164)
+const L_SMALLINTW = code(166)
 # PORT: pl-vmi.c I_CUTCHP
 "`'\$cut'`: cut every choice point after the one in the frame's first argument (pl-vmi.c; `prolog_cut_to/1`'s body)."
-const I_CUTCHP = code(165)
+const I_CUTCHP = code(167)
 # PORT: pl-vmi.c S_THREAD_LOCAL
 "Supervisor of a thread-local predicate: continue in the calling thread's own definition of it (pl-vmi.c:3499-3508 at 18168e629eab)."
-const S_THREAD_LOCAL = code(166)
+const S_THREAD_LOCAL = code(168)
 # PORT: pl-vmi.c S_INCR_DYNAMIC
 "Supervisor of an incremental dynamic predicate: add the IDG edge from the current table to the call's dynamic table, then `S_STATIC` (pl-vmi.c:3522-3553 at 18168e629eab; TAB1 TB6)."
-const S_INCR_DYNAMIC = code(167)
+const S_INCR_DYNAMIC = code(169)
 # PORT: pl-vmi.c S_WRAP
 "Supervisor of a closure's copy of a wrapped predicate: continue in the wrapped predicate's own supervisor (pl-vmi.c; TAB1-min declares it, WRAP1 ports the body)."
-const S_WRAP = code(168)
+const S_WRAP = code(170)
 # PORT: pl-vmi.c S_CALLWRAPPER
 "Supervisor of a wrapped predicate: run the wrapper clause the operand names (pl-vmi.c); operands: the clause reference, the closure atom, the wrapper's name (TAB1-min declares it, WRAP1 ports the body)."
-const S_CALLWRAPPER = code(169)
+const S_CALLWRAPPER = code(171)
 # PORT: pl-vmi.c S_TABLED
-"Supervisor of the `table` wrapper of a variant tabled predicate: the answer trie of a complete table, else `S_CALLWRAPPER`; the operands are `S_CALLWRAPPER`'s (pl-vmi.c; TAB1-min declares it, the body is refused until TAB1)."
-const S_TABLED = code(170)
+"Supervisor of the `table` wrapper of a variant tabled predicate: the answer trie of a complete table, else `S_CALLWRAPPER`; the operands are `S_CALLWRAPPER`'s (pl-vmi.c)."
+const S_TABLED = code(172)
 # PORT: pl-vmi.c A_ENTER
 "Enter arithmetic mode (pl-vmi.c); body: arithmetic-c."
-const A_ENTER = code(171)
+const A_ENTER = code(173)
 # PORT: pl-vmi.c A_INTEGER
 "Push the operand (a signed code) as an integer on the arithmetic stack (pl-vmi.c)."
-const A_INTEGER = code(172)
+const A_INTEGER = code(174)
 # PORT: pl-vmi.c A_INTEGERW
 "`A_INTEGER` with the integer in its own words (pl-vmi.c). Not executed: `CODES_PER_WORD` is 1, so the compiler emits `A_INTEGER`."
-const A_INTEGERW = code(173)
+const A_INTEGERW = code(175)
 # PORT: pl-vmi.c A_MPZ
 "Push an integer that is not tagged on the arithmetic stack; operand: its literal (pl-vmi.c)."
-const A_MPZ = code(174)
+const A_MPZ = code(176)
 # PORT: pl-vmi.c A_MPQ
 "Push a rational that is not an integer on the arithmetic stack; operand: its literal (pl-vmi.c)."
-const A_MPQ = code(175)
+const A_MPQ = code(177)
 # PORT: pl-vmi.c A_DOUBLE
 "Push a float on the arithmetic stack; operand: its literal (pl-vmi.c)."
-const A_DOUBLE = code(176)
+const A_DOUBLE = code(178)
 # PORT: pl-vmi.c A_VAR
 "Push the value of the variable at the operand's slot on the arithmetic stack, evaluating it (pl-vmi.c)."
-const A_VAR = code(177)
+const A_VAR = code(179)
 # PORT: pl-vmi.c A_VAR0
 "`A_VAR` of slot 0 (pl-vmi.c)."
-const A_VAR0 = code(178)
+const A_VAR0 = code(180)
 # PORT: pl-vmi.c A_VAR1
 "`A_VAR` of slot 1 (pl-vmi.c)."
-const A_VAR1 = code(179)
+const A_VAR1 = code(181)
 # PORT: pl-vmi.c A_VAR2
 "`A_VAR` of slot 2 (pl-vmi.c)."
-const A_VAR2 = code(180)
+const A_VAR2 = code(182)
 # PORT: pl-vmi.c A_FUNC0
 "Run the operand's arithmetic function of no arguments (pl-vmi.c)."
-const A_FUNC0 = code(181)
+const A_FUNC0 = code(183)
 # PORT: pl-vmi.c A_FUNC1
 "Run the operand's arithmetic function on the top number (pl-vmi.c)."
-const A_FUNC1 = code(182)
+const A_FUNC1 = code(184)
 # PORT: pl-vmi.c A_FUNC2
 "Run the operand's arithmetic function on the top two numbers (pl-vmi.c)."
-const A_FUNC2 = code(183)
+const A_FUNC2 = code(185)
 # PORT: pl-vmi.c A_FUNC
 "Run the first operand's arithmetic function on the top (second operand) numbers (pl-vmi.c)."
-const A_FUNC = code(184)
+const A_FUNC = code(186)
 # PORT: pl-vmi.c A_ROUNDTOWARDS_A
 "Push the rounding mode found, set the operand's mode (`roundtoward/2` with an atom mode, pl-vmi.c)."
-const A_ROUNDTOWARDS_A = code(185)
+const A_ROUNDTOWARDS_A = code(187)
 # PORT: pl-vmi.c A_ROUNDTOWARDS_V
 "Push the rounding mode found, set the mode the operand's variable holds (`roundtoward/2`, pl-vmi.c)."
-const A_ROUNDTOWARDS_V = code(186)
+const A_ROUNDTOWARDS_V = code(188)
 # PORT: pl-vmi.c A_ADD
 "`A_FUNC2` of `+/2`: add the top two numbers (pl-vmi.c)."
-const A_ADD = code(187)
+const A_ADD = code(189)
 # PORT: pl-vmi.c A_MUL
 "`A_FUNC2` of `*/2`: multiply the top two numbers (pl-vmi.c)."
-const A_MUL = code(188)
+const A_MUL = code(190)
 # PORT: pl-vmi.c A_LT
 "`A < B` on the top two numbers (pl-vmi.c)."
-const A_LT = code(189)
+const A_LT = code(191)
 # PORT: pl-vmi.c A_LE
 "`A =< B` on the top two numbers (pl-vmi.c)."
-const A_LE = code(190)
+const A_LE = code(192)
 # PORT: pl-vmi.c A_GT
 "`A > B` on the top two numbers (pl-vmi.c)."
-const A_GT = code(191)
+const A_GT = code(193)
 # PORT: pl-vmi.c A_GE
 "`A >= B` on the top two numbers (pl-vmi.c)."
-const A_GE = code(192)
+const A_GE = code(194)
 # PORT: pl-vmi.c A_EQ
 "`A =:= B` on the top two numbers (pl-vmi.c)."
-const A_EQ = code(193)
+const A_EQ = code(195)
 # PORT: pl-vmi.c A_NE
 "`A =\\= B` on the top two numbers (pl-vmi.c)."
-const A_NE = code(194)
+const A_NE = code(196)
+# PORT: pl-vmi.c A_CMP_VV
+"`Var1 <cmp> Var2`: the comparison (`LT` .. `EQ`) and the two variables (pl-vmi.c)."
+const A_CMP_VV = code(197)
+# PORT: pl-vmi.c A_CMP_VI
+"`Var <cmp> SmallInt`: the comparison (`LT` .. `EQ`), the variable and the integer (pl-vmi.c)."
+const A_CMP_VI = code(198)
 # PORT: pl-vmi.c A_IS
 "`A is B`: unify the argument pushed (body mode) with the number on top (pl-vmi.c)."
-const A_IS = code(195)
+const A_IS = code(199)
 # PORT: pl-vmi.c A_FIRSTVAR_IS
 "`A is B`, `A` a first occurrence: the slot gets the number on top (pl-vmi.c)."
-const A_FIRSTVAR_IS = code(196)
+const A_FIRSTVAR_IS = code(200)
 # PORT: pl-vmi.c B_THROW
 "Raise the term in the first argument slot of the frame to be (pl-vmi.c). No compiler emits it: `throw/1` is a built-in."
-const B_THROW = code(197)
+const B_THROW = code(201)
 # PORT: pl-vmi.c I_RESET
 "`'\$reset'`, first half: start the goal of `reset/3` (or `'\$tbl_reset'/6`) under a reset marker (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_RESET = code(198)
+const I_RESET = code(202)
 # PORT: pl-vmi.c I_EXITRESET
 "`'\$reset'`, second half: the goal of `reset/3` exited, the continuation is 0 (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_EXITRESET = code(199)
+const I_EXITRESET = code(203)
 # PORT: pl-vmi.c I_CALLCONT
 "`'\$call_continuation'(Cont)` on a variable already seen: call a continuation (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_CALLCONT = code(200)
+const I_CALLCONT = code(204)
 # PORT: pl-vmi.c I_SHIFT
 "`'\$shift'(Ball)` on a variable already seen: shift to the nearest reset (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_SHIFT = code(201)
+const I_SHIFT = code(205)
 # PORT: pl-vmi.c I_SHIFTCP
 "`'\$shift_for_copy'(Ball)` on a variable already seen: `I_SHIFT` for a copied continuation (pl-vmi.c). Compiled since LB4 b2; run: CONT1."
-const I_SHIFTCP = code(202)
+const I_SHIFTCP = code(206)
 # TR4 (compiled tries): `S_TRIE_GEN` (pl-vmi.c:5937) and the `T_*` family (pl-vmi.c:6134-6660) in pl-vmi.c's order. `T_SMALLINTW` and
 # `T_TRY_SMALLINTW` are declared and not emitted (`CODES_PER_WORD == 1`, pl-trie.c:4645).
 # OPERANDS (DIVERGES): `T_FUNCTOR`'s is the functor word and `T_ATOM`'s the atom word, as upstream's (no literal's index
@@ -768,94 +778,100 @@ const I_SHIFTCP = code(202)
 # a `T_TRY_*`'s first operand is the else offset, as upstream's (`CA1_JUMP`, filled by `fixup_else`).
 # PORT: pl-vmi.c S_TRIE_GEN
 "Supervisor of `trie_gen_compiled/2,3`: compile the trie in the first argument on demand and run its clause in the same frame (pl-vmi.c; TR4)."
-const S_TRIE_GEN = code(203)
+const S_TRIE_GEN = code(207)
 # PORT: pl-vmi.c T_TRIE_GEN2
 "First instruction of a compiled trie of `trie_gen_compiled/2`: set up the trie state of the frame (pl-vmi.c; TR4)."
-const T_TRIE_GEN2 = code(204)
+const T_TRIE_GEN2 = code(208)
 # PORT: pl-vmi.c T_TRIE_GEN3
 "First instruction of a compiled trie of `trie_gen_compiled/3`: set up the trie state of the frame (pl-vmi.c; TR4)."
-const T_TRIE_GEN3 = code(205)
+const T_TRIE_GEN3 = code(209)
 # PORT: pl-vmi.c T_VALUE
 "Continue with the value of a compiled trie map: unwind the argument stack, the term is argument 2 (pl-vmi.c; TR4)."
-const T_VALUE = code(206)
+const T_VALUE = code(210)
 # PORT: pl-vmi.c T_DELAY
 "Push the condition of a conditional answer of a compiled trie on the delay list; operand the node handle (pl-vmi.c; TR4 declares it, the body is TB4's)."
-const T_DELAY = code(207)
+const T_DELAY = code(211)
 # PORT: pl-vmi.c T_TRY_FUNCTOR
 "`T_FUNCTOR` with an alternative: a CHP_JUMP choice point to the else operand (pl-vmi.c; TR4)."
-const T_TRY_FUNCTOR = code(208)
+const T_TRY_FUNCTOR = code(212)
 # PORT: pl-vmi.c T_FUNCTOR
 "Unify the current trie position with a compound of the functor operand and descend into it (pl-vmi.c; TR4)."
-const T_FUNCTOR = code(209)
+const T_FUNCTOR = code(213)
 # PORT: pl-vmi.c T_POP
 "Leave the current compound of a compiled trie (pl-vmi.c; TR4)."
-const T_POP = code(210)
+const T_POP = code(214)
 # PORT: pl-vmi.c T_POPN
 "Leave N compounds of a compiled trie (pl-vmi.c; TR4)."
-const T_POPN = code(211)
+const T_POPN = code(215)
 # PORT: pl-vmi.c T_TRY_VAR
 "`T_VAR` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_VAR = code(212)
+const T_TRY_VAR = code(216)
 # PORT: pl-vmi.c T_VAR
 "Unify the current trie position with trie variable N (pl-vmi.c; TR4)."
-const T_VAR = code(213)
+const T_VAR = code(217)
 # PORT: pl-vmi.c T_TRY_ATTVARA
 "`T_ATTVARA` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATTVARA = code(214)
+const T_TRY_ATTVARA = code(218)
 # PORT: pl-vmi.c T_ATTVARA
 "Start attributed trie variable N: create it on its first occurrence and descend into its attributes (pl-vmi.c; TR4)."
-const T_ATTVARA = code(215)
+const T_ATTVARA = code(219)
 # PORT: pl-vmi.c T_TRY_ATTVARZ
 "`T_ATTVARZ` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATTVARZ = code(216)
+const T_TRY_ATTVARZ = code(220)
 # PORT: pl-vmi.c T_ATTVARZ
 "End attributed trie variable N: bind the position it stands for (pl-vmi.c `t_attvarz`, istable false; TR4)."
-const T_ATTVARZ = code(217)
+const T_ATTVARZ = code(221)
 # PORT: pl-vmi.c T_TRY_ATTVARZT
 "`T_ATTVARZT` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATTVARZT = code(218)
+const T_TRY_ATTVARZT = code(222)
 # PORT: pl-vmi.c T_ATTVARZT
 "`T_ATTVARZ` for a table's trie: a trailed assignment instead of `assignAttVar` (pl-vmi.c `t_attvarz`, istable true; TR4)."
-const T_ATTVARZT = code(219)
+const T_ATTVARZT = code(223)
 # PORT: pl-vmi.c T_TRY_FLOAT
 "`T_FLOAT` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_FLOAT = code(220)
+const T_TRY_FLOAT = code(224)
 # PORT: pl-vmi.c T_FLOAT
 "Unify the current trie position with the float of the literal operand (pl-vmi.c; TR4)."
-const T_FLOAT = code(221)
+const T_FLOAT = code(225)
 # PORT: pl-vmi.c T_TRY_MPZ
 "`T_MPZ` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_MPZ = code(222)
+const T_TRY_MPZ = code(226)
 # PORT: pl-vmi.c T_MPZ
 "Unify the current trie position with the big integer (or other indirect) of the literal operand (pl-vmi.c; TR4)."
-const T_MPZ = code(223)
+const T_MPZ = code(227)
 # PORT: pl-vmi.c T_TRY_STRING
 "`T_STRING` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_STRING = code(224)
+const T_TRY_STRING = code(228)
 # PORT: pl-vmi.c T_STRING
 "Unify the current trie position with the string of the literal operand (pl-vmi.c; TR4)."
-const T_STRING = code(225)
+const T_STRING = code(229)
 # PORT: pl-vmi.c T_TRY_ATOM
 "`T_ATOM` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_ATOM = code(226)
+const T_TRY_ATOM = code(230)
 # PORT: pl-vmi.c T_ATOM
 "Unify the current trie position with the atom word operand (pl-vmi.c `t_const`; TR4)."
-const T_ATOM = code(227)
+const T_ATOM = code(231)
 # PORT: pl-vmi.c T_TRY_SMALLINT
 "`T_SMALLINT` with an alternative (pl-vmi.c; TR4)."
-const T_TRY_SMALLINT = code(228)
+const T_TRY_SMALLINT = code(232)
 # PORT: pl-vmi.c T_SMALLINT
 "Unify the current trie position with the tagged integer operand (pl-vmi.c `t_const`; TR4)."
-const T_SMALLINT = code(229)
+const T_SMALLINT = code(233)
+# PORT: pl-vmi.c T_TRY_PTRINT
+"`T_PTRINT` with an alternative (pl-vmi.c)."
+const T_TRY_PTRINT = code(234)
+# PORT: pl-vmi.c T_PTRINT
+"`T_SMALLINT` for a pointer integer; operand: its tagged word (pl-vmi.c)."
+const T_PTRINT = code(235)
 # PORT: pl-vmi.c T_TRY_SMALLINTW
 "`T_TRY_SMALLINT` with the key in its own words (pl-vmi.c). `CODES_PER_WORD` is 1, so compile_trie emits `T_TRY_SMALLINT`."
-const T_TRY_SMALLINTW = code(230)
+const T_TRY_SMALLINTW = code(236)
 # PORT: pl-vmi.c T_SMALLINTW
 "`T_SMALLINT` with the key in its own words (pl-vmi.c). `CODES_PER_WORD` is 1, so compile_trie emits `T_SMALLINT`."
-const T_SMALLINTW = code(231)
+const T_SMALLINTW = code(237)
 # PORT: pl-vmi.c T_CHECKWAKEUP
 "Run the wakeup goals of a compiled trie's answer before `I_EXIT` (pl-vmi.c; TR4)."
-const T_CHECKWAKEUP = code(232)
+const T_CHECKWAKEUP = code(238)
 
 # PORT: pl-incl.h code_info
 # DIVERGES: `arguments` counts the kernel's operand WORDS — a literal is one (see above), where
@@ -1034,6 +1050,8 @@ const _CODE_TABLE = (
     code_info(:I_CALLATMV, VIF_BREAK, 3, (CA1_MODULE, CA1_VAR, CA1_PROC, 0x00)),
     code_info(:H_SMALLINTW, 0x00, 1, (CA1_WORD, 0x00, 0x00, 0x00)),
     code_info(:B_SMALLINTW, VIF_LCO, 1, (CA1_WORD, 0x00, 0x00, 0x00)),
+    code_info(:H_PTRINT, 0x00, 1, (CA1_INTEGER, 0x00, 0x00, 0x00)),
+    code_info(:B_PTRINT, 0x00, 1, (CA1_INTEGER, 0x00, 0x00, 0x00)),
     code_info(:B_ARG_CF, VIF_BREAK, 3, (CA1_INTEGER, CA1_VAR, CA1_FVAR, 0x00)),
     code_info(:B_ARG_VF, VIF_BREAK, 3, (CA1_VAR, CA1_VAR, CA1_FVAR, 0x00)),
     code_info(:I_YIELD, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00)),
@@ -1068,6 +1086,8 @@ const _CODE_TABLE = (
     code_info(:A_GE, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:A_EQ, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:A_NE, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00)),
+    code_info(:A_CMP_VV, VIF_BREAK, 3, (CA1_INTEGER, CA1_VAR, CA1_VAR, 0x00)),
+    code_info(:A_CMP_VI, VIF_BREAK, 3, (CA1_INTEGER, CA1_VAR, CA1_INTEGER, 0x00)),
     code_info(:A_IS, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00)),
     code_info(:A_FIRSTVAR_IS, VIF_BREAK, 1, (CA1_FVAR, 0x00, 0x00, 0x00)),
     code_info(:B_THROW, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
@@ -1103,6 +1123,8 @@ const _CODE_TABLE = (
     code_info(:T_ATOM, 0x00, 1, (CA1_DATA, 0x00, 0x00, 0x00)),
     code_info(:T_TRY_SMALLINT, 0x00, 2, (CA1_JUMP, CA1_INTEGER, 0x00, 0x00)),
     code_info(:T_SMALLINT, 0x00, 1, (CA1_INTEGER, 0x00, 0x00, 0x00)),
+    code_info(:T_TRY_PTRINT, 0x00, 2, (CA1_JUMP, CA1_INTEGER, 0x00, 0x00)),
+    code_info(:T_PTRINT, 0x00, 1, (CA1_INTEGER, 0x00, 0x00, 0x00)),
     code_info(:T_TRY_SMALLINTW, 0x00, 2, (CA1_JUMP, CA1_WORD, 0x00, 0x00)),
     code_info(:T_SMALLINTW, 0x00, 1, (CA1_WORD, 0x00, 0x00, 0x00)),
     code_info(:T_CHECKWAKEUP, 0x00, 0, (0x00, 0x00, 0x00, 0x00))

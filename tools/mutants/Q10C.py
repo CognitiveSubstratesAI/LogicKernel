@@ -101,8 +101,8 @@ end
          old='''PL_unify_atom(ld, old, mk_sym(T, :ignore)) || return FFALSE''',
          new='''PL_unify_atom(ld, old, mk_sym(T, :throw)) || return FFALSE'''),
     dict(id="Q10-18 an unchanged state fails (KILL os22, os23, os27)", file=SU, targets=TQ,
-         old='''    rc == 0 && return FTRUE                             # no change''',
-         new='''    rc == 0 && return FFALSE                            # no change'''),
+         old='''    rc == CMP_EQUAL && return FTRUE                             # no change''',
+         new='''    rc == CMP_EQUAL && return FFALSE                            # no change'''),
     dict(id="Q10-19 debug records no handler token (KILL os16, os17)", file=SU, targets=TQ,
          old='''            sh.handler = SIGH_INTERRUPT
 ''',
@@ -148,7 +148,7 @@ end
          new='''    nothing
 '''),
     dict(id="Q10-29 SIGHUP has no handler record (KILL os01)", file=SU, targets=TQ,
-         old='''    _signal_install!(handlers, 1, SIGH_HUP, PLSIG_SYNC)     # PL_signal(SIGHUP|PL_SIGSYNC, hupHandler)''',
+         old='''        _signal_install!(handlers, 1, SIGH_HUP, PLSIG_SYNC) # PL_signal(SIGHUP|PL_SIGSYNC, hupHandler)''',
          new='''    nothing'''),
     dict(id="Q10-30 pipe is thrown, not ignored (KILL os01)", file=SU, targets=TQ,
          old='''(13, PLSIG_IGNORE)''',

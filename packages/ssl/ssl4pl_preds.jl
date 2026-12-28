@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -206,9 +206,15 @@ function get_cacerts(
     return stack
 end
 
+# ORIGINAL: `sk_X509_CRL_pop_free(crls, X509_CRL_free)`.
+sk_X509_CRL_free(crls::Ptr{Cvoid})::Nothing = ccall(
+    (:OPENSSL_sk_pop_free, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), crls,
+    cglobal((:X509_CRL_free, libcrypto))
+)
+
 # PORT: ssl4pl.c get_crls
 # DIVERGES: (1), (6).
-"A stack with the revocation list of each file name (an atom) in `list`; `nothing` when a file does not open."
+"A stack with the revocation list of each file name (an atom) in `list`; `nothing` with an exception (ssl4pl.c)."
 function get_crls(ld::PL_local_data{T}, list::term_t)::Union{Nothing, Ptr{Cvoid}} where {T}
     crls = sk_new_null()
     list_head = PL_new_term_ref(ld)
@@ -217,20 +223,31 @@ function get_crls(ld::PL_local_data{T}, list::term_t)::Union{Nothing, Ptr{Cvoid}
     while PL_get_list(ld, list_tail, list_head, list_tail)
         if PL_is_atom(ld, list_head)
             crl_name = PL_get_atom(ld, list_head)::T
-            path = _term_atom_text(ld, crl_name)
-            file = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), path, "rb")
+            path = push!(Vector{UInt8}(PL_atom_chars(ld, crl_name)), 0x00)   # to the first NUL, as fopen()
+            file = app_fopen(path, "rb")
             if file != C_NULL
                 crl = ccall(
                     (:PEM_read_X509_CRL, libcrypto), Ptr{Cvoid},
                     (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), file, C_NULL, C_NULL,
                     C_NULL
                 )
+                app_fclose(file)
+                if crl == C_NULL
+                    sk_X509_CRL_free(crls)
+                    PL_syntax_error(ld, "crl", nothing)
+                    return nothing
+                end
                 sk_push(crls, crl)
             else
+                sk_X509_CRL_free(crls)
                 PL_existence_error(ld, "file", list_head)
                 return nothing
             end
         end
+    end
+    if !PL_get_nil_ex(ld, list_tail)
+        sk_X509_CRL_free(crls)
+        return nothing
     end
 
     return crls
@@ -375,16 +392,28 @@ function pl_ssl_close(instance::PL_SSL_INSTANCE)::Int
     instance.close_needed > 0 || error("assertion failed: instance->close_needed > 0")
 
     instance.close_needed -= 1
-    instance.close_needed == 0 && return ssl_close(instance)
+    if instance.close_needed == 0
+        errors = ssl_error_queue_of()
+        errors === nothing && return ssl_close(instance)
+        return ssl_own_errors(errors) do
+            ssl_close(instance)
+        end
+    end
 
     return 0
 end
 
 # PORT: ssl4pl.c pl_ssl_control
-# DIVERGES: the arm of Linux only; `data` is a `Ref`, never a `void *`.
+# DIVERGES: `data` is a `Ref`, never a `void *`.
 "The `control` function of the data streams."
 function pl_ssl_control(instance::PL_SSL_INSTANCE, action::Int, data)::Int
-    if action == SIO_GETFILENO
+    if Sys.iswindows() && action == SIO_GETWINSOCK
+        s = instance.sread === nothing ? instance.swrite : instance.sread
+        s === nothing && return -1
+        S_control(s, SIO_GETWINSOCK, data)
+        return 0
+    elseif action == SIO_GETFILENO
+        @static Sys.iswindows() && return -1
         sread = instance.sread
         swrite = instance.swrite
         if sread !== nothing
@@ -412,8 +441,7 @@ Sfilter_control(instance::PL_SSL_INSTANCE, op::Int, arg)::Int =
     pl_ssl_control(instance, op, arg)
 
 # PORT: ssl4pl.c pl_ssl_negotiate
-# (as at 5c57311a, the revision of the target af9e2e7e: the reference is taken before the first exit that ends in `ssl_close`)
-# DIVERGES: (1). `Snew` cannot run out of memory, and the stream takes its locale here, as upstream's `Snew` does.
+# DIVERGES: (1). `Snew` cannot run out of memory, so both streams are there at the C's label `error`, and the stream takes its locale here, as upstream's `Snew` does.
 "`ssl_negotiate(+Config, +WireIn, +WireOut, -In, -Out)`: the handshake, and the two data streams over the wire."
 function pl_ssl_negotiate(
     ld::PL_local_data{T}, config::term_t, org_in::term_t, org_out::term_t, in_::term_t,
@@ -437,10 +465,12 @@ function pl_ssl_negotiate(
             rc = raise_ssl_error(ld, ERR_get_error())
             break
         end
+        rc = false
 
-        # Increase atom reference count so that the context is not GCd until this session is complete. Released by ssl_close()
+        # Increase atom reference count so that the context is not GCd until this session is complete. Released by
+        # ssl_close()
         ssl_deb(4, "Increasing count on $(conf.atom)\n")
-        PL_register_atom(ld.atoms, conf.atom)
+        PL_register_atom(ld, _atom_value(ld, conf.atom))
 
         i = Snew(instance, SIO_INPUT | SIO_RECORDPOS | SIO_FBUF, Sfilterfunctions)
         initStreamLocale(ld, i)
@@ -451,7 +481,7 @@ function pl_ssl_negotiate(
         instance.close_needed += 1
         instance.dwrite = o
         if !PL_unify_stream(ld, in_, i) || !PL_unify_stream(ld, out, o)
-            PL_release_stream(ld, sorg_in)              # error: release the wire streams before closing
+            PL_release_stream(ld, sorg_in)                  # error: release the wire streams before closing
             PL_release_stream(ld, sorg_out)
             Sclose(i, ld)
             Sclose(o, ld)
@@ -494,7 +524,7 @@ function ssl_copy_callback(
 end
 
 # PORT: ssl4pl.c pl_ssl_copy_context
-# DIVERGES: (1), (3). The new context holds a copy of the old ALPN protocol list.
+# DIVERGES: (1), (3).
 "`ssl_copy_context(+Old, -New)`: a new context with the settings of `Old`."
 function pl_ssl_copy_context(
     ld::PL_local_data{T}, term_old::term_t, term_new::term_t
@@ -533,7 +563,12 @@ function pl_ssl_copy_context(
     new.cacerts = dup_cacert_stack(old.cacerts)
 
     if old.crl_list != C_NULL
-        new.crl_list = sk_dup(old.crl_list)
+        new.crl_list = ccall(
+            (:OPENSSL_sk_deep_copy, libcrypto), Ptr{Cvoid},
+            (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}),
+            old.crl_list, cglobal((:X509_CRL_dup, libcrypto)),
+            cglobal((:X509_CRL_free, libcrypto))
+        )
     end
     new.crl_required = old.crl_required
 
@@ -566,13 +601,13 @@ function pl_ssl_add_certificate_key(
     conf === nothing && return FFALSE
 
     length(conf.cert_key_pairs) < SSL_MAX_CERT_KEY_PAIRS || return FFALSE
-    cert = PL_get_nchars(ld, cert_arg, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))
+    cert = PL_get_chars(ld, cert_arg, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))
     cert === nothing && return FFALSE
-    key = PL_get_nchars(ld, key_arg, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))
+    key = PL_get_chars(ld, key_arg, UInt32(CVT_ATOM | CVT_STRING | CVT_EXCEPTION))
     key === nothing && return FFALSE
 
-    cert_bytes = Vector{UInt8}(cert[2])
-    key_bytes = Vector{UInt8}(key[2])
+    cert_bytes = Vector{UInt8}(cert)
+    key_bytes = Vector{UInt8}(key)
     ok, certX509 = ssl_use_certificate(ld, conf, cert_bytes)
     (ok && ssl_use_key(ld, conf, key_bytes)) || return FFALSE
 
@@ -639,7 +674,7 @@ function pl_system_root_certificates(
 end
 
 # PORT: ssl4pl.c pl_verify_certificate
-# DIVERGES: (1), (2). `Sdprintf` writes to Julia's `stderr`.
+# DIVERGES: (1), (2).
 "`verify_certificate(+Certificate, +Chain, +Roots)`: whether the chain leads from the certificate to a root."
 function pl_verify_certificate(
     ld::PL_local_data{T}, Cert::term_t, Chain::term_t, Roots::term_t
@@ -692,23 +727,23 @@ function pl_verify_certificate(
             )
             index += 1
         end
-        print(_std_io(Base.stderr, 2), "Added $index certificates to the store\n")
-        rc &= ccall(
-            (:X509_STORE_CTX_init, libcrypto), Cint,
-            (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), ctx, store, cert, chain
+        ssl_deb(1, "Added $index certificates to the store\n")
+
+        rc = Cint(
+            ccall(
+                (:X509_STORE_CTX_init, libcrypto), Cint,
+                (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), ctx, store, cert, chain
+            ) == 1 &&
+                ccall((:X509_verify_cert, libcrypto), Cint, (Ptr{Cvoid},), ctx) == 1
         )
-        rc &= ccall((:X509_verify_cert, libcrypto), Cint, (Ptr{Cvoid},), ctx)
-        if rc <= 0
-            msg = zeros(UInt8, 1024)
+        if rc == 0
             err = ccall((:X509_STORE_CTX_get_error, libcrypto), Cint, (Ptr{Cvoid},), ctx)
-            GC.@preserve msg begin
+            text = unsafe_string(
                 ccall(
-                    (:ERR_error_string, libcrypto), Ptr{UInt8}, (Culong, Ptr{UInt8}),
-                    err % Culong, pointer(msg)
+                    (:X509_verify_cert_error_string, libcrypto), Ptr{UInt8}, (Clong,), err
                 )
-                text = unsafe_string(pointer(msg))
-            end
-            print(_std_io(Base.stderr, 2), "Failed to verify certificate: $text ($rc)\n")
+            )
+            ssl_deb(1, "Failed to verify certificate: $text\n")
         end
     end
     store != C_NULL &&
@@ -768,6 +803,7 @@ function pl_ssl_peer_certificate(
     cert = ssl_peer_certificate(instance)
     if cert != C_NULL
         rc = unify_certificate_blob_copy(ld, Cert, cert)
+        ccall((:X509_free, libcrypto), Cvoid, (Ptr{Cvoid},), cert)
     end
     PL_release_stream(ld, stream)
 

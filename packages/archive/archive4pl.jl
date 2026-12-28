@@ -1,9 +1,10 @@
-# UPSTREAM: swipl-devel packages/archive/archive4pl.c @ 13a3f4af8f82
+# UPSTREAM: swipl-devel packages/archive/archive4pl.c @ b2895d7bb3e4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2025, VU University Amsterdam
 #
 # S13ARCH: the foreign half of library(archive), registered by `install_archive4pl` when
 # `use_foreign_library(foreign(archive4pl))` runs. libarchive is the system's `libarchive.so.13`.
+# No code: `ar_status_str`, a debugging help inside `#if 0`.
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) libarchive is bound at the first call, not linked: where it cannot be opened `archive_open_stream/4` is
@@ -14,7 +15,7 @@
 #   (4) the CMake probes (`HAVE_ARCHIVE_*`) are answered as libarchive 3.7 answers them: every one present.
 
 # ORIGINAL (S13ARCH): (1), the name of the system library.
-const LIBARCHIVE = "libarchive.so.13"
+const LIBARCHIVE = os_library("libarchive.so.13", "archive")
 
 # PORT: archive4pl.c ARCHIVE_MAGIC
 const ARCHIVE_MAGIC = 348184378
@@ -340,13 +341,35 @@ end
 #                    *           PROLOG           *
 #                    ******************************
 
+# PORT: archive4pl.c archive_error_code
+# SYNC: 10.1.21 eb12b2e
+"Raise `error(archive_error(Eno, S), _)` (archive4pl.c)."
+function archive_error_code(
+    ld::PL_local_data{T}, eno::Int, s::Vector{UInt8}
+)::Bool where {T}
+    a = PL_new_term_refs(ld, 5)
+    ex, formal, n, msg, v = a, a + 1, a + 2, a + 3, a + 4
+    PL_unify_integer(ld, n, eno) || return false
+    PL_unify_atom_chars(ld, msg, s) || return false
+    PL_cons_functor(ld, formal, _err_functor(ld, :archive_error, 2), n, msg) || return false
+    PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), formal, v) || return false
+    return PL_raise_exception(ld, ex)
+end
+
 # PORT: archive4pl.c archive_error
+# SYNC: 10.1.21 eb12b2e
 "Raise `error(archive_error(Code, Message), _)` from the state of `ar` (archive4pl.c)."
 function archive_error(
     ld::PL_local_data{T}, ar::archive_wrapper{T}, rc::Int
 )::Bool where {T}
-    eno = Int(ccall((:archive_errno, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive))
-    p = ccall((:archive_error_string, LIBARCHIVE), Ptr{UInt8}, (Ptr{Cvoid},), ar.archive)
+    eno = 0
+    p = Ptr{UInt8}(C_NULL)
+    if ar.archive != C_NULL
+        eno = Int(ccall((:archive_errno, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.archive))
+        p = ccall(
+            (:archive_error_string, LIBARCHIVE), Ptr{UInt8}, (Ptr{Cvoid},), ar.archive
+        )
+    end
 
     eno == 0 && (eno = rc)
     s = if p != C_NULL
@@ -371,13 +394,7 @@ function archive_error(
         )
     end
 
-    a = PL_new_term_refs(ld, 5)
-    ex, formal, n, msg, v = a, a + 1, a + 2, a + 3, a + 4
-    PL_unify_integer(ld, n, eno) || return false
-    PL_unify_atom_chars(ld, msg, s) || return false
-    PL_cons_functor(ld, formal, _err_functor(ld, :archive_error, 2), n, msg) || return false
-    PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), formal, v) || return false
-    return PL_raise_exception(ld, ex)
+    return archive_error_code(ld, eno, s)
 end
 
 # PORT: archive4pl.c FILTER_ALL
@@ -879,7 +896,7 @@ end
 
 # PORT: archive4pl.c archive_next_header as pl_archive_next_header2_va
 # (PL_register_foreign("archive_next_header", 2, archive_next_header, 0))
-# DIVERGES: an entry whose name libarchive cannot give as wide characters is passed over.
+# SYNC: 10.1.21 eb12b2e: a name that is not valid in the locale is given as its bytes, an entry without a name is passed over.
 "`archive_next_header(+Archive, ?Name)`: move to the next entry (archive4pl.c)."
 function pl_archive_next_header2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -914,9 +931,21 @@ function pl_archive_next_header2_va(
         p = ccall(
             (:archive_entry_pathname_w, LIBARCHIVE), Ptr{UInt32}, (Ptr{Cvoid},), ar.entry
         )
-        p == C_NULL && continue
-        w = archive_wstring(p)
-        if PL_unify_wchars(ld, name, PL_ATOM, length(w), w)
+        ok = false                                              # no name
+        if p != C_NULL
+            w = archive_wstring(p)
+            ok = PL_unify_wchars(ld, name, PL_ATOM, length(w), w)
+        else
+            b = ccall(
+                (:archive_entry_pathname, LIBARCHIVE), Ptr{UInt8}, (Ptr{Cvoid},), ar.entry
+            )
+            if b != C_NULL                                      # not in locale: bytes
+                bname = Vector{UInt8}(unsafe_string(b))
+                ok = PL_unify_chars(ld, name, PL_ATOM, length(bname), bname)
+            end
+        end
+
+        if ok
             ar.status = AR_NEW_ENTRY
             return FTRUE
         end
@@ -930,6 +959,7 @@ end
 
 # PORT: archive4pl.c archive_close as pl_archive_close1_va
 # (PL_register_foreign("archive_close", 1, archive_close, 0))
+# SYNC: 10.1.21 eb12b2e: the archive is gone also when the close fails.
 "`archive_close(+Archive)` (archive4pl.c)."
 function pl_archive_close1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -941,15 +971,16 @@ function pl_archive_close1_va(
         ar.closed_archive = true
         return FTRUE
     end
-    rc = archive_free_handle(ar)
-    if rc == ARCHIVE_OK
-        ar.entry = C_NULL
-        ar.archive = C_NULL
-        ar.symbol = word(0)
-        return FTRUE
-    end
 
-    return archive_error(ld, ar, rc) ? FTRUE : FFALSE
+    rc = archive_free_handle(ar)                                # frees ar.archive
+    eno = Int(Libc.errno())
+    ar.entry = C_NULL
+    ar.archive = C_NULL
+    ar.symbol = 0
+    rc == ARCHIVE_OK && return FTRUE
+
+    msg = Vector{UInt8}("close failed")
+    return archive_error_code(ld, eno != 0 ? eno : rc, msg) ? FTRUE : FFALSE
 end
 
 #                    ******************************
@@ -1024,8 +1055,9 @@ function pl_archive_header_prop2_va(
         p = ccall((:archive_format_name, LIBARCHIVE), Ptr{UInt8}, (Ptr{Cvoid},), ar.archive)
         if p != C_NULL
             s = Vector{UInt8}(unsafe_string(p))
+            # C: `char lwr[50]`, the closing NUL included
             lwr = UInt8[
-                0x41 <= c <= 0x5a ? c + 0x20 : c for c in view(s, 1:min(length(s), 50))
+                0x41 <= c <= 0x5a ? c + 0x20 : c for c in view(s, 1:min(length(s), 49))
             ]
             return PL_unify_atom_chars(ld, arg, lwr) ? FTRUE : FFALSE
         end
@@ -1181,11 +1213,16 @@ function Sfilter_close(ar::archive_wrapper{T})::Int where {T}
 end
 
 # PORT: archive4pl.c ar_entry_control_cb as Sfilter_control
+# SYNC: 10.1.21 eb12b2e: no size without an entry or when the entry has none.
 "Encoding, size and flush of an entry stream (archive4pl.c)."
 function Sfilter_control(ar::archive_wrapper, op::Int, arg)::Int
     if op == SIO_SETENCODING
         return 0                                                # allow switching encoding
     elseif op == SIO_GETSIZE
+        ar.entry == C_NULL && return -1
+        ccall((:archive_entry_size_is_set, LIBARCHIVE), Cint, (Ptr{Cvoid},), ar.entry) ==
+        0 &&
+            return -1
         (arg::Base.RefValue{Int64})[] = ccall(
             (:archive_entry_size, LIBARCHIVE), Int64, (Ptr{Cvoid},), ar.entry
         )
@@ -1198,6 +1235,7 @@ end
 
 # PORT: archive4pl.c archive_open_entry as pl_archive_open_entry2_va
 # (PL_register_foreign("archive_open_entry", 2, archive_open_entry, 0))
+# SYNC: 10.1.21 eb12b2e: reading needs an entry that `archive_next_header/2` gave.
 # DIVERGES: `Snew` does not fail for want of memory. The port keeps one reference on the archive for each entry stream it has
 # made, from the stream's making to its close; the C differs.
 "`archive_open_entry(+Archive, -Stream)`: a stream on the current entry (archive4pl.c)."
@@ -1212,7 +1250,14 @@ function pl_archive_open_entry2_va(
     ar = get_archive(ld, archive)
     ar === nothing && return FFALSE
     direction = SIO_INPUT
-    if ar.how == 'w'
+    if ar.how == 'r'
+        ar.status != AR_NEW_ENTRY &&
+            return if PL_permission_error(ld, "access", "archive_entry", archive)
+                FTRUE
+            else
+                FFALSE
+            end
+    else
         # First we must finalize the header before trying to write the data
         if ar.status != AR_NEW_ENTRY
             ar_set_status_error(

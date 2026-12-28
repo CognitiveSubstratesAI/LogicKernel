@@ -130,3 +130,10 @@ t(t77, L) :- row((rdf_set_predicate(p, inverse_of(ip)), rdf_assert(b, p, a), rdf
                   all(O, rdf_reachable(a, ip, O), R0), msort(R0, R)), R, L).
 t(t78, L) :- row((rdf_assert(s, p1, m), rdf_assert(m, p, e), rdf_assert(p1, rdfs:subPropertyOf, p),
                   all(O, rdf_reachable(s, p, O), R0), msort(R0, R)), R, L).
+
+% for the white-box rows about the cloud hashes (no reset inside: the test sets the hashes of p and p1 first)
+s13_empty(done) :- rdf_reset_db.
+s13_reach(A) :-
+    rdf_assert(s, p1, m), rdf_assert(m, p, e), rdf_assert(p1, rdfs:subPropertyOf, p),
+    findall(O, rdf_reachable(s, p, O), R0), msort(R0, R), format(atom(A), '~w', [R]).
+s13_has(A) :- findall(O, rdf_has(s, p, O), R), format(atom(A), '~w', [R]).

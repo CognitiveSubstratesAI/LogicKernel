@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/murmur.c @ 273ae2b588c1
-# UPSTREAM: swipl-devel packages/semweb/murmur.h @ 273ae2b588c1
+# UPSTREAM: swipl-devel packages/semweb/murmur.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/murmur.h @ b8907abd09d8
 # CLASS: code
 # COPYRIGHT: Author:	Austin Appleby
 # COPYRIGHT: License:	Public domain

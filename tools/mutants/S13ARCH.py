@@ -2,8 +2,13 @@
 # tools/mutants/S13ARCH.py — the mutation battery of library(archive) (packages/archive/archive4pl.jl). Format:
 # tools/mutate_drive.py's. NOT RUN when written (edit-only): no mutant has a verdict yet.
 T = ["test/library/test_s13arch_swipl.jl"]
-TARGETS = T + ["test/library/test_s13plt_archive.jl"]
+W = ["test/library/test_s13arch_wb.jl"]
+D = ["test/library/test_s13bdb_swipl.jl", "test/library/test_s13plt_bdb.jl"]
+P = ["test/library/test_s13plt_archive.jl"]
+TARGETS = T + W + D + P
 F = "packages/archive/archive4pl.jl"
+B = "packages/bdb/bdb4pl.jl"
+N = "packages/clib/nonblockio.jl"
 
 MUTANTS = [
     dict(id="AR-F1 a second filter is accepted on write", file=F, targets=T,
@@ -39,9 +44,35 @@ MUTANTS = [
          old="const FORMAT_ALL = FORMAT_MASK & ~(FORMAT_RAW | FORMAT_MTREE)", new="const FORMAT_ALL = FORMAT_MASK"),
     dict(id="AR-D3 reading has no format by default", file=F, targets=T,
          old="(ar.type & FORMAT_MASK) == 0 && (ar.type |= FORMAT_ALL)", new="nothing"),
-    dict(id="AR-S1 the byte position stands still when libarchive takes the buffer (KILL: t31; test_archive.pl)", file=F,
+    dict(id="AR-S1 the byte position stands still when libarchive takes the buffer (KILL: t35; test_archive.pl)", file=F,
          targets=T + ["test/library/test_s13plt_archive.jl"], old="(p.byteno += n)", new="nothing"),
     dict(id="AR-N1 a header is read without a current entry", file=F, targets=T,
          old="if ar.status != AR_NEW_ENTRY\n        ar_set_status_error(",
          new="if false\n        ar_set_status_error("),
+    # packages/bdb, the engine of Sclose (S13ARCH of 2026-12-24)
+    dict(id="AR-B1 the environment's atom is not noted", file=B, targets=W + D,
+         old="    db_env.symbol = symbol\n", new=""),
+    dict(id="AR-B2 the database's atom is not noted", file=B, targets=W + D,
+         old="    db.symbol = symbol\n", new=""),
+    dict(id="AR-B3 a redo gets a second address", file=B, targets=W,
+         old="    c.index == 0 || return c.index\n", new=""),
+    dict(id="AR-B4 the slot of a finished choice point is kept", file=B, targets=W,
+         old="        st.ctxs[c.index] = nothing\n", new=""),
+    dict(id="AR-B5 a transaction stack is forgotten", file=B, targets=D + W,
+         old="        return get!(Vector{bdb_transaction_rec}, st.transactions, PL_thread_self(ld))\n",
+         new="        return Vector{bdb_transaction_rec}()\n"),
+    dict(id="AR-S2 Sclose reports in the engine that opened the stream", file="src/pl-thread.jl", targets=W,
+         old="_callback_ld_of(ld::PL_local_data{T}) where {T} =\n    _callback_ld(_query_gd(ld), ld)",
+         new="_callback_ld_of(ld::PL_local_data{T}) where {T} = ld"),
+    # packages/clib/nonblockio.jl, VALID_SOCKET
+    dict(id="AR-V1 the errno of a closed socket is not set", file=N, targets=W,
+         old="    is_nbio_socket(s) && return true\n    Libc.errno(EINVAL)\n", new="    is_nbio_socket(s) && return true\n"),
+    dict(id="AR-V2 a closed socket has flags", file=N, targets=W,
+         old="VALID_SOCKET(s) ? (@atomic s.flags) : -1", new="(@atomic s.flags)"),
+    dict(id="AR-V3 a closed socket is listened on", file=N, targets=W,
+         old="backlog::Int)::Int\n    VALID_SOCKET(s) || return -1\n", new="backlog::Int)::Int\n"),
+    dict(id="AR-V4 a closed socket takes an option", file=N, targets=W,
+         old="val::Bool)::Int\n    VALID_SOCKET(s) || return -1\n", new="val::Bool)::Int\n"),
+    dict(id="AR-V5 a write to a closed socket goes on", file=N, targets=W,
+         old="    VALID_SOCKET(s) || return -1\n    done = 0\n", new="    done = 0\n"),
 ]

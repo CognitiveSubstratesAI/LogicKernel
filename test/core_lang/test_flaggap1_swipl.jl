@@ -433,7 +433,7 @@ end
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     tab = LK.prolog_flag_table{_TL}()
-    @test isempty(tab.entries) && isempty(tab.slot) && !islocked(tab.shared_mutex)
+    @test isempty(tab.entries) && isempty(tab.table) && !islocked(tab.shared_mutex)
     k = _tls("zz_loc")
     f = LK.prolog_flag{_TL}(UInt32(LK.FT_INTEGER), _tls("false"))
     @test (f.flags & LK.FF_ISLOCAL) == 0
@@ -442,11 +442,11 @@ end
     @test length(tab.entries) == 1 && tab.entries[1] === f
     @test length(tab.names) == 1 && sym_text(tab.names[1]) == "zz_loc"
     w = LK._atom_word!(ld, k)
-    @test tab.slot[w] == 1 && length(tab.slot) == 1
+    @test tab.table[w] === f && length(tab.table) == 1
     # a second flag lands in the second slot
     g = LK.prolog_flag{_TL}(UInt32(LK.FT_INTEGER), _tls("false"))
     LK.register_local_flag(ld, tab, _tls("zz_loc2"), g)
-    @test tab.entries[2] === g && tab.slot[LK._atom_word!(ld, _tls("zz_loc2"))] == 2
+    @test tab.entries[2] === g && tab.table[LK._atom_word!(ld, _tls("zz_loc2"))] === g
     @test length(tab.names) == 2 && sym_text(tab.names[2]) == "zz_loc2"
     # the key is added once: pl-prologflag.c asserts it is new
     h = LK.prolog_flag{_TL}(UInt32(LK.FT_INTEGER), _tls("false"))
@@ -493,8 +493,8 @@ end
     kl0, free0, _ = fg_run(p0, names; post=(gd, ld) -> nothing)
     @test kl0 == vcat(["ok"], ok_lines)
     @test all(free0)
-    # swipl 10.1.20 has 2, 3, 72 and 68 for the first four (its `vmi` and `built_in` sign its own tables)
-    @test nums0[1:4] == (2, 3, 72, 68)
+    # swipl 11.1.0 has 2, 3, 73 and 68 for the first four (its `vmi` and `built_in` sign its own tables)
+    @test nums0[1:4] == (2, 3, 73, 68)
 
     p1 = joinpath(d, "abi1.pl")
     write(p1, _abi_program(first_nums))
@@ -510,9 +510,9 @@ end
     sizes = Ref((0, 0))
     function twice(gd, ld)
         LK.setABIVersionPrologFlag(gd, ld, first_nums)
-        sizes[] = (length(gd.prolog_flag.slot), length(gd.prolog_flag.entries))
+        sizes[] = (length(gd.prolog_flag.table), length(gd.prolog_flag.entries))
         LK.setABIVersionPrologFlag(gd, ld, second_nums)
-        @test sizes[] == (length(gd.prolog_flag.slot), length(gd.prolog_flag.entries))
+        @test sizes[] == (length(gd.prolog_flag.table), length(gd.prolog_flag.entries))
         f = LK.current_prolog_flag(gd, "abi_version")
         @test f !== nothing && (f.flags & LK.FF_READONLY) != 0
         @test (f.flags & LK.FT_MASK) == LK.FT_TERM && f.t !== nothing

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/time.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/time.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2002-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -8,7 +8,8 @@
 # current_alarms/5, time_debug/1. Loaded by the static-extension route (src/pl-load.jl); time.pl is copied.
 #
 # DIVERGENCES (all of this file):
-#   (1) upstream's POSIX branch only (the `__WINDOWS__` branches are not carried);
+#   (1) upstream's POSIX branch only (the `__WINDOWS__` branches are not carried). No code: `gettimeofday` (`_MSC_VER`: the C library
+#       has none; `time()` is Julia's on every system) and `print_trace` (`BACKTRACE`, called by a DEBUG message only);
 #   (2) every predicate is varargs `(ld, t0, ac, ctx)`, as files.jl's; the database is reached from `ld`;
 #   (3) the scheduler thread is a thread of the system, as in the C, made by `uv_thread_create`: Julia adopts it. A task would run only
 #       when a Julia thread is free and a `Timer` only when the event loop turns, and a long walk over a term gives neither
@@ -51,10 +52,12 @@ function release_alarm_symbol(ld::PL_local_data, aref::word)::Bool
     gd = _query_gd(ld)
     s = gd.time_schedule
     serial = _alarm_serial(gd, aref)
-    ev = s.events[serial]
-    if ev !== nothing && (ev.flags & EV_REMOVED) != 0
-        ev.magic = 0
-        s.events[serial] = nothing                      # free(ev)
+    @lock s.events_lock begin
+        ev = s.events[serial]
+        if ev !== nothing && (ev.flags & EV_REMOVED) != 0
+            ev.magic = 0
+            s.events[serial] = nothing                  # free(ev)
+        end
     end
     return true
 end
@@ -109,21 +112,21 @@ function allocEvent(
         return nothing
     end
     s = _query_gd(ld).time_schedule
-    lock(s.cond)
+    lock(s.events_lock)
     ev = try
         serial = length(s.events) + 1
         e = clib_event{T}(serial, word(0), nothing, 0, nothing, nothing, 0, EV_MAGIC, 0, 0)
         push!(s.events, e)
         e
     finally
-        unlock(s.cond)
+        unlock(s.events_lock)
     end
     bytes = collect(reinterpret(UInt8, Int64[ev.serial]))
     symbol = PL_new_blob(ld, bytes, length(bytes), alarm_blob, ev)     # PL_unify_blob: lookupBlob
     rc = PL_unify_atom(ld, id, symbol)
     PL_unregister_atom(ld, symbol)                      # PL_unify_blob: the reference of lookupBlob
     if !rc
-        s.events[ev.serial] = nothing                   # free(ev)
+        @lock s.events_lock (s.events[ev.serial] = nothing)     # free(ev)
         return nothing
     end
     PL_register_atom(ld, symbol)                        # PL_register_atom(ev->symbol)
@@ -131,28 +134,49 @@ function allocEvent(
 end
 
 # ORIGINAL (S13CTIME): `gettimeofday` as one count of microseconds, and the parts of a time in seconds.
-# DIVERGES: a time beyond 1.0e12 seconds (or NaN) is clamped; upstream's cast to `long` is undefined there.
 "Now in microseconds since the epoch."
 _time_now_us()::Int64 = round(Int64, time() * 1.0e6)
-"The seconds `t` in whole microseconds."
-function _time_us(t::Float64)::Int64
-    c = isnan(t) ? 0.0 : clamp(t, -1.0e12, 1.0e12)
-    sec = trunc(Int64, c)                               # (long)t
-    return sec * 1_000_000 + trunc(Int64, (c - floor(c)) * 1000000)
+"The seconds `t` (no NaN), which fit the C `long`, in whole microseconds."
+function _time_us(t::Float64)::Int128
+    t >= TIME_LONG_MAX && return Int128(typemax(Int64)) * 1_000_000     # no fraction: `t - floor(t)` of infinity is no number
+    sec = trunc(Int64, t)                               # (long)t
+    return Int128(sec) * 1_000_000 + trunc(Int64, (t - floor(t)) * 1000000)
 end
+# DIVERGES: `(double)(LONG_MAX-1)` is 2^63, which is no `long`: here it is the latest time, LONG_MAX seconds, where
+# upstream's conversion is undefined.
+"The seconds from which on a time is the latest one."
+const TIME_LONG_MAX = 9.223372036854775807e18
 
 # PORT: time.c setTimeEventAbs
-"Set the event's time to the absolute time `t`."
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+"Set the event's time to the absolute time `t`; one before 1970 is 1970."
 function setTimeEventAbs(ev::clib_event, t::Float64)::Nothing
-    ev.at = _time_us(t)
+    ev.at = _time_us(max(t, 0.0))
     return nothing
 end
 
 # PORT: time.c setTimeEvent
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: see `TIME_LONG_MAX`; the sum does not go beyond the latest time.
 "Set the event's time to `t` seconds from now."
 function setTimeEvent(ev::clib_event, t::Float64)::Nothing
-    ev.at = _time_now_us() + _time_us(t)
+    now = _time_now_us()
+    s = max(t, -Float64(fld(now, 1_000_000)))           # -(double)tv.tv_sec
+    ev.at = min(now + _time_us(s), Int128(typemax(Int64)) * 1_000_000)
     return nothing
+end
+
+# PORT: time.c is_scheduled
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: the schedule is an argument.
+"Is `ev` in the schedule's list?"
+function is_scheduled(sched::clib_schedule{T}, ev::clib_event{T})::Bool where {T}
+    e = sched.first
+    while e !== nothing
+        e === ev && return true
+        e = e.next
+    end
+    return false
 end
 
 # PORT: time.c insertEvent
@@ -396,7 +420,7 @@ function alarm_loop(ld::PL_local_data{T}, sched::clib_schedule{T})::Nothing wher
                     if !is_set(signalled, ev.pl_thread_id)
                         sched.debuglevel >= 1 && Sdprintf(
                             Serror(ld)::IOSTREAM, "Signalling (left = %ld) %d ...\n",
-                            fld(ev.at - now, 1_000_000), ev.pl_thread_id
+                            Int(fld(ev.at - now, 1_000_000)), ev.pl_thread_id
                         )
                         set_bit(signalled, ev.pl_thread_id)
                         PL_thread_raise(ld, ev.pl_thread_id, sched.sig_time)
@@ -503,9 +527,12 @@ function on_alarm(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothin
 end
 
 # PORT: time.c installEvent
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: when the thread cannot be made upstream's `pl_error` gets the error number alone; here it gets the action and the type as well.
-"Schedule `ev` for the calling engine: 1, the `CLIB_TIME_*` error, or 0 with an exception pending."
-function installEvent(ld::PL_local_data{T}, ev::clib_event{T})::Int where {T}
+"Schedule `ev` for the calling engine, at `t` seconds from now where it is not `nothing`: 1, the `CLIB_TIME_*` error, or 0 with an exception pending."
+function installEvent(
+    ld::PL_local_data{T}, ev::clib_event{T}, t::Union{Nothing, Float64}
+)::Int where {T}
     gd = _query_gd(ld)
     sched = gd.time_schedule
     ev.pl_thread_id = ld.thread_info.pl_tid
@@ -524,10 +551,13 @@ function installEvent(ld::PL_local_data{T}, ev::clib_event{T})::Int where {T}
         end
         if (ev.flags & EV_REMOVED) != 0
             return CLIB_TIME_EXISTENCE
+        elseif is_scheduled(sched, ev)                  # must check before changing time
+            return CLIB_TIME_PERMISSION
         end
+        t === nothing || setTimeEvent(ev, t)
         sched.debuglevel >= 1 && Sdprintf(                    # insertEvent's own message
-            Serror(ld)::IOSTREAM, "insertEvent(%ld.%06ld)\n", fld(ev.at, 1_000_000),
-            mod(ev.at, 1_000_000)
+            Serror(ld)::IOSTREAM, "insertEvent(%ld.%06ld)\n",
+            Int(fld(ev.at, 1_000_000)), Int(mod(ev.at, 1_000_000))
         )
         rc = insertEvent(sched, ev)
         rc != 0 && _alarm_notify(sched)
@@ -594,7 +624,7 @@ function get_timer(ld::PL_local_data{T}, t::term_t)::Union{Nothing, clib_event{T
     blob = PL_get_blob(ld, t)
     if blob !== nothing && blob[3] === alarm_blob
         serial = Int(reinterpret(Int64, blob[1][1:8])[1])
-        e = sched.events[serial]::clib_event{T}
+        e = (@lock sched.events_lock sched.events[serial])::clib_event{T}
         @assert e.magic == EV_MAGIC
         return e
     end
@@ -611,6 +641,7 @@ existence_error_removed(ld::PL_local_data, t::term_t)::Bool =
 const alarm_options = (PL_option_t(:remove, OPT_BOOL), PL_option_t(:install, OPT_BOOL))
 
 # PORT: time.c alarm4_gen
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: `abs_rel` is a Bool (true: `TIME_ABS`); `options` 0 is none.
 "alarm/3,4 and alarm_at/3,4."
 function alarm4_gen(
@@ -627,6 +658,7 @@ function alarm4_gen(
     end
     t = get_float(ld, time_, false)                     # PL_get_float(time, &t)
     t === nothing && return PL_type_error(ld, "number", time_)
+    isnan(t) && return PL_domain_error(ld, "time", time_)
     plain = PL_new_term_ref(ld)
     ok, m = PL_strip_module(gd, ld, callable, 0, plain)
     ok || return false
@@ -637,7 +669,7 @@ function alarm4_gen(
     ev.module_ = m
     ev.goal = PL_record(ld, plain)
     if (ev.flags & EV_NOINSTALL) == 0
-        rc = installEvent(ld, ev)
+        rc = installEvent(ld, ev, nothing)
         if rc != 1
             freeEvent(ld, gd.time_schedule, ev)             # not linked: no need to lock
             return alarm_error(ld, id, rc)
@@ -678,12 +710,13 @@ function pl_install_alarm1_va(
 )::foreign_t where {T}
     ev = get_timer(ld, PL__t0)
     ev === nothing && return FFALSE
-    rc = installEvent(ld, ev)
+    rc = installEvent(ld, ev, nothing)
     rc != 1 && return foreign_t(alarm_error(ld, PL__t0, rc))
     return FTRUE
 end
 
 # PORT: time.c install_alarm2 as pl_install_alarm2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "`install_alarm(+Id, +Time)`."
 function pl_install_alarm2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -692,8 +725,8 @@ function pl_install_alarm2_va(
     ev === nothing && return FFALSE
     t = get_float(ld, PL__t0 + 1, false)
     t === nothing && return foreign_t(PL_type_error(ld, "number", PL__t0 + 1))
-    setTimeEvent(ev, t)
-    rc = installEvent(ld, ev)
+    isnan(t) && return foreign_t(PL_domain_error(ld, "time", PL__t0 + 1))
+    rc = installEvent(ld, ev, t)
     rc != 1 && return foreign_t(alarm_error(ld, PL__t0, rc))
     return FTRUE
 end
@@ -778,7 +811,8 @@ function pl_current_alarms5_va(
                 else
                     :scheduled
                 end
-                at = ev.at / 1000000.0
+                at =                                    # tv_sec + tv_usec/1000000.0
+                    Float64(fld(ev.at, 1_000_000)) + mod(ev.at, 1_000_000) / 1000000.0
                 ok =
                     PL_unify_atom(ld, status, mk_sym(T, s)) &&
                     unify_event_goal(ld, goal, ev) &&

@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of byte recoding and text lists and white-box sets of pl-text.c — test/core_text/test_s13divstr7_swipl.jl —
 # (os/pl-text.c unify_text, PL_canonicalise_text, PL_text_recode, Sopen_text; pl-codelist.h) with swipl. The rows are
-# test_s13divstr7_swipl.pl, run by its all/1; the .out holds swipl 10.1.20's lines (18168e62).
+# test_s13divstr7_swipl.pl, run by its all/1; the .out holds swipl 11.1.0's lines (af9e2e7e; u8_high: a
+# sequence past 0x10ffff is not decoded since e23f9ceb3).
 # NOT RUN: written edit-only
 using Test, LogicKernel
 const LK = LogicKernel

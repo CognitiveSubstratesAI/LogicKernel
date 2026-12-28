@@ -17,8 +17,24 @@ const _BDB_PL = joinpath(@__DIR__, "test_s13bdb_swipl.pl")
 const _BDB_OUT = joinpath(@__DIR__, "test_s13bdb_swipl.out")
 const _BDB_NROWS = 61
 
-# DIVERGES (pinned): the C unifies a recorded term in d01/d02 and uses a cursor or database that is gone in d03-d07, so these
-# are our exact answers, not the oracle's.
+# 10.1.21 (packages-bdb c4b1cf0, 840fcff), values from the C and upstream's test_bdb.pl; the installed swipl is 10.1.20 and does
+# not give these answers. No live run.
+const _BDB_SYNC = [
+    "s01 ex(syntax_error(bdb_illegal_data))",
+    "s02 ex(syntax_error(bdb_illegal_data))",
+    "s03 ex(syntax_error(bdb_illegal_data))",
+    "s04 ex(syntax_error(bdb_illegal_data))",
+    "s05 ex(syntax_error(bdb_illegal_data))",
+    "s06 yes(4)",
+    "s07 ex(syntax_error(bdb_illegal_data))",
+    "s08 yes([f(x)])",
+    "s09 yes(sleepycat)",
+    raw"s10 ex(representation_error(nul_terminated_string('a\0\b')))",       # swipl-devel f22d8c51b
+    raw"s11 ex(representation_error(nul_terminated_string('a\0\b')))"
+]
+
+# DIVERGES (pinned): the C of 10.1.20 unifies a recorded term in d01/d02 (10.1.21 answers as we do) and uses a cursor
+# or database that is gone in d03-d07, so these are our exact answers, not the oracle's.
 const _BDB_DIVERGES = [
     "d01 yes(['A b'])",
     "d02 yes([42])",
@@ -54,6 +70,7 @@ const _BDB_ROWS_W = [
 function _bdb_load(::Type{T}) where {T}
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
+    gd.initialised = true                         # PL_initialise's tail has run: PL_license calls license/2 at once
     st, ball = LK.load_file!(gd, ld, _BDB_PL)
     @test st === :ok && ball === nothing
     return ld
@@ -104,6 +121,12 @@ end
     end
 end
 
+@testset "S13SYNCP: data of another type, the license (10.1.21)" begin
+    cd(mktempdir()) do
+        _bdb_same(_bdb_kernel(_BDB, :s, length(_BDB_SYNC)), _BDB_SYNC)
+    end
+end
+
 @testset "S13BDB: the forced differences of packages/bdb/bdb4pl.jl" begin
     cd(mktempdir()) do
         _bdb_same(_bdb_kernel(_BDB, :d, length(_BDB_DIVERGES)), _BDB_DIVERGES)
@@ -114,6 +137,55 @@ end
     cd(mktempdir()) do
         _bdb_same(_bdb_kernel(_BDB, :w, length(_BDB_ROWS_W)), _BDB_ROWS_W)
     end
+end
+
+# A wait inside libdb (difference 7 of packages/bdb/bdb4pl.jl): the other thread waits for a page while this one holds it and
+# a Julia task asks for collections. The answers are those of swipl 11.1.0 with this C file, built with swipl-ld's flags. A
+# libdb call that is not `gc_safe` never returns here: the collection waits for it, and the holder waits for the collection.
+# Nothing in that process can end the wait, so it runs in a process of its own with a time limit.
+@testset "S13THIN14: a collection while another thread waits for a lock of libdb" begin
+    code = """
+    using LogicKernel
+    const LK = LogicKernel
+    include($(repr(joinpath(@__DIR__, "..", "term_under_test.jl"))))
+    const T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+    ended = Threads.Atomic{Bool}(false)
+    n = Threads.Atomic{Int}(0)
+    collector = Threads.@spawn while !ended[]
+        GC.gc(false)
+        Threads.atomic_add!(n, 1)
+        sleep(0.05)
+    end
+    cd(mktempdir()) do                  # the engine takes its working directory from the process when it is made
+        gd = LK.PL_global_data{T}()
+        ld = LK.PL_local_data{T}(gd)
+        gd.initialised = true
+        first(LK.load_file!(gd, ld, $(repr(_BDB_PL)))) === :ok || error("load failed")
+        for name in ("g01", "g02")
+            g = LK.mk_expr(T, T[lk_sym(T, :g), lk_sym(T, Symbol(name)), lk_var(T, UInt64(1))])
+            q = LK.mk_expr(T, T[lk_sym(T, Symbol(":")), lk_sym(T, :user), g])
+            for a in LK.query_answers(ld, q)
+                println(name, " ", LK.sym_text(LK.child(LK.child(a, 3), 3)))
+            end
+        end
+    end
+    ended[] = true
+    wait(collector)
+    println(n[] > 0 ? "collected" : "not collected")
+    """
+    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --threads=4,1 --project=$(pkgdir(LogicKernel)) -e $code`
+    out = joinpath(mktempdir(), "out")
+    # on the reference term type whatever type this file runs on: the wait is libdb's, and a child of another type compiles the kernel anew
+    cmd = addenv(cmd, "LOGICKERNEL_TERM" => "reference")
+    p = run(pipeline(ignorestatus(cmd); stdout=out); wait=false)
+    finished = timedwait(() -> process_exited(p), 600.0; pollint=1.0) === :ok
+    finished || kill(p, Base.SIGKILL)
+    wait(p)
+    @test finished
+    _bdb_same(
+        String.(split(read(out, String), '\n'; keepempty=false)),
+        ["g01 yes(true-3)", "g02 yes(true-3)", "collected"]
+    )
 end
 
 # bdb4pl.c lookup_flag: `if ( !PL_get_bool_ex(arg, &v) ) return F_ERROR;`. In a call the pending error hides the answer.

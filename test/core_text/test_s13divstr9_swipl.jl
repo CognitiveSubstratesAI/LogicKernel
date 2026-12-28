@@ -1,9 +1,10 @@
 # ORIGINAL: white-box sets of the default encoding a process takes from its locale and of the close of a pipe — test/core_text/test_s13divstr9_swipl.jl —
 # (os/pl-ctype.c init_locale, initEncoding; os/pl-prologflag.c:2778; os/pl-stream.c SinitStreams, Sclose_pipe).
-# The names of the encodings are swipl 10.1.20's (18168e62): `LC_ALL=<locale> swipl -g "prolog_flag(encoding,E),…"` prints the flag, the
+# The names of the encodings are swipl 11.1.0's (af9e2e7e): `LC_ALL=<locale> swipl -g "prolog_flag(encoding,E),…"` prints the flag, the
 # `encoding` property of the three standard streams, of a file opened for reading and the flag of a new thread: six times the same name.
 # The rows of the last set are test_s13divstr9_swipl.pl, run by its all/1; the .out holds swipl's lines (os/pl-files.c MarkExecutable).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

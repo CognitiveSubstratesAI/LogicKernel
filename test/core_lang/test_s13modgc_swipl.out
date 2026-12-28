@@ -1,0 +1,10 @@
+t_setup done
+t_call_1 0
+t_call_20 0
+t_lambda_20 0
+t_call_2000 0
+t_assert_1 1
+t_assert_3 3
+t_abolish_3 0
+t_again_20 0
+t_listed 5
