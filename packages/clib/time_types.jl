@@ -26,8 +26,23 @@ mutable struct clib_event{T}
     pl_thread_id::Int                                   # Prolog thread ID
 end
 
+# ORIGINAL (S13UP8): the C's `pthread_cond_t cond` and the mutex its sleeper holds, as libuv's (the same calls on every system). The lock of
+# the schedule is `clib_schedule.cond`, which a task may hold while it moves to another Julia thread; a mutex of the system may not be held then,
+# so this one guards `signalled` only. The memory is written by `_alarm_wake_init!` when the scheduler starts, never by the constructor: a
+# schedule may be part of the boot image.
+"What the scheduler thread of library(time) sleeps on (time.c `cond`)."
+mutable struct alarm_wake
+    const mutex::Memory{UInt8}                          # uv_mutex_t
+    const cond::Memory{UInt8}                           # uv_cond_t
+    signalled::Bool                                     # signalled since the last sleep ended
+end
+alarm_wake() = alarm_wake(
+    fill!(Memory{UInt8}(undef, 128), 0x00), fill!(Memory{UInt8}(undef, 128), 0x00),
+    false
+)
+
 # PORT: time.c schedule as clib_schedule
-# DIVERGES: the statics named above are fields; `lock` is `mutex` and `cond` together; `events` finds an event by
+# DIVERGES: the statics named above are fields; `cond` is `mutex`, `wake` is `cond`; `events` finds an event by
 # the number its blob holds; `saved_handler` stands for `saved_sigaction` (the slot was free: `PL_sigaction(0, ..)`).
 "The schedule of library(time) (time.c `schedule`)."
 mutable struct clib_schedule{T}
@@ -36,7 +51,8 @@ mutable struct clib_schedule{T}
     @atomic stop::Bool                                  # stop alarm-loop
     const cond::Threads.Condition
     @atomic scheduler_running::Bool                     # is scheduler running?
-    scheduler::Union{Nothing, Task}                     # thread id of scheduler
+    scheduler::UInt                                     # thread id of scheduler (uv_thread_t)
+    const wake::alarm_wake                              # cond
     signal_function_set::Bool                           # signal function is set
     sig_time::Int
     const events::Vector{Union{Nothing, clib_event{T}}}
@@ -48,7 +64,8 @@ end
 "An empty schedule."
 function clib_schedule{T}() where {T}
     return clib_schedule{T}(
-        nothing, nothing, false, Threads.Condition(), false, nothing, false, 0,
+        nothing, nothing, false, Threads.Condition(), false, UInt(0), alarm_wake(), false,
+        0,
         Union{Nothing, clib_event{T}}[], false, 0
     )
 end

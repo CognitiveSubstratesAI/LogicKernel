@@ -1507,4 +1507,9 @@ is_signalled(ld::PL_local_data)::Bool = (@atomic :monotonic ld.gc.sig_pending) !
 # (pl-inline.h:625-634 at the pin; THR-T1)
 # DIVERGES: the local data is an argument (`ld`); the Unix branch only (`is_signalled() && !LD->critical`).
 "Is a signal pending while the thread is not in a critical region (pl-inline.h `is_signalled_unblocked`)?"
-is_signalled_unblocked(ld::PL_local_data)::Bool = is_signalled(ld) && ld.critical == 0
+function is_signalled_unblocked(ld::PL_local_data)::Bool
+    # DIVERGES (S13UP8): the walks over a term that ask every 32768 cells (pl-prims.c, pl-comp.c) neither allocate nor call the runtime, and
+    # Julia's collector waits for each thread at a safepoint, so a collection another thread starts would stop every thread until the walk ends
+    GC.safepoint()
+    return is_signalled(ld) && ld.critical == 0
+end

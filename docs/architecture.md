@@ -2529,18 +2529,23 @@ graph LR
     pl_arith --> pl_incl
     pl_arith --> SWI_Prolog
     pl_arith --> pl_atom
+    pl_arith --> pl_index
     pl_arith --> pl_global
+    pl_arith --> pl_modul
     pl_arith --> pl_inline
     pl_arith --> pl_prims
     pl_arith --> pl_cont
     pl_arith --> pl_alloc
+    pl_arith --> pl_wam
     pl_arith --> pl_fli
     pl_arith --> pl_error
     pl_arith --> pl_gmp
     pl_arith --> os_pl_prologflag
     pl_arith --> os_pl_text
     pl_arith --> os_pl_os
+    pl_arith --> pl_setup
     pl_arith --> pl_init
+    pl_arith --> pl_tabling
     pl_arith --> pl_read
     pl_arith --> os_pl_tai
     pl_arith --> ___packages_sgml_parser
@@ -4167,6 +4172,7 @@ graph LR
     ___packages_clib_time --> pl_error
     ___packages_clib_time --> pl_arith
     ___packages_clib_time --> os_pl_option
+    ___packages_clib_time --> os_pl_text
     ___packages_clib_time --> os_pl_file
     ___packages_clib_time --> pl_setup
     ___packages_clib_time --> pl_tabling
@@ -4174,6 +4180,7 @@ graph LR
     ___packages_clib_time --> pl_read
     ___packages_clib_time --> ___packages_clib_error
     ___packages_clib_time --> ___packages_sgml_sgml2pl
+    ___packages_clib_time --> ___packages_swipy_mod_swipl
     ___packages_clib_time --> ___packages_semweb_atom
     ___packages_clib_time --> ___packages_semweb_rdf_db_types
     ___packages_clib_time --> ___packages_nlp_porter_stem
@@ -6380,6 +6387,7 @@ graph LR
     ___packages_semweb_rdf_db_cursor --> pl_coverage
     ___packages_semweb_rdf_db_cursor --> pl_wam
     ___packages_semweb_rdf_db_cursor --> pl_fli
+    ___packages_semweb_rdf_db_cursor --> pl_arith
     ___packages_semweb_rdf_db_cursor --> pl_tabling
     ___packages_semweb_rdf_db_cursor --> pl_read
     ___packages_semweb_rdf_db_cursor --> ___packages_sgml_prolog

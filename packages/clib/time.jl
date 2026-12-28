@@ -10,9 +10,9 @@
 # DIVERGENCES (all of this file):
 #   (1) upstream's POSIX branch only (the `__WINDOWS__` branches are not carried);
 #   (2) every predicate is varargs `(ld, t0, ac, ctx)`, as files.jl's; the database is reached from `ld`;
-#   (3) the scheduler thread is a `Threads.@spawn` task and `pthread_cond_timedwait` is a `Timer` that notifies
-#       the condition. A task runs only when a Julia thread is free, so the machine yields at its safepoint while a
-#       scheduler runs (`inference_safepoint`, src/pl-wam.jl);
+#   (3) the scheduler thread is a thread of the system, as in the C, made by `uv_thread_create`: Julia adopts it. A task would run only
+#       when a Julia thread is free and a `Timer` only when the event loop turns, and a long walk over a term gives neither
+#       (tests/signals/test_bomb.pl). `pthread_cond_timedwait` is `uv_cond_timedwait`, called so that the collector need not wait for it;
 #   (4) `PL_on_halt` takes a C function: `install_time` registers nothing, `PL_cleanup` (src/pl-init.jl) calls
 #       `cleanup` itself in its `CLN_FOREIGN` stage.
 
@@ -251,7 +251,7 @@ end
 
 # PORT: time.c cleanup
 # DIVERGES: the arguments of the kernel; `PL_cleanup` calls it (see (4)), as may an embedder.
-"Stop the schedule of `gd`: every alarm is removed and the scheduler task ends."
+"Stop the schedule of `gd`: every alarm is removed and the scheduler thread ends."
 function cleanup(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
     sched = gd.time_schedule
     @atomic sched.stop = true
@@ -261,15 +261,10 @@ function cleanup(gd::PL_global_data{T}, ld::PL_local_data{T})::Int where {T}
         ev = sched.first
     end
     cleanupHandler(gd)
-    task = sched.scheduler
     if @atomic sched.scheduler_running
-        lock(sched.cond)
-        try
-            notify(sched.cond)
-        finally
-            unlock(sched.cond)
-        end
-        task === nothing || wait(task)
+        _alarm_signal(sched.wake)
+        tid = Ref{UInt}(sched.scheduler)
+        @ccall gc_safe = true uv_thread_join(tid::Ptr{UInt})::Cint
         @atomic sched.scheduler_running = false
     end
     return 0
@@ -299,7 +294,7 @@ function cleanup_thread(
                 end
                 ev = nxt
             end
-            notify(sched.cond)
+            _alarm_notify(sched)
         finally
             unlock(sched.cond)
         end
@@ -318,22 +313,54 @@ function nextEvent(sched::clib_schedule{T})::Union{Nothing, clib_event{T}} where
     return nothing
 end
 
-# ORIGINAL (S13CTIME): `pthread_cond_timedwait`: wait on the condition (held by the caller) at most `secs`.
-"Wait until the schedule's condition is notified or `secs` seconds have passed."
-function _alarm_timedwait(cond::Threads.Condition, secs::Float64)::Nothing
-    timer = Timer(max(secs, 0.001)) do _
-        lock(cond)
-        try
-            notify(cond)
-        finally
-            unlock(cond)
+# ORIGINAL (S13UP8): the calls of the C on `cond`, with libuv's names.
+"Make the mutex and the condition of `w` (time.c: `PTHREAD_MUTEX_INITIALIZER`, `PTHREAD_COND_INITIALIZER`)."
+function _alarm_wake_init!(w::alarm_wake)::Nothing
+    GC.@preserve w begin
+        @ccall uv_mutex_init(pointer(w.mutex)::Ptr{Cvoid})::Cint
+        @ccall uv_cond_init(pointer(w.cond)::Ptr{Cvoid})::Cint
+    end
+    w.signalled = false
+    return nothing
+end
+
+"`pthread_cond_signal(&cond)`: end the sleep on `w`, or the next one when nobody sleeps."
+function _alarm_signal(w::alarm_wake)::Nothing
+    GC.@preserve w begin
+        @ccall gc_safe = true uv_mutex_lock(pointer(w.mutex)::Ptr{Cvoid})::Cvoid
+        w.signalled = true
+        @ccall uv_cond_signal(pointer(w.cond)::Ptr{Cvoid})::Cvoid
+        @ccall uv_mutex_unlock(pointer(w.mutex)::Ptr{Cvoid})::Cvoid
+    end
+    return nothing
+end
+
+"`pthread_cond_timedwait` (`pthread_cond_wait` when `secs` is `Inf`): sleep until `w` is signalled or `secs` seconds have passed."
+function _alarm_timedwait(w::alarm_wake, secs::Float64)::Nothing
+    ns = isfinite(secs) ? round(UInt64, clamp(secs, 0.0, 1.0e9) * 1.0e9) : typemax(UInt64)
+    GC.@preserve w begin
+        @ccall gc_safe = true uv_mutex_lock(pointer(w.mutex)::Ptr{Cvoid})::Cvoid
+        rc = Cint(0)
+        while !w.signalled && rc == 0                   # a wait may end without a signal
+            if ns == typemax(UInt64)
+                @ccall gc_safe = true uv_cond_wait(
+                    pointer(w.cond)::Ptr{Cvoid}, pointer(w.mutex)::Ptr{Cvoid}
+                )::Cvoid
+            else
+                rc = @ccall gc_safe = true uv_cond_timedwait(
+                    pointer(w.cond)::Ptr{Cvoid}, pointer(w.mutex)::Ptr{Cvoid}, ns::UInt64
+                )::Cint
+            end
         end
+        w.signalled = false
+        @ccall uv_mutex_unlock(pointer(w.mutex)::Ptr{Cvoid})::Cvoid
     end
-    try
-        wait(cond)
-    finally
-        _timer_stop(timer)
-    end
+    return nothing
+end
+
+"`pthread_cond_signal(&cond)` on the schedule: only a running scheduler sleeps."
+function _alarm_notify(sched::clib_schedule)::Nothing
+    (@atomic sched.scheduler_running) && _alarm_signal(sched.wake)
     return nothing
 end
 
@@ -381,17 +408,50 @@ function alarm_loop(ld::PL_local_data{T}, sched::clib_schedule{T})::Nothing wher
             end
             if ev !== nothing
                 sched.debuglevel >= 1 && Sdprintf(Serror(ld)::IOSTREAM, "Waiting ...\n")
-                _alarm_timedwait(sched.cond, (ev.at - now) / 1.0e6)
+                secs = (ev.at - now) / 1.0e6
             else
                 sched.debuglevel >= 1 &&
                     Sdprintf(Serror(ld)::IOSTREAM, "No waiting events\n")
-                wait(sched.cond)
+                secs = Inf
             end
+            unlock(sched.cond)                          # pthread_cond_wait gives the mutex back while it sleeps
+            _alarm_timedwait(sched.wake, secs)
+            lock(sched.cond)
         end
     finally
         unlock(sched.cond)
     end
     return nothing
+end
+
+# ORIGINAL (S13UP8): the entry of the thread. A thread of the system that ends by an error of Julia ends the process, so the error is reported here.
+"The scheduler thread of the schedule of `ld`'s database: tell the engine that waits in `_start_alarm_loop` that `ld` is held, then `alarm_loop`."
+function _alarm_thread(ld::PL_local_data{T})::Cvoid where {T}
+    sched = _query_gd(ld).time_schedule
+    _alarm_signal(sched.wake)
+    try
+        alarm_loop(ld, sched)
+    catch e
+        @error "library(time): the alarm scheduler ended" exception = (e, catch_backtrace())
+    end
+    return nothing
+end
+
+# ORIGINAL (S13UP8): `pthread_create(&scheduler, NULL, alarm_loop, NULL)`; `ld` is held by this frame until the thread holds it.
+"Start the scheduler thread: 0, or libuv's error number (negative)."
+function _start_alarm_loop(ld::PL_local_data{T}, sched::clib_schedule{T})::Int where {T}
+    _alarm_wake_init!(sched.wake)
+    tid = Ref{UInt}(0)
+    entry = @cfunction(_alarm_thread, Cvoid, (Ref{PL_local_data{T}},))
+    GC.@preserve ld begin
+        rc = @ccall uv_thread_create(
+            tid::Ptr{UInt}, entry::Ptr{Cvoid}, pointer_from_objref(ld)::Ptr{Cvoid}
+        )::Cint
+        rc == 0 || return Int(rc)
+        _alarm_timedwait(sched.wake, Inf)
+    end
+    sched.scheduler = tid[]
+    return 0
 end
 
 # PORT: time.c on_alarm
@@ -435,7 +495,7 @@ function on_alarm(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothin
     )
     lock(sched.cond)
     try
-        notify(sched.cond)
+        _alarm_notify(sched)
     finally
         unlock(sched.cond)
     end
@@ -443,8 +503,8 @@ function on_alarm(gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int)::Nothin
 end
 
 # PORT: time.c installEvent
-# DIVERGES: a task cannot fail to start as `pthread_create` can.
-"Schedule `ev` for the calling engine: 1, or the `CLIB_TIME_*` error."
+# DIVERGES: when the thread cannot be made upstream's `pl_error` gets the error number alone; here it gets the action and the type as well.
+"Schedule `ev` for the calling engine: 1, the `CLIB_TIME_*` error, or 0 with an exception pending."
 function installEvent(ld::PL_local_data{T}, ev::clib_event{T})::Int where {T}
     gd = _query_gd(ld)
     sched = gd.time_schedule
@@ -453,7 +513,11 @@ function installEvent(ld::PL_local_data{T}, ev::clib_event{T})::Int where {T}
     try
         if !(@atomic sched.scheduler_running)
             @atomic sched.stop = false
-            sched.scheduler = errormonitor(Threads.@spawn alarm_loop(ld, sched))
+            rc = _start_alarm_loop(ld, sched)
+            if rc != 0                                  # "Failed to start schedule thread"
+                pl_error(ld, CLIB_ERR_ERRNO, -rc, "create", "thread", term_t(0))
+                return 0
+            end
             sched.debuglevel >= 1 &&
                 Sdprintf(Serror(ld)::IOSTREAM, "Started scheduler thread\n")
             @atomic sched.scheduler_running = true
@@ -466,7 +530,7 @@ function installEvent(ld::PL_local_data{T}, ev::clib_event{T})::Int where {T}
             mod(ev.at, 1_000_000)
         )
         rc = insertEvent(sched, ev)
-        rc != 0 && notify(sched.cond)
+        rc != 0 && _alarm_notify(sched)
         return rc
     finally
         unlock(sched.cond)
@@ -482,7 +546,7 @@ function uninstallEvent(sched::clib_schedule{T}, ev::clib_event{T})::Bool where 
         sched.scheduled === ev && (ev.flags |= EV_DONE)
         unlinkEvent(sched, ev)
         ev.flags &= ~(EV_FIRED | EV_DONE)
-        notify(sched.cond)
+        _alarm_notify(sched)
     finally
         unlock(sched.cond)
     end
@@ -499,7 +563,7 @@ function removeEvent(
         (ev.flags & EV_REMOVED) != 0 && return true     # e.g., remove(true) alarm fired
         sched.scheduled === ev && (ev.flags |= EV_DONE)
         freeEvent(ld, sched, ev)
-        notify(sched.cond)
+        _alarm_notify(sched)
     finally
         unlock(sched.cond)
     end
@@ -507,7 +571,8 @@ function removeEvent(
 end
 
 # PORT: time.c alarm_error
-# DIVERGES: `ERR_RESOURCE` is never answered by `installEvent`, as upstream's.
+# DIVERGES: `ERR_RESOURCE` is never answered by `installEvent`, as upstream's. 0 (the scheduler thread could not be made: the exception is
+# pending) is upstream's `assert(0)`.
 "Raise the error `installEvent` answered."
 function alarm_error(ld::PL_local_data{T}, alarm::term_t, err::Int)::Bool where {T}
     if err == CLIB_TIME_PERMISSION
@@ -515,6 +580,7 @@ function alarm_error(ld::PL_local_data{T}, alarm::term_t, err::Int)::Bool where 
             ld, CLIB_ERR_PERMISSION, "already installed", alarm, "install", "alarm"
         )
     end
+    err == 0 && return false
     @assert err == CLIB_TIME_EXISTENCE
     return existence_error_removed(ld, alarm)
 end

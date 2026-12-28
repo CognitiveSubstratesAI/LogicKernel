@@ -65,7 +65,7 @@ MUTANTS = [
     dict(
         id='T11-M6 the Julia safepoint is not called',
         file=W,
-        old='    Threads.nthreads() > 1 && GC.safepoint()\n',
+        old='    (alarms || Threads.nthreads() > 1) && GC.safepoint()\n',
         new='    nothing\n',
         equivalent='src/pl-wam.jl inference_safepoint: `GC.safepoint()` stops the task only while another thread asks for a collection: a test cannot observe it',
     ),

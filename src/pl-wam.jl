@@ -295,18 +295,20 @@ const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
 # DIVERGES (THR-T11): the owner's `alerted &= ~..` is a load and a store, upstream's plain read-modify-write, so it can overwrite a bit
 # that `raiseSignal`'s swap set between the two. `sig_pending` keeps the pending bit; this arm sets `ALERT_SIGNAL` again when a signal is
 # pending, so a bit lost that way is back within one cadence.
-"The cold arm of the inference counter's test: a Julia safepoint (only with more than one Julia thread) and the re-arm of `ALERT_SIGNAL` for a pending signal (THR-T11)."
+"The cold arm of the inference counter's test: a Julia safepoint (only with more than one thread) and the re-arm of `ALERT_SIGNAL` for a pending signal (THR-T11)."
 @inline function inference_safepoint(ld::PL_local_data)::Nothing
-    Threads.nthreads() > 1 && GC.safepoint()
-    # DIVERGES (S13CTIME): the alarm scheduler is a task, not a thread of the system: it needs a free Julia thread
-    (@atomic :monotonic _query_gd(ld).time_schedule.scheduler_running) && _scheduler_turn()
+    # the alarm scheduler is a thread of the system beside Julia's (S13UP8), so with it one Julia thread needs the safepoint too
+    alarms = @atomic :monotonic _query_gd(ld).time_schedule.scheduler_running
+    (alarms || Threads.nthreads() > 1) && GC.safepoint()
+    # DIVERGES (S13CTIME): a Prolog thread is a task (R5 (a)): while a program has alarms, a computing one lets another have its Julia thread
+    alarms && _scheduler_turn()
     is_signalled(ld) &&
         (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)
     os_signals_due(ld) && os_signals_turn!(ld, false)   # S13SIGOS: a running engine sees the OS signals here
     return nothing
 end
 
-"Let the task of the alarm scheduler run (`inference_safepoint`: only while `scheduler_running` is set)."
+"Let another task have this Julia thread (`inference_safepoint`: only while `scheduler_running` is set)."
 @noinline function _scheduler_turn()::Nothing
     yield()
     return nothing

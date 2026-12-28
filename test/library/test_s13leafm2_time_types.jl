@@ -10,7 +10,7 @@ const _TT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 @testset "library(time)'s records [$(nameof(_TT))]" begin
     s = LK.clib_schedule{_TT}()
-    @test s.first === nothing && s.scheduled === nothing && s.scheduler === nothing     # `the_schedule = {0}`
+    @test s.first === nothing && s.scheduled === nothing && s.scheduler == 0           # `the_schedule = {0}`
     @test !(@atomic s.stop) && !(@atomic s.scheduler_running)
     @test !s.signal_function_set && s.sig_time == 0 && !s.thread_exit_hooked &&
         s.debuglevel == 0
