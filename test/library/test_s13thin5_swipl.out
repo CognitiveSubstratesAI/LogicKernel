@@ -1,0 +1,13 @@
+call0 call
+call0_goal existence_error(procedure,call/0)
+fe_open_read no
+fe_open_write no
+fe_delete_file no
+fe_delete_directory no
+fe_make_directory no
+fe_time_file no
+fe_size_file no
+fe_see no
+fe_directory_files existence_error(file,'/nonexistent_t5')
+fe_open_unbound instantiation_error
+fe_on existence_error(file,'/nonexistent_t5/a')

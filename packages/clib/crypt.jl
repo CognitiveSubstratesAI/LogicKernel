@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/crypt.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/crypt.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2014, University of Amsterdam, VU Amsterdam
 #
@@ -23,13 +23,28 @@ function crypt_cstring(s::Vector{UInt8})::Vector{UInt8}
     return n === nothing ? s : s[1:(n - 1)]
 end
 
+# ORIGINAL (S13PLAT8): CMakeLists.txt:9-17: on macOS `crypt` is in the C library (HAVE_CRYPT), Windows has none.
+"The libraries `crypt(3)` is looked up in, in order, on macOS (`darwin`), Windows (`win`) or Linux."
+crypt_libraries(darwin::Bool=Sys.isapple(), win::Bool=Sys.iswindows())::Vector{String} =
+    if win
+        String[]
+    elseif darwin
+        ["libc.dylib"]
+    else
+        ["libcrypt.so.1", "libcrypt.so.2"]
+    end
+const CRYPT_LIBRARIES = Tuple(crypt_libraries())
+
 # ORIGINAL (S13CCRY): (1), the call of `crypt(3)`; `nothing` is its NULL.
 "`crypt(pw, salt)` of the system's libcrypt, or `nothing`; of bsd-crypt.c where libcrypt cannot be opened."
 function system_crypt(
     ld::PL_local_data{T}, pw::Vector{UInt8}, salt::Vector{UInt8}
 )::Union{Nothing, Vector{UInt8}} where {T}
-    handle = PL_dlopen("libcrypt.so.1", 2)                      # RTLD_NOW
-    handle == C_NULL && (handle = PL_dlopen("libcrypt.so.2", 2))
+    handle = Ptr{Cvoid}(C_NULL)
+    for name in CRYPT_LIBRARIES
+        handle = PL_dlopen(name, RTLD_NOW)
+        handle == C_NULL || break
+    end
     fn = handle == C_NULL ? C_NULL : PL_dlsym(handle, "crypt")
     fn == C_NULL && return bsd_crypt(pw, salt)                  # CMakeLists.txt: `CRYPT_SOURCE bsd-crypt.c`
     k = String(copy(pw))
@@ -40,7 +55,47 @@ function system_crypt(
     return result
 end
 
+# ORIGINAL: `random_salt`'s static variable `seeded`; the process's, as rand(3) is.
+# Whether `random_salt` seeded rand(3) (a comment: a docstring would keep a second binding to the value).
+const random_salt_seeded = Ref{Bool}(false)
+
+# PORT: crypt.c random_salt
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
+# DIVERGES: the characters are appended to `salt`.
+"Append `n` random characters of the salt alphabet to `salt`; called with `crypt_mutex` held (crypt.c)."
+function random_salt(salt::Vector{UInt8}, n::Int)::Nothing
+    alphabet = codeunits("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./")
+    n = min(n, 64)                                              # sizeof(bytes)
+    bytes = Vector{UInt8}(undef, n)
+    done = ccall((:getentropy, LIBC), Cint, (Ptr{UInt8}, Csize_t), bytes, n) == 0
+    if !done
+        fd = ccall((:open, LIBC), Cint, (Cstring, Cint), "/dev/urandom", 0)    # O_RDONLY
+        if fd >= 0
+            done =
+                ccall((:read, LIBC), Cssize_t, (Cint, Ptr{UInt8}, Csize_t), fd, bytes, n) ==
+                n
+            ccall((:close, LIBC), Cint, (Cint,), fd)
+        end
+    end
+    if !done
+        if !random_salt_seeded[]
+            now = ccall((:time, LIBC), Clong, (Ptr{Cvoid},), C_NULL)
+            seed = pointer_from_objref(random_salt_seeded)      # &seeded
+            ccall((:srand, LIBC), Cvoid, (Cuint,), (now % Cuint) ⊻ (UInt(seed) % Cuint))
+            random_salt_seeded[] = true
+        end
+        for i in 1:n
+            bytes[i] = ccall((:rand, LIBC), Cint, ()) % UInt8
+        end
+    end
+    for b in bytes
+        push!(salt, alphabet[Int(b & 0x3f) + 1])
+    end
+    return nothing
+end
+
 # PORT: crypt.c pl_crypt as pl_crypt2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (PL_register_foreign("crypt", 2, pl_crypt, 0))
 # DIVERGES: (2), (3). The empty atom is not a character.
 "`crypt(+Passwd, ?Encrypted)`: verify `Encrypted` against `Passwd`, or complete it from its salt (crypt.c)."
@@ -65,13 +120,13 @@ function pl_crypt2_va(
         if length(e) >= 3 && view(e, 1:3) == md5magic           # MD5 Hash
             p = findnext(==(UInt8('$')), e, 4)
             if p !== nothing && p - 4 < 64                      # sizeof(salt)
-                return md5_crypt(pw, e[4:(p - 1)]) == e ? FTRUE : FFALSE
+                s2 = @lock crypt_mutex md5_crypt(pw, e[4:(p - 1)])
+                return s2 == e ? FTRUE : FFALSE
             end
-            Sdprintf(Serror(ld)::IOSTREAM, "No salt???\n")
             return FFALSE
         end
-        salt = e[1:min(2, length(e))]
-        s2 = @lock crypt_mutex system_crypt(ld, pw, salt)
+        length(e) < 2 && return FFALSE
+        s2 = @lock crypt_mutex system_crypt(ld, pw, e)          # pass the entire hash as setting
         return s2 !== nothing && s2 == e ? FTRUE : FFALSE
     end
 
@@ -98,15 +153,9 @@ function pl_crypt2_va(
 
     length(salt) >= 3 && view(salt, 1:3) == md5magic && (slen = 3 + 8)
 
-    while length(salt) < slen
-        rnd = ccall(:rand, Cint, ())                            # rand()
-        c = Int('a') + trunc(Int, 26.0 * rnd / (2147483647 + 1.0))  # RAND_MAX
-        (ccall(:rand, Cint, ()) & 0x1) != 0 && (c += Int('A') - Int('a'))
-        push!(salt, c % UInt8)
-    end
-    salt = crypt_cstring(salt)
-
     s2 = @lock crypt_mutex begin              # no closure: `salt` and `slen` are assigned more than once
+        length(salt) < slen && random_salt(salt, slen - length(salt))
+        salt = crypt_cstring(salt)
         if slen > 2 && length(salt) >= 3 && view(salt, 1:3) == md5magic
             md5_crypt(pw, salt)
         else

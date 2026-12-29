@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/bdb/bdb4pl.h @ 94ebd05997e4
-# UPSTREAM: swipl-devel packages/bdb/bdb4pl.c @ 94ebd05997e4
+# UPSTREAM: swipl-devel packages/bdb/bdb4pl.h @ 4e7a3a012df5
+# UPSTREAM: swipl-devel packages/bdb/bdb4pl.c @ 4e7a3a012df5
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -15,12 +15,12 @@ const D_CSTRING = 3
 const D_CLONG = 4
 
 # PORT: bdb4pl.h dbenvh
-# DIVERGES: `symbol` is whether the blob exists (the C's atom, 0 or not), `serial` is the blob's payload where the C's
-# blob is the struct itself (PL_BLOB_NOCOPY), `home` is a `String` or nothing.
+# DIVERGES: `serial` is the blob's payload where the C's blob is the struct itself (PL_BLOB_NOCOPY), `home` is a `String` or
+# nothing.
 "A database environment (bdb4pl.h `dbenvh`)."
 mutable struct dbenvh
     env::Ptr{Cvoid}             # DB_ENV *
-    symbol::Bool
+    symbol::word                # the blob's atom, 0: none
     serial::Int
     flags::UInt32
     thread::Int
@@ -32,7 +32,7 @@ end
 "An open database (bdb4pl.h `dbh`)."
 mutable struct dbh
     db::Ptr{Cvoid}              # DB *
-    symbol::Bool
+    symbol::word                # the blob's atom, 0: none
     serial::Int
     flags::UInt32
     key_type::Int               # D_*
@@ -75,25 +75,28 @@ mutable struct dbget_ctx
     key::DBT
     k2::DBT
     value::DBT
+    index::Int                  # its number in `bdb_state.ctxs` (the C's address), 0: none
 end
 
-# ORIGINAL: the C's statics and thread-specific data, one set per database: the objects the blobs name by number, the
-# states of the open choice points (nothing = free), `default_env`, and each thread's transaction stack.
+# ORIGINAL: the C's statics and thread-specific data, one set per database: the objects the blobs name by number (`nothing`:
+# released), the states of the open choice points (`nothing`: free), `default_env`, and each thread's transaction stack. Several
+# threads use one set: `lock` guards `ctxs` and `transactions`.
 "The state of library(bdb) in a database."
 struct bdb_state
-    dbs::Vector{Union{Nothing, dbh}}
-    envs::Vector{Union{Nothing, dbenvh}}
+    dbs::module_blocks{Union{Nothing, dbh}}
+    envs::module_blocks{Union{Nothing, dbenvh}}
     ctxs::Vector{Union{Nothing, dbget_ctx}}
     transactions::Dict{Int, Vector{bdb_transaction_rec}}
     default_env::dbenvh
+    lock::ReentrantLock
 end
 
 # ORIGINAL: the state of a new database.
 "An empty state."
 function bdb_state()::bdb_state
     return bdb_state(
-        Union{Nothing, dbh}[], Union{Nothing, dbenvh}[], Union{Nothing, dbget_ctx}[],
-        Dict{Int, Vector{bdb_transaction_rec}}(),
-        dbenvh(C_NULL, false, 0, UInt32(0), 0, nothing)
+        module_blocks{Union{Nothing, dbh}}(), module_blocks{Union{Nothing, dbenvh}}(),
+        Union{Nothing, dbget_ctx}[], Dict{Int, Vector{bdb_transaction_rec}}(),
+        dbenvh(C_NULL, word(0), 0, UInt32(0), 0, nothing), ReentrantLock()
     )
 end

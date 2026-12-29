@@ -17,7 +17,7 @@ p3(X,R) :- ( X == a -> R = yes ; R = no ).
 p8(X) :- q(X).
 p9(X,R) :- ( fail -> R = a ; q(X), R = b ).
 :- set_prolog_flag(optimise,true).
-p4(X,Y) :- X > 2, Y is X+1.
+p4(X,Y) :- X > 2.0, Y is X+1.                  % 2.0: 10.1.21 compiles `X > 2` to one instruction
 :- dynamic p5/2.
 p5(X,Y) :- Y = f(X), w(Y).
 p6(G) :- call(G), yes.

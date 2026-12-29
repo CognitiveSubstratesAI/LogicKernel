@@ -29,8 +29,11 @@ t(t07, L) :- r(s([revival, allowance, inference, airliner, gyroscopic, adjustabl
 t(t08, L) :- r(s([adoption, homologou, communism, activate, angulariti, homologous, effective, bowdlerize, onion, lion], S), S, L).
 t(t09, L) :- r(s([probate, rate, cease, controll, roll, generalizations, oscillators], S), S, L).
 % case, accents (the first length-of-the-input characters are stemmed), non-atoms
+% t10, t11: 10.1.21 (packages-nlp 3554226) stems the unaccented text in full; the installed swipl is 10.1.20 and answers
+% 'Ecole' in t10 and abc in t11.
 t(t10, L) :- r(s(['RUNNING', 'Caf\xE9\s', '\xC9\COLES', 'stra\xDF\es', 'na\xEF\vely', 'd\xD8\ing'], S), S, L).
-t(t11, L) :- r(s(['\xE6\\xE6\\xE6\ing', '\xDF\\xDF\ies', 'abc\0\def'], S), S, L).
+t(t11, L) :-
+    r(( s(['\xE6\\xE6\\xE6\ing', '\xDF\\xDF\ies', 'abc\0\def'], [A,B,C]), atom_codes(C, Cs) ), [A,B,Cs], L).
 t(t12, L) :- r(s([12345, -7, 1.5, "Jumping", [0'r, 0'a, 0'n]], S), S, L).
 t(t13, L) :- r(porter_stem(running, run), x, L).
 t(t14, L) :- r(porter_stem(_, _), x, L).
@@ -63,3 +66,23 @@ t(t37, L) :- r(atom_to_stem_list('', S), S, L).
 t(t38, L) :- r(atom_to_stem_list(_, S), S, L).
 t(t39, L) :- r(atom_to_stem_list('\x3b1\', S), S, L).
 t(t40, L) :- r(atom_to_stem_list(f(x), S), S, L).
+
+% t41 to t47: 10.1.21 (packages-nlp 3554226), upstream's test_nlp.pl; the installed swipl is 10.1.20 and has other answers
+% for t41 to t43 and is slow on t47.
+t(t41, L) :- r(porter_stem('\xDF\\xDF\\xDF\ations', S), S, L).
+t(t42, L) :- r(porter_stem('\xC6\bles', S), S, L).
+t(t43, L) :- r(porter_stem('\xC9\COLES', S), S, L).
+t(t44, L) :- r(atom_to_stem_list('\xC6\bles', S), S, L).
+t(t45, L) :- r(unaccent_atom('\xC6\bles', S), S, L).
+t(t46, L) :-
+    r(( format(atom(A), '~*c', [1500, 0xC6]), unaccent_atom(A, U), atom_length(U, N),
+        sub_atom(U, 2998, 2, _, End) ), N-End, L).
+t(t47, L) :-
+    r(( format(atom(A), 'a~*cing', [200000, 0'y]), porter_stem(A, S), atom_length(S, N),
+        sub_atom(S, 199998, 3, _, End) ), N-End, L).
+% a word that is longer than the buffer only without its accents
+t(t48, L) :-
+    r(( format(atom(A), '~*cing', [600, 0xC6]), porter_stem(A, S), atom_length(S, N),
+        sub_atom(S, 1197, 3, _, End) ), N-End, L).
+% y after a consonant is a vowel (every version)
+t(t49, L) :- r(s([flying, crying, typing], S), S, L).

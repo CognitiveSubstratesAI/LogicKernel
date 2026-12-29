@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -114,7 +114,7 @@ function Java_org_jpl7_fli_Prolog_attach_1pool_1engine(
     e = _attach_a_pool_engine(jpl)
     e === nothing && return C_NULL
 
-    rval = ccall(
+    rval = @jni_waits ccall(
         jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env,
         jpl.jEngineT_c
     )
@@ -212,7 +212,7 @@ function jni_term_to_jref_plc(
     env = jni_ensure_jvm(jpl)                       # untypically...
     env == C_NULL && return FFALSE
     jpl_ensure_pvm_init(jpl, env) || return FFALSE  # ...this requires both inits
-    term1 = ccall(
+    term1 = @jni_waits ccall(
         jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env,
         jpl.termt_class
     )
@@ -220,7 +220,7 @@ function jni_term_to_jref_plc(
     # requires jLongHolderValue_f to be initialised
     setUIntPtrValue(jpl, env, term1, UInt(tref1)) || return FFALSE
     args = UInt64[UInt64(UInt(term1))]
-    j = ccall(
+    j = @jni_waits ccall(
         jni_function(env, jni_env_slot.CallStaticObjectMethodA),
         jobject,
         (Ptr{Cvoid}, jobject, jobject, Ptr{UInt64}),
@@ -241,7 +241,7 @@ function jni_jobject_to_term_byval(
     jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}, jobj::jobject, term::term_t
 )::Bool where {T}
     # termt: a temporary instance of org.jpl7.fli.term_t (i.e. a "term holder")
-    termt = ccall(
+    termt = @jni_waits ccall(
         jni_function(env, jni_env_slot.AllocObject), jobject, (Ptr{Cvoid}, jobject), env,
         jpl.termt_class
     )
@@ -249,7 +249,7 @@ function jni_jobject_to_term_byval(
     # requires jLongHolderValue_f to be initialised
     setUIntPtrValue(jpl, env, termt, UInt(term)) || return false
     args = UInt64[UInt64(UInt(jobj)), UInt64(UInt(termt))]
-    ccall(
+    @jni_waits ccall(
         jni_function(env, jni_env_slot.CallStaticVoidMethodA),
         Cvoid,
         (Ptr{Cvoid}, jobject, jobject, Ptr{UInt64}),

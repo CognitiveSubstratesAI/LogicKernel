@@ -122,3 +122,6 @@ Q2 Order with the oracle: LMASK_BITS 8 is green only with the oracle at af9e2e7e
 live portable_smallint testset). Recommended: land TAG1 together with the pin move, not before.
 Q3 The reference line for the replay: wip/tag1-sq (squash, needs the whole sync) or a fresh C1..C4 from this
 note on the post-pin tree. Recommended: fresh C1..C4 (the squash conflicts in 26 paths because it carries the sync).
+
+S13PTRINT (audit D-1698 item 2) took Q1(b): the pointer integer is `is_pointer_integer`/`mk_pointer` in the term
+interface and both term types; the DIVERGES blocks named above are replaced by the port.

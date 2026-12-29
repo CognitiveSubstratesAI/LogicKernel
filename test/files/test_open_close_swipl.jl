@@ -852,7 +852,7 @@ end
     end
     @test name_of(_tls("a/b")) == ("a/b", false)
     @test name_of(lk_gnd(_TL, "c/d")) == ("c/d", false)
-    @test name_of(lk_gnd(_TL, "x\0y")) == (nothing, true)             # domain_error(file_name, …): swipl, c.f. the row e-series
+    @test name_of(lk_gnd(_TL, "x\0y")) == (nothing, true)             # representation_error(nul_terminated_string(..)) (10.1.21, pl-files.c); 10.1.20: domain_error(file_name, ..), c.f. the row e-series
     @test name_of(lk_gnd(_TL, "é")) == ("é", false)
     @test name_of(mk_expr(_TL, _TL[_tls("f"), _tls("x")])) == (nothing, true)     # type_error(string, f(x)) (e07)
     codes233 = mk_expr(_TL, _TL[_tls("[|]"), lk_gnd(_TL, 233), mk_nil(_TL)])

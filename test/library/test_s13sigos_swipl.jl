@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of the OS signal handlers (pl-setup.c `set_sighandler`, `initSignals`) against swipl at the pin
 # test/library/test_s13sigos_swipl.jl — the rows of test_s13sigos_swipl.pl send REAL signals, so the kernel runs them in a child Julia
-# process, through `main`; its lines are compared with test_s13sigos_swipl.out, written from swipl 10.1.20. Row t02 is the case
+# process, through `main`; its lines are compared with test_s13sigos_swipl.out, written from swipl 11.1.0. Row t02 is the case
 # `sync` of upstream's tests/core_lang/test_signals.pl. In the test process no OS handler may be installed (pinned below).
 # NOT RUN when written (edit-only, S13SIGOS): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

@@ -27,6 +27,11 @@ struct Term{G}
     name::Symbol                     # SYM: the symbol · otherwise Symbol("")
     gval::Union{Nothing, G}          # GND: the value · otherwise nothing
     children::Vector{Term{G}}        # EXPR: the children, head first · otherwise empty
+    pointer::Bool                    # GND: an integer that is a POINTER INTEGER (pl-data.h isPtrInt)
+    Term{G}(
+        kind, ground, keyed, reserved, blob, key, name, gval, children, pointer=false
+    ) where {G} =
+        new{G}(kind, ground, keyed, reserved, blob, key, name, gval, children, pointer)
 end
 
 """
@@ -52,13 +57,18 @@ const DefaultTerm = Term{Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 "The seed integers key with, so an integer and the float of the same value key apart."
 const _INTEGER_KEY_SEED = UInt(0x5d1e9f6b3c2a8471)
+"The seed of an integer above `typemax(Int64)`: its hash is taken of the low 64 bits, which `2^63` shares with `-2^63`."
+const _POSITIVE_BIG_KEY_SEED = UInt(0x2b7e151628aed2a7)
+"The seed of an integer below `typemin(Int64)`."
+const _NEGATIVE_BIG_KEY_SEED = UInt(0x6c62272e07bb0142)
 
 """
     gnd_value_key(v) -> Union{UInt64, Nothing}
 
 A grounded key for a host value that agrees with SWI's IDENTITY — the reference type's
 [`gnd_equal`](@ref) — so identical values never key apart. Integers key by value, as SWI has one
-integer type (`5` and `big(5)` key alike); floats, rationals, strings, characters, symbols and
+integer type (`5` and `big(5)` key alike), and the sign of one that needs more than 64 bits is part of its key, as it is in
+the size field upstream's `bignum_index` hashes (pl-gmp.c); floats, rationals, strings, characters, symbols and
 booleans key by their type and `hash`, which agrees with `isequal` — so `1` and `1.0`, and `0.0` and
 `-0.0`, key apart, as they unify apart. Everything else is `nothing` (WILDCARD): a container or a
 custom type need not keep `hash` consistent with how it compares. An implementation matching by `==`
@@ -66,7 +76,14 @@ custom type need not keep `hash` consistent with how it compares. An implementat
 """
 function gnd_value_key(v)::Union{UInt64, Nothing}
     if v isa Integer && !(v isa Bool)
-        return UInt64(hash(v, _INTEGER_KEY_SEED))
+        seed = if v > typemax(Int64)
+            _POSITIVE_BIG_KEY_SEED
+        elseif v < typemin(Int64)
+            _NEGATIVE_BIG_KEY_SEED
+        else
+            _INTEGER_KEY_SEED
+        end
+        return UInt64(hash(v, seed))
     elseif v isa AbstractFloat || v isa Rational || v isa AbstractString ||
         v isa AbstractChar || v isa Symbol || v isa Bool
         return UInt64(hash(v, hash(typeof(v))))
@@ -265,6 +282,15 @@ function is_pair(t::Term)::Bool
     return h.kind === SYM && !h.reserved && !h.blob && h.name === LIST_CONS_NAME
 end
 
+is_pointer_integer(t::Term)::Bool = t.pointer
+# The payload is the address in an integer type `G` holds, as `mk_gnd` stores a plain one
+function mk_pointer(::Type{Term{G}}, address::Int64) where {G}
+    t = mk_gnd(Term{G}, address)
+    return Term{G}(
+        GND, true, t.keyed, false, false, t.key, Symbol(""), t.gval, t.children, true
+    )
+end
+
 # A grounded value's kind follows its host type: `Integer` (not `Bool`), `Rational`, an IEEE float,
 # `AbstractString`. Every other payload — a `Bool`, a `BigFloat`, a container — is NUM_OTHER.
 function number_kind(t::Term)::NumKind
@@ -460,7 +486,10 @@ function atomic_compare(a::Term{G}, b::Term{G})::Int where {G}
     end
     x, y = a.gval, b.gval
     if ra == _RANK_NUMBER && x isa Real
-        return _compare_number_with(x, b)
+        c = _compare_number_with(x, b)
+        # one value, one of them a pointer integer: it comes after the plain one (pl-prims.c
+        # compare_primitives, `SCALAR_TO_CMP(isPtrInt(w1), isPtrInt(w2))`)
+        return c != CMP_EQUAL ? c : _sign(cmp(a.pointer, b.pointer))
     elseif ra == _RANK_STRING && x isa AbstractString && y isa AbstractString
         return _compare_strings(x, y)
     end
@@ -476,22 +505,36 @@ Base.:(==)(a::Term{G}, b::Term{G}) where {G} = compareStandard(a, b, true) == CM
 _gnd_hash(v, h::UInt)::UInt =
     v isa Integer && !(v isa Bool) ? hash(v, hash(Integer, h)) : hash(v, hash(typeof(v), h))
 
-function Base.hash(t::Term, h::UInt)::UInt
+# The hash of a term that is no compound, below `h`.
+function _leaf_hash(t::Term, h::UInt)::UInt
     h = hash(t.kind, h)
     if t.kind === VAR || t.kind === SYM
         return hash(t.key, h)
-    elseif t.kind === GND
-        v = t.gval
-        v isa Real && return _gnd_hash(v, h)           # the same call twice: at most four types of `v` in each
-        return _gnd_hash(v, h)
     end
-    for c in t.children
-        h = hash(c, h)
+    v = t.gval
+    h = t.pointer ? hash(true, h) : h
+    v isa Real && return _gnd_hash(v, h)               # the same call twice: at most four types of `v` in each
+    return _gnd_hash(v, h)
+end
+
+# An agenda, not recursion: a term can be nested deeper than the Julia stack.
+function Base.hash(t::Term, h::UInt)::UInt
+    t.kind === EXPR || return _leaf_hash(t, h)
+    agenda = [t]
+    while !isempty(agenda)
+        u = pop!(agenda)
+        if u.kind === EXPR
+            h = hash(u.kind, h)
+            append!(agenda, Iterators.reverse(u.children))  # the first child is the next one
+        else
+            h = _leaf_hash(u, h)
+        end
     end
     return h
 end
 
-function Base.show(io::IO, t::Term)
+# `t`, which is no compound, as text.
+function _show_leaf(io::IO, t::Term)::Nothing
     if t.kind === VAR
         print(io, "_G", t.key)
     elseif t.kind === SYM
@@ -502,16 +545,33 @@ function Base.show(io::IO, t::Term)
             # NUL-ATOM-1: `show` of a `Symbol` holding `C0 80` throws (`InvalidCharError`): print the decoded text
             !t.reserved && t.name === NIL_NAME ? print(io, "'[]'") : print(io, sym_text(t))
         end
-    elseif t.kind === GND
+    else
         v = t.gval
         v isa Real ? show(io, v) : show(io, v)         # the same call twice: at most four types of `v` in each
-    else
-        print(io, "(")
-        for (i, c) in enumerate(t.children)
-            i > 1 && print(io, " ")
-            show(io, c)
+    end
+    return nothing
+end
+
+# A stack of open compounds, each with the number of its children written, not recursion (as `hash`).
+function Base.show(io::IO, t::Term)
+    t.kind === EXPR || return _show_leaf(io, t)
+    open = [(t, 0)]
+    print(io, "(")
+    while !isempty(open)
+        u, i = pop!(open)
+        if i == length(u.children)
+            print(io, ")")
+            continue
         end
-        print(io, ")")
+        i > 0 && print(io, " ")
+        push!(open, (u, i + 1))
+        c = u.children[i + 1]
+        if c.kind === EXPR
+            print(io, "(")
+            push!(open, (c, 0))
+        else
+            _show_leaf(io, c)
+        end
     end
     return nothing
 end

@@ -179,7 +179,7 @@ end
     qs = (qa, qb, qc)
     @test length(ts.queue_refs) == 3 && ts.queue_table !== nothing
     qt = ts.queue_table
-    acc0 = qt.kvs.accesses
+    acc0 = (@atomic (@atomic qt.kvs).accesses)
     seen = Any[]
     gc_held = Int[]          # how many queues have a held gc_mutex when the callback runs: the one being walked
     tb_held = Bool[]         # queueTable_mutex is released before the walk (simpleMutexUnlock(&queueTable_mutex))
@@ -196,7 +196,7 @@ end
     @test gc_held == fill(1, 6) && !any(tb_held)
     # every lock is released at the end, and the enumerator (newTableEnum) is freed (freeTableEnum)
     @test !islocked(ts.queueTable_mutex) && !any(q -> islocked(q.gc_mutex), qs)
-    @test qt.kvs.accesses == acc0
+    @test (@atomic (@atomic qt.kvs).accesses) == acc0
     # the walk takes each queue's messages together: the records of one queue are not interleaved with another's
     pa = [_pos(seen, r) for r in ra]
     pb = [_pos(seen, r) for r in rb]
@@ -206,7 +206,7 @@ end
     @test pb[1] < minimum(pa) || pb[1] > maximum(pa)
     # the default mark
     @test LK.markAtomsMessageQueues(gd) === nothing
-    @test !islocked(ts.queueTable_mutex) && qt.kvs.accesses == acc0
+    @test !islocked(ts.queueTable_mutex) && (@atomic (@atomic qt.kvs).accesses) == acc0
     # a queue slot that is freed (`val2ptr` of a destroyed queue): its messages are not visited, the walk goes on, the mutex is released
     ts.queue_refs[2] = nothing
     seen = Any[]
@@ -218,14 +218,14 @@ end
     @test _in_order(seen, ra) && _in_order(seen, rc)
     @test gc_held == fill(1, 5)
     @test !islocked(ts.queueTable_mutex) && !any(q -> islocked(q.gc_mutex), qs) &&
-        qt.kvs.accesses == acc0
+        (@atomic (@atomic qt.kvs).accesses) == acc0
     # a callback that raises: the queue's gc_mutex and the enumerator are released all the same
     ts.queue_refs[2] = qb
     @test_throws ErrorException LK.markAtomsMessageQueues(
         gd, r -> error("THR-A20 callback")
     )
     @test !islocked(ts.queueTable_mutex) && !any(q -> islocked(q.gc_mutex), qs)
-    @test qt.kvs.accesses == acc0
+    @test (@atomic (@atomic qt.kvs).accesses) == acc0
     # a queue that was emptied is visited (no call) and the others still are
     qe, _ = _table_queue(ld, :qe)
     @test qe.head === nothing

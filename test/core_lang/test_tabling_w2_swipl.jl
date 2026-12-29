@@ -260,8 +260,9 @@ end
     end
 end
 
-# `'$tbl_node_answer'/2` with an integer that names no node: upstream dereferences the address (its answer is undefined, the
-# pinned build stops), the kernel's handle is `answer_ref(serial, nid)` and a handle naming no trie or node FAILS (DIVERGES).
+# `'$tbl_node_answer'/2` with a plain integer is type_error(address, I), as swipl 11.1.0 answers. A pointer integer that names no
+# node: upstream dereferences the address (its answer is undefined, the pinned build stops), the kernel's handle is
+# `answer_ref(serial, nid)` and a handle naming no trie or node FAILS (DIVERGES).
 @testset "'\$tbl_node_answer'/2 with a handle naming no node fails (LK-only)" begin
     prog = raw"""
 lz_q(G, A) :- ( catch(call(G, R), error(E, _), R = raised(E)) -> true ; R = failed ), format(atom(A), "~q", [R]).
@@ -269,12 +270,13 @@ t_nz0(R) :- '$tbl_node_answer'(0, R).
 t_nz5(R) :- '$tbl_node_answer'(5, R).
 t_nzh(R) :- '$tbl_node_answer'(9999999999, R).
 t_nzn(R) :- '$tbl_node_answer'(-1, R).
+t_nzp(R) :- '$fast_record'(f(x), P), '$tbl_node_answer'(P, R).
 """
     gd, ld, st = _ti_load(prog)
     @test st === :ok
     got = [_ti_ask(gd, ld, c) for c in ("t_nz0", "t_nz5", "t_nzh", "t_nzn")]
-    @test !isempty(got) && got == fill("failed", 4)
-    @test got != fill("raised(type_error(address,foo))", 4)                      # must-fail row: not an error term
+    @test got == ["raised(type_error(address,$i))" for i in (0, 5, 9999999999, -1)]
+    @test _ti_ask(gd, ld, "t_nzp") == "failed"
 end
 
 # tests/tabling/test_mono_subsumptive.pl, unit mono_abstract, test `lazy`: the only call of `'$tbl_node_answer'/2` in that file

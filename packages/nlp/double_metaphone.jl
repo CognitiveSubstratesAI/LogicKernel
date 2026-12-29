@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/nlp/double_metaphone.c @ 7e3802e5d8ae
-# UPSTREAM: swipl-devel packages/nlp/double_metaphone.h @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/double_metaphone.c @ b8570e776407
+# UPSTREAM: swipl-devel packages/nlp/double_metaphone.h @ b8570e776407
 # CLASS: code
 # COPYRIGHT: Copyright 2000, Maurice Aubrey <maurice@hevanet.com>.
 # The Perl license, as double_metaphone.c states it.
@@ -47,14 +47,13 @@ function IncreaseBuffer(s::metastring, chars_needed::Int)::Nothing
 end
 
 # PORT: double_metaphone.c MakeUpper
-"Upcase the ASCII letters of `s` (double_metaphone.c)."
+# SYNC: 10.1.21 91e8913 (the bytes are unsigned here, so there is no mask)
+"Upcase the letters of `s` as the C library's locale does (double_metaphone.c)."
 function MakeUpper(s::metastring)::Nothing
     for i in eachindex(s.str)
         c = s.str[i]
         c == 0x00 && break
-        if UInt8('a') <= c <= UInt8('z')
-            s.str[i] = c - 0x20
-        end
+        s.str[i] = ccall(:toupper, Cint, (Cint,), c) % UInt8
     end
     return nothing
 end

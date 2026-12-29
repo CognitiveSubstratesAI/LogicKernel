@@ -44,11 +44,13 @@ MUTANTS = [
     # candidate equivalent: the return value of a cut call (FRG_CUTTED) is not read by the engine that frees the frame; needs the widened run
     # and the audit's ruling.
     dict(id="SMALL4-13 current_flag/1 answers without a redo (a deterministic exit)", file=F, targets=FL,
-         old='''        return PL_retry(e)                              # ForeignRedoPtr(e)''',
+         old='''        return PL_retry_address(c)                      # ForeignRedoPtr(e)''',
          new='''        return FTRUE                                    # ForeignRedoPtr(e)'''),
     dict(id="SMALL4-14 current_flag/1 succeeds once the table is exhausted", file=F, targets=FL,
-         old='''    return FFALSE                                       # freeTableEnum(e); return false''',
-         new='''    return FTRUE                                        # freeTableEnum(e); return false'''),
+         old='''    _free_table_walk(ld, c)
+    return FFALSE''',
+         new='''    _free_table_walk(ld, c)
+    return FTRUE'''),
     # ---- pl-ext.c:173 registration of current_flag/1 (src/pl-ext.jl)
     dict(id="SMALL4-16 current_flag/1 is registered deterministic", file=E, targets=FL,
          old='''    PL_extension("current_flag", 1, pl_current_flag, PL_FA_NONDETERMINISTIC),''',

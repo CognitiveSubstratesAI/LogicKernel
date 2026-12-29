@@ -35,7 +35,7 @@ MUTANTS = [
          old='    PL_register_blob_type(gd.atoms, crypto_hash_context_type)\n    PL_register_blob_type(gd.atoms, crypto_curve_type)\n',
          new='    PL_register_blob_type(gd.atoms, crypto_curve_type)\n    PL_register_blob_type(gd.atoms, crypto_hash_context_type)\n'),
     dict(id="DIVSSL-10 a decryption leaves the error queue as it is", file=CRYPTO, targets=T,
-         old='        ERR_print_errors_fp()\n', new=''),
+         old='    ccall((:ERR_clear_error, libcrypto), Cvoid, ())\n    ex = PL_new_term_ref(ld)', new='    ex = PL_new_term_ref(ld)'),
     dict(id="DIVSSL-11 a released handle stays in its table", file=CRYPTO, targets=T,
          old='        x = table[n]\n        table[n] = nothing\n', new='        x = table[n]\n'),
     dict(id="DIVSSL-12 a missing OpenSSL library is not reported", file=LIB, targets=CCRY,

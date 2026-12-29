@@ -21,20 +21,17 @@ MUTANTS = [
          file=E, targets=TS,
          old='''        elseif bv <= typemax(UInt64)                        # case 0: *i = v''',
          new='''        elseif bv <= typemax(Int)                           # case 0: *i = v'''),
-    dict(id="SZ-2 the Int method takes the bits of a size past typemax(Int) (KILL dl20: representation_error(depth_limit) for size_t)",
-         file=E, targets=TD,
-         old='''    v <= typemax(Int) && return Int(v)''',
-         new='''    return reinterpret(Int, v)'''),
+    # SZ-2 (the Int method) went with its line: S13THIN17-3 is its successor
     dict(id="SZ-3 `$term_size` reads Max as an Int (KILL `$term_size` Max 2^63: representation_error(size_t))", file=P, targets=TS,
          old='''        n = PL_get_size_ex(ld, mx, UInt64)''',
-         new='''        n = PL_get_size_ex(ld, mx)'''),
+         new='''        n = _get_size_bits(ld, mx)'''),
     dict(id="SZ-4 the walk's limit is not cut at typemax(Int) (KILL `$term_size` Max 2^63: InexactError)", file=P, targets=TS,
          old='''    c = term_size_cells(ld, -(t + 1), Int(min(m, UInt64(typemax(Int)))))''',
          new='''    c = term_size_cells(ld, -(t + 1), Int(m))'''),
     dict(id="SZ-5 functor/3 reads the arity as an Int (KILL `functor`, 2^63: representation_error(size_t))", file=P, targets=TS,
          old='''    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity
     if sarity === nothing''',
-         new='''    sarity = PL_get_size_ex(ld, A3)                     # size_t arity
+         new='''    sarity = _get_size_bits(ld, A3)                     # size_t arity
     if sarity === nothing'''),
     dict(id="SZ-6 compound_name_arity/3 reads the arity as an Int (KILL `compound_name_arity`, 2^63: representation_error(size_t))",
          file=P, targets=TS,
@@ -47,7 +44,7 @@ MUTANTS = [
 
     name = PL_get_atom_ex(ld, A2)
     name === nothing && return FFALSE
-    sarity = PL_get_size_ex(ld, A3)                     # size_t arity'''),
+    sarity = _get_size_bits(ld, A3)                     # size_t arity'''),
     dict(id="SZ-7 functor/3 takes `1 + arity` past the Int sums (KILL `functor`, 2^63-1 and 2^63: no resource_error(stack))",
          file=P, targets=TS,
          old='''        if sarity > typemax(Int) >> 2                   # 1 + arity cells''',

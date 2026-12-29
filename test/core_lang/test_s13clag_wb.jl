@@ -105,7 +105,7 @@ end
     w = _cg_word(gd, "s13clag_sa")
     @test _cg_refs(gd, w) == 0
     @atomic ld.atoms_unregistering = 0
-    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, nothing, 0) === nothing
+    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, nothing, 0, 0) === nothing
     @test _cg_refs(gd, w) == 0
     @test (@atomic ld.atoms_unregistering) == w
 end
@@ -122,9 +122,10 @@ end
     loc = LK.sourceloc{_CG}(lk_sym(_CG, :s13clag_file), 1)
     @test _cg_refs(gd, w) == 0
     @atomic ld.atoms_unregistering = 0
-    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, loc, 0) === nothing
+    @test LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, loc, 0, 0) === nothing
     @test _cg_refs(gd, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    # since 11.1.0 (0451759df) the import is looked at before the clause is compiled: no clause held the atom, so none gave it back
+    @test (@atomic ld.atoms_unregistering) != w
 end
 
 @testset "assertDefinition!: a normal clause refused by an SSU predicate" begin
@@ -140,39 +141,32 @@ end
     @test (@atomic ld.atoms_unregistering) == w
 end
 
-const _CG_TL = ":- set_prolog_gc_thread(false).\n:- thread_local s13clag_tl/1.\n:- assertz(s13clag_tl(s13clag_th)).\n"
+const _CG_TL = ":- thread_local s13clag_tl/1.\n:- assertz(s13clag_tl(s13clag_th)).\n"
 
-# (S13LDEF) the three ways an instance is destroyed: its clause is erased and stays until clause GC, which notes the atom it gives back
-@testset "a destroyed thread-local instance: clause GC notes the atom of its clause ($how)" for how in
-                                                                                                (
-    :one, :one_no_engine, :all, :cleanup
-)
-    gd, ld = _cg_new()
-    _cg_load(gd, ld, _CG_TL)
-    @atomic gd._generation += 1
-    @test LK.pl_garbage_collect_clauses!(gd, ld)            # what the load erased goes first
-    def = _cg_def(gd, :s13clag_tl)
-    tid = ld.thread_info.pl_tid
-    w = _cg_word(gd, "s13clag_th")
-    @test _cg_refs(gd, w) == 1
-    @atomic ld.atoms_unregistering = 0
-    gd.clauses_cgc_space_factor = typemax(typeof(gd.clauses_cgc_space_factor))     # any erased clause is reason enough to collect
-    @test !LK.isSignalledGCThread(ld, LK.SIG_CLAUSE_GC)
-    if how === :one
-        LK.destroyLocalDefinition(gd, def, tid, ld)
-    elseif how === :one_no_engine
-        LK.destroyLocalDefinition(gd, def, tid)
-    elseif how === :all
-        LK.destroyLocalDefinitions(gd, ld, def)
-    else
-        LK.cleanupLocalDefinitions(gd, ld)
+# The clauses of the instance are erased and left to clause GC (pl-proc.c destroyDefinition), whose engine releases the atoms.
+@testset "the clauses of a destroyed instance: clause GC releases their atoms in its engine" begin
+    for how in (:one_with_ld, :one_without, :all, :thread_end)
+        gd, ld = _cg_new()
+        _cg_load(gd, ld, _CG_TL)
+        def = _cg_def(gd, :s13clag_tl)
+        tid = ld.thread_info.pl_tid
+        w = _cg_word(gd, "s13clag_th")
+        LK.pl_garbage_collect_clauses!(gd, ld)      # what the load erased, or its atoms could be the last ones released below
+        @test _cg_refs(gd, w) == 1
+        @atomic ld.atoms_unregistering = 0
+        if how === :one_with_ld
+            LK.destroyLocalDefinition(gd, def, tid, ld)
+        elseif how === :one_without
+            LK.destroyLocalDefinition(gd, def, tid)
+        elseif how === :all
+            LK.destroyLocalDefinitions(gd, ld, def)
+        else
+            LK.cleanupLocalDefinitions(gd, ld)
+        end
+        @test _cg_refs(gd, w) == 1 && (@atomic ld.atoms_unregistering) == 0
+        LK.pl_garbage_collect_clauses!(gd, ld)
+        @test _cg_refs(gd, w) == 0
+        u = @atomic ld.atoms_unregistering          # the last atom released: at the end of a thread the instances of the load's predicates go too
+        @test how === :thread_end ? u != 0 : u == w
     end
-    @test _cg_refs(gd, w) == 1
-    @test (@atomic ld.atoms_unregistering) == 0
-    # registerDirtyDefinition asks the running engine for a collection; without an engine there is none to ask
-    @test LK.isSignalledGCThread(ld, LK.SIG_CLAUSE_GC) == (how !== :one_no_engine)
-    @atomic gd._generation += 1
-    @test LK.pl_garbage_collect_clauses!(gd, ld)
-    @test _cg_refs(gd, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
 end

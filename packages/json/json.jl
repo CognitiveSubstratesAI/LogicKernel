@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/json/json.c @ 131f0c660286
+# UPSTREAM: swipl-devel packages/json/json.c @ 8be86c195c4a
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2018, University of Amsterdam
 # allow-new-artifact: packages/json C port (Phase 1)
@@ -30,6 +30,7 @@ end
 get_wchar(in_::AbstractVector{UInt32}, i::Int)::Tuple{Int, Int} = (i + 1, Int(in_[i]))
 
 # PORT: json.c json_put_code
+# SYNC: 10.1.21 (packages-json 8be86c1)
 # DIVERGES: the `escape` table is a chain of the seven characters upstream names, in the same arms.
 "Write the code `c` of a JSON string to `out`, `pc` being the previous code; 0, or -1 on a write error (json.c)."
 function json_put_code(out::IOSTREAM, pc::Int, c::Int)::Int
@@ -60,10 +61,16 @@ function json_put_code(out::IOSTREAM, pc::Int, c::Int)::Int
         elseif pc == Int('<') && c == Int('/')      # Emit </ inside a string as <\/ to allow safe embedding in html
             Sputcode(Int('\\'), out) < 0 && return -1
             Sputcode(Int('/'), out) < 0 && return -1
+        elseif pc == Int('<') && c == Int('!')      # Similar for <!, avoiding <!--
+            Sputcode(Int('\\'), out) < 0 && return -1
+            Sfprintf(out, "u%04x", Int64(c)) < 0 && return -1
         else
             Sputcode(c, out) < 0 && return -1
         end
-    elseif c >= 0xD800 && c <= 0xDFFF              # IS_UTF16_SURROGATE: cannot be represented in UTF-8
+    elseif (c >= 0xD800 && c <= 0xDFFF) || c == 0x2028 || c == 0x2029
+        # IS_UTF16_SURROGATE: cannot be represented in UTF-8. Emit the escape ourselves rather than relying on the
+        # representation error handling of the stream. U+2028 and U+2029 are line terminators in JavaScript before
+        # ES2019, so escape them for embedding in HTML.
         Sputcode(Int('\\'), out) < 0 && return -1
         Sfprintf(out, "u%04x", Int64(c)) < 0 && return -1
     else
@@ -141,8 +148,7 @@ function pl_json_skip_ws3_va(
             is_ws(c) || break
         end
 
-        PL_release_stream(ld, inp)                  # its value is ignored
-        c == -1 && Sferror(inp) != 0 && return FFALSE
+        PL_release_stream(ld, inp) || return FFALSE
     end
 
     return PL_unify_integer(ld, A3, c) ? FTRUE : FFALSE
@@ -159,7 +165,8 @@ function pl_json_write_string2_va(
     out === nothing && return FFALSE
 
     rc = true
-    a = PL_get_nchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST)
+    # CVT_INTEGER: integer keys, as may appear in dicts
+    a = PL_get_nchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER)
     if a !== nothing                                     # ISO Latin-1 text
         pc = 0
         if Sputcode(Int('"'), out) < 0                   # TRYPUTC('"', out)
@@ -179,7 +186,9 @@ function pl_json_write_string2_va(
             @goto out
         end
     else
-        w = PL_get_wchars(ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
+        w = PL_get_wchars(
+            ld, A2, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_INTEGER | CVT_EXCEPTION
+        )
         if w !== nothing
             pc = 0
             if Sputcode(Int('"'), out) < 0               # TRYPUTC('"', out)

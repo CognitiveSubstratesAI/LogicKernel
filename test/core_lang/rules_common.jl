@@ -105,6 +105,8 @@ end
 # ── Prolog text: the program for swipl, and answers as write_canonical/1 writes them ───────────
 "An atom as `write_canonical/1` writes it: a name made only of symbol characters, and the solo atoms `;` and `!`, bare."
 function _ratom_text(t::_R)::String
+    # a blob has no name; its text in swipl holds an address, so no answer that is compared with swipl may hold one
+    is_blob(t) && return "<" * String(LK.blob_type(t)) * ">"
     n = String(lk_name(t))
     # a symbol atom unquoted — but not `.` alone (AT_FULLSTOP) nor one starting `/*`: pl-write.c `atomType`
     # quotes both, as swipl writes `'.'` (2026-10-19: the harness wrote `.`, a differential of =../2 caught it)

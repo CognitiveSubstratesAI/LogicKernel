@@ -9,8 +9,8 @@
 # boot over boot/init.pl), and `PL_global_data{T}()` (src/pl-global.jl) is `PL_global_data_from_template(T)`: every new
 # database is a copy of the one booted per process and term type.
 #
-# THE COPY IS GENERIC. `copy_global_data` is generated from the fields of `PL_global_data`: a field a later step appends
-# (G1, D2, F1b, O1B) is copied with no edit here. `GD_COPY_POLICY` lists the exceptions; every other field is DEEP-copied,
+# THE COPY IS GENERIC. `copy_global_data` is generated from the fields of `PL_global_data`: a field appended to it
+# is copied with no edit here. `GD_COPY_POLICY` lists the exceptions; every other field is DEEP-copied,
 # all of them through ONE `IdDict`, so the identities that hold inside a database hold in its copy (`modules_user` is an
 # entry of `modules`, the `procedures_*` are entries of the system module's table, every definition holds the one
 # `code_data`, a clause its definition and the definition its clause list) and nothing the copy reaches is shared with the
@@ -44,6 +44,7 @@ const GD_COPY_POLICY = (
     statistics_user_cputime=:reset,
     statistics_indexes_created=:reset,
     statistics_indexes_destroyed=:reset,
+    statistics_clauses=:reset,       # upstream loads its boot files' clauses from the state, which does not count them (pl-qlf.c)
     clauses_cgc_count=:reset,        # GD->clauses: this process's clause GC runs (MISC3)
     clauses_cgc_reclaimed=:reset,
     clauses_cgc_time=:reset,
@@ -58,7 +59,7 @@ const GD_COPY_RESET = (
     paths_CWDdir="", statistics_errors=0, statistics_warnings=0, clauses_cgc_count=0,
     clauses_cgc_reclaimed=0, clauses_cgc_time=0.0, clauses_cgc_active=false,
     statistics_user_cputime=0.0, statistics_indexes_created=0,
-    statistics_indexes_destroyed=0, os_myhome=nothing, os_fred=nothing
+    statistics_indexes_destroyed=0, statistics_clauses=0, os_myhome=nothing, os_fred=nothing
 )
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
@@ -78,6 +79,9 @@ function _copy_stream_free(x::module_blocks{M})::module_blocks{M} where {M}
     return y
 end
 
+# ORIGINAL: LK-ONLY — the same for the table of registered engines: the copy's has a lock of its own.
+_copy_stream_free(x::LDTable)::LDTable = LDTable(_copy_stream_free(collect(x)))
+
 function _copy_stream_free(x::AbstractDict)
     isempty(x) || error("copy_global_data: the template holds an open stream")
     return typeof(x)()
@@ -94,17 +98,30 @@ end
 @generated function Base.deepcopy_internal(info::PL_thread_info{T}, stay::IdDict) where {T}
     fills = Expr[]
     for (f, ft) in zip(fieldnames(info), fieldtypes(info))
-        f in (:access_atom_table, :access_atom_bucket) && continue      # atomic; no thread reads the copy's atom table (S13T3B)
-        v = :(Base.deepcopy_internal(getfield(info, $(QuoteNode(f))), stay)::$ft)
+        # atomic: no thread reads the copy's atom table (S13T3B), and none copies from a thread of the copy (SYNC: 10.1.21)
+        f in (:access_atom_table, :access_atom_bucket, :inheriting) && continue
+        at = Base.isfieldatomic(info, f)
+        r = if at
+            :(getfield(info, $(QuoteNode(f)), :acquire))
+        else
+            :(getfield(info, $(QuoteNode(f))))
+        end
+        v = :(Base.deepcopy_internal($r, stay)::$ft)
         f === :thread_data && (v = :(info.pl_tid == 1 ? nothing : $v))
         f === :open_count && (v = :(info.pl_tid == 1 ? 1 : $v))         # nobody attached to the copy's main thread yet (S13MAINLD)
-        push!(fills, :(setfield!(y, $(QuoteNode(f)), $v)))
+        push!(
+            fills,
+            if at
+                :(setfield!(y, $(QuoteNode(f)), $v, :release))
+            else
+                :(setfield!(y, $(QuoteNode(f)), $v))
+            end
+        )
     end
     return quote
         haskey(stay, info) && return stay[info]::PL_thread_info{T}
         y = PL_thread_info{T}(
-            info.pl_tid, 0, false, false, false, false, 0, 0, 0, nothing, nothing, nothing,
-            nothing
+            info.pl_tid, 0, false, false, false, false, 0, 0, 0, nothing, nothing, nothing
         )
         stay[info] = y                                  # first: an object of the record may name the record
         $(fills...)
@@ -116,8 +133,15 @@ end
 function _is_collector(ts::thread_state{T}, info::PL_thread_info{T})::Bool where {T}
     info.pl_tid > 1 || return false
     (info.pl_tid == ts.gc_id || info.cancel === cancelGCThread) && return true
-    alias = info.alias                                  # GCmain attaches as `gc` before it sets `gc_id`
-    return ts.gc_starting && alias !== nothing && sym_text(alias::T) == "gc"
+    ts.gc_starting || return false
+    for th in ts.handles                                # GCmain attaches as `gc` before it sets `gc_id`
+        th === nothing && continue
+        h = th::thread_handle{T}
+        h.info === info || continue
+        alias = h.alias
+        alias !== nothing && _atom_name(alias::T) == "gc" && return true
+    end
+    return false
 end
 
 "Enter an UNUSED record in `stay` for the collector's record of `ts`; the records entered."
@@ -129,7 +153,7 @@ function _stand_in_collector!(
         if info !== nothing && _is_collector(ts, info)
             stand = PL_thread_info{T}(
                 info.pl_tid, 0, false, false, false, false, 0, PL_THREAD_UNUSED, 0,
-                nothing, nothing, nothing, nothing
+                nothing, nothing, nothing
             )
             stay[info] = stand
             push!(gone, stand)
@@ -145,13 +169,15 @@ function _drop_collector!(
     for stand in gone
         y.infos[stand.pl_tid] = nothing
         push!(y.free, stand.pl_tid)                 # GD->thread.free
-        for (k, tid) in collect(y.thread_table)
-            tid == stand.pl_tid && delete!(y.thread_table, k)
-        end
         for th in y.handles
             th === nothing && continue
             h = th::thread_handle{T}
-            h.info === stand && (h.info = nothing)
+            h.info === stand || continue
+            h.info = nothing
+            alias = h.alias
+            alias === nothing && continue
+            delete!(y.thread_table, sym_key(alias::T))
+            h.alias = nothing
         end
     end
     isempty(gone) && return nothing
@@ -190,7 +216,7 @@ end
                         end
                     end
                 )
-            elseif ft <: Dict
+            elseif ft <: Union{Dict, name_table}
                 isbitstype(valtype(ft)) || valtype(ft) === Symbol ||
                     error("deepcopy_internal(thread_state): the values of $f are not plain")
                 push!(
@@ -408,7 +434,7 @@ function drop_boot_autoimports!(gd::PL_global_data{T})::Int where {T}
         links = Tuple{UInt64, Int}[]
         for (k, p) in m.procedures
             def = p.definition
-            (def.module_ == m.index || p.flags != 0) && continue
+            (def.module_ == m.index || (@atomic p.flags) & ~PROC_PINNED != 0) && continue
             vis::Union{Nothing, Procedure{T}} = nothing
             for s in (@atomic :acquire m.supers)                                      # autoImport's search, in its order
                 vis = visibleProcedure(gd, def.name, def.arity, gd.modules[s])

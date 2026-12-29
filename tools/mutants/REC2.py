@@ -94,8 +94,8 @@ MUTANTS = [
          old="r > (typemax(UInt) >> 7)",
          new="r >= (typemax(UInt) >> 7)"),
     dict(id="REC2-RS5 readSizeInt: reads on after the last byte (KILL readSizeInt rows: the byte after stays in the stream)", file=P, targets=T,
-         old="(d & 0x80) != 0 || break",
-         new="(d & 0x80) == 0 || break"),
+         old="(d & 0x80) != 0 || break\n    end\n    return (n, r)",
+         new="(d & 0x80) == 0 || break\n    end\n    return (n, r)"),
     # --- unregister_atom_rec ---
     dict(id="REC2-UA unregister_atom_rec: no call to PL_unregister_atom, so no refusal (KILL unregister_atom_rec `@test_throws NotPortedError`)", file=P, targets=T,
          old="PL_unregister_atom(ld, a)\n    return nothing",

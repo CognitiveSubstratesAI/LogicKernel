@@ -374,7 +374,7 @@ end
     @test LK.PL_version_info(LK.PL_VERSION_SYSTEM) == LK.PLVERSION
     @test LK.PL_version_info(LK.PL_VERSION_FLI) == 2
     @test LK.PL_version_info(LK.PL_VERSION_REC) == 3
-    @test LK.PL_version_info(LK.PL_VERSION_QLF) == 72
+    @test LK.PL_version_info(LK.PL_VERSION_QLF) == 73
     @test LK.PL_version_info(LK.PL_VERSION_QLF_LOAD) == 68
     # SWI-Prolog.h's selector numbers
     @test (

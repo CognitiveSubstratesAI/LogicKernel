@@ -360,7 +360,7 @@ end
             "a_cmp",
             _rf("qa7", Y, X),
             _rconj(_rf("<", Y, _rg(3)), _rf("=:=", X, _rg(1.0))),
-            (LK.A_LT,)
+            (LK.A_CMP_VI, LK.A_EQ)
         )
         _s8_family(
             db,
@@ -595,9 +595,9 @@ end
 @testset "writeWicHeader (pl-qlf.c:3180-3196): the magic and a NUL, the version, the VM signature, the home; the XR administration started" begin
     db = _RDB()
     ld = db.ld
-    # the version 72 is [0x10, 0x81] (zig-zag 144) and the signature 0xe5ee110c is [0x18, 0x44, 0x70, 0x5e, 0x9c] (as test_qlfb.jl's _QB_MAGIC)
-    vs = UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
-    @test LK.PL_QLF_VERSION == 72 && LK.VM_SIGNATURE == 0xe5ee110c
+    # the version 73 is [0x12, 0x81] (zig-zag 146; as the file swipl 11.1.0 writes) and the signature 0x8f19cc89 is [0x12, 0x32, 0x4e, 0x71, 0x91] (as test_qlfb.jl's _QB_MAGIC)
+    vs = UInt8[0x12, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91]
+    @test LK.PL_QLF_VERSION == 73 && LK.VM_SIGNATURE == 0x8f19cc89
     magic = vcat(codeunits(LK.saveMagic), UInt8[0])
     db.gd.defaults_home = "/q8/home"
     r, bytes = _s8_fd() do w
@@ -617,7 +617,7 @@ end
     # the saved header is what the reader's qlfIsCompatible accepts (the state magic)
     st = LK.wic_state{_R}()
     st.wicFd = _s8_in(bytes)
-    @test LK.qlfIsCompatible(ld, st, LK.saveMagic) && st.saved_version == 72
+    @test LK.qlfIsCompatible(ld, st, LK.saveMagic) && st.saved_version == 73
 end
 
 # ── qlfOpen / qlfClose, the part writers (pl-qlf.c:3737-3797, 3996-4090) ───────────────────────────────────────────────────────────
@@ -747,7 +747,7 @@ end
     expect = vcat(expect, UInt8['X'])
     r, bytes = _s8_run(st -> LK.qlfStartModule(ld, st, m))
     @test r === true && bytes == expect
-    # a file and a line: the source entry (F...) and the line by qlfPutInt64, instead of '-'; the exports in the order they were made public
+    # a file and a line: the source entry (F...) and the line by qlfPutInt64, instead of '-'
     sf = LK.lookupSourceFile(gd, _s8_atom("/q8/mod.pl"), true)
     sf.isfile = true
     sf.system = false
@@ -763,9 +763,20 @@ end
     for s in supers
         expect = vcat(expect, UInt8['S'], x.atom(s))
     end
-    expect = vcat(
-        expect, UInt8['E'], x.func("ex8", 2), UInt8['E'], x.func("ey8", 0), UInt8['X']
-    )
+    # FOR_TABLE(m->public): the exports come in the order of a table of eight buckets (PUBLICHASHSIZE) by their functor words
+    ht = LK.newHTable(8)
+    for (name, arity) in (("ex8", 2), ("ey8", 0))
+        w = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _s8_atom(name)), arity)
+        LK.addHTable(ht, w, UInt64(arity == 2 ? 1 : 2))
+    end
+    e = LK.newTableEnum(ht)
+    for _ in 1:2
+        found, _, i = LK.advanceTableEnum(e)
+        @test found
+        expect = vcat(expect, UInt8['E'], i == 1 ? x.func("ex8", 2) : x.func("ey8", 0))
+    end
+    LK.freeTableEnum(e)
+    expect = vcat(expect, UInt8['X'])
     r, bytes = _s8_run(st -> LK.qlfStartModule(ld, st, m))
     @test r === true && bytes == expect
     # the open predicate is closed first (X before Q)
@@ -781,7 +792,7 @@ end
     db = _RDB()
     ld = db.ld
     ld.modules_source = db.user.index
-    vs = UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+    vs = UInt8[0x12, 0x81, 0x12, 0x32, 0x4e, 0x71, 0x91]
     mktempdir() do d
         path = joinpath(d, "q8.qlf")
         t = LK.PL_new_term_ref(ld)
@@ -819,7 +830,7 @@ end
         # the file is a state the reader accepts: the magic, the version and the signature
         rst = LK.wic_state{_R}()
         rst.wicFd = _s8_in(bytes)
-        @test LK.qlfIsCompatible(ld, rst, LK.qlfMagic) && rst.saved_version == 72
+        @test LK.qlfIsCompatible(ld, rst, LK.qlfMagic) && rst.saved_version == 73
         # an empty file part: the trailer is the count 0
         path2 = joinpath(d, "q8b.qlf")
         t2 = LK.PL_new_term_ref(ld)

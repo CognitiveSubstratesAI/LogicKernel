@@ -9,7 +9,7 @@
 # TARGETS (audit D-0238): test_mutex4.jl, MUTEX3's ten files (every test that pins or reads the rank of a non-text blob type of a fresh
 # database) and every test file that reaches message queues, zip or thread blobs (git grep -lE "message_queue|zip_open|zipper|<thread>" -- test).
 # NOT MUTATED: the `initZip!` call alone dropped (the `setAtomSymbol!` line after it would read a missing registration: a load error, not
-# a kill: only the pair is moved, and the symbol line is dropped on its own); a call placed BEFORE `do_init_atoms!` (no atom table yet);
+# a kill: only the pair is moved, and the symbol line is dropped on its own); the pair is called before `do_init_atoms!`, as upstream (S13CSTACK);
 # the loops and lock waits of pl-thread.jl and pl-mutex.jl (none touched by this step).
 T = ["test/core_lang/test_mutex4.jl"]
 TARGETS = T + [
@@ -45,6 +45,7 @@ MQ = (
 )
 MQ_CALL = "    initMessageQueues(atoms)                   # initMessageQueues (pl-thread.c:5543-5548)\n"
 SYMS = (
+    "    do_init_atoms!(atoms, traditional)         # initAtoms: the rest of do_init_atoms\n"
     "    syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)\n"
     "    registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)\n"
     "    functors = initFunctors!(functors_t(atoms))    # initFunctors (after the atoms, as upstream's)\n"

@@ -394,3 +394,85 @@ end
     end
     @test !LK.holdsLock(TMPL, LK.L_MISC) && !LK.holdsLock(TMPL, LK.L_TABLE)
 end
+
+# S13R1110I: each lock is held by this task and a second task calls the function that must take it. No chance in it: `_th1b_parked` answers when the
+# task is in the lock's wait queue (true) or has ended without taking the lock (false); 30 s is far above a first compile.
+function _th1b_parked(t::Task, l::ReentrantLock)::Bool
+    timedwait(() -> istaskdone(t) || !isempty(l.cond_wait.waitq), 30.0; pollint=0.001)
+    return !istaskdone(t) && !isempty(l.cond_wait.waitq)     # a time-out is a failure
+end
+_th1b_done(t::Task) = timedwait(() -> istaskdone(t), 30.0; pollint=0.001) === :ok
+
+# ROW r15: PL_LOCK, PL_TRYLOCK, PL_UNLOCK over every id
+@testset "r15 PL_LOCK waits for a held lock and PL_TRYLOCK refuses it, every id (pl-thread.h:325-326)" begin
+    for id in 0:(length(_NAMES) - 1)
+        cm = GDT.mutexes[id + 1]
+        LK.countingMutexLock(cm)
+        refused = Threads.@spawn LK.PL_TRYLOCK(GDT, id)
+        @test _th1b_done(refused) && !fetch(refused)
+        t = Threads.@spawn begin
+            LK.PL_LOCK(GDT, id)
+            mine = _owner(cm) === current_task()
+            LK.PL_UNLOCK(GDT, id)
+            mine
+        end
+        @test _th1b_parked(t, cm.mutex)
+        LK.countingMutexUnlock(cm)
+        @test _th1b_done(t) && fetch(t)
+        taken = LK.PL_TRYLOCK(GDT, id)
+        @test taken && _owner(cm) === current_task()
+        _owner(cm) === current_task() && LK.PL_UNLOCK(GDT, id)
+        @test !LK.holdsLock(GDT, id) && !islocked(cm.mutex)
+    end
+end
+
+# No oracle for r16 to r19: the tables are ours (upstream's are lock-free or hold a C mutex in the struct).
+# ROW r16: a name table's writer
+@testset "r16 setindex! of a name_table waits for the writers' lock" begin
+    tab = LK.name_table{UInt64, Int}()
+    lock(tab.lock)
+    t = Threads.@spawn (tab[UInt64(7)] = 70)
+    @test _th1b_parked(t, tab.lock)
+    @test !haskey(tab, UInt64(7))
+    unlock(tab.lock)
+    @test _th1b_done(t)
+    @test get(tab, UInt64(7), 0) == 70
+end
+
+# ROW r17: a registry whose numbers stand in for the C's pointers
+@testset "r17 registry_add! waits for the registry's lock" begin
+    a = LK.module_blocks{Int}()
+    lock(a.lock)
+    t = Threads.@spawn LK.registry_add!(a, 11)
+    @test _th1b_parked(t, a.lock)
+    @test isempty(a)
+    unlock(a.lock)
+    @test _th1b_done(t) && fetch(t) == 1
+    @test a[1] == 11
+end
+
+# ROWS r18, r19: a new functor is made under `functors.lock` (L_FUNCTOR)
+@testset "r18 lookupFunctorDef makes a new functor under functors.lock" begin
+    functors = LDT.functors
+    name = LK._atom_word!(LDT, lk_sym(_P, :th1b_new_permanent))
+    lock(functors.lock)
+    t = Threads.@spawn LK.lookupFunctorDef(functors, name, 3)
+    @test _th1b_parked(t, functors.lock)
+    unlock(functors.lock)
+    @test _th1b_done(t)
+    @test LK.lookupFunctorDef(functors, name, 3) == fetch(t)
+    @test LK.arityFunctor(functors, fetch(t)) == 3 &&
+        LK.nameFunctor(functors, fetch(t)) == name
+end
+
+@testset "r19 lookupVolatileFunctor makes a new functor under functors.lock" begin
+    functors = LDT.functors
+    name = LK._atom_word!(LDT, lk_sym(_P, :th1b_new_volatile))
+    lock(functors.lock)
+    t = Threads.@spawn LK.lookupVolatileFunctor(LDT, name, 4)
+    @test _th1b_parked(t, functors.lock)
+    unlock(functors.lock)
+    @test _th1b_done(t)
+    @test LK.arityFunctor(functors, fetch(t)) == 4 &&
+        LK.nameFunctor(functors, fetch(t)) == name
+end

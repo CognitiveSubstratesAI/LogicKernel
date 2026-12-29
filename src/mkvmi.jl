@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/mkvmi.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/mkvmi.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2022, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

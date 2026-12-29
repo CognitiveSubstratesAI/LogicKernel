@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/redis/redis4pl.c @ ca26fa6836be
+# UPSTREAM: swipl-devel packages/redis/redis4pl.c @ 7482ccc00c72
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2020, SWI-Prolog Solutions b.v.
 #
@@ -162,35 +162,41 @@ function newline_expected(ld::PL_local_data, in::IOSTREAM)::Bool
 end
 
 # PORT: redis4pl.c redis_error
-# DIVERGES: `s` is a byte vector whose text ends at its first 0 byte or at its end; the message is empty when nothing
-# follows the code.
+# SYNC: 10.1.21 899d1a6
+# DIVERGES: the text is `s[1:len]`.
 """
 `redis_error()` returns an error in `msg`. `msg` is 0 if this happens inside a nested term: then it is raised as an
 exception (redis4pl.c).
 """
-function redis_error(ld::PL_local_data{T}, s::Vector{UInt8}, msg::term_t)::Bool where {T}
-    n = findfirst(==(0x00), s)
-    n = n === nothing ? length(s) : n - 1
+function redis_error(
+    ld::PL_local_data{T}, s::Vector{UInt8}, len::Int, msg::term_t
+)::Bool where {T}
     q = 0
-    while q < n && UInt8('A') <= s[q + 1] <= UInt8('Z')
+    while q < len && UInt8('A') <= s[q + 1] <= UInt8('Z')
         s[q + 1] += UInt8('a') - UInt8('A')
         q += 1
     end
 
     ex = msg != 0 ? msg : PL_new_term_ref(ld)
-    code = PL_new_term_ref(ld)
-    rest = q + 2 <= n ? s[(q + 2):n] : UInt8[]
 
-    if code != 0 &&
-        PL_unify_chars(ld, code, Int(PL_ATOM), q, s[1:q]) &&
+    code = PL_new_term_ref(ld)
+    code == 0 && return false
+    text = PL_new_term_ref(ld)
+    text == 0 && return false
+    PL_unify_chars(ld, code, Int(PL_ATOM), q, s[1:q]) || return false
+    if q < len && s[q + 1] == UInt8(' ')
+        q += 1
+    end
+
+    if PL_unify_chars(ld, text, Int(PL_STRING), len - q, s[(q + 1):len]) &&
         PL_unify_term(
-            _query_gd(ld), ld, ex,
-            PL_FUNCTOR_CHARS, codeunits("error"), 2,
-            PL_FUNCTOR_CHARS, codeunits("redis_error"), 2,
-            PL_TERM, code,
-            PL_STRING, rest,
-            PL_VARIABLE
-        )
+        _query_gd(ld), ld, ex,
+        PL_FUNCTOR_CHARS, codeunits("error"), 2,
+        PL_FUNCTOR_CHARS, codeunits("redis_error"), 2,
+        PL_TERM, code,
+        PL_TERM, text,
+        PL_VARIABLE
+    )
         msg != 0 && return true
         return PL_raise_exception(ld, ex)
     end
@@ -206,14 +212,16 @@ end
 is_number_kind(kind::Int)::Bool =
     kind >= REDIS_T_TAGGED_INTEGER && kind <= REDIS_T_NUMBER
 
-# ORIGINAL: C's `strtoll(s, &end, 10)` on the 0-terminated line in `cb`.
-"The integer at the start of `cb` and the (1-based) index of the first byte after it."
-function _redis_strtoll(cb::Vector{UInt8})::Tuple{Int64, Int}
+# ORIGINAL: C's `errno = 0; strtoll(s, &end, 10)` on the 0-terminated line in `cb`.
+"The integer at the start of `cb`, the (1-based) index of the first byte after it, and `errno`."
+function _redis_strtoll(cb::Vector{UInt8})::Tuple{Int64, Int, Int}
     endp = Ref{Ptr{UInt8}}(C_NULL)
     GC.@preserve cb begin
         p = pointer(cb)
+        Libc.errno(0)
         v = ccall(:strtoll, Clonglong, (Ptr{UInt8}, Ptr{Ptr{UInt8}}, Cint), p, endp, 10)
-        return (Int64(v), 1 + Int(endp[] - p))
+        eno = Libc.errno()
+        return (Int64(v), 1 + Int(endp[] - p), Int(eno))
     end
 end
 
@@ -243,15 +251,22 @@ function read_length(
 end
 
 # PORT: redis4pl.c read_double
-# DIVERGES: answers `(ok, value)`; `strtod` alone parses `inf` and `-inf`, the two text comparisons before it are not
-# carried over.
+# SYNC: 10.1.21 899d1a6
+# DIVERGES: answers `(ok, value)`.
 "Read a double line (redis4pl.c)."
 function read_double(
     ld::PL_local_data{T}, in::IOSTREAM, cb::Vector{UInt8}
 )::Tuple{Bool, Float64} where {T}
     redis_read_line(ld, in, cb) || return (false, 0.0)
-    v, e, _ = _strtod(cb, 1)
-    _byte(cb, e) != 0 && return (newline_expected(ld, in), 0.0)
+    if cb == b"inf\0"
+        v = Inf
+    elseif cb == b"-inf\0"
+        v = -Inf
+    else
+        v, e, _ = _strtod(cb, 1)
+        (e == 1 || _byte(cb, e) != 0) &&
+            return (protocol_error(ld, in, "float_expected"), 0.0)
+    end
     return (true, v)
 end
 
@@ -350,11 +365,12 @@ function _redis_unify_pair(
 end
 
 # PORT: redis4pl.c read_map
+# SYNC: 10.1.21 899d1a6
 # DIVERGES: `type` is `(rt, ti)`.
 "Read a map to a pair list (redis4pl.c)."
 function read_map(
     ld::PL_local_data{T}, in::IOSTREAM, cb::Vector{UInt8}, map::term_t, error_t::term_t,
-    rt::Vector{redis_type}, ti::Int, from_array::Bool
+    rt::Vector{redis_type}, ti::Int, from_array::Bool, depth::Int
 )::Bool where {T}
     pairs = map
     kind = _rt_at(rt, ti).kind
@@ -377,18 +393,21 @@ function read_map(
         head = PL_new_term_ref(ld)
         tail = PL_copy_term_ref(ld, pairs)
         pav = PL_new_term_refs(ld, 2)
-        len = Int64(0)
 
         while true
             PL_put_variable(ld, pav + 0) || return false
-            r = redis_read_stream(ld, in, pav + 0, error_t, term_t(0), rt, key_type)
+            r = redis_read_stream(ld, in, pav + 0, error_t, term_t(0), rt, key_type, depth)
             r == 0 && return false
             r == REDIS_MSG_END && break
             if PL_unify_list(ld, tail, head, tail) && PL_put_variable(ld, pav + 1)
-                r = redis_read_stream(ld, in, pav + 1, error_t, term_t(0), rt, value_type)
+                r = redis_read_stream(
+                    ld, in, pav + 1, error_t, term_t(0), rt, value_type, depth
+                )
                 if r != 0
-                    r == REDIS_MSG_END && return map_length_error(ld, error_t, len)
-                    return _redis_unify_pair(ld, head, pav + 0, pav + 1)
+                    r == REDIS_MSG_END && return protocol_error(ld, in, "map_length")
+
+                    _redis_unify_pair(ld, head, pav + 0, pav + 1) || return false
+                    continue
                 end
             end
             return false
@@ -412,9 +431,12 @@ function read_map(
             if !PL_unify_list(ld, tail, head, tail) ||
                 !PL_put_variable(ld, pav + 0) ||
                 !PL_put_variable(ld, pav + 1) ||
-                redis_read_stream(ld, in, pav + 0, error_t, term_t(0), rt, key_type) == 0 ||
-                redis_read_stream(ld, in, pav + 1, error_t, term_t(0), rt, value_type) ==
-                0 ||
+                redis_read_stream(
+                    ld, in, pav + 0, error_t, term_t(0), rt, key_type, depth
+                ) == 0 ||
+                redis_read_stream(
+                    ld, in, pav + 1, error_t, term_t(0), rt, value_type, depth
+                ) == 0 ||
                 !_redis_unify_pair(ld, head, pav + 0, pav + 1)
                 return false
             end
@@ -432,15 +454,16 @@ function read_map(
 end
 
 # PORT: redis4pl.c read_array
+# SYNC: 10.1.21 899d1a6
 # DIVERGES: `type` is `(rt, ti)`.
 "Read an array to a list (redis4pl.c)."
 function read_array(
     ld::PL_local_data{T}, in::IOSTREAM, cb::Vector{UInt8}, array::term_t, error_t::term_t,
-    rt::Vector{redis_type}, ti::Int
+    rt::Vector{redis_type}, ti::Int, depth::Int
 )::Bool where {T}
     kind = _rt_at(rt, ti).kind
     if kind == REDIS_T_PAIRS || kind == REDIS_T_DICT
-        return read_map(ld, in, cb, array, error_t, rt, ti, true)
+        return read_map(ld, in, cb, array, error_t, rt, ti, true, depth)
     end
 
     empty_charbuf(cb)
@@ -453,7 +476,7 @@ function read_array(
         tmp = PL_new_term_ref(ld)
 
         while true
-            r = redis_read_stream(ld, in, tmp, error_t, term_t(0), rt, ti)
+            r = redis_read_stream(ld, in, tmp, error_t, term_t(0), rt, ti, depth)
             r == 0 && return false
             r == REDIS_MSG_END && break
             if !PL_unify_list(ld, tail, head, tail) || !PL_unify(ld, head, tmp)
@@ -471,7 +494,7 @@ function read_array(
         i = 0
         while i < v
             if !PL_unify_list(ld, tail, head, tail) ||
-                redis_read_stream(ld, in, head, error_t, term_t(0), rt, ti) == 0
+                redis_read_stream(ld, in, head, error_t, term_t(0), rt, ti, depth) == 0
                 return false
             end
             i += 1
@@ -625,6 +648,7 @@ function fixup_number(
 end
 
 # PORT: redis4pl.c unify_bulk
+# SYNC: 10.1.21 899d1a6
 # DIVERGES: the bulk is `data[1:len]`; `type` is `(rt, ti)`.
 "Unify `message` with the bulk string as the type asks (redis4pl.c)."
 function unify_bulk(
@@ -665,6 +689,9 @@ function unify_bulk(
         ttype = _rt_at(rt, ti + 1)                                  # as_text:
         return PL_unify_chars(ld, message, ttype.pltype | ttype.encoding, len, data[1:len])
     elseif type.kind >= REDIS_T_TAGGED_INTEGER && type.kind <= REDIS_T_NUMBER
+        str_is_number(len, data) < 0 &&
+            return return_type_error(ld, error_t, "type_error", type, len, data)
+
         t = PL_new_term_ref(ld)
         return t != 0 &&
                PL_put_term_from_chars(
@@ -676,23 +703,69 @@ function unify_bulk(
     end
 end
 
+# PORT: redis4pl.c unify_big_integer
+# SYNC: 10.1.21 899d1a6
+# DIVERGES: `s` is the 0-terminated line in a byte vector.
+"Unify `message` with the integer `s` holds, an optional `-` followed by digits (redis4pl.c)."
+function unify_big_integer(
+    ld::PL_local_data{T}, in::IOSTREAM, message::term_t, s::Vector{UInt8}
+)::Bool where {T}
+    q = 1
+
+    s[q] == UInt8('-') && (q += 1)
+    s[q] == 0x00 && return protocol_error(ld, in, "integer_expected")
+    while s[q] != 0x00
+        UInt8('0') <= s[q] <= UInt8('9') ||
+            return protocol_error(ld, in, "integer_expected")
+        q += 1
+    end
+
+    t = PL_new_term_ref(ld)
+    return t != 0 &&
+           PL_put_term_from_chars(
+               ld, t, UInt32(REP_ISO_LATIN_1 | CVT_EXCEPTION), q - 1, s[1:(q - 1)]
+           ) &&
+           PL_unify(ld, message, t) &&
+           (PL_reset_term_refs(ld, t); true)
+end
+
+# PORT: redis4pl.c MAX_NESTING_DEPTH as REDIS_MAX_NESTING_DEPTH
+# SYNC: 10.1.21 899d1a6
+const REDIS_MAX_NESTING_DEPTH = 256         # max nesting of aggregates
+
 # PORT: redis4pl.c redis_read_stream
-# DIVERGES: answers 0 (FALSE), 1 (TRUE) or `REDIS_MSG_END`; `type` is `(rt, ti)`; a verbatim string shorter than the 4
-# bytes of its format is answered `syntax_error(unexpected_code)`.
+# SYNC: 10.1.21 899d1a6
+# DIVERGES: answers 0 (FALSE), 1 (TRUE) or `REDIS_MSG_END`; `type` is `(rt, ti)`.
 "Read one message of the protocol (redis4pl.c)."
 function redis_read_stream(
     ld::PL_local_data{T}, in::IOSTREAM, message::term_t, error_t::term_t, push::term_t,
-    rt::Vector{redis_type}, ti::Int
+    rt::Vector{redis_type}, ti::Int, depth::Int
 )::Int where {T}
     rc = 1
+
+    depth += 1
+    depth > REDIS_MAX_NESTING_DEPTH &&
+        return Int(protocol_error(ld, in, "max_nesting_depth"))
+
     c0 = Sgetcode(in)
     cb = UInt8[]
 
     if c0 == Int('-')
-        rc = redis_read_line(ld, in, cb) ? Int(redis_error(ld, cb, error_t)) : 0
+        if !redis_read_line(ld, in, cb)
+            rc = 0
+        else
+            n = findfirst(==(0x00), cb)::Int - 1    # strlen(s)
+            rc = Int(redis_error(ld, cb, n, error_t))
+        end
     elseif c0 == Int('!')                           # RESP3 Blob error
         rc = read_bulk(ld, in, cb)
-        rc != 0 && (rc = Int(redis_error(ld, cb, error_t)))
+        if rc != 0
+            if rc == -1
+                rc = Int(protocol_error(ld, in, "nil_error"))
+            else
+                rc = Int(redis_error(ld, cb, length(cb), error_t))
+            end
+        end
     elseif c0 == Int('+')
         if !redis_read_line(ld, in, cb)
             rc = 0
@@ -710,8 +783,18 @@ function redis_read_stream(
             )
         end
     elseif c0 == Int(':')
-        ok, v = read_number(ld, in, cb)
-        rc = Int(ok && PL_unify_int64(ld, message, v))
+        if !read_number_line(ld, in, cb)
+            rc = 0
+        else
+            v, e, eno = _redis_strtoll(cb)
+            if e == 1 || cb[e] != 0x00
+                rc = Int(protocol_error(ld, in, "integer_expected"))
+            elseif eno == Libc.ERANGE
+                rc = Int(unify_big_integer(ld, in, message, cb))
+            else
+                rc = Int(PL_unify_int64(ld, message, v))
+            end
+        end
     elseif c0 == Int(',')                           # RESP3 double response
         ok, d = read_double(ld, in, cb)
         rc = Int(ok && PL_unify_float(ld, message, d))
@@ -719,15 +802,7 @@ function redis_read_stream(
         if !redis_read_line(ld, in, cb)
             rc = 0
         else
-            t = PL_new_term_ref(ld)
-            rc = Int(
-                t != 0 &&
-                    PL_put_term_from_chars(
-                        ld, t, UInt32(REP_ISO_LATIN_1 | CVT_EXCEPTION), length(cb), cb
-                    ) &&
-                    PL_unify(ld, message, t) &&
-                    (PL_reset_term_refs(ld, t); true)
-            )
+            rc = Int(unify_big_integer(ld, in, message, cb))
         end
     elseif c0 == Int('#')                           # RESP3 boolean
         c = Sgetcode(in)
@@ -749,23 +824,26 @@ function redis_read_stream(
     elseif c0 == Int('=')                           # RESP3 Verbatim string
         rc = read_bulk(ld, in, cb)
         if rc != 0
-            if rc == -1 || length(cb) < 4
-                rc = Int(protocol_error(ld, in, "unexpected_code"))
+            if rc == -1
+                rc = Int(PL_unify_atom(ld, message, mk_sym(T, :nil)))
+            elseif length(cb) < 4 || cb[4] != UInt8(':')
+                rc = Int(protocol_error(ld, in, "verbatim_string"))
             else
                 data = cb[5:end]
                 rc = Int(unify_bulk(ld, message, error_t, length(data), data, rt, ti))
             end
         end
     elseif c0 == Int('~') || c0 == Int('*')         # RESP3 set, Array
-        rc = Int(read_array(ld, in, cb, message, error_t, rt, ti))
+        rc = Int(read_array(ld, in, cb, message, error_t, rt, ti, depth))
     elseif c0 == Int('>')                           # RESP3 push
-        rc = 0
-        if push != 0                                # only on toplevel term
+        if push == 0                                # only on toplevel term
+            rc = Int(protocol_error(ld, in, "nested_push"))
+        else
             t = PL_new_term_ref(ld)
             rc = Int(
                 t != 0 &&
                     PL_unify_list(ld, push, t, push) &&
-                    read_array(ld, in, cb, t, error_t, rt, ti) &&
+                    read_array(ld, in, cb, t, error_t, rt, ti, depth) &&
                     (PL_reset_term_refs(ld, t); true)
             )
         end
@@ -773,8 +851,8 @@ function redis_read_stream(
         attrib = PL_new_term_ref(ld)
         msg = PL_new_term_ref(ld)
         rc = Int(
-            read_map(ld, in, cb, attrib, error_t, rt, ti, false) &&
-                redis_read_stream(ld, in, msg, error_t, term_t(0), rt, ti) != 0 &&
+            read_map(ld, in, cb, attrib, error_t, rt, ti, false, depth) &&
+                redis_read_stream(ld, in, msg, error_t, term_t(0), rt, ti, depth) != 0 &&
                 PL_unify_term(
                     _query_gd(ld), ld, message,
                     PL_FUNCTOR, _redis_functor(ld, Symbol("\$REDISATTRIB\$"), 2),
@@ -782,7 +860,7 @@ function redis_read_stream(
                 )
         )
     elseif c0 == Int('%')                           # RESP3 map
-        rc = Int(read_map(ld, in, cb, message, error_t, rt, ti, false))
+        rc = Int(read_map(ld, in, cb, message, error_t, rt, ti, false, depth))
     elseif c0 == Int('_')                           # RESP3 nil
         rc = Int(expect_crlf(ld, in) && PL_unify_atom(ld, message, mk_sym(T, :nil)))
     elseif c0 == Int('.')
@@ -991,7 +1069,7 @@ function pl_redis_read_msg5_va(
         tail = PL_copy_term_ref(ld, push)
 
         rc =
-            redis_read_stream(ld, s, msg, error_t, tail, rt, 1) != 0 &&
+            redis_read_stream(ld, s, msg, error_t, tail, rt, 1, 0) != 0 &&
             PL_unify_nil(ld, tail)
 
         if rc

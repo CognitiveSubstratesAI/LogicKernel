@@ -24,7 +24,7 @@ end
 _sym(name::Symbol) = LK.mk_sym(_P, name)
 
 # a map of a hash table that is not any thread's
-_kvs() = LK.KVS(0, false, 0, nothing, nothing, LK.symbol[])
+_kvs() = LK.htable_alloc_kvs(0)
 
 # a thread's engine, with its `GD` set (a caller of `pl_functor_table_in_use`)
 function _engine_of(gd, info)
@@ -42,7 +42,7 @@ _fl(gd) = gd.thread.ld_free_list
     main = gd.thread.infos[1]
     i2 = LK.alloc_thread(gd)
     for info in (main, i2)
-        @test info.access_kvs === nothing && info.access_predicate === nothing
+        @test info.access_kvs === nothing && (@atomic info.access_predicate) === nothing
         @test (@atomic info.access_atom_table) == UInt64(0) &&
             (@atomic info.access_atom_bucket) == UInt64(0)
         @test info.access_functor_table == UInt64(0)
@@ -213,16 +213,16 @@ end
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
     i4 = LK.alloc_thread(gd)
-    i3.access_predicate = pb
+    @atomic i3.access_predicate = pb
     r = LK.predicates_in_use(gd)
     @test length(r) == 1 && r[1] === pb
-    i2.access_predicate = pa
-    gd.thread.infos[1].access_predicate = pc
+    @atomic i2.access_predicate = pa
+    @atomic gd.thread.infos[1].access_predicate = pc
     r = LK.predicates_in_use(gd)
     @test length(r) == 3                                 # thread order: 1, 2, 3
     @test r[1] === pc && r[2] === pa && r[3] === pb
     # the same predicate in two threads is listed twice (as the C array)
-    i4.access_predicate = pa
+    @atomic i4.access_predicate = pa
     @test length(LK.predicates_in_use(gd)) == 4
     # a freed record adds none
     LK.free_thread_info(gd, i4)

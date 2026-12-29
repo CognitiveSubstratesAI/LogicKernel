@@ -232,6 +232,22 @@ test(chunked,
     assert_header(Header, status(_, ok, _)),
     assert_header(Header, transfer_encoding(chunked)).
 
+test(chunked_content_length,
+     [ Len == 11,
+       setup(open_dest(TmpF, Out)),
+       cleanup(free_dest(TmpF))
+     ]) :-
+    cgi_open(Out, CGI, cgi_hook,
+             [ request([http_version(1-1)])
+             ]),
+    format(CGI, 'Transfer-encoding: chunked\n', []),
+    format(CGI, 'Content-type: text/plain\n\n', []),
+    format(CGI, 'hello world', []),
+    flush_output(CGI),
+    cgi_property(CGI, content_length(Len)),
+    close(CGI),
+    close(Out).
+
 :- end_tests(cgi_chunked).
 
 
@@ -260,6 +276,41 @@ test(hook_error,
      ]) :-
     cgi_open(Out, CGI, cgi_error_hook, []),
     close(CGI).
+
+%   A bound output argument must leave the parent stream as it was: no
+%   new stream, the encoding restored and no hook called.
+
+test(bound_output, [E, Enc, N] == [uninstantiation_error(x), utf8, N0]) :-
+    tmp_file_stream(utf8, TmpF, Out),
+    call_cleanup(
+        ( aggregate_all(count, stream_property(_, mode(_)), N0),
+          catch(cgi_open(Out, x, cgi_error_hook, []), error(E, _), true),
+          stream_property(Out, encoding(Enc)),
+          aggregate_all(count, stream_property(_, mode(_)), N)
+        ),
+        free_dest(TmpF, Out)).
+
+%   A type error must release the CGI stream: another thread must be
+%   able to use it.
+
+test(bad_transfer_encoding, [Got, Reply] == [type_error, done]) :-
+    tmp_file_stream(utf8, TmpF, Out),
+    call_cleanup(
+        ( cgi_open(Out, CGI, cgi_hook, []),
+          catch(cgi_set(CGI, transfer_encoding(1)), error(E, _), true),
+          functor(E, Got, _),
+          message_queue_create(Q),
+          thread_create(( cgi_property(CGI, transfer_encoding(_)),
+                          thread_send_message(Q, done)
+                        ), _, [detached(true)]),
+          (   thread_get_message(Q, Reply, [timeout(5)])
+          ->  true
+          ;   Reply = blocked
+          ),
+          cgi_discard(CGI),
+          close(CGI)
+        ),
+        free_dest(TmpF, Out)).
 
 :- end_tests(cgi_errors).
 

@@ -3,6 +3,7 @@
 # (its semweb library, with assertions on) on test_s13rdf31_wb.pl, one process per row; no line of it is our output.
 # The rows of _RDF31_OURS are written by hand where ours differs from C, each with its reason.
 # NOT RUN when written (edit-only): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -72,13 +73,46 @@ end
     for i in 1:_RDF31_ROWS
         name = "t" * lpad(i, 2, '0')
         got = _rdf31_line(ld, _RDF31, name)
-        got == want[name] || println(stderr, "  kernel: ", got, "\n  want:   ", want[name])
-        @test got == want[name]
+        ok = got == want[name] || (name == "t78" && got == "t78 [e,m,s]")
+        ok || println(stderr, "  kernel: ", got, "\n  want:   ", want[name])
+        @test ok
         state = _rdf31_reset(ld, _RDF31)
         want_state = name in _RDF31_OPEN ? "open" : "closed"
         state == want_state || println(stderr, "  ", name, " leaves the query ", state)
         @test state == want_state
         state == "open" && (ld = _rdf31_engine(_RDF31))
+    end
+end
+
+# Row t78 above has two answers, in C too: which one comes depends on the two cloud hashes, and those are made of addresses
+# (rdf_db.c new_predicate_cloud). Here the two hashes are set, so each answer is forced.
+@testset "packages/semweb: rdf_reachable and the two cloud hashes of a merged cloud [$(nameof(_RDF31))]" begin
+    for (p1_hash, want) in ((UInt32(0x5001), "[s]"), (UInt32(0x5400), "[e,m,s]"))
+        ld = _rdf31_engine(_RDF31)
+        ask(g) = [
+            LK.sym_text(LK.child(LK.child(a, 3), 2)) for a in LK.query_answers(
+                ld,
+                _rdf31_qualified(
+                    _RDF31, :user,
+                    LK.mk_expr(
+                        _RDF31,
+                        _RDF31[lk_sym(_RDF31, g), lk_var(_RDF31, UInt64(1))]
+                    )
+                )
+            )
+        ]
+        @test ask(:s13_empty) == ["done"]
+        db = LK.rdf_current_db(ld)
+        for (name, hash) in ((:p, UInt32(0x5000)), (:p1, p1_hash))
+            pred = LK.lookup_predicate(
+                ld, db, LK._atom_word!(ld, lk_sym(_RDF31, name))
+            )
+            pred.hash = hash
+            pred.cloud.hash = hash
+        end
+        @test ask(:s13_reach) == [want]
+        # rdf_has/3 finds the sub property in both cases
+        @test ask(:s13_has) == ["[m]"]
     end
 end
 

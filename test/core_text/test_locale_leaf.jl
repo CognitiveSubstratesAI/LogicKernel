@@ -34,6 +34,32 @@ end
     @test LK.localeconv()[1] == UInt8[0x2e]
 end
 
+# fill_locale_from_name's `#else` branch, which Windows runs; any C library has the calls. "C" is the locale each has (C11 7.11.1.1), and
+# its strings are ".", "" and "" (C11 7.11.2.1).
+@testset "pl-locale.c fill_locale_from_name by setlocale" begin
+    before = LK._libc_setlocale(LK.LC_NUMERIC, nothing)[1]
+    l = _ll_proto(_LL, "x", "y", Int[7, 0])
+    @test LK._fill_locale_setlocale!(l, "C") == (true, 0)
+    @test (l.decimal_point, l.thousands_sep) == (".", "")
+    r = _ll_proto(_LL, "x", "y", Int[7, 0])
+    @test LK.fill_locale_from_name!(r, "C") == (true, 0)
+    @test l.grouping == r.grouping != Int[7, 0]
+    l.decimal_point = "x"
+    @test !LK._fill_locale_setlocale!(l, "no_SUCH.locale")[1]
+    @test l.decimal_point == "x"            # a locale that is not there changes nothing
+    @test LK._libc_setlocale(LK.LC_NUMERIC, nothing)[1] == before
+    @test !islocked(LK.SETLOCALE_LOCK)
+    # a process locale other than "C" (built into glibc since 2.35) is put back; a system without it asks nothing here
+    if LK._libc_setlocale(LK.LC_NUMERIC, "C.utf8")[1] !== nothing
+        try
+            @test LK._fill_locale_setlocale!(l, "C") == (true, 0)
+            @test LK._libc_setlocale(LK.LC_NUMERIC, nothing)[1] == "C.utf8"
+        finally
+            LK._libc_setlocale(LK.LC_NUMERIC, before)
+        end
+    end
+end
+
 @testset "pl-locale.c my_wcsdup" begin
     s = "a,bé"
     c = LK.my_wcsdup(s)

@@ -12,7 +12,9 @@ const _P12 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
     gd = LK.PL_global_data{_P12}()
     ld = LK.PL_local_data{_P12}(gd)
     ld.GD = gd
-    sock(fd) = LK.plsocket(1, fd, 0, LK.AF_INET, nothing, nothing, LK.word(0), nothing)
+    sock(fd) = LK.plsocket(
+        1, fd, 0, LK.AF_INET, nothing, nothing, LK.word(0), nothing, C_NULL
+    )
     fds, pair = zeros(Cint, 2), zeros(Cint, 2)
     @test ccall(:pipe, Cint, (Ptr{Cint},), fds) == 0
     @test ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 1, 0, pair) == 0

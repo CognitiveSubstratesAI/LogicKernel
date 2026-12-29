@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/utf8proc/unicode_security4pl.c @ 670634305216
-# UPSTREAM: swipl-devel packages/utf8proc/uts39_data.h @ 670634305216
+# UPSTREAM: swipl-devel packages/utf8proc/unicode_security4pl.c @ a110320c7181
+# UPSTREAM: swipl-devel packages/utf8proc/uts39_data.h @ a110320c7181
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 #

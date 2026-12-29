@@ -18,7 +18,7 @@ const _PKJPL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 const _PKJPL_HALVES = joinpath(@__DIR__, "pk_jpl_threads.pl")
 
 """
-Whether threads1 to threads3 pass in a Julia of its own on the same term type, started with JULIA_COPY_STACKS=1; JAVA_HOME and
+Whether the thread tests (`pk_jpl_threads`) pass in a Julia of its own on the same term type, started with JULIA_COPY_STACKS=1; JAVA_HOME and
 CLASSPATH are this process's. The child is ended after `seconds`.
 """
 function _pkjpl_threads_child(; seconds::Float64=800.0)::Bool
@@ -31,13 +31,13 @@ function _pkjpl_threads_child(; seconds::Float64=800.0)::Bool
     )
     p = run(ignorestatus(cmd), devnull, RawFD(1), RawFD(2); wait=false)
     timedwait(() -> process_exited(p), seconds) === :ok && return success(p)
-    println("[jvm-probe] jpl:threads1 to threads3: the process did not end in $seconds s")
+    println("[jvm-probe] the thread tests: the process did not end in $seconds s")
     kill(p, Base.SIGKILL)
     return false
 end
 
 if get(ENV, "LK_JPL_THREADS_CHILD", "") == "1"
-    @testset "packages/jpl/test_jpl.pl threads1 to threads3, copied stacks [$(nameof(_PKJPL))]" begin
+    @testset "packages/jpl/test_jpl.pl thread tests, copied stacks [$(nameof(_PKJPL))]" begin
         pk_run_test_file(
             _PKJPL, "jpl", "test_jpl.pl", :pk_jpl_threads; prelude=[_PKJPL_HALVES]
         )
@@ -51,7 +51,7 @@ else
             foreach(println, copied)
             if jpl_task_stack_refused(own, copied)
                 println(
-                    "[jvm-probe] Java refuses the stack of a Julia task: jpl:threads1, jpl:threads2, jpl:threads3 ",
+                    "[jvm-probe] Java refuses the stack of a Julia task: jpl:threads1 to threads3, jpl_local:local_sweep_releases, jpl_local:other_thread_same_ref ",
                     "run in a process of their own with JULIA_COPY_STACKS=1"
                 )
                 pk_run_test_file(

@@ -155,6 +155,11 @@ end
     @test _cap(s -> LK.writeFrameGoal(ld, s, h.fr1, 0, nothing, LK.CALL_PORT), ld) ==
         "   Call:  (1) thra9p"
     gd.bootsession = false
+    # outside the boot session with a debug level: the same line, no message (`GD->debug_level == 0`, pl-trace.c:1150; S13RULE1K)
+    gd.debug_level = 1
+    @test _cap(s -> LK.writeFrameGoal(ld, s, h.fr1, 0, nothing, LK.CALL_PORT), ld) ==
+        "   Call:  (1) thra9p"
+    gd.debug_level = 0
     # print_message/2: the user_error of the engine is the stream for the call and is restored; nothing reaches the stream in a bare database
     orig = ld.IO_streams[LK.SNO_USER_ERROR + 1]
     seen = Ref{Any}(nothing)

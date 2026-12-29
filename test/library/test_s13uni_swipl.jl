@@ -3,6 +3,7 @@
 # built with `swipl-ld -shared`. test_s13uni_swipl.jl runs one program (test_s13uni_swipl.pl: rows t(Name, Line), each row
 # printing its own answer) and compares the kernel's lines with test_s13uni_swipl.out. The second testset looks at the
 # decoder itself; its counts are swipl's (`aggregate_all(count, ...)` over the built library).
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -16,7 +17,7 @@ const _S13UNI_OUT = joinpath(@__DIR__, "test_s13uni_swipl.out")
 const _S13UNI_LIBRARY = normpath(
     joinpath(@__DIR__, "..", "..", "packages", "utf8proc", "uniname.pl")
 )
-const _S13UNI_NROWS = 72
+const _S13UNI_NROWS = 73
 
 "Load the program into a fresh database: its engine."
 function _s13uni_load(::Type{T}) where {T}
@@ -73,8 +74,8 @@ end
     want = readlines(_S13UNI_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _S13UNI_NROWS
-    @test count(contains(" yes("), want) == 40 && count(contains(" ex("), want) == 6
-    @test count(endswith(" no"), want) == 26
+    @test count(contains(" yes("), want) == 39 && count(contains(" ex("), want) == 6
+    @test count(endswith(" no"), want) == 28
     ld = _s13uni_load(_S13UNI)
     # the library under test is this tree's
     @test map(realpath, _s13uni_library_files(_S13UNI, ld)) == [realpath(_S13UNI_LIBRARY)]

@@ -1,5 +1,5 @@
-# ORIGINAL: a differential of pl-prof.c's predicates (profiler/2, '$profile'/4, '$prof_statistics'/8, '$prof_node'/8, '$prof_sibling_of'/2,
-# '$prof_procedure_data'/8, '$prof_exact_ok'/1, reset_profiler/0) against swipl at the pin; test/core_lang/test_coverage_swipl.jl's harness
+# ORIGINAL: a differential of pl-prof.c's predicates (profiler/2, '$profile'/4, '$prof_statistics'/9, '$prof_node'/8, '$prof_sibling_of'/2,
+# '$prof_procedure_data'/9, '$prof_exact_ok'/1, reset_profiler/0) against swipl at the pin; test/core_lang/test_coverage_swipl.jl's harness
 # test/core_lang/test_prof_swipl.jl — through a PROGRAM: test_prof_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
 # enumerates every solution of every row, and its lines are compared with test_prof_swipl.out — swipl 10.1.20's own (the pin's), printed by the
 # driver below. When `swipl` is on PATH the .out is checked against a live run as well. The rows are STATE ONLY (a state that never profiled: the
@@ -207,7 +207,7 @@ end
 _a(s) = "a" * _codes(s)
 _c(f, args...) = "c" * _codes(f) * "/$(length(args))(" * join(args, ",") * ")"
 _row(name, sols...) = name * join(" " .* [_c(name, s) for s in sols])
-_pn(k) = _c("\$prof_node", "i$k")
+_pn(k) = _c("\$profile_node", "i$k")                         # FUNCTOR_dprof_node1 (ATOMS)
 
 function _pf_tree!(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}) where {T}
     defof(name) =
@@ -228,7 +228,7 @@ end
 
 @testset "PROF: a hand-built call tree is read by the predicates" begin
     names = _pf_names("k")
-    @test names == ["k$i" for i in 0:12]
+    @test names == ["k$i" for i in (0:9..., 13, 10:12...)]
     kl, ld = kernel_run(_TL, _PF_PL, names, _pf_tree!)
     exp = [
         "ok",
@@ -244,7 +244,10 @@ end
                 "d", "i5", "i10", "i3", "i1", "i2",
                 _c(
                     "[|]",
-                    _c("node", _a("<spontaneous>"), "i0", "i5", "i10", "i3", "i1", "i2"),
+                    _c(
+                        "node", _a("<spontaneous>"), "i0", "i5", "i10", "i3", "i1", "i2",
+                        _c("mem", "i0", "i0", "i0", "i0")
+                    ),
                     "nil"
                 ),
                 _a("pg"), "i0", "i10", "i0", "i3", "i0", "i3"
@@ -260,6 +263,10 @@ end
         _row("k8", _a("failed")),
         _row(
             "k9", _c("s", "i4", "i15", "i0", "f0.0", "i3", "i0", _a("false"), _a("false"))
+        ),
+        _row(
+            "k13",
+            _c("r", _a("ptr"), _c("err", _c("type_error", _a("profile_node"), _pn(1))))
         ),
         _row("k10", _c("r", "i0", "i0", "i0", "i0")),
         _row("k11", _c("err", _c("type_error", _a("profile_node"), _pn(1)))),
@@ -473,24 +480,24 @@ end
 end
 
 @testset "PROF: a profiled call takes a reference on a temporary module and freeing the tree gives a child's back (prof_release_def, pl-prof.c:1345; profCall's acquireModulePtr, :1731)" begin
-    # upstream: profCall acquires `def->module` (`acquireModulePtr`, a count only for a TEMPORARY module) and the node's type `release` entry,
+    # upstream: profCall acquires `def->module` (`acquireModulePtr`, a count only for a module that is not permanent) and the node's type `release` entry,
     # `prof_release_def` (= `releaseModule(def->module)`), gives it back when the node is freed, a root's excepted (pl-prof.c:1925-1955).
     # The expected values are hand-derived from those C lines (swipl does not show the count).
     gd, ld, pf, pg = _pf_env(_TL, LK.PROFC_TRUE)
     m = gd.modules[pf.module_]
-    @test (m.flags & LK.M_DESTROYED) == 0
-    m.class = _tls(_TL, "temporary")
-    r0 = m.references
+    @test (@atomic m.gc_flags) & LK.MG_DESTROY == 0 && LK.isPermanentModule(m)
+    @atomic m.gc_flags |= LK.MG_TEMPORARY                              # as set_module/1 with gc_code = module (11.1.0 77c3148da)
+    r0 = @atomic m.gc_references
     @test LK.profCall(ld, pf) == 1 && LK.profCall(ld, pg) == 2         # a node each (pf and pg are in one module)
     @test ld.profile.nodes == 2
-    @test m.references == r0 + 2
+    @test (@atomic m.gc_references) == r0 + 2
     LK.freeProfileData(ld)                                             # the child's reference is given back, the root's is not
     @test ld.profile.nodes == 0
-    @test m.references == r0 + 1
-    # the control: a module that is not temporary has no count either way
-    m.class = _tls(_TL, "user")
+    @test (@atomic m.gc_references) == r0 + 1
+    # the control: a permanent module (pinned, not MG_TEMPORARY) has no count either way
+    @atomic m.gc_flags &= ~LK.MG_TEMPORARY
     @test LK.profCall(ld, pf) != 0 && ld.profile.nodes == 1
-    @test m.references == r0 + 1
+    @test (@atomic m.gc_references) == r0 + 1
 end
 
 @testset "PROF: lookback walks the parent chain; profSetHandle" begin

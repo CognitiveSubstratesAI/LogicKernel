@@ -77,11 +77,12 @@ MUTANTS = [
     dict(id="MOD5a-F1 fixExportModule does not re-point the sharing procedure (KILL i15, sh)", file=M, targets=TS,
          old="            proc.definition = new\n",
          new="            nothing\n"),
-    dict(id="MOD5a-F2 fixExport also visits a destroyed module (EQUIVALENT: no module is destroyed yet)", file=M, targets=TS,
-         old="(m.flags & M_DESTROYED) != 0 && continue",
-         new="false && continue",
-         equivalent="M_DESTROYED is set by '$destroy_module'/1 (MOD5b), which the kernel does not have: no module of a row is "
-                    "destroyed, so the skipped branch never runs (src/pl-modul.jl fixExport)"),
+    dict(id="MOD5a-F2 fixExport also visits a module that is being collected (EQUIVALENT: it has no procedures)", file=M, targets=TS,
+         old="(@atomic m.gc_flags) & MG_DESTROY == 0 && fixExportModule(gd, m, old, new)",
+         new="fixExportModule(gd, m, old, new)",
+         equivalent=(
+             "MG_DESTROY is only set, and only kept, on a module isEmptyModule finds without procedures (src/pl-modul.jl collectVolatileModules, destroyVolatileModule), so the loop of fixExportModule has no turn"
+         )),
     # ── atomToImportStrength, import/1, '$import'/2 ──
     dict(id="MOD5a-S1 atomToImportStrength maps weak to strong (KILL w02, F5)", file=M, targets=TS,
          old="sym_key(a) == sym_key(mk_sym(T, :weak)) && return Int(PROC_WEAK)",
@@ -97,8 +98,8 @@ MUTANTS = [
          old="    if strength != 0\n",
          new="    if false\n"),
     dict(id="MOD5a-S5 import_ loses the weak flag of a new import (KILL F5)", file=M, targets=TS,
-         old="    nproc = Procedure{T}(proc.definition, pflags, UInt32(0))",
-         new="    nproc = Procedure{T}(proc.definition, UInt32(0), UInt32(0))"),
+         old="    nproc = Procedure{T}(proc.definition, pflags | PROC_PINNED, UInt32(0))",
+         new="    nproc = Procedure{T}(proc.definition, PROC_PINNED, UInt32(0))"),
     # ── import_: the old-procedure paths ──
     dict(id="MOD5a-I1 import_ does not recognise an import that is already done (KILL i02, i17)", file=M, targets=TS,
          old="old.definition === proc.definition && return true",
@@ -191,8 +192,8 @@ MUTANTS = [
          old="ATOMIC_SUB(def, Val(:shared), 1)",
          new="ATOMIC_SUB(def, Val(:shared), 2)"),
     dict(id="MOD5a-H3 autoImport links a super's definition without sharing it (KILL sh)", file=P, targets=TAUTO,
-         old="            shareDefinition(def)\n            proc.definition = def\n",
-         new="            proc.definition = def\n"),
+         old="                shareDefinition(def)\n                proc.definition = def\n            finally",
+         new="                proc.definition = def\n            finally"),
     # ── pl-error.c ERR_IMPORT_PROC ──
     dict(id="MOD5a-E1 the import error names import_from, not import_into (KILL i04, i05, w03, w09)", file=E, targets=TS,
          old="_message_term(ld, :import_into, _err_atom(ld, dest))",

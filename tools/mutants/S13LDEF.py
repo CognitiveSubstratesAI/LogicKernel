@@ -15,14 +15,15 @@ def m(i, file, old, new, targets=TARGETS):
     return dict(id=i, file=file, targets=targets, old=old, new=new)
 
 
-MARK = "            gd.halt_cleaning == CLN_DATA || removeClausesPredicate!(gd, def, 0, false)\n"
+INDEX = "            deleteIndexesDefinition!(def, gd, ld)\n"
+MARK = INDEX + "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
 MUTANTS = [
     m("S13LDEF-emptied (KILL the thread ends under the collector: the list is emptied at the thread's end, as before)", W,
-      "        destroyDefinition!(gd, local_def, ld)\n",
-      "        destroyDefinition!(gd, local_def, ld)\n        local_def.impl_clauses.first_clause = nothing\n"
-      "        local_def.impl_clauses.last_clause = nothing\n"),
-    m("S13LDEF-events (KILL the listeners outlive the instance)", W, "        local_def.events = nothing\n", ""),
-    m("S13LDEF-not-erased (KILL the counts after clause GC)", P, MARK, ""),
+      "        destroyDefinition!(gd, ld0, ld)\n",
+      "        destroyDefinition!(gd, ld0, ld)\n        ld0.impl_clauses.first_clause = nothing\n"
+      "        ld0.impl_clauses.last_clause = nothing\n"),
+    m("S13LDEF-events (KILL the listeners outlive the instance)", W, "        ld0.events === def.events && (ld0.events = nothing)\n", ""),
+    m("S13LDEF-not-erased (KILL the counts after clause GC)", P, MARK, INDEX),
     m("S13LDEF-no-delayed (KILL the instance leaves the dirty table)", P,
       "            def.module_ = 0                                # def->module = NULL\n            set(def, P_ERASED)\n",
       "            def.module_ = 0                                # def->module = NULL\n", ),

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_danish.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/libstemmer_c/src_c/stem_UTF_8_danish.c @ b8570e776407
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/nlp/libstemmer_c/src_c/stem_UTF_8_danish.c (licence: the package's)
 # The C file is "generated automatically by the Snowball to ANSI C compiler".

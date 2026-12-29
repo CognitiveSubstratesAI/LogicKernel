@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ b0356a16284b
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
 # S13JANUS2: the conversion of a Python object into a Prolog term (janus.c lines 609-1127). Included after janus.jl.
-# py_is_record and py_unify_record are written by a later piece.
+# py_is_record and py_unify_record are in janus_init.jl.
 #
 # The differences from upstream besides those of janus.jl, cited by number below:
 # (5) a C static inside a function, or for one function, is a `Ref` const.
@@ -254,6 +254,7 @@ function py_unify_tuple(
     arity = Int(ccall(py.PyTuple_Size, Cssize_t, (PyObjectPtr,), obj))
     if PL_unify_compound(ld, t, PL_new_functor(ld, mk_sym(T, :-), arity))
         a = PL_new_term_ref(ld)
+        a == 0 && return false
         for i in 0:(arity - 1)
             py_a = ccall(
                 py.PyTuple_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), obj, i
@@ -276,6 +277,7 @@ function py_unify_sequence(
     tail = PL_copy_term_ref(ld, t)
     head = PL_new_term_ref(ld)
 
+    (tail == 0 || head == 0) && return false
     for i in 0:(len - 1)
         el = ccall(py.PySequence_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), obj, i)
         el == C_NULL && return false
@@ -295,6 +297,7 @@ function py_unify_iter(
     tail = PL_copy_term_ref(ld, t)
     head = PL_new_term_ref(ld)
 
+    (tail == 0 || head == 0) && return false
     while true
         item = ccall(py.PyIter_Next, PyObjectPtr, (PyObjectPtr,), obj)
         item == C_NULL && break
@@ -318,7 +321,7 @@ function py_unify_set(
         tail = PL_new_term_ref(ld)
         head = PL_new_term_ref(ld)
 
-        rc = PL_unify_functor(ld, t, mk_sym(T, :py_set), 1)
+        rc = tail != 0 && head != 0 && PL_unify_functor(ld, t, mk_sym(T, :py_set), 1)
         if rc
             _PL_get_arg(ld, 1, t, tail)
 
@@ -416,6 +419,7 @@ function py_unify_dict(
     py_value = Ref{PyObjectPtr}(C_NULL)
     invalid_keys = false
 
+    pl_dict == 0 && return false
     pl_values = PL_new_term_refs(ld, size)
     pl_values == 0 && return false
 
@@ -457,8 +461,18 @@ function py_unify_dict(
             end
             push!(pl_keys, atom)
         elseif _unify_has_flag(py, key, _UNIFY_TPFLAGS_LONG)
-            n = Int64(ccall(py.PyLong_AsLongLong, Clonglong, (PyObjectPtr,), key))
-            if _PL_cons_small_int(n) == 0
+            overflow = Ref{Cint}(0)
+            n = Int64(
+                ccall(
+                    py.PyLong_AsLongLongAndOverflow, Clonglong, (PyObjectPtr, Ref{Cint}),
+                    key,
+                    overflow
+                )
+            )
+            if overflow[] != 0 ||
+                (n == -1 && ccall(py.PyErr_Occurred, PyObjectPtr, ()) != C_NULL) ||
+                _PL_cons_small_int(n) == 0
+                ccall(py.PyErr_Clear, Cvoid, ())
                 invalid_keys = true
                 break
             end
@@ -501,10 +515,85 @@ function py_unify_constant(ld::PL_local_data{T}, t::term_t, c::T)::Bool where {T
     )
 end
 
+# Conversion between Python and Prolog is recursive. The Python recursion limit keeps deeply nested or cyclic data from
+# exhausting the C stack: a Python RecursionError.
+
+# PORT: janus.c raise_recursion_error
+# SYNC: 10.1.21 (packages-swipy 459af9c)
+"""
+Raise `error(python_error('RecursionError', Value), _)` for the pending Python exception; the result is false.
+`check_error` cannot be used, it converts the error with `py_unify`, which would hit the recursion limit again.
+"""
+function raise_recursion_error(py::py_api_t, ld::PL_local_data{T})::Bool where {T}
+    type = Ref{PyObjectPtr}(C_NULL)
+    value = Ref{PyObjectPtr}(C_NULL)
+    stack = Ref{PyObjectPtr}(C_NULL)
+    ccall(
+        py.PyErr_Fetch, Cvoid,
+        (Ref{PyObjectPtr}, Ref{PyObjectPtr}, Ref{PyObjectPtr}), type, value, stack
+    )
+    ex = PL_new_term_ref(ld)
+    ctx = ex != 0 ? PL_new_term_ref(ld) : 0
+    av = ctx != 0 ? PL_new_term_refs(ld, 2) : 0
+    rc =
+        av != 0 &&
+        PL_put_atom_chars(ld, av + 0, codeunits("RecursionError")) &&
+        (
+            if value[] != C_NULL
+                unify_py_obj(ld, av + 1, value[])
+            else
+                PL_unify_atom(ld, av + 1, mk_sym(T, :none))
+            end
+        ) &&
+        PL_cons_functor_v(ld, ex, PL_new_functor(ld, mk_sym(T, :python_error), 2), av) &&
+        PL_cons_functor(ld, ex, PL_new_functor(ld, mk_sym(T, :error), 2), ex, ctx)
+    for o in (type[], value[], stack[])             # Py_XDECREF
+        o != C_NULL && ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), o)
+    end
+
+    rc && PL_raise_exception(ld, ex)
+    return false
+end
+
+# ORIGINAL: `Py_EnterRecursiveCall(where)` of `py_unify` and `py_from_prolog`, with the look at the stack that Python 3.14 makes there itself.
+# DIVERGES: the libpython in use, 3.12, lets 10000 calls in and does not look at the stack (Include/cpython/pystate.h, `C_RECURSION_LIMIT`), so
+# upstream counts on frames that let 10000 levels fit the 8 MB of a thread. Here a level of nested lists takes 496 bytes to Prolog and 1072 to
+# Python, of dicts 736 and 1888 (measured at -O2; at -O0 1200, 2944, 2128 and 4048). In the 8 MiB of a thread, of which `C_STACK_RESERVE` is not
+# counted, a list therefore converts to Python down to about 6800 levels, a dict to about 3800, where swipl reaches 10000; lists to Prolog reach
+# 10000 here too. Past the level that fits the answer is the one swipl gives past 10000, with the text of Python 3.12.
+"Enter one more level of a conversion; false, with Python's `RecursionError` set, when Python's limit is reached or the stack of the thread is low."
+function _py_enter_recursive_call(
+    py::py_api_t, ld::PL_local_data{T}, what::String
+)::Bool where {T}
+    if stack_avail(ld) < C_STACK_MIN
+        exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_RecursionError))
+        ccall(
+            py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
+            "maximum recursion depth exceeded" * what
+        )
+        return false
+    end
+    return ccall(py.Py_EnterRecursiveCall, Cint, (Cstring,), what) == 0
+end
+
 # PORT: janus.c py_unify
+# SYNC: 10.1.21 (packages-swipy 459af9c)
+"Unify `t` with the Prolog term of the Python object `obj`, as `flags` say, within Python's recursion limit."
+function py_unify(
+    py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::PyObjectPtr, flags::UInt16
+)::Bool where {T}
+    _py_enter_recursive_call(py, ld, " while converting a Python object to Prolog") ||
+        return raise_recursion_error(py, ld)
+    rc = py_unify_guarded(py, ld, t, obj, flags)
+    ccall(py.Py_LeaveRecursiveCall, Cvoid, ())
+
+    return rc
+end
+
+# PORT: janus.c py_unify_guarded
 # What cannot be converted, or fails to convert with no Prolog exception, is passed as a `py` blob.
 "Unify `t` with the Prolog term of the Python object `obj`, as `flags` say."
-function py_unify(
+function py_unify_guarded(
     py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::PyObjectPtr, flags::UInt16
 )::Bool where {T}
     rc = -1

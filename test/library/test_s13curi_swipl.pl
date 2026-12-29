@@ -83,3 +83,22 @@ t(t51, L) :- r(uri_resolve(g, _, X), X, L).
 t(t52, L) :- r(uri_normalized(_, X), X, L).
 t(t53, L) :- r(( iri_normalized('HTTP://a/%41/b c', A), iri_normalized('b', 'http://a/c', B) ), A-B, L).
 t(t54, L) :- r(( uri_file_name(U, '/tmp/a b'), uri_file_name(U, F) ), U-F, L).
+% uri.c of 10.1.21: only the shortest UTF-8 of a Unicode character is one; what a %-encoded reserved character or % says
+% is kept; a path that starts with // has no authority to follow; a base without a path
+t(t55, L) :- r(findall(Cs, ( member(X, ['%C0%80', '%C1%BF', '%C2%80', '%E0%80%80', '%E0%A0%80', '%ED%A0%80', '%EE%80%80', '%F0%80%80%80', '%F0%9F%98%80', '%F4%8F%BF%BF', '%F4%90%80%80', '%F8%88%80%80%80', '%FC%84%80%80%80%80', '%FE%80']), uri_encoded(path, A, X), atom_codes(A, Cs) ), Es), Es, L).
+t(t56, L) :- r(( uri_encoded(query_value, X, 'a%C3%A9%C3'), atom_codes(X, Cs) ), Cs, L).
+t(t57, L) :- r(findall(N, ( member(X, ['http://h/a%2Fb%3fc%23d%5B%5d%40%3A', 'http://h/%25%37e', 'http://h/a?x%2f=%3D%26%25&b=%20+%41', 'http://h/a#%2F%23%25%41', 'http://U%40%41@h%2F%3a/']), uri_normalized(X, N) ), Es), Es, L).
+t(t58, L) :- r(findall(Cs, ( member(X, ['http://h/a%2Fb%3fc%C3%A9', 'http://h/%25?%C3%A9%2f', 'http://%C3%89%2F/', 'a%zz%4']), iri_normalized(X, N), atom_codes(N, Cs) ), Es), Es, L).
+t(t59, L) :- r(findall(Cs, ( member(X, ['http://h/a%2Fb%3fc%C3%A9', 'http://h/%25?%C3%A9%2f']), uri_normalized_iri(X, N), atom_codes(N, Cs) ), Es), Es, L).
+t(t60, L) :- r(findall(N, ( member(X, ['file:/.//a', '/.//a/b', '/a/..//b', 'x:/..//b', 'http://h/.//a', '//h/.//a']), uri_normalized(X, N) ), Es), Es, L).
+t(t61, L) :- r(findall(N, ( member(X-B, ['/.//a'-'x:/b', '..//a'-'x:/b/c', '..//a'-'http://h/b/c', './/a'-'/b', '/.//g'-'/x/y']), uri_resolve(X, B, N) ), Es), Es, L).
+t(t62, L) :- r(findall(N, ( member(X, [g, './g', '../g', 'g/..', 'g?x#y', '']), uri_resolve(X, 'http://a', N) ), Es), Es, L).
+t(t63, L) :- r(findall(N, ( member(X, [g, '%41/../%2f', '?y']), uri_normalized(X, 'http://a?q', N) ), Es), Es, L).
+t(t64, L) :- r(findall(U, ( member(P, ['//a', '/a', '//', '/']), uri_components(U, uri_components(x, _, P, _, _)) ), Es), Es, L).
+t(t65, L) :- r(findall(Len-Len2, ( member(N, [254, 255, 256, 257]), length(Cs, N), maplist(=(0'a), Cs), atom_codes(A, [0'/|Cs]), uri_resolve(A, 'http://h', X), atom_length(X, Len), uri_normalized(A, Y), atom_length(Y, Len2) ), Es), Es, L).
+t(t66, L) :- r(( length(Cs, 300), maplist(=(0'a), Cs), atom_codes(A, Cs), atom_concat(A, '%4', B), uri_normalized(B, 'http://h/b/', X), sub_atom(X, _, 5, 0, S) ), S, L).
+t(t67, L) :- r(findall(N, ( member(X, ['a%zz%4', '%', '%2', '%25%', '%C3%4']), uri_normalized(X, N) ), Es), Es, L).
+t(t68, L) :- r(findall(N, ( member(X, ['urn:a%3Ab:c%2Fd%41', 'URN:x:%C0%80']), uri_normalized(X, N) ), Es), Es, L).
+% the goals of the comparison of the packages that ended the run: an encoded two byte character in each part, and a wrong second argument
+t(t69, L) :- r(findall(N, ( member(X, ['HTTP://WWW.Example.ORG/%7Ea/%c3%a9', 'http://h/%e4%b8%ad', 'http://h/%f0%9f%98%80']), uri_normalized(X, N) ), Es), Es, L).
+t(t70, L) :- r(uri_iri('http://a/%C3%A9', [a|b]), x, L).

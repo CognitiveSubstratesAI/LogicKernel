@@ -27,8 +27,8 @@ I = "src/pl-incl.jl"
 MUTANTS = [
     # ---- the table and the creation of a module
     dict(id="MOD1-T1 a lookup never finds a module made after boot", file=M, targets=TS,
-         old='''    return get(modules.names, sym_key(name), nothing)\n''',
-         new='''    m = get(modules.names, sym_key(name), nothing)\n    return m === nothing || m.index > 2 ? nothing : m\n'''),
+         old="    get(modules.names, sym_key(name), nothing)::Union{Nothing, module_t{T}}\n",
+         new="    (m=get(modules.names, sym_key(name), nothing); m === nothing || m.index > 2 ? nothing : m)::Union{Nothing, module_t{T}}\n"),
     dict(id="MOD1-T2 a module is created again on every lookup", file=M, targets=TS,
          old='''    m0 === nothing || return m0''',
          new='''    nothing'''),
@@ -36,11 +36,17 @@ MUTANTS = [
          old='''    modules.names[m.name] = m\n''',
          new='''    m.index > 2 || (modules.names[m.name] = m)\n'''),
     dict(id="MOD1-T4 a module made after boot gets its predecessor's index", file=M, targets=TS,
-         old='''        sym_key(name), name, length(modules.modules) + 1, class, 0,''',
-         new='''        sym_key(name), name, length(modules.modules) + (length(modules.modules) < 2), class, 0,'''),
+         old="    index = allocModule(modules)\n",
+         new="    index = length(modules.modules) + (length(modules.modules) < 2)\n"),
     dict(id="MOD1-T5 a module's syntax flags are not set", file=M, targets=TS + TP,
-         old='''        flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX''',
-         new='''        flags |= O_RATIONAL_SYNTAX'''),
+         old=(
+             "    if !traditional                                 # !GD->options.traditional\n"
+             "        flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX"
+         ),
+         new=(
+             "    if !traditional                                 # !GD->options.traditional\n"
+             "        flags |= O_RATIONAL_SYNTAX"
+         )),
     dict(id="MOD1-T6 user's class is system", file=M, targets=TS,
          old='''    class = mk_sym(T, :user)                        # m->class = ATOM_user''',
          new='''    class = mk_sym(T, :system)                      # m->class = ATOM_user'''),
@@ -113,9 +119,12 @@ MUTANTS = [
          new='''    nothing
     m.level = 0'''),
     dict(id="MOD1-S12 setting the only super keeps the level", file=M, targets=TS,
-         old='''            m.level = s.level + 1
-            return true''',
-         new='''            return true'''),
+         old=(
+             "            m.level = s.level + 1\n"
+             "        end\n"
+             "        return true\n"
+         ),
+         new="        end\n        return true\n"),
     dict(id="MOD1-S13 a module can be its own super by set_module", file=M, targets=TS,
          old='''    s === m && return cannotSetSuperModule(ld, m, s)''',
          new='''    false && return cannotSetSuperModule(ld, m, s)'''),
@@ -176,11 +185,11 @@ MUTANTS = [
          new='''                false
 '''),
     dict(id="MOD1-P11 a non-empty module becomes temporary", file=M, targets=TS,
-         old='''                if sym_key(m.class) == sym_key(mk_sym(T, :user)) && isempty(m.procedures)''',
-         new='''                if sym_key(m.class) == sym_key(mk_sym(T, :user))'''),
+         old="                ) && !hasProceduresModule(gd, m)  ",
+         new="                )  "),
     dict(id="MOD1-P12 a module of another class than user becomes temporary", file=M, targets=TS,
-         old='''                if sym_key(m.class) == sym_key(mk_sym(T, :user)) && isempty(m.procedures)''',
-         new='''                if isempty(m.procedures)'''),
+         old="                if (\n                    sym_key(m.class) == sym_key(mk_sym(T, :user)) ||\n",
+         new="                if (\n                    true ||\n"),
     dict(id="MOD1-P13 the temporary class is not set", file=M, targets=TS,
          old='''                    m.class = class
                 else''',
@@ -270,7 +279,5 @@ MUTANTS = [
          old='''        size += SIZEOF_PROC - SIZEOF_DEFINITION             # sizeof(*proc)''',
          new='''        nothing                                             # sizeof(*proc)'''),
     # ---- the record (src/pl-incl.jl)
-    dict(id="MOD1-I1 M_DESTROYED is another bit", file=I, targets=TS,
-         old='''const M_DESTROYED = UInt32(0x00010000)''',
-         new='''const M_DESTROYED = UInt32(0x00020000)'''),
+    # MOD1-I1 removed: the flag M_DESTROYED is gone (upstream 77c3148da); its place is MG_DESTROY of `gc_flags`, pinned by test_module_swipl.jl.
 ]

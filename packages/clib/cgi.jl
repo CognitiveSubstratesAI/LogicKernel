@@ -1,11 +1,11 @@
-# UPSTREAM: swipl-devel packages/clib/cgi.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/cgi.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 #
 # S13CCGI (packages/clib/cgi.c): the foreign half of library(cgi), cgi_get_form/1, registered by `install_cgi` when
-# `use_foreign_library(foreign(cgi))` runs through `'$activate_static_extension'/1` (src/pl-load.jl). form.c is
+# `use_foreign_library(foreign(cgi))` runs through `call_shared_object_function/2` (src/pl-load.jl). form.c is
 # packages/clib/form.jl.
 #
 # DIVERGES (named once here, cited by the functions):
@@ -91,8 +91,9 @@ end
 
 # PORT: cgi.c pl_cgi_get_form as pl_cgi_get_form1_va
 # (PL_register_foreign("cgi_get_form", 1, pl_cgi_get_form, 0))
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # DIVERGES: (1), (3); the data is a copy, where upstream's multipart walk writes into the environment's own
-# `QUERY_STRING`.
+# `QUERY_STRING`, and has no `free`.
 "`cgi_get_form(-Form)`: the fields of the CGI request as a list of `Name(Value)` (cgi.c)."
 function pl_cgi_get_form1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -107,12 +108,12 @@ function pl_cgi_get_form1_va(
     if ct !== nothing && at !== nothing
         eq = findnext('=', ct, first(at))::Int                  # boundary = strchr(boundary, '=')+1
         boundary = Vector{UInt8}(codeunits(ct))[(eq + 1):end]
-        break_multipart(ld, data, len, boundary, mp_add_to_form, list) || return FFALSE
+        rc = break_multipart(ld, data, len, boundary, mp_add_to_form, list)
     else
-        break_form_argument(ld, data, add_to_form, list) || return FFALSE
+        rc = break_form_argument(ld, data, add_to_form, list)
     end
 
-    return PL_unify_nil(ld, list) ? FTRUE : FFALSE
+    return rc && PL_unify_nil(ld, list) ? FTRUE : FFALSE
 end
 
 # ── registration ──────────────────────────────────────────────────────────────────────────────────

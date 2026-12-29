@@ -59,4 +59,6 @@ MUTANTS = [
     dict(id='DSG-P6 an element without a state is incomplete', file=P, targets=TARGETS,
          old='same_state(def.final_state, env.state) || return false',
          new='(env.state !== nothing && same_state(def.final_state, env.state)) || return false'),
+    dict(id='DSG-P7 an illegal UTF-8 code point is kept as a 16-bit integer, which add_cdata does not take', file=P, targets=TARGETS,
+         old='                chr = Int(0xfffd)\n', new='                chr = 0xfffd\n'),
 ]

@@ -524,7 +524,7 @@ end
     r = _try(() -> LK.signal_waiting_threads(ld, m2, _chan(LK.TWF_MODULE, m2)))
     @test r == 1
     @test e.thread_waiting_for.signalled
-    # another thread holds the lock of `m2`'s area: a registered caller does not wait for it (pl-thread.c:6647), its broadcast follows
+    # another thread holds the lock of `m2`'s area: the caller waits for it (the C of 10.1.21: `locked != m`)
     e.thread_waiting_for.signalled = false
     mx = m2.wait.mutex
     held = Base.Event()
@@ -538,7 +538,7 @@ end
     end
     wait(held)
     waker = Threads.@spawn LK.signal_waiting_threads(ld, m2, _chan(LK.TWF_MODULE, m2))
-    @test timedwait(() -> istaskdone(waker), 30.0) === :ok
+    @test timedwait(() -> istaskdone(waker), 0.5) === :timed_out
     notify(go)
     @test fetch(owner) && fetch(waker) == 1 && e.thread_waiting_for.signalled
     # `_cv_wake` with the lock held elsewhere: the waiter wakes once the lock is free
@@ -864,6 +864,44 @@ end
             @test !twf2.signalled                   # the woken waiter took the flag
             @test _idle(ld2, m)
             @test _idle(ld, m)
+        end
+    end
+end
+
+# `cv_broadcast` wakes every waiter, `cv_signal` one (pl-thread.c:6711-6716). Both waiters are flagged `signalled`, so the wake before the goal does nothing
+# (as in r12e); the update is made only after both are parked in the condition's wait queue, and the slice (60 s) and the deadline (20 s) are longer than the
+# 8 s bound: only the wake after the goal can end them in time.
+@testset "THR-A26 r12f broadcast wakes both waiters, signal one of them (swipl: cv_broadcast, cv_signal)" begin
+    for notify in (:broadcast, :signal)
+        _run() do gd, ld
+            m = LK.MODULE_user(gd)
+            eng = [_engine2(gd), _engine2(gd)]
+            ok, _ = _call(ld, _CREATE1, _a(:thra26_q))
+            @test ok
+            goal = _c(:thread_peek_message, _a(:thra26_q), _a(:go))
+            opts = _l(_c(:retry_every, _f(60.0)), _c(:timeout, _f(20.0)))
+            tasks = [_spawn_wait(e, goal, opts) for e in eng]
+            @test all(_await_registered, eng)
+            wa = m.wait
+            parked() = lock(() -> length(wa.cond.waitq), wa.mutex)
+            @test timedwait(() -> parked() == 2, 10.0; pollint=0.01) === :ok
+            LK.TLD_set_LD(ld)
+            foreach(e -> e.thread_waiting_for.signalled = true, eng)     # flagged, not woken: the first wake skips them
+            send = _c(:thread_send_message, _a(:thra26_q), _a(:go))
+            ok, _ = _call(ld, _UPDATE, send, _l(_c(:notify, _a(notify))))
+            @test ok
+            if notify === :broadcast
+                @test timedwait(() -> all(istaskdone, tasks), 8.0) === :ok
+            else
+                @test timedwait(() -> any(istaskdone, tasks), 8.0) === :ok
+                @test count(istaskdone, tasks) == 1 && parked() == 1
+                ok, _ = _call(ld, _UPDATE, _a(:true), _l(_c(:notify, _a(:broadcast))))     # end the other one
+                @test ok
+            end
+            res = fetch.(tasks)
+            @test all(r -> r[1] && r[3], res)                            # true: woken, not timed out
+            @test all(e -> _idle(e, m), eng) && m.wait.w_head === nothing &&
+                m.wait.w_tail === nothing
         end
     end
 end

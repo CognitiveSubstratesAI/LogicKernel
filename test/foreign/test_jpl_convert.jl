@@ -23,6 +23,18 @@ function _jpc_term(ld, text::String)
     return t
 end
 
+"A new term reference holding `name(P)` or `name(P, type)`, `P` the pointer integer of `p` (jpl.c PL_POINTER)."
+function _jpc_handle(ld, name::Symbol, p::Int, type::Union{Nothing, Symbol}=nothing)
+    n = type === nothing ? 1 : 2
+    av = _JPCK.PL_new_term_refs(ld, n)
+    t = _JPCK.PL_new_term_ref(ld)
+    @test _JPCK.PL_put_pointer(ld, av, p)
+    type === nothing || _JPCK.PL_put_atom(ld, av + 1, _JPCK.mk_sym(_JPCT, type))
+    f = _JPCK.PL_new_functor(ld, _JPCK.mk_sym(_JPCT, name), n)
+    @test _JPCK.PL_cons_functor_v(ld, t, f, av)
+    return t
+end
+
 @testset "test_jpl_convert: booleans and the integer ranges" begin
     ld, j = _jpc_new()
     t(s) = _jpc_term(ld, s)
@@ -63,20 +75,34 @@ end
     @test _JPCK.jni_term_to_jdouble(j, ld, t("0.1")) === 0.1
     @test _JPCK.jni_term_to_jdouble(j, ld, t("-2")) === -2.0
 
-    @test _JPCK.jni_term_to_jfieldID(j, ld, t("jfieldID(4096)")) === Ptr{Cvoid}(UInt(4096))
-    @test _JPCK.jni_term_to_jfieldID(j, ld, t("jmethodID(4096)")) === nothing
-    @test _JPCK.jni_term_to_jmethodID(j, ld, t("jmethodID(4096)")) ===
+    # the pointer arguments are pointer integers: PL_get_pointer takes no plain integer (0bf03c7fb)
+    h(name, p, type=nothing) = _jpc_handle(ld, name, p, type)
+    @test _JPCK.jni_term_to_jfieldID(j, ld, h(:jfieldID, 4096)) === Ptr{Cvoid}(UInt(4096))
+    @test _JPCK.jni_term_to_jfieldID(j, ld, h(:jmethodID, 4096)) === nothing
+    @test _JPCK.jni_term_to_jfieldID(j, ld, t("jfieldID(4096)")) === nothing
+    @test _JPCK.jni_term_to_jmethodID(j, ld, h(:jmethodID, 4096)) ===
         Ptr{Cvoid}(UInt(4096))
+    @test _JPCK.jni_term_to_jmethodID(j, ld, t("jmethodID(4096)")) === nothing
+    # what jni_jfieldID_to_term and jni_jmethodID_to_term make is read back
+    r = _JPCK.PL_new_term_refs(ld, 2)
+    @test _JPCK.jni_jfieldID_to_term(j, ld, Ptr{Cvoid}(UInt(4096)), r)
+    @test _JPCK.jni_term_to_jfieldID(j, ld, r) === Ptr{Cvoid}(UInt(4096))
+    @test _JPCK.jni_jmethodID_to_term(j, ld, Ptr{Cvoid}(UInt(4096)), r + 1)
+    @test _JPCK.jni_term_to_jmethodID(j, ld, r + 1) === Ptr{Cvoid}(UInt(4096))
     @test _JPCK.jni_term_to_jmethodID(j, ld, t("jmethodID(a)")) === nothing
 
-    @test _JPCK.jni_term_to_jint_buf(j, ld, t("jbuf(4096, int)")) === Ptr{Int32}(UInt(4096))
-    @test _JPCK.jni_term_to_jbyte_buf(j, ld, t("jbuf(4096, int)")) === nothing
-    @test _JPCK.jni_term_to_jdouble_buf(j, ld, t("jbuf(8, double)")) ===
+    @test _JPCK.jni_term_to_jint_buf(j, ld, h(:jbuf, 4096, :int)) ===
+        Ptr{Int32}(UInt(4096))
+    @test _JPCK.jni_term_to_jint_buf(j, ld, t("jbuf(4096, int)")) === nothing
+    @test _JPCK.jni_term_to_jbyte_buf(j, ld, h(:jbuf, 4096, :int)) === nothing
+    @test _JPCK.jni_term_to_jdouble_buf(j, ld, h(:jbuf, 8, :double)) ===
         Ptr{Float64}(UInt(8))
     @test _JPCK.jni_term_to_jboolean_buf(j, ld, t("jbuf(a, boolean)")) === nothing
     @test _JPCK.jni_term_to_charP(j, ld, t("abc")) == Vector{UInt8}("abc")
     @test _JPCK.jni_term_to_charP(j, ld, t("1")) === nothing
-    @test _JPCK.jni_term_to_pointer(j, ld, t("16")) === Ptr{UInt64}(UInt(16))
+    @test _JPCK.PL_put_pointer(ld, r, 16)
+    @test _JPCK.jni_term_to_pointer(j, ld, r) === Ptr{UInt64}(UInt(16))
+    @test _JPCK.jni_term_to_pointer(j, ld, t("16")) === nothing
 end
 
 @testset "test_jpl_convert: references without a JVM" begin

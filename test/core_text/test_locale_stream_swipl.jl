@@ -258,10 +258,10 @@ end
 
 # The DIVERGES of src/os/pl-stream.jl `PL_locale`, pinned: upstream's stream SHARES the locale object, so `setlocale/3`'s `update_locale` of the default locale
 # (here: the in-place change of its strings) reaches a stream made before it. The kernel's stream holds a SNAPSHOT of the three strings
-# and keeps the old ones. The day `PL_locale_rec` is non-parametric and defined before `IOSTREAM`, this row turns round: the stream
-# then follows the object, and the three comparisons with `old` below change to the new strings (the checklist item of the divergence).
-@testset "PORT-D3 STREAM LOCALE: a stream made before setlocale/3 keeps the old strings (the snapshot DIVERGES)" begin
+# and keeps the old ones, but format/2 does not read them: `_stream_locale` reads the object (S13RULE1M).
+@testset "PORT-D3 STREAM LOCALE: a stream made before setlocale/3 is written with the new strings" begin
     gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
     dl = gd.locale.default_locale::LK.PL_locale_rec{_TL}
     s = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT | LK.SIO_TEXT, LK.Snullfunctions)
     @test LK.initStreamLocale(gd, s)
@@ -272,8 +272,11 @@ end
     dl.thousands_sep = old[2] * "#"
     push!(dl.grouping, 7)
     try
-        @test s.locale.decimal_point == old[1]                   # upstream: old[1] * "#"
-        @test s.locale.thousands_sep == old[2]                   # upstream: old[2] * "#"
+        now = LK._stream_locale(ld, s)                           # what format/2 reads
+        @test now.decimal_point == old[1] * "#" && now.thousands_sep == old[2] * "#"
+        @test now.grouping == dl.grouping && now.serial == s.locale.serial
+        @test s.locale.decimal_point == old[1]
+        @test s.locale.thousands_sep == old[2]
         @test s.locale.grouping == old[3]                        # the snapshot copied the grouping (upstream: shares it)
         s2 = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT | LK.SIO_TEXT, LK.Snullfunctions)
         LK.initStreamLocale(gd, s2)                              # a stream made AFTER sees the new strings

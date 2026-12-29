@@ -16,13 +16,10 @@
 # the kernel's current configuration. With `-O` swipl's rows differ in 33 predicates, all in `$tabling` (pinned in the
 # oracle testset below; the list is evidence/LB4B2/t2_optimise_diff.txt): if F3 rules `-O` in, the .out is regenerated
 # with it.
-# DIVERGES (each with its upstream line; the ORACLE's rows rewritten to what upstream's own build with that configuration
-# compiles, so the kernel is compared with that; the same rows as test_boot_image_swipl.jl's T1):
-#   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6, pl-prologflag.c:2593-2606; FLAG F8):
-#     syspred.pl:485-493 unload_file_/1 keeps one clause and syspred.pl:497-548 is skipped; the `elif` of :549-589 is
-#     taken, since the kernel defines `'$activate_static_extension'/1` (FILESEX-1, src/pl-load.jl): it defines
-#     use_foreign_library/1 and use_foreign_library_noi/1 with other bodies, and no use_foreign_library/2, ensure_shlib/0.
-#   The kernel's hash of each rewritten row is pinned from the first boot run (G9).
+# No row of the oracle is rewritten since S13RULE1G: the flag `open_shared_object` is true as in swipl's build, so
+# syspred.pl:487-549 compiles the clauses swipl's own boot compiles (unload_file_/1 with two, use_foreign_library/1,2,
+# use_foreign_library_noi/1, ensure_shlib/0) and the `elif` of :551-591 is skipped. Worked out from those clauses,
+# to be confirmed by a run.
 # NOT RUN when written (edit-only, LB4 b2 writer 7): every expectation on the kernel is UNVERIFIED on the kernel: gate
 # decides; the `_BC_KERNEL_*` pins are filled from the first boot run (G9), each entry with its cause.
 using Test, LogicKernel
@@ -38,6 +35,9 @@ _bcv(i) = lk_var(_BC, UInt64(i))
 const _BC_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
+"The shell variables of the swipl on PATH, `PLBASE` and `PLVERSION` among them; empty without one."
+const _BC_VARS =
+    _BC_SWIPL === nothing ? "" : readchomp(`$(_BC_SWIPL) --dump-runtime-variables=sh`)
 const _BC_OUT = joinpath(@__DIR__, "test_boot_clauses_swipl_rows.out")
 const _BC_DRIVER = joinpath(@__DIR__, "test_boot_clauses_swipl_rows.pl")
 
@@ -63,50 +63,16 @@ function _bc_parse(lines::Vector{String})::Dict{_BcKey, Tuple{Int, Int}}
 end
 _bc_key_line(k::_BcKey)::String = "$(k[1]):$(k[2])/$(k[3])"
 
-# ---- the oracle's rows in the kernel's configuration (the DIVERGES of the header)
-# undefined in the kernel's configuration (the T1 rows `=> nothing` that are static Prolog predicates)
-const _BC_UNDEFINED = _BcKey[
-    ("\$syspreds", "use_foreign_library", 2),            # syspred.pl:497-548 (open_shared_object, FLAG F8)
+# the rows of the branch of syspred.pl:487-549, compiled when `open_shared_object` is true: (clauses, hash), swipl's own
+const _BC_SHLIB = (
+    ("\$syspreds", "unload_file_", 1), ("\$syspreds", "use_foreign_library", 1),
+    ("\$syspreds", "use_foreign_library", 2), ("\$syspreds", "use_foreign_library_noi", 1),
     ("\$syspreds", "ensure_shlib", 0)
-]
-# rewritten: (the clauses of the kernel's configuration, their hash). The hash is SWIPL'S: swipl 10.1.20 encodes, with
-# this file's driver (lb4b2c_enc/2, lb4b2c_hash/3), the clause texts the kernel's configuration compiles at the pin
-# (the unconditional and `:- else` branches, read with term_string/2); where swipl has the same clause, its clause/2
-# encoding is identical (checked for all three: evidence/LB4B2/rw.pl, 2026-11-03).
-const _BC_REWRITTEN = Dict{_BcKey, Tuple{Int, Union{Nothing, Int}}}(
-    ("\$syspreds", "unload_file_", 1) => (1, 1523927706)    # syspred.pl:485-493: the shlib clause skipped (F8)
-)
-# rebodied: the same clause count as the oracle's, from the OTHER branch of a conditional. The hash is swipl's: 11.1.0
-# compiles the clause texts of syspred.pl:554-569 in a scratch module and encodes clause/2 with this file's driver
-# (2026-11-30); the same run over the texts of :526-533 gives the oracle's own hashes 434234010 and 1784804349.
-const _BC_REBODIED = Dict{_BcKey, Tuple{Int, Union{Nothing, Int}}}(
-    ("\$syspreds", "use_foreign_library", 1) => (1, 1372677352),     # syspred.pl:562-563
-    ("\$syspreds", "use_foreign_library_noi", 1) => (1, 1199441581)  # syspred.pl:565-569
 )
 
 # ---- THE KERNEL'S PIN (G9 fills it from the first boot run, each entry with its cause; the list only shrinks):
-# the common rows outside the configuration rows whose (clauses, hash) differ: "KEY swipl-nc swipl-hash kernel-nc kernel-hash"
+# the common rows whose (clauses, hash) differ: "KEY swipl-nc swipl-hash kernel-nc kernel-hash"
 const _BC_KERNEL_DIFFER = String[]
-
-"The oracle's rows with the configuration rows taken out: `(rows, the rewritten rows' oracle values)`."
-function _bc_oracle()
-    o = _bc_parse(readlines(_BC_OUT))
-    for k in _BC_UNDEFINED
-        @test haskey(o, k)                                # every rewrite names a row the oracle has
-        delete!(o, k)
-    end
-    rw = Dict{_BcKey, Tuple{Int, Int}}()
-    for k in keys(_BC_REWRITTEN)
-        @test haskey(o, k) && o[k][1] > _BC_REWRITTEN[k][1]   # the oracle's has the clause(s) the kernel skips
-        haskey(o, k) && (rw[k] = pop!(o, k))
-    end
-    for k in keys(_BC_REBODIED)
-        nc, h = _BC_REBODIED[k]                           # the same count, another body than the oracle's
-        @test haskey(o, k) && o[k][1] == nc && o[k][2] != h
-        haskey(o, k) && (rw[k] = pop!(o, k))
-    end
-    return o, rw
-end
 
 "The driver's rows over the modules `mods`, run in the booted kernel and printed in the driver's text."
 function _bc_kernel(mods)::Vector{String}
@@ -141,8 +107,8 @@ function _bc_kernel(mods)::Vector{String}
     return lines
 end
 
-@testset "T2: the booted clauses =@= swipl's boot, per static predicate (config rows applied)" begin
-    o, orw = _bc_oracle()
+@testset "T2: the booted clauses =@= swipl's boot, per static predicate" begin
+    o = _bc_parse(readlines(_BC_OUT))
     omods = Set(k[1] for k in keys(o))
     k = _bc_parse(_bc_kernel(omods))
     # non-vacuity: both sides read, the common rows carry clauses
@@ -159,18 +125,14 @@ end
         println(stderr, "  PIN (_BC_KERNEL_DIFFER): ", repr(differ))
     @test differ == _BC_KERNEL_DIFFER
     @test all(c -> k[c][1] >= 0, common)                  # clause/2 raised on no common row (NCLAUSES -1)
-    for (c, (nc, h)) in merge(_BC_REWRITTEN, _BC_REBODIED)
-        @test haskey(k, c)
-        haskey(k, c) || continue
-        k[c] == (nc, h) ||
-            println(stderr, "  PIN (_BC_REWRITTEN ", _bc_key_line(c), "): ", repr(k[c]))
-        @test k[c][1] == nc                               # the configuration's clause count
-        @test k[c] != orw[c]                              # and not the oracle's threaded/shlib body
-        @test h !== nothing && k[c][2] == h               # swipl's hash of the configuration's clauses
+    # the shared-object clauses are there, each as swipl compiles it
+    @test [o[c][1] for c in _BC_SHLIB] == [2, 1, 1, 1, 2]
+    for c in _BC_SHLIB
+        @test (c, get(k, c, nothing)) == (c, o[c])
     end
 end
 
-# swipl's -O rows differ from the oracle's (no -O) in these many predicates, all in `$tabling` (2026-11-06, the pin; 33 at V10.1.19 too)
+# swipl's -O rows differ from the oracle's (no -O) in these many predicates, all in `$tabling` (2026-11-06, the pin; 33 at V10.1.19 and at 11.1.0 too)
 const _BC_OPTIMISE_DIFFER = 33
 
 @testset "T2 oracle: swipl's boot prints the same rows again (and -O changes 33 \$tabling rows)" begin
@@ -181,9 +143,7 @@ const _BC_OPTIMISE_DIFFER = 33
     if _BC_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: test_boot_clauses_swipl_rows.out)"
     else
-        m = match(
-            r"PLBASE=\"([^\"]*)\"", readchomp(`$(_BC_SWIPL) --dump-runtime-variables=sh`)
-        )
+        m = match(r"PLBASE=\"([^\"]*)\"", _BC_VARS)
         @test m !== nothing
         plbase = String(m.captures[1])
         out = mktempdir()

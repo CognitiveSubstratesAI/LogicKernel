@@ -112,8 +112,8 @@ function _nt_created(gd, ld, alias::Union{Nothing, String})
     info.goal = LK.PL_record(ld, t)
     info.module_ = LK.MODULE_user(gd).index
     LK.copy_local_data!(e, ld, LK.PL_thread_attr(), ld)
-    info.class = :user
-    LK._register_class!(gd, :user)
+    info.class = LK.mk_sym(_NT, :user)
+    LK._register_class!(gd, LK.mk_sym(_NT, :user))
     info.status = LK.PL_THREAD_CREATED
     return info, e
 end

@@ -172,6 +172,7 @@ end
 "The kernel's lines for `names` after consulting `path`, as the driver writes swipl's; the database, for the white-box tests."
 function _sc_kernel(path::String, names::Vector{String})
     gd = LK.PL_global_data{_SC}()
+    gd.halt_exit = false    # a fault the kernel reports as a system error then raises inside the testset (the halt seam), it does not end the run
     ld = LK.PL_local_data{_SC}(gd)
     st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * _sc_enc(ball::_SC)]

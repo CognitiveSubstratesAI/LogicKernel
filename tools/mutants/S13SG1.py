@@ -33,7 +33,7 @@ MUTANTS = [
     dict(id='S13SG1-10 a dead end stays on the omitted path', file=M, targets=TARGETS,
          old='                resize!(path, pathlen)\n', new=''),
     dict(id='S13SG1-11 a tag that may not be omitted is omitted', file=M, targets=TARGETS,
-         old='def !== nothing && def.omit_open && visit', new='def !== nothing && visit'),
+         old='def !== nothing && def.omit_open && pathlen', new='def !== nothing && pathlen'),
     dict(id='S13SG1-12 upper case is classed CH_UCLETTER', file=C, targets=TARGETS,
          old="Int('A'), Int('Z'), sgml_CH_LCLETTER)", new="Int('A'), Int('Z'), sgml_CH_UCLETTER)"),
     dict(id='S13SG1-13 a range stops one short', file=C, targets=TARGETS,

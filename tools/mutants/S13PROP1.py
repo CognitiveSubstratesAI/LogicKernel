@@ -20,8 +20,8 @@ TARGETS = [
 ]
 MUTANTS = [
     dict(id="S13PROP1-SP1 spy takes the defining lookup (KILL `pr130`: permission error on a system predicate)", file="src/pl-proc.jl", targets=SPY,
-         old="        gd, ld, pred, (att & SPY_ME) != 0 ? GP_RESOLVE : GP_DEFINE | GP_NAMEARITY\n",
-         new="        gd, ld, pred, GP_DEFINE | GP_NAMEARITY\n"),
+         old="        ((att & SPY_ME) != 0 ? GP_RESOLVE : GP_DEFINE | GP_NAMEARITY) | GP_REF",
+         new="        (GP_DEFINE | GP_NAMEARITY) | GP_REF"),
     dict(id="S13PROP1-Q1 the dicts of a loaded clause are not re-sorted (KILL the resort row of test_qlfb9_load)", file="src/pl-qlf.jl", targets=QLF,
          old="                    resortDictsInClause(ld, clause) || outOfCore()\n",
          new="                    true || outOfCore()\n"),

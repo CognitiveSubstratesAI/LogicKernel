@@ -133,6 +133,125 @@ t(t21, L) :-
         catch(cgi_set(S, transfer_encoding(1)), error(E, _), true), reply_close(S), close(O), events(_), text(A) ),
       E-A, L).
 
+% upstream 10.1.21 (packages-http 30b2b157e). The message of an I/O error is part of these rows.
+rm(Goal, T, Line) :- r(catch(Goal, error(io_error(Op, _), context(_, Msg)), T = io(Op, Msg)), T, Line).
+
+lines(Text, Max, Ls) :- open_in(Text, I), call_cleanup(read_lines(I, Max, Ls), close(I)).
+read_lines(I, Max, Ls) :-
+    http_read_line(I, L0, Max),
+    ( L0 == end_of_file -> Ls = [eof] ; atom_codes(A, L0), Ls = [A|T], read_lines(I, Max, T) ).
+long(N, C, A) :- length(L, N), maplist(=(C), L), atom_chars(A, L).
+t(t22, L) :- r(lines('ab\r\ncd\n\r\n\n\re\rf\r\n\r', 10, Ls), Ls, L).
+t(t23, L) :- r(lines('', 10, Ls), Ls, L).
+t(t24, L) :- r(lines('abc\r\nabcd\n', 3, Ls), Ls, L).
+t(t25, L) :- r(lines('abc\r\nabcde\n', 3, Ls), Ls, L).
+t(t26, L) :- r(lines(x, -1, Ls), Ls, L).
+t(t27, L) :- r(lines(x, a, Ls), Ls, L).
+t(t28, L) :- r(( long(700, a, A), lines(A, 700, [B|T]), A == B ), T, L).
+t(t29, L) :- r(( open_in(abc, I), call_cleanup(http_read_line(I, [0'x|_], 10), close(I)) ), x, L).
+t(t30, L) :- r(( open_out(O), call_cleanup(http_read_line(O, _, 10), close(O)) ), x, L).
+
+chunks(Text, R) :-
+    open_in(Text, I), http_chunked_open(I, S, []),
+    call_cleanup(read_string(S, _, R), ( catch(close(S), _, true), catch(close(I), _, true) )).
+t(t31, L) :- rm(chunks('3\r\nabc\r\n0A;x=y\r\n0123456789\r\n0\r\nT: v\r\nU: w\r\n\r\nrest', R), R, L).
+t(t32, L) :- rm(chunks('3 \t;x\r\nabc\r\n00 \r\n\r\n', R), R, L).
+t(t33, L) :- rm(chunks('3x\r\nabc\r\n0\r\n\r\n', R), R, L).
+t(t34, L) :- rm(chunks(' 3\r\nabc\r\n0\r\n\r\n', R), R, L).
+t(t35, L) :- rm(chunks('0x3\r\nabc\r\n0\r\n\r\n', R), R, L).
+t(t36, L) :- rm(chunks('-1\r\nabc\r\n0\r\n\r\n', R), R, L).
+t(t37, L) :- rm(chunks('0000000000000003\r\nabc\r\n0\r\n\r\n', R), R, L).
+t(t38, L) :- rm(chunks('000000000000003\r\nabc\r\n0\r\n\r\n', R), R, L).
+t(t39, L) :- rm(chunks('3\nabc\r\n0\r\n\r\n', R), R, L).
+t(t40, L) :- rm(chunks('3\rabc\r\n0\r\n\r\n', R), R, L).
+t(t41, L) :- rm(chunks('3\r\nabcd\r\n0\r\n\r\n', R), R, L).
+t(t42, L) :- rm(chunks('3\r\nab', R), R, L).
+t(t43, L) :- rm(chunks('3\r\nabc\r\n', R), R, L).
+t(t44, L) :- rm(chunks('0\r\nT: v\r\n', R), R, L).
+t(t45, L) :- rm(( long(1022, x, A), atomic_list_concat(['1;', A, '\r\na\r\n0\r\n\r\n'], T), chunks(T, R) ), R, L).
+t(t46, L) :- rm(( long(1021, x, A), atomic_list_concat(['1;', A, '\r\na\r\n0\r\n\r\n'], T), chunks(T, R) ), R, L).
+trailers(N, T) :- length(Ls, N), maplist(=('a:b\r\n'), Ls), atomic_list_concat(Ls, A), atomic_list_concat(['0\r\n', A, '\r\n'], T).
+t(t47, L) :- rm(( trailers(100, T), chunks(T, R) ), R, L).
+t(t48, L) :- rm(( trailers(101, T), chunks(T, R) ), R, L).
+t(t49, L) :-
+    r(( open_out(O), http_chunked_open(O, C, [max_chunk_size(4)]), http_chunked_add_trailer(C, k1, v1),
+        http_chunked_add_trailer(C, k2, v2), http_chunked_add_trailer(C, k3, v3), write(C, abcdef), close(C),
+        close(O), text(A) ), A, L).
+
+range(Text, Size, R) :-
+    open_in(Text, I), stream_range_open(I, S, [size(Size), onclose(seen)]),
+    call_cleanup(read_string(S, _, R), ( catch(close(S), _, true), catch(close(I), _, true) )).
+t(t50, L) :- rm(( iam(main), range(abcdef, 4, R), events(E) ), R-E, L).
+t(t51, L) :- rm(( iam(main), range(abc, 4, R) ), R, L).
+t(t52, L) :- events(E), r(true, E, L).
+t(t53, L) :- r(( iam(main), range(abcdef, 3000000000000, R) ), R, L).
+t(t54, L) :- events(E), r(true, E, L).
+t(t55, L) :- rm(range(abcdef, 10000000000000000000000, R), R, L).
+t(t56, L) :- r(( open_in(abc, I), catch(stream_range_open(I, x, [size(2), onclose(seen)]), error(E, _), true),
+                 get_char(I, C), close(I), events(Ev) ), E-C-Ev, L).
+t(t57, L) :- r(( open_out(O), call_cleanup(stream_range_open(O, _, [onclose(seen)]), close(O)) ), x, L).
+
+t(t58, L) :- r(( iam(main), open_out(O), catch(cgi_open(O, x, hook, [request([method(get)])]), error(E, _), true),
+                 write(O, abc), close(O), events(Ev), text(A) ), E-Ev-A, L).
+t(t59, L) :- r(( open_in(abc, I), catch(cgi_open(I, _, hook, [request([method(get)])]), error(E, _), true),
+                 E = permission_error(A, B, _), get_char(I, C), close(I) ), A-B-C, L).
+t(t60, L) :-
+    r(( iam(main), open_out(O), cgi_open(O, S, chunk_hook, []), reply(S), flush_output(S), write(S, more),
+        flush_output(S), cgi_property(S, content_length(N)), close(S), close(O), events(E), text(A) ), N-E-A, L).
+
+parts(Text, Options, R) :-
+    open_in(Text, I), multipart_open(I, M, Options),
+    call_cleanup(all_parts(M, R), ( catch(close(M), _, true), catch(close(I), _, true) )).
+all_parts(M, [S|T]) :- read_string(M, _, S), ( multipart_open_next(M) -> all_parts(M, T) ; T = [] ).
+t(t61, L) :- rm(parts('--XX\r\nab\r\n--XX\r\ncd\r\n--XX--', [], R), R, L).
+t(t62, L) :- rm(parts('--XX\r\nab\r\n--XX\r\ncd\r\n--XX--', [boundary('')], R), R, L).
+t(t63, L) :- r(( long(201, 'X', B), catch(parts(x, [boundary(B)], _), error(domain_error(D, V), _), true), V == B ), D, L).
+t(t64, L) :- r(( long(200, 'X', B), atomic_list_concat(['--', B, '\r\nab\r\n--', B, '--'], T),
+                 parts(T, [boundary(B)], R) ), R, L).
+t(t65, L) :- r(( open_in(abc, I), catch(multipart_open(I, x, [boundary('XX'), close_parent(true)]), error(E, _), true),
+                 get_char(I, C), close(I) ), E-C, L).
+t(t66, L) :- rm(parts('--XX\r\nab\r\n--XXcd', [boundary('XX')], R), R, L).
+
+small(Text, B, Size, L) :-
+    open_in(Text, I), multipart_open(I, M, [boundary(B)]), set_stream(M, buffer_size(Size)),
+    call_cleanup(read_string(M, _, L), ( catch(close(M), _, true), catch(close(I), _, true) )).
+t(t89, L) :- rm(small('--XX\r\n\r\r--XX--', 'XX', 1, R), R, L).
+t(t90, L) :- rm(small('--XX\r\na\r\n--Xb\r\n--XX--', 'XX', 2, R), R, L).
+t(t91, L) :- rm(small('--XX\r\nabcdefg\rh\r\n--XX--', 'XX', 3, R), R, L).
+
+ws_in(Bytes, Options, S) :-
+    in(F), open(F, write, O, [type(binary)]), maplist(put_byte(O), Bytes), close(O),
+    open(F, read, I, [type(binary)]), websocket:ws_open(I, S, Options).
+msgs(S, L) :-
+    websocket:ws_read_header(S, Op, Rsv),
+    ( Op == end_of_file -> L = [eof] ; read_string(S, _, T), L = [m(Op, Rsv, T)|L1], msgs(S, L1) ).
+ws(Bytes, Options, R) :- ws_in(Bytes, Options, S), call_cleanup(msgs(S, R), catch(close(S), _, true)).
+ws_header(Bytes, R) :-
+    ws_in(Bytes, [], S), call_cleanup(websocket:ws_read_header(S, O, V), catch(close(S), _, true)), R = O-V.
+t(t67, L) :- rm(ws([129, 2, 97, 98, 137, 1, 99, 129, 0], [], R), R, L).
+t(t68, L) :- rm(ws([131, 0], [], R), R, L).
+t(t69, L) :- rm(ws([139, 0], [], R), R, L).
+t(t70, L) :- rm(ws_header([129], R), R, L).
+t(t71, L) :- rm(ws_header([129, 126, 1], R), R, L).
+t(t72, L) :- rm(ws_header([129, 127, 0, 0, 0], R), R, L).
+t(t73, L) :- rm(ws_header([129, 127, 128, 0, 0, 0, 0, 0, 0, 1, 97], R), R, L).
+t(t74, L) :- rm(ws_header([9, 0], R), R, L).
+t(t75, L) :- rm(ws_header([137, 126, 0, 126], R), R, L).
+t(t76, L) :- rm(ws_header([129, 129, 1, 1, 1], R), R, L).
+t(t77, L) :- rm(ws([129, 3, 97, 98], [], R), R, L).
+t(t78, L) :- rm(ws([1, 2, 97, 98, 137, 2, 120, 121, 128, 1, 99], [], R), R, L).
+t(t79, L) :- rm(ws([1, 2, 97, 98, 128, 2, 99, 100], [max_message_size(4)], R), R, L).
+t(t80, L) :- rm(ws([1, 2, 97, 98, 128, 2, 99, 100], [max_message_size(3)], R), R, L).
+t(t81, L) :- rm(ws([129, 4, 97, 98, 99, 100], [max_message_size(3)], R), R, L).
+t(t82, L) :- rm(ws([129, 1, 97], [max_message_size(infinite)], R), R, L).
+t(t83, L) :- rm(ws([129, 1, 97], [max_message_size(none)], R), R, L).
+t(t84, L) :- rm(ws([129, 1, 97], [max_message_size(0)], R), R, L).
+t(t85, L) :- rm(ws([129, 1, 97], [max_message_size("4")], R), R, L).
+t(t86, L) :- rm(ws_header([129, 127, 0, 0, 0, 0, 1, 0, 0, 1, 97], R), R, L).
+t(t87, L) :- r(wr([mode(server)], start(1, 8)), x, L).
+twice(W) :- websocket:ws_start_message(W, 1, 0), websocket:ws_start_message(W, 1, 0).
+t(t88, L) :- r(wr([mode(server)], twice), x, L).
+
 % The kernel only (test_s13divhttp_swipl.jl, not rows): what the library prints with the debug level 1. swipl prints the
 % same lines on the descriptor 2, not on `user_error`.
 debug_lines(Goal, A) :-

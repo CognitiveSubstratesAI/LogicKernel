@@ -134,10 +134,51 @@ t(t67, L) :- r(resync("junk\r\n$4\r\n1234\r\n:9\r\n", "1234", M), M, L).
 t(t68, L) :- r(resync("junk\r\n", "1234", M), M, L).
 t(t69, L) :- r(resync("", foo, M), M, L).
 
-% t70, t71 are NOT swipl's answers: the two `# DIVERGES` of packages/redis/redis4pl.jl, pinned as the kernel answers.
-% t70: auto/2 nested past the seven entries of upstream's type array: the array grows and the innermost type is refused.
-% t71: a verbatim string shorter than the four bytes of its format.
+% t70 is NOT swipl's answer: a `# DIVERGES` of packages/redis/redis4pl.jl, pinned as the kernel answers.
+% auto/2 nested past the seven entries of upstream's type array: the array grows and the innermost type is refused.
 deep_auto(0, auto) :- !.
 deep_auto(N, auto(T, integer)) :- M is N - 1, deep_auto(M, T).
 t(t70, L) :- deep_auto(10, Type), as(Type, "$2\r\n17\r\n", _, L).
 t(t71, L) :- m("=3\r\nabc\r\n", _, L).
+
+% 10.1.21 (packages-redis 899d1a6)
+t(t72, L) :- m("=-1\r\n", _, L).
+t(t73, L) :- m("=5\r\ntxt-a\r\n", _, L).
+t(t74, L) :- m("=4\r\ntxt:\r\n", _, L).
+t(t75, L) :- m("!-1\r\n", _, L).
+t(t76, L) :- m("-ERR\r\n", _, L).
+t(t77, L) :- m("-ERR-x y\r\n", _, L).
+t(t78, L) :- m("-\r\n", _, L).
+t(t79, L) :- r(( read1("!7\r\nAB x\u0000yz\r\n", _, _, error(redis_error(C, M), _), _), string_codes(M, Cs) ), C-Cs, L).
+t(t80, L) :- m("*2\r\n:1\r\n-ERR nested one\r\n", _, L).
+t(t81, L) :- m(",inf\r\n", _, L).
+t(t82, L) :- m(",\r\n", _, L).
+t(t83, L) :- m(",1.5x\r\n", _, L).
+t(t84, L) :- m(",1e3\r\n", _, L).
+t(t85, L) :- m(":9223372036854775807\r\n", _, L).
+t(t86, L) :- m(":9223372036854775808\r\n", _, L).
+t(t87, L) :- m(":-9223372036854775808\r\n", _, L).
+t(t88, L) :- m(":\r\n", _, L).
+t(t89, L) :- m(":-\r\n", _, L).
+t(t90, L) :- m(":?\r\n", _, L).
+t(t91, L) :- m("(-42\r\n", _, L).
+t(t92, L) :- m("(\r\n", _, L).
+t(t93, L) :- m("(-\r\n", _, L).
+t(t94, L) :- m("(1+2\r\n", _, L).
+t(t95, L) :- m("%?\r\n+a\r\n:1\r\n+b\r\n.\r\n", _, L).
+t(t96, L) :- m("%?\r\n.\r\n", _, L).
+t(t97, L) :- m("*1\r\n>1\r\n:1\r\n", _, L).
+t(t98, L) :- as(integer, "$3\r\nabc\r\n", _, L).
+t(t99, L) :- as(number, "$7\r\nfoo(X).\r\n", _, L).
+
+% N arrays of one element around an integer
+nested(N, Text) :-
+    length(Ls, N),
+    maplist(=("*1\r\n"), Ls),
+    append(Ls, [":7\r\n"], Ts),
+    atomics_to_string(Ts, Text).
+depth(7, 0) :- !.
+depth([X], N) :- depth(X, N0), N is N0+1.
+t(t100, L) :- nested(255, Text), r(( read1(Text, M, M, _, _), depth(M, D) ), D, L).
+t(t101, L) :- nested(256, Text), m(Text, _, L).
+t(t102, L) :- m("+\u00C9A\r\n", _, L).

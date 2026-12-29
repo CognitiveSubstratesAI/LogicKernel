@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/os/pl-cstack.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-cstack.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -6,7 +6,11 @@
 # allow-new-artifact: a port of the pin's src/os/pl-cstack.c, the fallback block, read from the pin (git show 18168e62) for this file
 #
 # CSTACK (pl-cstack.c), lane F: C-stack backtraces (libbacktrace, libunwind, execinfo, dbghelp), the fatal-signal handler and the
-# C-stack size of a thread. The kernel runs on no C stack it could unwind or measure, so what is ported is the pin's FALLBACK block
+# C-stack size of a thread. The dbghelp block (`__WINDOWS__`, lines 439-797: `backtrace`, `win_save_backtrace`, the exception filter
+# that `initBackTrace` sets) has no code here: Julia's runtime calls `SymInitialize` at its start and keeps the handler open (julia v1.13.5,
+# src/stackwalk.c:616, jl_init_stackwalk), and a process "should not call it again unless it calls SymCleanup first" (the documentation of
+# SymInitialize), which would take the symbols away from Julia's own traces; it also calls `SetUnhandledExceptionFilter` for its report
+# (src/signals-win.c:652). The kernel runs on no C stack it could unwind or measure, so what is ported is the pin's FALLBACK block
 # (`#ifndef BTRACE_DONE`, pl-cstack.c lines 925-1001), the code an upstream build without a backtrace library runs:
 #   - save_backtrace / btrace_destroy / print_c_backtrace / initBackTrace do nothing, as upstream's fallbacks do;
 #   - print_backtrace / print_backtrace_named print "C-stack dumps are not supported on this platform" (upstream's own text), collected
@@ -68,15 +72,20 @@ end
 # PORT: pl-cstack.c sigCrashHandler
 # (swipl-devel 18168e629eab, src/os/pl-cstack.c:825-880: the `BTRACE_DONE` arm, which the oracle's build runs, not the fallback block
 # the rest of this file ports)
-# DIVERGES: (1) the database and the local data are arguments. (2) `signal(.., SIG_DFL)` has no twin: no OS handler is installed
-# (`prepareSignal!`). (3) `alarm(10)` is sent only where the process really ends next (`gd.halt_exit`). (4) `c_stack_low` has no twin.
-# (5) `kill(pid, sig)` is the seam `_halt_exit!` with `128+sig`, the status a shell reports for a process killed by `sig` (as
-# `terminate_handler`); the number printed is the process id, where a threaded build takes the thread id. Where the seam is off the call
-# returns.
+# DIVERGES: (1) the database and the local data are arguments. (2) The `signal(.., SIG_DFL)` lines and `kill(pid, sig)` are made where the OS
+# handlers are installed (`initOSSignals!`), as in `terminate_handler`; elsewhere the kill is the seam `_halt_exit!` with `128+sig`, the status a
+# shell reports for a process killed by `sig`, and where the seam is off the call returns. The default action of `sig` itself is set right before
+# the kill, and that of the memory fault is not set for another `sig`: Julia's threads stop at a collection by a memory fault its handler catches.
+# (3) `alarm(10)` is sent only where the process really ends next (`gd.halt_exit`). (4) `c_stack_low` has no twin.
 "The fatal-signal handler: report the signal and the context it came in, run the exit hooks with `128+sig`, then end the process as the signal would (pl-cstack.c)."
 function sigCrashHandler(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
 )::Nothing where {T}
+    os = gd.signals_handlers[SIGNAL_INDEX(sig)].os
+    if os !== nothing && gd.halt_exit
+        set_sighandler(os, SIGALRM, OSIG_DFL)               # signal(SIGALRM, SIG_DFL)
+        set_sighandler(os, 6, OSIG_DFL)                     # signal(SIGABRT, SIG_DFL)
+    end
     @static if Sys.isunix()
         gd.halt_exit && ccall(:alarm, Cuint, (Cuint,), 10)  # alarm(10): try to avoid deadlocks
     end
@@ -93,11 +102,16 @@ function sigCrashHandler(
 
     Sdprintf(
         Serror(ld)::IOSTREAM, "Killing %d with default signal handlers\n",
-        Int(Base.Libc.getpid())
+        _signal_pid()
     )
+    os !== nothing && gd.halt_exit && _os_kill_default(sig)
     _halt_exit!(gd, 128 + sig)                              # kill(pid, sig)
     return nothing
 end
+
+# ORIGINAL (S13RULE1M): the `pid` of `sigCrashHandler`: `syscall(__NR_gettid)` where the build finds it (Linux), else `getpid()`.
+"The number `sigCrashHandler` prints and signals: the thread id on Linux, else the process id."
+_signal_pid()::Int = Sys.islinux() ? Int(gettid()) : Int(Base.Libc.getpid())
 
 # PORT: pl-cstack.c addr2line
 # DIVERGES: upstream's `bool addr2line(void *addr, char *buf, size_t size)` fills `buf` with
@@ -331,6 +345,31 @@ end
 const _RLIMIT_STACK = Cint(3)          # <sys/resource.h> RLIMIT_STACK (Linux, the BSDs)
 const _RLIM_INFINITY = typemax(UInt64)  # <sys/resource.h> RLIM_INFINITY (glibc, a 64-bit rlim_t)
 
+# ORIGINAL: the `pthread_getattr_np` calls of `CStackSize`, which `_note_c_stack_floor!` makes too. For the first thread glibc takes the
+# low end from `/proc/self/maps`: the limit of the process, or the end of the next mapping below when that is nearer.
+"The low end and the size of the C stack of the thread that runs the task; two zeros when they are not known."
+function _pthread_stack()::Tuple{UInt64, UInt64}
+    @static if Sys.islinux()
+        attr = zeros(UInt64, 16)                            # pthread_attr_t: 56 bytes (x86_64), 64 (aarch64)
+        self = ccall(:pthread_self, Culong, ())
+        if ccall(:pthread_getattr_np, Cint, (Culong, Ptr{UInt64}), self, attr) == 0
+            base = Ref{UInt64}(0)
+            size = Ref{Csize_t}(0)
+            ccall(
+                :pthread_attr_getstack,
+                Cint,
+                (Ptr{UInt64}, Ref{UInt64}, Ref{Csize_t}),
+                attr,
+                base,
+                size
+            )
+            ccall(:pthread_attr_destroy, Cint, (Ptr{UInt64},), attr)
+            return (base[], UInt64(size[]))
+        end
+    end
+    return (UInt64(0), UInt64(0))
+end
+
 # PORT: pl-cstack.c CStackSize
 # DIVERGES: (1) `info->c_stack` is not a member of `PL_thread_info` (no OS thread identity is kept): the record is the task's, through
 # `thread_c_stack_info`, which is what upstream stores in that member. (2) `&cinfo`, the address of a local, is the frame address
@@ -356,28 +395,72 @@ function CStackSize(ld::PL_local_data{T})::c_stack_info where {T}
             end
         else
             @static if Sys.islinux()                        # HAVE_PTHREAD_GETATTR_NP
-                attr = zeros(UInt64, 16)                    # pthread_attr_t: 56 bytes (x86_64), 64 (aarch64)
-                self = ccall(:pthread_self, Culong, ())
-                if ccall(:pthread_getattr_np, Cint, (Culong, Ptr{UInt64}), self, attr) == 0
-                    base = Ref{UInt64}(0)
-                    size = Ref{Csize_t}(0)
-                    ccall(
-                        :pthread_attr_getstack,
-                        Cint,
-                        (Ptr{UInt64}, Ref{UInt64}, Ref{Csize_t}),
-                        attr,
-                        base,
-                        size
-                    )
-                    cinfo.base = base[]
-                    cinfo.size = UInt64(size[])
-                    ccall(:pthread_attr_destroy, Cint, (Ptr{UInt64},), attr)
+                base, size = _pthread_stack()
+                if size != 0
+                    cinfo.base = base
+                    cinfo.size = size
                 end
             end
         end
         cinfo.initialised = true
     end
     return cinfo
+end
+
+# ORIGINAL: what `(char*)&cinfo - (char*)cinfo->base` of `stack_avail` (pl-thread.c:9275) is for a Julia task. A task runs on a stack of
+# its own, and the runtime knows where it is: `jl_active_task_stack` (julia_gcext.h:142; JuliaLang/julia v1.13.5, src/task.c:356-404).
+#   * `total_start` is the lowest address of the stack: `stkbuf` (:372); for the first thread's root task `stkbuf` lies 3000000 bytes too
+#     low (:1582) and the call adds them again (:380-381), so it is the real limit of the process stack there; with copied stacks
+#     (JULIA_COPY_STACKS) it is `stackbase - stacksize` of the OS thread (:368).
+#   * `active_start` is `jl_get_frame_addr()` when the task is the current one (:400-403): the frame of the call itself.
+#   * all four are 0 for a task that is not started or has no stack (:360-364, :393-398). The running task is started: the root task by
+#     jl_init_root_task (:1604), a spawned one before its function is entered.
+# The call allocates nothing, takes no lock and is no safepoint (JL_NOTSAFEPOINT), so it is safe on the root task and on a spawned one.
+"The bytes between the running frame and the low end of the task's stack; the largest `UInt` when the runtime does not know the stack."
+function _task_stack_room()::UInt
+    here = Ref{Ptr{UInt8}}(C_NULL)
+    active_end = Ref{Ptr{UInt8}}(C_NULL)
+    base = Ref{Ptr{UInt8}}(C_NULL)
+    total_end = Ref{Ptr{UInt8}}(C_NULL)
+    task = current_task()
+    GC.@preserve task ccall(
+        :jl_active_task_stack,
+        Cvoid,
+        (Ptr{Cvoid}, Ref{Ptr{UInt8}}, Ref{Ptr{UInt8}}, Ref{Ptr{UInt8}}, Ref{Ptr{UInt8}}),
+        pointer_from_objref(task),                          # jl_task_t *
+        here,
+        active_end,
+        base,
+        total_end
+    )
+    base[] == C_NULL && return typemax(UInt)
+    @assert here[] > base[]                                 # stack grows down
+    low = max(UInt(base[]), _c_stack_floor())
+    return UInt(here[]) > low ? UInt(here[]) - low : UInt(0)
+end
+
+# ORIGINAL (S13R1110E): the key of the task's local storage that holds the low end `_note_c_stack_floor!` found.
+const _C_STACK_FLOOR_KEY = :lk_c_stack_floor
+
+"The low end of the running task's stack that `_note_c_stack_floor!` noted; 0 without a note."
+function _c_stack_floor()::UInt
+    floor = get(task_local_storage(), _C_STACK_FLOOR_KEY, nothing)
+    return floor isa UInt ? floor : UInt(0)
+end
+
+# ORIGINAL (S13R1110E): a library of the process may shorten the stack of the first thread behind the runtime's back. The Java VM does, on
+# Linux, when that thread starts it or is attached to it (`os::pd_create_stack_guard_pages`, src/hotspot/os/linux/os_linux.cpp): it unmaps
+# what lies more than `-Xss` below the top and puts pages without access there. `jl_active_task_stack` goes on to tell the limit the process
+# started with. The note is the task's, not the database's: every database of the process whose engine runs on this stack needs it. A
+# task on a stack of its own is not touched: the thread's stack does not hold its frame, and nothing is noted.
+"Note where the C stack of the running thread really ends, for `_task_stack_room`; to be called after a library may have shortened it."
+function _note_c_stack_floor!()::Nothing
+    base, size = _pthread_stack()
+    here = _cstack_local_address()
+    if base < here && here - base < size
+        task_local_storage(_C_STACK_FLOOR_KEY, UInt(base))
+    end
+    return nothing
 end
 
 # ORIGINAL: stands for upstream's `(size_t)&cinfo`: an address on the C stack the caller runs on.
@@ -490,10 +573,10 @@ function read_addr2line(::Val{:atos}, fd::IO, size::Int)::Tuple{Bool, String}
 end
 
 # ---- CSTACK1b: the registration table and addr2line(1) on an object file (popen, and the server over a socketpair) ---------------------
-# The Linux behaviour of pl-cstack.c's ADDR2LINE block (lines 1100-1480): `addr2line2` asks a long-lived `addr2line -fe <object>` process
+# The behaviour of pl-cstack.c's ADDR2LINE block (lines 1100-1480): `addr2line2` asks a long-lived `addr2line -fe <object>` process
 # (one per object file, four at most, over a socketpair), and falls back to `popen("addr2line -fe \"<object>\" <addr>")`. Both return
-# upstream's description (`func()` or `func() at file:line`, via `read_addr2line` above). The `__APPLE__` command (`atos`) is the
-# platform's, not written. Upstream's `static a2l_servers[]`/`a2l_next`/`a2l_mutex` are PROCESS-WIDE state; the lint of module-level
+# upstream's description (`func()` or `func() at file:line`, via `read_addr2line` above). On macOS the
+# program is `atos -o <object> --fullPath`. Upstream's `static a2l_servers[]`/`a2l_next`/`a2l_mutex` are PROCESS-WIDE state; the lint of module-level
 # mutable state (tools/lint_globals.jl) refuses that, so they live in an `a2l_state` the caller owns and passes (DIVERGES, forced).
 
 # PORT: pl-cstack.c BeginPredDefs as PL_predicates_from_cbtrace
@@ -508,10 +591,28 @@ const PL_predicates_from_cbtrace = ()
 const A2L_SERVERS = 4
 const MAXCMD = 1024
 
-# ORIGINAL: `ADDR2LINE_CMD` of the non-Apple branch (pl-cstack.c:1117): the command `addr2line_popen` runs; `%s` is quoted, `%p` is the glibc form.
-"The shell command that looks up one address of an object file (upstream: `ADDR2LINE_CMD`, non-Apple)."
-function _cstack_addr2line_cmd(fname::String, offset::UInt64)::String
+# ORIGINAL: `ADDR2LINE_CMD` (pl-cstack.c:1125-1137): the command `addr2line_popen` runs; `%s` is quoted, `%p` is the glibc form (a 0 is
+# `0x0` on macOS).
+"The shell command that looks up one address of an object file (upstream: `ADDR2LINE_CMD`; `darwin`: the one of `__APPLE__`)."
+function _cstack_addr2line_cmd(
+    fname::String, offset::UInt64, darwin::Bool=Sys.isapple()
+)::String
+    if darwin
+        return string("atos -o \"", fname, "\" --fullPath 0x", string(offset; base=16))
+    end
     return string("addr2line -fe \"", fname, "\" ", _cstack_fmt_ptr(offset))
+end
+
+# ORIGINAL (S13PLAT3): `ADDR2LINE_EXEC(fname)` (pl-cstack.c:1125-1137).
+"The program and arguments of the address server for the object file `fname`."
+_cstack_addr2line_exec(fname::String, darwin::Bool=Sys.isapple())::Cmd =
+    darwin ? `atos -o $fname --fullPath` : `addr2line -fe $fname`
+
+# ORIGINAL (S13PLAT3): `read_addr2line` as this system's build defines it.
+"Read the answer of the address program of this system."
+function _cstack_read_answer(fd::IO, size::Int)::Tuple{Bool, String}
+    @static Sys.isapple() && return read_addr2line(Val(:atos), fd, size)
+    return read_addr2line(fd, size)
 end
 
 # ORIGINAL: `close(2)` of a descriptor this file made itself (the socketpair's); Base has no call for an integer descriptor.
@@ -535,7 +636,7 @@ function addr2line_popen(fname::String, offset::UInt64, size::Int)::Tuple{Bool, 
             nothing
         end
         if fd !== nothing
-            rc, desc = read_addr2line(fd, size)
+            rc, desc = _cstack_read_answer(fd, size)
             close(fd)
             wait(fd)
             return (rc, desc)
@@ -591,14 +692,23 @@ function a2l_stop(s::a2l_server)::Nothing
 end
 
 # PORT: pl-cstack.c a2l_socketpair
-# DIVERGES: Linux only, as the target is: `SOCK_CLOEXEC` is set by the call (the `#ifndef SOCK_CLOEXEC` loop and `SO_NOSIGPIPE` are
-# other platforms'); the pair is returned with the flag instead of through `int sv[2]`. The numbers are Linux's AF_UNIX, SOCK_STREAM
-# and SOCK_CLOEXEC (O_CLOEXEC).
+# DIVERGES: the pair is returned with the flag instead of through `int sv[2]`. AF_UNIX and SOCK_STREAM are 1 on Linux and macOS; macOS has
+# no SOCK_CLOEXEC, and its SO_NOSIGPIPE is 0x1022 (<sys/socket.h>).
 "A connected pair of stream sockets that do not leak into other processes: `(true, sv0, sv1)`, `(false, 0, 0)` on failure."
 function a2l_socketpair()::Tuple{Bool, Int32, Int32}
     sv = Cint[0, 0]
-    if ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 1 | 0x80000, 0, sv) != 0
+    type = Sys.isapple() ? 1 : 1 | 0x80000
+    if ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, type, 0, sv) != 0
         return (false, 0, 0)
+    end
+    @static if Sys.isapple()
+        for fd in sv                            # fcntl(sv[i], F_SETFD, FD_CLOEXEC)
+            @ccall fcntl(fd::Cint, 2::Cint; 1::Cint)::Cint
+        end
+        @ccall setsockopt(                      # SOL_SOCKET, SO_NOSIGPIPE
+            sv[1]::Cint, 0xffff::Cint, 0x1022::Cint, Ref{Cint}(1)::Ref{Cint},
+            sizeof(Cint)::UInt32
+        )::Cint
     end
     return (true, sv[1], sv[2])
 end
@@ -614,7 +724,10 @@ function a2l_start(s::a2l_server, fname::String)::Union{Nothing, a2l_server}
         return nothing
     end
     proc = try
-        run(pipeline(`addr2line -fe $fname`; stdin=RawFD(s1), stdout=RawFD(s1)); wait=false)
+        run(
+            pipeline(_cstack_addr2line_exec(fname); stdin=RawFD(s1), stdout=RawFD(s1));
+            wait=false
+        )
     catch e
         e isa Base.IOError || rethrow()
         nothing
@@ -690,7 +803,7 @@ function a2l_query(s::a2l_server, offset::UInt64, size::Int)::Tuple{Int, String}
         return (-1, "")
     end
     ok, desc = try
-        read_addr2line(inp, size)
+        _cstack_read_answer(inp, size)
     catch e
         _cstack_a2l_io_error(e) || rethrow()
         return (-1, "")                       # ferror(s->in)

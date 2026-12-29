@@ -350,7 +350,7 @@ const _T6_PINS_FALSECOUNT = [
     "t_p04 c[116,95,112,48,52]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
     "t_p05 c[116,95,112,48,53]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],a[97])))",
     "t_p06 c[116,95,112,48,54]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[102,97,108,115,101,99,111,117,110,116])))",
-    "t_p07 c[116,95,112,48,55]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[115,105,122,101,95,116])))",
+    "t_p07 c[116,95,112,48,55]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[115,105,122,101,95,116]/1(i18446744073709551616))))",
     "t_p08 c[116,95,112,48,56]/1(i0)"
 ]
 
@@ -953,7 +953,7 @@ function _T6_assert!(gd, ld, name::String, flags::Integer)   # PL_CREATE_INCREME
     t = LK.PL_new_term_ref(ld)
     p = _T6_lay!(ld, name, LK._atom_word!(ld, _T6_sym("a")))
     ld.slots[t + 1] = _T6_gw(p)
-    c = LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, nothing, Int(flags))
+    c = LK.assert_term!(gd, ld, t, 0, LK.CL_END, nothing, nothing, Int(flags), 0)
     LK.PL_close_foreign_frame(ld, fid)
     return c
 end
@@ -1086,7 +1086,9 @@ end
     @test _T6_atoms(_T6_ans("FALSECOUNT", "p06")) == ["falsecount"]
     @test _T6_ints(_T6_ans("FALSECOUNT", "p02")) == [4294967295, 0]
     @test _T6_ans("FALSECOUNT", "p01") != _T6_ans("FALSECOUNT", "p02")
-    @test _T6_atoms(_T6_ans("FALSECOUNT", "p07")) == ["size_t"]
+    @test occursin(
+        "c[115,105,122,101,95,116]/1(i18446744073709551616)", _T6_ans("FALSECOUNT", "p07")
+    )   # size_t(2^64), 10.1.21
     # ABOLISH: a graph, then each kind of abolish takes its part away
     @test _T6_ints(_T6_ans("ABOLISH", "a01")) == [1, 1, 2, 3, 2, 752]
     @test _T6_ints(_T6_ans("ABOLISH", "a02")) == [0, 0, 0]
@@ -1148,7 +1150,8 @@ end
         for g in _T6_GROUPS
             f = joinpath(mktempdir(), "tb6rows_swipl.pl")
             write(f, _T6_text(g.program, g.cases))
-            @test _T6_swipl_lines(f, ["t_$id" for (id, _) in g.cases]) == g.pins
+            @test _T6_swipl_lines(f, ["t_$id" for (id, _) in g.cases]) ==
+                g.pins
         end
     end
 end

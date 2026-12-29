@@ -10,7 +10,7 @@ MUTANTS = [
     dict(id='ATREF2-ssl-unreg', file='packages/ssl/ssl4pl.jl', targets=T,
          old='        PL_unregister_atom(instance.config.gd.atoms, instance.config.atom)\n', new=''),
     dict(id='ATREF2-crypto-acquire', file='packages/ssl/crypto4pl.jl', targets=T,
-         old='        acquire_hash_context(context, _deref_loc(ld, -(tcontext + 1))[2])\n', new=''),
+         old='        acquire_hash_context(context, ld.atoms, _deref_loc(ld, -(tcontext + 1))[2])\n', new=''),
     dict(id='ATREF2-crypto-reg', file='packages/ssl/crypto4pl.jl', targets=T,
          old='        PL_register_atom(ld.atoms, context.atom)\n', new=''),
     dict(id='ATREF2-snow-reg', file='packages/nlp/snowball.jl', targets=T,

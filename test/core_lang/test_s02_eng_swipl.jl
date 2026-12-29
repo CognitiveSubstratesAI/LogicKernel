@@ -184,9 +184,9 @@ end
         ok, h2 = _new(ld, _between(), _alias_opts("eng"))
         @test ok && _canon(ld, h2) == "eng"
         th2 = LK.get_interactor(gd, ld, h2, true)
-        @test th2.info.alias !== nothing &&
-            LK.sym_key(th2.info.alias) == LK.sym_key(LK.mk_sym(_R, :eng))
-        @test ts.thread_table[LK.sym_key(LK.mk_sym(_R, :eng))] == th2.info.pl_tid
+        @test th2.alias !== nothing &&
+            LK.sym_key(th2.alias) == LK.sym_key(LK.mk_sym(_R, :eng))
+        @test ts.thread_table[LK.sym_key(LK.mk_sym(_R, :eng))] == th2.info.symbol != 0
         @test _call(ld, _ISENGINE, _rs("eng"))[1]
         @test _stat(ld, :engines_created) == 2
 
@@ -371,9 +371,10 @@ end
         key = LK.sym_key(LK.mk_sym(_R, :eng))
         @test haskey(ts.thread_table, key)
         @test _call(ld, _EDESTROY, h)[1]
-        # destroy_interactor: the query closed, the record gone, the engine counted, the alias free, the mutex deleted
+        # destroy_interactor: the query closed, the record gone, the engine counted, the alias free; the mutex stays
+        # until the handle is collected (the C of 10.1.21), and is free
         @test th.interactor_query == 0 && th.info === nothing &&
-            th.interactor_mutex === nothing
+            !islocked(th.interactor_mutex)
         @test (@atomic ts.engines_finished) == 1 && _stat(ld, :engines) == 0
         @test !haskey(ts.thread_table, key)
         @test LK.GLOBAL_LD() === ld

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-utf8.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-utf8.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2021, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -76,7 +76,14 @@ IS_UTF16_SURROGATE(c::Int)::Bool = c >= 0xD800 && c <= 0xDFFF
 "Is `c` a valid Unicode code point: in range, and not a surrogate (pl-utf8.h)?"
 VALID_CODE_POINT(c::Int)::Bool = c >= 0 && c <= UNICODE_MAX && !IS_UTF16_SURROGATE(c)
 
+# PORT: pl-utf8.c utf8_min_code
+# SYNC: 10.1.21 (`Sgetcode`'s `min_code` is this table too)
+"The smallest code point that needs `n` continuation bytes, at index `n + 1` (pl-utf8.c)."
+const utf8_min_code = (0, 0x80 % Int, 0x800 % Int, 0x10000 % Int)
+
 # PORT: pl-utf8.c _PL__utf8_code_point
+# SYNC: 10.1.21: only the shortest encoding of a code point up to UNICODE_MAX is valid. Overlong encodings would allow e.g. hiding "/"
+# or "." from code that checks the bytes. `utf8_skip_char` and `utf8_strlen` use this function, so all agree on the number of characters.
 # DIVERGES: `i` and `e` are indices into `b` (`e` 0 for upstream's NULL: no limit), and the moved
 # index is returned beside the count and the code point, where upstream moves `*i` and writes `*cp`.
 """
@@ -101,12 +108,6 @@ function _PL__utf8_code_point(
     elseif c < 0xf8
         code = c & 0x07
         n = 3
-    elseif c < 0xfc
-        code = c & 0x03
-        n = 4
-    elseif c < 0xfe
-        code = c & 0x01
-        n = 5
     else
         return (-1, i, cp)
     end
@@ -116,6 +117,8 @@ function _PL__utf8_code_point(
         (c < 0x80 || c >= 0xc0) && return (-1, i, cp)
         code = (code << 6) | (c & 0x3f)
     end
+    # overlong or too large
+    (code < utf8_min_code[n + 1] || code > UNICODE_MAX) && return (-1, i, cp)
     i += n
     cp = code
     IS_UTF16_SURROGATE(code) && return (-1, i, UTF8_MALFORMED_REPLACEMENT)
@@ -180,14 +183,12 @@ end
 end
 
 # PORT: pl-utf8.h utf8_skip_char
+# SYNC: 10.1.21: the skip functions must agree with `_PL__utf8_code_point` on invalid input: callers count characters
+# using them and decode afterwards.
 "The index after the character at index `i` of `b` (pl-utf8.h)."
 function utf8_skip_char(b::AbstractVector{UInt8}, i::Int)::Int
-    (_byte(b, i) & 0x80) == 0 && return i + 1
-    i += 1
-    while ISUTF8_CB(_byte(b, i))
-        i += 1
-    end
-    return i
+    _, next, _ = _PL__utf8_code_point(b, i, 0)
+    return next
 end
 
 # PORT: pl-utf8.h utf8_backskip_char
@@ -227,12 +228,8 @@ end
 # PORT: pl-utf8.h utf8_skip_char_e
 "The index after the character at index `i` of `b`, not beyond index `e` (pl-utf8.h)."
 function utf8_skip_char_e(b::AbstractVector{UInt8}, i::Int, e::Int)::Int
-    (_byte(b, i) & 0x80) == 0 && return i + 1
-    i += 1
-    while i < e && ISUTF8_CB(_byte(b, i))
-        i += 1
-    end
-    return i
+    _, next, _ = _PL__utf8_code_point(b, i, e)
+    return next
 end
 
 # PORT: pl-utf8.h unicode_type_t as S_ASCII

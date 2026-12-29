@@ -27,7 +27,7 @@ MUTANTS = [
          old='                break\n            end\n            empty!(buf)\n',
          new='                break\n            end\n'),
     dict(id="RU-B2 the line buffer drops a carriage return at a flush", file=R, targets=T,
-         old=" && buf[end] != UInt8('\\r')", new=""),
+         old="            cr && push!(buf, UInt8('\\r'))\n", new=""),
     dict(id="RU-S1 the stream buffer is flushed but not emptied", file=R, targets=T,
          old='                return false\n            end\n            empty!(buf)\n',
          new='                return false\n            end\n'),

@@ -3,6 +3,7 @@
 # rows t(Name, Dir, Line)), the kernel's lines compared with test_s13zlib_swipl.out. The .out was written by the swipl 10.1.20 of the pin
 # running packages/zlib/zlib.pl with the zlib4pl.so of a 10.1.12 install (the pin's own build has no packages); since S13CLIBC3 (rows
 # t09 to t13) with the pin's zlib4pl.c compiled against the headers of the pin's build: t01 to t08 are unchanged.
+# The 0 codes of t02, t03, t04 and t07 are written as 10.1.21 writes them (putQuoted): swipl 11.1.0 gives all 13 lines with its own zlib.
 # NOT RUN when written (edit-only, S13YAML): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel

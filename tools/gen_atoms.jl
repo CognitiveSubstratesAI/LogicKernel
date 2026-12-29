@@ -7,7 +7,7 @@
 # its position. This tool reads src/ATOMS AT THE PIN — `git show <commit>:src/ATOMS`, the commit
 # from tools/SWIPL_VERSION, never the checkout's working tree (which may sit at another commit: the
 # dev-zone checkout was at the previous pin when this was written, with two atoms fewer) — and
-# rewrites the region between the markers in src/pl-atom.jl. test/core_lang/test_atom_table.jl
+# rewrites the region between the markers in src/pl-atom.jl (during a sync at its target: tools/SYNC_TARGET). test/core_lang/test_atom_table.jl
 # checks the region against this tool whenever a checkout is present.
 #
 #   julia --project=. tools/gen_atoms.jl [--check] [path/to/swipl-devel]   # default ~/dev-zone/…
@@ -32,6 +32,14 @@ function pinned_commit(root::AbstractString=_ROOT)::String
     end
     error("tools/SWIPL_VERSION: no `commit:` line")
 end
+
+# During a sync the kernel already uses the atoms of the upstream target, while tools/SWIPL_VERSION names the pin until the sync's
+# last commit: the regions are generated from the target, which tools/SYNC_TARGET names (no such file: no sync, the pin).
+Base.include(@__MODULE__, joinpath(@__DIR__, "sync_target.jl"))   # as port_check.jl loads r2_status.jl
+
+"The commit whose src/ATOMS the generated regions hold: the target of a running sync, else the pin."
+atoms_commit(root::AbstractString=_ROOT)::String =
+    @something(sync_target(root), pinned_commit(root))
 
 """
 The text of a C string literal's body as `defatom` copies it into pl-atom.ic: the only escape the
@@ -179,7 +187,7 @@ function atoms_at_pin(upstream::AbstractString, commit::AbstractString)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
-    commit = pinned_commit()
+    commit = atoms_commit()
     ids, texts = atoms_at_pin(_UPSTREAM, commit)
     file = joinpath(_ROOT, "src", "pl-atom.jl")
     new = rewrite(file, region(ids, texts, commit))

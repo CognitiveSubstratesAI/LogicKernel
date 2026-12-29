@@ -44,7 +44,7 @@ end
     db, def, cs = _ig_db()
     cell = _ig_list_cell(_IG_FUNCTOR_KEY, cs[1:2])
     cl = cell.clauses
-    cl.args = [LK.arg_info()]
+    @atomic cl.args = [LK.arg_info()]
     cl.clause_indexes = Union{Nothing, LK.ClauseIndex{_R}}[_ig_new(false)]
     @test cl.clause_indexes !== nothing && cl.args !== nothing         # non-vacuity: both are there before
     @test LK.freeClauseListRef!(cell) === nothing
@@ -58,22 +58,24 @@ end
 @testset "freeClauseListRef!: `args` of a cell whose key is no functor trips the assertion (:923); without `args` any key goes" begin
     db, def, cs = _ig_db()
     bad = _ig_list_cell(_IG_K[1], cs[1:2])                             # a tagged-integer key
-    bad.clauses.args = [LK.arg_info()]
+    @atomic bad.clauses.args = [LK.arg_info()]
     @test_throws AssertionError LK.freeClauseListRef!(bad)
     ok = _ig_list_cell(_IG_K[1], cs[1:2])
     ok.clauses.clause_indexes = Union{Nothing, LK.ClauseIndex{_R}}[_ig_new(false)]
     @test LK.freeClauseListRef!(ok) === nothing                        # `if ( cl->args )` is false: no assertion
-    @test ok.clauses.clause_indexes === nothing && ok.clauses.args === nothing
+    @test ok.clauses.clause_indexes === nothing &&
+        (@atomic :acquire ok.clauses.args) === nothing
 end
 
 # C: pl-index.c:930-934 vfree_clause_list_ref — the `linger_always` callback: `freeClauseListRef(cref)`.
 @testset "vfree_clause_list_ref does freeClauseListRef!'s work" begin
     db, def, cs = _ig_db()
     cell = _ig_list_cell(_IG_FUNCTOR_KEY, cs[1:2])
-    cell.clauses.args = [LK.arg_info()]
+    @atomic cell.clauses.args = [LK.arg_info()]
     cell.clauses.clause_indexes = Union{Nothing, LK.ClauseIndex{_R}}[_ig_new(false)]
     @test LK.vfree_clause_list_ref(cell) === nothing
-    @test cell.clauses.clause_indexes === nothing && cell.clauses.args === nothing
+    @test cell.clauses.clause_indexes === nothing &&
+        (@atomic :acquire cell.clauses.args) === nothing
     @test cell.clauses.first_clause.clause === cs[1]
 end
 
@@ -82,10 +84,11 @@ end
 @testset "lingerClauseListRef frees nothing: the cell stays whole for whoever stands on it" begin
     db, def, cs = _ig_db()
     cell = _ig_list_cell(_IG_FUNCTOR_KEY, cs[1:2])
-    cell.clauses.args = [LK.arg_info()]
+    @atomic cell.clauses.args = [LK.arg_info()]
     cell.clauses.clause_indexes = Union{Nothing, LK.ClauseIndex{_R}}[_ig_new(false)]
     @test LK.lingerClauseListRef(nothing, def, cell) === nothing
-    @test cell.clauses.clause_indexes !== nothing && cell.clauses.args !== nothing
+    @test cell.clauses.clause_indexes !== nothing &&
+        (@atomic :acquire cell.clauses.args) !== nothing
     @test cell.clauses.first_clause.clause === cs[1] &&
         cell.clauses.first_clause.next.clause === cs[2]
 end
@@ -98,7 +101,9 @@ end
     _ig_decorate!(ci)
     cells = _ig_cells(ci)
     @test length(cells) == 2 && all(
-        c -> c.clauses.clause_indexes !== nothing && c.clauses.args !== nothing, cells
+        c ->
+            c.clauses.clause_indexes !== nothing &&
+            (@atomic :acquire c.clauses.args) !== nothing, cells
     )
     # the keys are tagged integers, not functors: `args` would trip the assertion, so give the cells functor keys first
     for c in cells
@@ -107,7 +112,9 @@ end
     @test LK.unallocClauseIndexTableEntries!(ci) === nothing
     @test ci.entries === nothing                                       # :960
     @test all(
-        c -> c.clauses.clause_indexes === nothing && c.clauses.args === nothing, cells
+        c ->
+            c.clauses.clause_indexes === nothing &&
+            (@atomic :acquire c.clauses.args) === nothing, cells
     )    # :953
     @test all(c -> c.clauses.first_clause !== nothing, cells)          # the clauses' chain is the garbage collector's
 end
@@ -154,23 +161,29 @@ end
             _ig_new(false), nothing, _ig_new(false; realise=false)
         ]
     end
-    @test LK._realised_tables(ci) == 3                                 # its own, one in each of the two lists
-    def.lingering = nothing
+    @atomic def.lingering = nothing
     n0 = destroyed()
     LK.linger_always!(gd, def, LK.LINGER_UNALLOC_CI, ci)
-    @test destroyed() == n0 && def.lingering.object == 3
+    @test destroyed() == n0 && def.lingering.object === ci              # a list index is held until it is freed
     LK.free_lingering!(def, LK.GEN_MAX, gd, db.ld)
-    @test destroyed() == n0 + 3 && def.lingering === nothing
-    cell = _ig_cells(ci)[1]
+    @test destroyed() == n0 + 3 && def.lingering === nothing           # its own, one in each of the two lists
+    @test ci.entries === nothing
+    cell = _ig_list_cell(_IG_FUNCTOR_KEY, cs[1:2])
+    cell.clauses.clause_indexes = Union{Nothing, LK.ClauseIndex{_R}}[_ig_new(false)]
     LK.linger_always!(gd, def, LK.LINGER_VFREE_CLAUSE_LIST_REF, cell)
-    @test def.lingering.object == 1
+    @test def.lingering.object === cell
     LK.free_lingering!(def, LK.GEN_MAX, gd, db.ld)
-    @test destroyed() == n0 + 4
-    @test LK.unallocClauseIndexTable!(ci, gd) === nothing              # released at once
-    @test destroyed() == n0 + 7 && LK._realised_tables(ci) == 0
+    @test destroyed() == n0 + 4 && cell.clauses.clause_indexes === nothing
+    LK.linger_always!(gd, def, LK.LINGER_UNALLOC_CI, _ig_plain(cs))    # a hash index of the predicate: its number of tables
+    @test def.lingering.object === UInt(1)
+    LK.free_lingering!(def, LK.GEN_MAX, gd, db.ld)
+    @test destroyed() == n0 + 5
+    li = _ig_listidx(cs)
+    @test LK.unallocClauseIndexTable!(li, gd) === nothing              # released at once
+    @test destroyed() == n0 + 6
     un = _ig_new(false; realise=false)
     @test LK.unallocClauseIndexTable!(un, gd) === nothing
-    @test destroyed() == n0 + 7                                        # `if ( ci->entries )`
+    @test destroyed() == n0 + 6                                        # `if ( ci->entries )`
 end
 
 # C: pl-index.c:2122-2126 unalloc_index_array (`freeHeap(p, 0)`, the `linger_always` callback of setIndexes): the array is the collector's
@@ -196,7 +209,9 @@ end
     @test LK.unalloc_ci(ci) === nothing
     @test ci.entries === nothing
     @test all(
-        c -> c.clauses.clause_indexes === nothing && c.clauses.args === nothing, cells
+        c ->
+            c.clauses.clause_indexes === nothing &&
+            (@atomic :acquire c.clauses.args) === nothing, cells
     )
     pl = _ig_plain(cs)
     @test LK.unalloc_ci(pl) === nothing && pl.entries === nothing

@@ -1,6 +1,6 @@
 % ORIGINAL: the rows of test/files/test_s13divstr_errno_swipl.jl — no swipl-devel counterpart.
 % The errno of a failed read, write or close of a stream, as reportStreamError (pl-file.c) puts it in the message of the
-% error (pl-stream.c S__seterror: s->io_errno). all(A): one line a row; the .out holds swipl 10.1.20's (18168e62).
+% error (pl-stream.c S__seterror: s->io_errno). all(A): one line a row; the .out holds swipl 11.1.0's (af9e2e7e).
 t(L, G) :-
     (   catch(G, E, true)
     ->  (   var(E) -> R = ok

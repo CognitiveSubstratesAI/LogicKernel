@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/utf8proc/uniname.h @ 670634305216
+# UPSTREAM: swipl-devel packages/utf8proc/uniname.h @ a110320c7181
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/utf8proc/uniname.h (licence: the package's)
 # The package is part of SWI-Prolog; an earlier header of this file named 2009-2026, University of Amsterdam; SWI-Prolog Solutions b.v. (no upstream file

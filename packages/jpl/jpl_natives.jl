@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -458,7 +458,7 @@ function jpl_register_natives(
     jpl::jpl_statics, ld::PL_local_data{T}, env::Ptr{Cvoid}
 )::Bool where {T}
     jpl_native_state.ldmain = ld
-    cls = ccall(
+    cls = @jni_waits ccall(
         jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env,
         "org/jpl7/fli/Prolog"
     )

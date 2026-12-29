@@ -1,4 +1,4 @@
-# SWI-Prolog/swipl-devel 18168e629eab641c3ff5ff6359db5855a0128c96 — files under packages/ that have no row in tools/package_blobs.txt.
+# SWI-Prolog/swipl-devel af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 — files under packages/ that have no row in tools/package_blobs.txt.
 # A tree holds all of them or none: test/test_vendored_packages.jl fails when only some are there, and holds each one that is there to its blob
 # id. A test that needs one of them asks pk_files_here (test/package_files.jl). A file that gets its row in tools/package_blobs.txt leaves this list.
 # Each file's own header names the GPL: they stay out of the public repository (the owner's word of 2026-12-25).

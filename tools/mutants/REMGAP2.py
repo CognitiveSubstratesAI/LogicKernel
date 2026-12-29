@@ -36,8 +36,8 @@ MUTANTS = [
          file=F, targets=TARGETS,
          old="                delete!(gd.stream_alias_names, s.context)\n                delete!(gd.stream_filenames, s)\n                s.context = 0",
          new="                delete!(gd.stream_filenames, s)\n                s.context = 0",
-         equivalent="src/os/pl-file.jl:1013: dieIO empties the whole of `stream_alias_names` after this loop; every reader (:733, :1380, :4269) asks for it by "
-                    "`s.context` only where that is not 0, and :1008 sets it to 0 next, so nothing reads the names in between"),
+         equivalent="src/os/pl-file.jl:1055: dieIO empties the whole of `stream_alias_names` after this loop; every reader (:744, :1517, :4433) asks for it by "
+                    "`s.context` only where that is not 0, and :1050 sets it to 0 next, so nothing reads the names in between"),
     dict(id="REMGAP2-D4 dieIO keeps the file name of a standard stream (KILL `dieIO`, `stream_filenames` row)",
          file=F, targets=TARGETS,
          old="                delete!(gd.stream_alias_names, s.context)\n                delete!(gd.stream_filenames, s)\n                s.context = 0",

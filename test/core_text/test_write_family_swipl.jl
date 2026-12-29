@@ -447,7 +447,6 @@ function _wf_compare(labels, ours, theirs)
         o = [_wf_norm(x) for x in ours[k]]
         s = [_wf_norm(x) for x in theirs[k]]
         o == s && continue
-        lk_range_edge_skip(@__FILE__, labels[k]; edge=_tc_edge_var(labels[k])) && continue
         push!(bad, "$(labels[k])\n    kernel $(repr(o))\n    swipl  $(repr(s))")
     end
     for b in bad[1:min(end, 12)]

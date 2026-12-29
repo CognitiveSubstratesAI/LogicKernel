@@ -15,10 +15,7 @@
 # that wrap predicates and read the wrapped supervisor (test_tabling_min_swipl.jl, test_tabling_tb5wrap_swipl.jl); `size` is read by
 # test_pr1_swipl.jl (pr99, the size growth row) and test_sys_swipl.jl (the erased-space relation).
 # EQUIVALENT, with the code reason:
-#   * SUPGAP1-W2, W3: the new wrapper block holds the atom of a closure created a few lines earlier (`unify_closure`, src/pl-wrap.jl:89 pushes a new
-#     closure), so no installed supervisor equals it, and `old`/`oldrefs` are read only by `equalSupervisors` (false at its first test) and by
-#     `freeSupervisor` (a no-op, src/pl-supervisor.jl:57): the virgin block put in `def.codes` first, and its side table, leave every answer as it is.
-#   * SUPGAP1-S5, S6: `freeSupervisor` is a no-op (src/pl-supervisor.jl:57, DIVERGES: the memory is Julia's), so its arguments are never read.
+#   * SUPGAP1-S5: the row gives the reason.
 #   * SUPGAP1-C3: `append!` copies the elements of its second argument, so appending a copy appends the same words.
 T = "test/core_lang/test_supgap1.jl"
 D = "test/core_lang/test_det_ssu_swipl.jl"
@@ -30,7 +27,7 @@ PR = "test/core_lang/test_pr1_swipl.jl"
 SY = "test/core_lang/test_sys_swipl.jl"
 W5 = [T, W, TB, TW]
 S5 = [T, PR, SY]
-TARGETS = [T, D, M, W, TB, TW, PR, SY]
+TARGETS = [T, D, M, W, TB, TW, PR, SY, "test/core_lang/test_struct_c.jl"]
 P = "src/pl-supervisor.jl"
 B = "src/pl-bag.jl"
 WR = "src/pl-wrap.jl"
@@ -42,7 +39,7 @@ def m(id, file, old, new, targets, **kw):
 
 
 APP = "    append!(buf, add)                                   # addMultipleBuffer(buf, add, len, code)\n"
-SS_EQ = "        if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)\n            freeSupervisor(def, codes, false)\n        else\n            reconsiderIndexes!(def)\n            def.codes = codes\n            def.codes_crefs = crefs\n            freeSupervisor(def, old, true)\n        end\n"
+SS_EQ = "        if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)\n            freeSupervisor(gd, def, codes, false)\n        else\n            reconsiderIndexes!(def)\n            _install_supervisor!(gd, def, codes, crefs)\n        end\n"
 SZ = "    _shared_supervisor(cd, base) && return 0            # returns 0 for shared static supervisors\n    return length(base) * sizeof(code)                  # size_t size = base[-1]; return size*sizeof(code)\n"
 
 MUTANTS = [
@@ -64,15 +61,12 @@ MUTANTS = [
     m("SUPGAP1-S2 setSupervisor! does not re-decide the indexes (aimed by T: jiti_tried is 0 after an install)", P,
       SS_EQ, SS_EQ.replace("            reconsiderIndexes!(def)\n", ""), [T]),
     m("SUPGAP1-S3 setSupervisor! never installs the new code (aimed by T: one.codes_crefs === other, three.codes === codes)", P,
-      SS_EQ, SS_EQ.replace("            def.codes = codes\n", "            def.codes = old\n"), [T]),
+      SS_EQ, SS_EQ.replace("!(gd, def, codes, crefs)", "!(gd, def, old, crefs)"), [T]),
     m("SUPGAP1-S4 setSupervisor! keeps the old side table (aimed by T: one.codes_crefs === other)", P,
-      SS_EQ, SS_EQ.replace("            def.codes_crefs = crefs\n", "            def.codes_crefs = oldrefs\n"), [T]),
+      SS_EQ, SS_EQ.replace("!(gd, def, codes, crefs)", "!(gd, def, codes, oldrefs.crefs)"), [T]),
     m("SUPGAP1-S5 setSupervisor! frees the new code of an equal pair as the old one", P,
-      SS_EQ, SS_EQ.replace("            freeSupervisor(def, codes, false)\n", "            freeSupervisor(def, old, false)\n"), [T],
-      equivalent="src/pl-supervisor.jl:57 - freeSupervisor is a no-op, its arguments are never read"),
-    m("SUPGAP1-S6 setSupervisor! frees the old code without lingering", P,
-      SS_EQ, SS_EQ.replace("            freeSupervisor(def, old, true)\n", "            freeSupervisor(def, old, false)\n"), [T],
-      equivalent="src/pl-supervisor.jl:57 - freeSupervisor is a no-op, its arguments are never read"),
+      SS_EQ, SS_EQ.replace("freeSupervisor(gd, def, codes, false)", "freeSupervisor(gd, def, old, false)"), [T],
+      equivalent="src/pl-supervisor.jl freeSupervisor with do_linger false is freeCodes, which gives back what the code words name; equal supervisors have equal words"),
     m("SUPGAP1-Z1 sizeof_supervisor counts a shared block (aimed by T's testset sizeof_supervisor: the nine shared blocks are 0)", P,
       SZ, SZ.replace("_shared_supervisor(cd, base) && return 0 ", "false && return 0                  "), [T]),
     m("SUPGAP1-Z2 sizeof_supervisor counts 4 bytes a code word (aimed by T: [S_TRUSTME, 1] is 16)", P,
@@ -91,16 +85,11 @@ MUTANTS = [
       "    empty!(ld.bags)                                 # ld->bags = NULL; clearSegStack(&state->bag_stack)\n\n    return nothing\n",
       "    empty!(ld.bags)                                 # ld->bags = NULL; clearSegStack(&state->bag_stack)\n\n    return ld.bags\n", [T]),
     m("SUPGAP1-W1 '$c_wrap_predicate' assigns the wrapper's code and side table directly instead of calling setSupervisor! (aimed by T's testset WIRE1 wrap: jiti_tried is 0 after the wrap)", WR,
-      "                def.codes = def.code_data.virgin                # def->codes = SUPERVISOR(virgin)\n                def.codes_crefs = ClauseRef{T}[]                # the closure holds the old side table: virgin has none\n                setSupervisor!(gd, def, codes, crefs)               # setSupervisor(def, codes): virgin never equals `codes`\n",
-      "                def.codes = codes                               # def->codes = SUPERVISOR(virgin)\n                def.codes_crefs = crefs                         # the closure holds the old side table: virgin has none\n", W5),
-    m("SUPGAP1-W2 '$c_wrap_predicate' does not put the virgin block in def.codes before setSupervisor!", WR,
-      "                def.codes = def.code_data.virgin                # def->codes = SUPERVISOR(virgin)\n",
-      "                nothing                                         # def->codes = SUPERVISOR(virgin)\n", W5,
-      equivalent="src/pl-wrap.jl:331 - the new block names a closure created at src/pl-wrap.jl:89 (unify_closure), so no installed supervisor equals it; `old` is read only by equalSupervisors and the no-op freeSupervisor (src/pl-supervisor.jl:57)"),
-    m("SUPGAP1-W3 '$c_wrap_predicate' leaves the old side table in def.codes_crefs before setSupervisor!", WR,
-      "                def.codes_crefs = ClauseRef{T}[]                # the closure holds the old side table: virgin has none\n",
-      "                nothing                                         # the closure holds the old side table: virgin has none\n", W5,
-      equivalent="src/pl-wrap.jl:332 - `oldrefs` is read only after equalSupervisors finds equal code, and the code differs (the closure atom, src/pl-wrap.jl:89)"),
+      "                setSupervisor!(gd, def, codes, crefs)               # setSupervisor(def, codes): virgin never equals `codes`\n",
+      "                def.codes_crefs = supervisor_table(codes, crefs)\n                def.codes = codes\n", W5),
+    m("SUPGAP1-W2 '$c_wrap_predicate' does not put the virgin block in def.codes before setSupervisor!: the supervisor the closure holds lingers (KILL test_struct_c.jl `ncodes() == 0` after sc_r1)", WR,
+      "                    def.codes = def.code_data.virgin            # def->codes = SUPERVISOR(virgin); the old side table stays for a thread that runs it\n",
+      "                    nothing                                     # def->codes = SUPERVISOR(virgin); the old side table stays for a thread that runs it\n", W5 + ["test/core_lang/test_struct_c.jl"]),
     m("SUPGAP1-Y1 sizeof_predicate counts 8 bytes a code word of every supervisor, a shared block too (aimed by T's testset WIRE1 sizeof_predicate: three and dyn count their clauses only)", PC,
       "    size += sizeof_supervisor(def.code_data, def.codes)     # sizeof_supervisor(def->codes): 0 for a shared block\n",
       "    size += 8 * length(def.codes)                           # sizeof_supervisor(def->codes): 0 for a shared block\n", S5),

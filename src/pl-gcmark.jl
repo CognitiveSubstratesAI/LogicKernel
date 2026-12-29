@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-data.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-data.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -72,16 +72,20 @@ end
 end
 
 # PORT: pl-gc.c mark_variable
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: (1) cell addressing as above (`start` is an Int address); (2) INDIRECTS (ruling D1): a float,
 # string or bigint is a value-table word (`_is_vword`) whose BOX is ONE cell at `ld.vbox[i]`; marking a
 # reference to it marks the box cell only and counts 1 (upstream marks the header and counts the whole
 # indirect: `total_marked += offset_cell(next)`); an inline indirect (TAG_FLOAT/STRING/INTEGER with global
 # storage, which the kernel never builds) is a named refusal; (3) `needsRelocation` is counted in
-# `st.needs_relocation` and consumed by G1-5; (4) forward/backward are a `mode` state machine.
+# `st.needs_relocation` and consumed by G1-5; (4) forward/backward are a `mode` state machine; (5) `yb` is the HEIGHT of the
+# old generation, so upstream's `next < yb` is `next <= yb` (V10.1.21: a minor collection does not enter it), and a box is old by its position.
 "Mark the cell at address `start` and everything reachable from it, by pointer reversal (pl-gc.c)."
 function mark_variable(
     ld::PL_local_data{T}, st::gc_mark_counts, start::Int
 )::Nothing where {T}
+    yb = ld.gc.young_base                       # Do not enter below
+    0 < start <= yb && return nothing           # old generation
     if is_marked(_gc_get(ld, start))
         sysError_noreturn(ld, "Attempt to mark twice")
     end
@@ -103,6 +107,10 @@ function mark_variable(
             domark(ld, st, current)
             if _is_vword(val)                       # D1: an indirect marks its box cell only
                 bp = ld.vbox[valPtr(val)]
+                if yb != 0 && bp <= yb              # an old box stays where it is
+                    mode = 2
+                    continue
+                end
                 st.needs_relocation += 1
                 st.vword_referrers += 1             # no chain holds it (`collect_phase`)
                 if !is_marked(ld.gstack[bp])
@@ -114,6 +122,10 @@ function mark_variable(
                 # DEBUG(CHK_SECURE, assert(onStack(global, next))): the kernel stores no local-stack reference
                 @assert storage(val) == STG_GLOBAL "mark_variable: a reference off the global stack"
                 nxt = unRef(val)                    # address pointing to
+                if nxt <= yb
+                    mode = 2
+                    continue
+                end
                 st.needs_relocation += 1
                 if is_first(ld.gstack[nxt])         # ref to choice point; we will get there some day anyway
                     mode = 2
@@ -126,6 +138,10 @@ function mark_variable(
                 end
             elseif isAttVar(val)
                 nxt = valPtr(val)
+                if nxt <= yb
+                    mode = 2
+                    continue
+                end
                 st.needs_relocation += 1
                 if is_marked(ld.gstack[nxt])        # term has already been marked
                     mode = 2
@@ -138,6 +154,10 @@ function mark_variable(
                 end
             elseif _is_gcompound(val)
                 nxt = valPtr(val)                   # the FUNCTOR cell
+                if nxt <= yb
+                    mode = 2
+                    continue
+                end
                 st.needs_relocation += 1
                 if is_marked(ld.gstack[nxt])        # term has already been marked
                     mode = 2
@@ -205,14 +225,34 @@ function mark_variable(
 end
 
 # ---- cells that hold a global-stack reference ----
-# PORT: pl-gc.c isGlobalRef as _gc_is_global_ref
+# PORT: pl-data.h isGlobalPtr as _gc_is_global_ptr
 # DIVERGES: a value-table word (`_is_vword`: a float/string/bigint, storage STG_RESERVED) is a global
 # reference too: its box cell lives on the global stack (ruling D1). The kernel's global words are a
 # reference, an attributed variable, a compound (`_is_gcompound`) and that vword; everything else (atom,
 # tagged integer, SLOT_VALUE, 0) names no global cell.
-@inline _gc_is_global_ref(w::word)::Bool =
+@inline _gc_is_global_ptr(w::word)::Bool =
     (isRef(w) && storage(w) == STG_GLOBAL) || isAttVar(w) || _is_gcompound(w) ||
     _is_vword(w)
+
+# PORT: pl-gc.c isGlobalRef as _gc_is_global_ref
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: `young_base` is a height (`valPtr(w) >= young_base` is `> young_base`); 0, a major collection, asks for no position. A value-table
+# word (ruling D1) holds a NUMBER: the entries of the old boxes are the first `old_boxes`. The number is asked, not the box's position:
+# from `gc_renumber_boxes!` on, `vbox` has the new order, while a word not yet swept and the value of an nb_ variable
+# (`term_refs_to_gvars`) hold the old number. Both orders keep the old entries, and only them, at the front.
+"Does `w` point into the part of the global stack that is being collected (pl-gc.c)? A minor collection leaves out the old generation."
+@inline function _gc_is_global_ref(ld::PL_local_data, w::word)::Bool
+    _gc_is_global_ptr(w) || return false
+    _is_vword(w) && return valPtr(w) > ld.gc.old_boxes
+    yb = ld.gc.young_base
+    return yb == 0 || valPtr(w) > yb
+end
+
+# PORT: pl-gc.c isOldCell
+# SYNC: 10.1.21 25ebf765d
+# DIVERGES: `p` is a signed location: a slot is negative and never old; `p < young_base` is `p <= young_base`.
+"Is the location `p` a global cell of the old generation of a minor collection (pl-gc.c)?"
+@inline isOldCell(ld::PL_local_data, p::Int)::Bool = 0 < p <= ld.gc.young_base
 
 # PORT: pl-fli.c PL_new_term_ref_noshift as gc_new_term_ref!
 # DIVERGES: a new term reference holding the WORD `w` and NO fresh global cell: the collector must not
@@ -247,7 +287,7 @@ function mark_local_variable(
         is_marked(w) && return nothing                  # if ( is_marked(p2) ) return
         a = a2                                          # p = p2
     end
-    if _gc_is_global_ref(w)
+    if _gc_is_global_ref(ld, w)
         mark_variable(ld, st, a)
     else
         _gc_set!(ld, a, set_marked(w))                  # ldomark(p)
@@ -304,7 +344,7 @@ function mark_term_refs(ld::PL_local_data{T}, st::gc_mark_counts)::Nothing where
             a = -_gc_fli_slot(f, k)
             w = _gc_get(ld, a)
             if !is_marked(w)
-                if _gc_is_global_ref(w)
+                if _gc_is_global_ref(ld, w)
                     mark_variable(ld, st, a)
                 else
                     mark_local_variable(ld, st, a)
@@ -359,6 +399,7 @@ function restore_grefs(ld::PL_local_data{T}, fid::Int)::Nothing where {T}
 end
 
 # PORT: pl-gc.c gvars_to_term_refs
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: (1) the table is `ld.gvar_nb_vars`; its keys are iterated in place, in the Dict's order (no key
 # is added or removed between the two passes, and `term_refs_to_gvars` writes the values of existing keys
 # only, so it sees the same order; iterating allocates nothing, ALLOC-FIX b); (2) the saved `frozen_bar` is a
@@ -372,9 +413,9 @@ function gvars_to_term_refs(ld::PL_local_data{T})::Tuple{Int, Int} where {T}
         found = 0
         for k in keys(ld.gvar_nb_vars)
             w = ld.gvar_nb_vars[k]
-            if _gc_is_global_ref(w)
-                gc_new_term_ref!(ld, w)
+            if _gc_is_global_ptr(w)
                 found += 1
+                _gc_is_global_ref(ld, w) && gc_new_term_ref!(ld, w)     # minor GC: only the young ones
             end
         end
         ld.gvar_grefs == found ||                           # assert(LD->gvar.grefs == found)
@@ -405,7 +446,7 @@ function term_refs_to_gvars(ld::PL_local_data{T}, fid::Int, sb::Int)::Nothing wh
         f = ld.fliframes[fliFrameOfFid(ld, fid)]
         found = 0
         for k in keys(ld.gvar_nb_vars)                  # in place: only existing keys' values are written
-            if _gc_is_global_ref(ld.gvar_nb_vars[k])
+            if _gc_is_global_ref(ld, ld.gvar_nb_vars[k])
                 ld.gvar_nb_vars[k] = gc_get_value(ld.slots[_gc_fli_slot(f, found)])
                 found += 1
             end
@@ -418,11 +459,13 @@ function term_refs_to_gvars(ld::PL_local_data{T}, fid::Int, sb::Int)::Nothing wh
 end
 
 # PORT: pl-gc.c argument_stack_to_term_refs
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: the argument stack holds RECORDS (`argstack_entry`: an `argp_t` of form ARGP_SLOT/ARGP_GLOBAL
 # plus the UWRITE flag), not tagged pointers; a slot entry is upstream's LARGP case and needs no tagging
 # (its form says it). `LD->query->registers.argp` is `ld.queries[ld.query].registers_argp`.
 "Turn the global entries of the argument stack into term references of a new foreign frame (pl-gc.c); 0 when `vm.save_argp` is off."
 function argument_stack_to_term_refs(ld::PL_local_data{T}, vm::vm_state)::Int where {T}
+    vm.global_argp = false
     vm.save_argp || return 0
     ensureLocalSpace(ld, SIZEOF_FLIFRAME + ld.aTop + 1) ||
         error("GC: no local space for argument_stack_to_term_refs")
@@ -432,6 +475,7 @@ function argument_stack_to_term_refs(ld::PL_local_data{T}, vm::vm_state)::Int wh
     for i in 1:ld.aTop
         e = ld.astack[i]
         if e.argp.form == ARGP_GLOBAL
+            vm.global_argp = true
             if e.uwrite
                 gc_new_term_ref!(ld, consPtr(e.argp.pos, TAG_ATTVAR | STG_GLOBAL))      # consAttVar(adr)
                 vm.uwrite_count += 1
@@ -547,11 +591,12 @@ end
 # slot that later holds another word (`PushPtr!`, a ball held as a value, `init_delay_list`'s two references)
 # leaves its cell unrooted. Without this rule the first collection frees those cells, everything above moves
 # down, and the three cached positions name other (live) cells.
+# In a minor collection the old cells of the prefix are not marked: `gen_scan_roots` (src/pl-gcdriver.jl) takes them as candidates.
 "Mark every cell of the base prefix of the global stack, and what it references, as a root (ORIGINAL; G1)."
 function mark_base_cells(ld::PL_local_data{T}, st::gc_mark_counts)::Nothing where {T}
     ld.tmp_cells == 0 && return nothing             # no base prefix: `emptyStacks!` has not run
     top = min(ld.tmp_cells + TMP_PTR_SIZE - 1, ld.gTop)
-    for p in 1:top
+    for p in (ld.gc.young_base + 1):top
         is_marked(ld.gstack[p]) || mark_variable(ld, st, p)
     end
     return nothing

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-allocpool.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-allocpool.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2019, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

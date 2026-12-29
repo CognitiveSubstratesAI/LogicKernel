@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 56a624510a2d
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -13,140 +13,180 @@
 function pl_ssl_context4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_context(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_context(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_copy_context` with one term reference for each argument (see the file header).
 function pl_ssl_copy_context2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_copy_context(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_copy_context(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_negotiate` with one term reference for each argument (see the file header).
 function pl_ssl_negotiate5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_negotiate(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_negotiate(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_add_certificate_key` with one term reference for each argument (see the file header).
 function pl_ssl_add_certificate_key3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_add_certificate_key(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_add_certificate_key(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_set_options` with one term reference for each argument (see the file header).
 function pl_ssl_set_options2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_set_options(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_set_options(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_property` with one term reference for each argument (see the file header).
 function pl_ssl_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_property(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_property(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_debug` with one term reference for each argument (see the file header).
 function pl_ssl_debug1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_debug(ld, PL__t0)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_debug(ld, PL__t0)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_session` with one term reference for each argument (see the file header).
 function pl_ssl_session2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_session(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_session(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_peer_certificate` with one term reference for each argument (see the file header).
 function pl_ssl_peer_certificate2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_peer_certificate(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_peer_certificate(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_ssl_peer_certificate_chain` with one term reference for each argument (see the file header).
 function pl_ssl_peer_certificate_chain2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_ssl_peer_certificate_chain(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_ssl_peer_certificate_chain(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_load_crl` with one term reference for each argument (see the file header).
 function pl_load_crl2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_load_crl(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_load_crl(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_load_certificate` with one term reference for each argument (see the file header).
 function pl_load_certificate2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_load_certificate(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_load_certificate(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_write_certificate` with one term reference for each argument (see the file header).
 function pl_write_certificate3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_write_certificate(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_write_certificate(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: the call of `pl_verify_certificate` with one term reference for each argument (see the file header).
 function pl_verify_certificate3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_verify_certificate(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_verify_certificate(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: the call of `pl_load_private_key` with one term reference for each argument (see the file header).
 function pl_load_private_key3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_load_private_key(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_load_private_key(ld, PL__t0, PL__t0 + 1, PL__t0 + 2)
+    end
 end
 
 # ORIGINAL: the call of `pl_load_public_key` with one term reference for each argument (see the file header).
 function pl_load_public_key2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_load_public_key(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_load_public_key(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_system_root_certificates` with one term reference for each argument (see the file header).
 function pl_system_root_certificates1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_system_root_certificates(ld, PL__t0)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_system_root_certificates(ld, PL__t0)
+    end
 end
 
 # ORIGINAL: the call of `pl_certificate_field` with one term reference for each argument (see the file header).
 function pl_certificate_field2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_certificate_field(ld, PL__t0, PL__t0 + 1, PL__ctx)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_certificate_field(ld, PL__t0, PL__t0 + 1, PL__ctx)
+    end
 end
 
 # ORIGINAL: the call of `pl_verify_certificate_issuer` with one term reference for each argument (see the file header).
 function pl_verify_certificate_issuer2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_verify_certificate_issuer(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_verify_certificate_issuer(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # ORIGINAL: the call of `pl_same_certificate` with one term reference for each argument (see the file header).
 function pl_same_certificate2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return pl_same_certificate(ld, PL__t0, PL__t0 + 1)
+    return ssl_own_errors(ld.ssl_errors) do
+        pl_same_certificate(ld, PL__t0, PL__t0 + 1)
+    end
 end
 
 # PORT: ssl4pl.c install_ssl4pl as ssl4pl_extension

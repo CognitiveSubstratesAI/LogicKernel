@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_text/test_syntax.pl @ 18168e629eab
+# UPSTREAM: swipl-devel tests/core_text/test_syntax.pl @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2024, SWI-Prolog Solutions b.v.
 #

@@ -182,12 +182,12 @@ function _sg_call(gd, ld, goal)::Bool
     return ok
 end
 
-# swipl 11: `'$foreign_function'(F)` is stored and reported for the integers F = 1234567890123, -5 and 100; a, 2.0 and
+# swipl 11.1.0 takes a pointer integer only (0bf03c7fb): `'$foreign_function'(100)` of a plain integer, like a, 2.0 and
 # 99999999999999999999 are `domain_error(signal_handler, '$foreign_function'(F))`
 @testset "S13SIG4 f: a foreign handler function of a signal is stored, reported and called" begin
     db, gd, ld = _sg_db()
     fptr = @cfunction(_sg_c_handler, Cvoid, (Cint,))
-    addr = lk_gnd(_R, Int(UInt(fptr)))
+    addr = mk_pointer(_R, Int64(UInt(fptr)))
     sh = gd.signals_handlers[LK.SIGNAL_INDEX(_USR1)]
     @test _sg_call(gd, ld, _sg_on(nothing, addr))
     @test sh.handler == Int(UInt(fptr)) && sh.predicate === nothing
@@ -195,15 +195,16 @@ end
     empty!(_SG_C_SIGNALS)
     @test LK.dispatch_signal(ld, _USR1, true) === nothing
     @test _SG_C_SIGNALS == [_USR1]
-    for n in (-5, 100)
-        @test _sg_call(gd, ld, _sg_on(nothing, lk_gnd(_R, n)))
-        @test sh.handler == n && _sg_call(gd, ld, _sg_on(lk_gnd(_R, n), lk_gnd(_R, n)))
+    for n in (Int64(-5), Int64(100))
+        @test _sg_call(gd, ld, _sg_on(nothing, mk_pointer(_R, n)))
+        @test sh.handler == n &&
+            _sg_call(gd, ld, _sg_on(mk_pointer(_R, n), mk_pointer(_R, n)))
     end
     # The kernel's difference (its marker is in the source): a negative value is not called (upstream's call of it is a memory fault)
-    @test _sg_call(gd, ld, _sg_on(nothing, lk_gnd(_R, -5)))
+    @test _sg_call(gd, ld, _sg_on(nothing, mk_pointer(_R, Int64(-5))))
     @test LK.dispatch_signal(ld, _USR1, true) === nothing
     @test _SG_C_SIGNALS == [_USR1]
-    for x in (_rs("a"), lk_gnd(_R, 2.0))
+    for x in (_rs("a"), lk_gnd(_R, 2.0), lk_gnd(_R, 100))
         goal = _rf(
             "catch", _rf(",", _sg_on(nothing, x), _rs("fail")),
             _rf("error", _rf("domain_error", _rs("signal_handler"), _rv(3)), _rv(4)),

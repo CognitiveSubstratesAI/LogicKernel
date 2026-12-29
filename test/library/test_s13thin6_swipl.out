@@ -1,0 +1,4 @@
+sus_context system:'$suspend'/3
+sus_message '1-st argument'
+sus_formal uninstantiation_error(f(x))
+put_context put_attr/3

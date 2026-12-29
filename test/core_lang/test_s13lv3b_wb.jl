@@ -132,10 +132,16 @@ end
 end
 
 @testset "unifyVar: a clause variable in a slot is bound to the cell" begin
-    _, ld, i = _lb_engine(1)
+    gd, ld, i = _lb_engine(1)
     g = LK.allocGlobalCells!(ld, 1)
     m = LK.Mark(ld)
-    @test LK.unifyVar(ld, g, i, LK.VAROFFSET(0))
+    def = LK.lookupProcedure(lk_sym(_LB, :uv), 0, LK.MODULE_user(gd)).definition
+    cl = LK.Clause{_LB}(
+        def, LK.gen_t(0), LK.GEN_INFINITE, LK.clsize_t(1), LK.clsize_t(1), UInt32(0),
+        LK.code[], _LB[],
+        LK.Procedure{_LB}[], UInt32(0), UInt32(0), UInt32(0), LK.clsize_t(0)
+    )
+    @test LK.unifyVar(LK.decompileInfo{_LB}(ld, cl, 1, i), g, LK.VAROFFSET(0))
     @test ld.slots[i + 1] == LK.makeRefG(g) && ld.gstack[g] == 0     # v < var fails: Trail(v, makeRefG(var))
     @test _lb_trail(ld, m.trailtop) == [(LK.TRAIL_LOCAL, i + 1)]
 end

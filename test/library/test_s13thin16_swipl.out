@@ -1,0 +1,7 @@
+t01 memory_file > turtle_parser
+t02 memory_file > yaml_emitter
+t03 turtle_parser > yaml_emitter
+t04 memory_file > rdf_snapshot
+t05 turtle_parser > rdf_snapshot
+t06 yaml_emitter > rdf_snapshot
+t07 rdf_snapshot < yaml_emitter

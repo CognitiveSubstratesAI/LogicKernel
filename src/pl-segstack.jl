@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-segstack.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-segstack.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-segstack.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-segstack.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -16,8 +16,7 @@
 # gets its own range from the stack's `next_addr`, with a gap behind it, so a pointer test such as scanSegStack's "is `top` inside this chunk"
 # means what it means in C. A pointer is dereferenced by `segstack_read` / `_seg_write!`, which find the chunk that holds the address.
 # `tmp_malloc` of a chunk is `segchunk(...)` (it cannot fail: the `NULL` return of pushSegStack_ is unwritten), `tmp_free` is dropping the
-# last reference (Julia's collector), and MEMORY_BARRIER is nothing (the model has no concurrent scanner; `scanSegStack` here is the
-# same walk, run to the end by one caller).
+# last reference (Julia's collector), and `scanSegStack` is the same walk. The barriers of 11.1.0 are written where upstream has them.
 
 # No upstream twin: `offsetof(segchunk, data)`: `char *top` (8), `size_t size` (8), `int allocated` (4, padded to 8), the two links (8 + 8).
 const SEGCHUNK_HEADER = 40
@@ -140,6 +139,7 @@ function segstack_read(stack::segstack, ptr::Int, n::Int)::Vector{UInt8}
 end
 
 # PORT: pl-segstack.c pushSegStack_
+# SYNC: 11.1.0 00d20329f
 # DIVERGES: `data` is the unit's bytes, `nothing` for NULL; the answer is the address of the unit (upstream's `void *`), 0 only for NULL, which
 # upstream answers when `tmp_malloc` fails: a chunk here cannot fail to be allocated. Upstream does not count the new chunk in
 # `chunk_count` (only popSegStack_ and popTopOfSegStack_ decrement it): kept as is.
@@ -161,10 +161,12 @@ function pushSegStack_(stack::segstack, data::Union{Nothing, Vector{UInt8}})::In
         last = stack.last
         chunk.previous = last
         chunk.top = CHUNK_DATA(chunk)                       # async scanning
+        MEMORY_RELEASE()                                    # Sync with scanSegStack()
         if last !== nothing
             last.next = chunk
             last.top = stack.top
             stack.top = chunk.top                           # async scanning
+            MEMORY_RELEASE()
             stack.last = chunk
         else
             stack.top = chunk.top                           # async scanning
@@ -176,6 +178,7 @@ function pushSegStack_(stack::segstack, data::Union{Nothing, Vector{UInt8}})::In
         if data !== nothing
             _seg_write!(stack, CHUNK_DATA(chunk), data, stack.unit_size)
         end
+        MEMORY_RELEASE()                                    # Sync with scanSegStack()
         stack.top = CHUNK_DATA(chunk) + stack.unit_size
 
         return CHUNK_DATA(chunk)
@@ -183,12 +186,14 @@ function pushSegStack_(stack::segstack, data::Union{Nothing, Vector{UInt8}})::In
 end
 
 # PORT: pl-segstack.c pushRecordSegStack
+# SYNC: 11.1.0 00d20329f
 # DIVERGES: a `Record` is a pointer upstream and is stored as its 8 bytes; a kernel `record{T}` is an object that has no bytes, so `r` is
 # the record's handle as an `Int` (little-endian bytes, as the build's machines hold a pointer).
 "Push the record handle `r` on a stack of records (pl-segstack.c `pushRecordSegStack`); `false` if no memory."
 function pushRecordSegStack(stack::segstack, r::Int)::Bool
     if stack.top + 8 <= stack.max                           # stack->top + sizeof(r) <= stack->max
         _seg_write!(stack, stack.top, collect(reinterpret(UInt8, [r])), 8)
+        MEMORY_RELEASE()                                    # Sync with scanSegStack()
         stack.top += 8
 
         return true
@@ -259,7 +264,7 @@ function topOfSegStack(stack::segstack)::Int
 end
 
 # PORT: pl-segstack.c popTopOfSegStack_
-# DIVERGES: `assert(0)` (an empty stack) is an error; the MEMORY_BARRIER is nothing and the freed chunk is dropped (`tmp_free(del)`).
+# DIVERGES: `assert(0)` (an empty stack) is an error; the freed chunk is dropped (`tmp_free(del)`).
 "Drop the top unit of `stack`, discarding the chunk if it is the last unit of it (pl-segstack.c `popTopOfSegStack_`)."
 function popTopOfSegStack_(stack::segstack)::Nothing
     while true
@@ -277,7 +282,7 @@ function popTopOfSegStack_(stack::segstack)::Nothing
                     prev.next = nothing
                     chunk = prev
                     stack.top = chunk.top
-                    # MEMORY_BARRIER(): sync with scanSegStack()
+                    Threads.atomic_fence()                  # MEMORY_BARRIER(): Sync with scanSegStack()
                     stack.base = CHUNK_DATA(chunk)
                     stack.max = chunk.addr + chunk.size
 
@@ -303,14 +308,16 @@ function scan_chunk(stack::segstack, top::Int, base::Int, func::F)::Nothing wher
 end
 
 # PORT: pl-segstack.c scanSegStack
-# DIVERGES: the scan is not concurrent with the pushes and pops (see the file header): the `top` inside the chunk test is still written, as
-# the stack's `top` is the last chunk's when `base` is its data.
+# SYNC: 11.1.0 00d20329f
 "Call `func` on every living cell of `stack`, last to first (pl-segstack.c `scanSegStack`)."
 function scanSegStack(stack::segstack, func::F)::Nothing where {F}
     chunk = stack.last
     if chunk !== nothing                                    # something there
+        MEMORY_ACQUIRE()                                    # Sync with push
         if stack.base == CHUNK_DATA(chunk)
             top = stack.top
+
+            MEMORY_ACQUIRE()                                # Sync with push
 
             if !(top > chunk.addr && top <= chunk.addr + chunk.size)
                 top = chunk.top                             # top has moved to new chunk

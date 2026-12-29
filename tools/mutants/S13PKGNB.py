@@ -17,6 +17,6 @@ MUTANTS = [
          old='(::unix_dummy)::Int = SSLOT_SEEK',
          new='(::unix_dummy)::Int = 0'),
     dict(id='PKGNB-N1 nbio_fd of an open socket answers -1', file=N, targets=T,
-         old='    return s.socket\nend\n\n# PORT: nonblockio.c is_nbio_socket',
-         new='    return Cint(-1)\nend\n\n# PORT: nonblockio.c is_nbio_socket'),
+         old='    return s.socket\nend\n\n# PORT: nonblockio.c VALID_SOCKET',
+         new='    return Cint(-1)\nend\n\n# PORT: nonblockio.c VALID_SOCKET'),
 ]

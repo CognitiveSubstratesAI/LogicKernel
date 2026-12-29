@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -124,6 +124,7 @@ function tag_trail(ld::PL_local_data{T}, ts::gc_trail_state)::Nothing where {T}
 end
 
 # PORT: pl-gc.c untag_trail
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: see `tag_trail`; `te[-1].address` is the entry at `i - 1` (already untagged: the walk goes up,
 # as upstream's); the `on_attvar_chain` assertion is not carried. The cell of an attvar whose value was
 # overwritten but is kept by a trailed assignment gets the MARK bit, which `is_dead_attvar` reads and clears.
@@ -147,7 +148,7 @@ function untag_trail(ld::PL_local_data{T}, ts::gc_trail_state)::Nothing where {T
                 if isAttVar(old)
                     i > 1 || error("untag_trail: a value entry without its address entry")
                     avp = _trail_loc(trail[i - 1])                 # Word avp = te[-1].address
-                    if !isAttVar(_gc_get(ld, avp))
+                    if !isAttVar(_gc_get(ld, avp)) && !isOldCell(ld, avp)   # see clean_attvar_chain()
                         _gc_set!(ld, avp, set_marked(_gc_get(ld, avp)))    # *(avp) |= MARK_MASK
                     end
                 end
@@ -253,8 +254,10 @@ function is_dead_attvar(ld::PL_local_data{T}, p::Int)::Bool where {T}
 end
 
 # PORT: pl-gc.c clean_attvar_chain
+# SYNC: 10.1.21 25ebf765d
 # DIVERGES: the chain's positions are 1-based and 0 is NULL (`ld.attvar_attvars`); the debug count of the
 # cleaned cells is not carried; the result is the number of links removed (for the tests).
+# V10.1.21: the chain is ordered newest first. A minor GC only cleans the young part; `untag_trail` only marks young attvars.
 """
     clean_attvar_chain(ld) -> Int
 
@@ -266,7 +269,7 @@ function clean_attvar_chain(ld::PL_local_data{T})::Int where {T}
     last = 0
     removed = 0
     p = ld.attvar_attvars
-    while p != 0                                                   # for(p = LD->attvar.attvars; p; p = next)
+    while p > ld.gc.young_base                                     # for(p = LD->attvar.attvars; p && p >= young_base; p = next)
         avp = p + 1
         nxt = isRef(ld.gstack[p]) ? unRef(ld.gstack[p]) : 0
         if is_dead_attvar(ld, avp)

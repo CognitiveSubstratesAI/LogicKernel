@@ -149,7 +149,7 @@ end
 end
 
 @testset "G1-E w10: trim_stack_global! reserves as far as the room allows" begin
-    for (room, want) in ((100_000, 512), (5, 5), (0, 512), (-3, 512))
+    for (room, want) in ((100_000, 512), (5, 5), (0, 0), (-3, 0))
         ld = _ge_ld()
         ld.global_spare = 0
         @test ld.global_def_spare == 512
@@ -160,7 +160,7 @@ end
 end
 
 @testset "G1-E w11: trim_stack_trail! reserves as far as the room allows" begin
-    for (room, want) in ((100_000, 256), (5, 5), (0, 256), (-3, 256))
+    for (room, want) in ((100_000, 256), (5, 5), (0, 0), (-3, 0))
         ld = _ge_ld()
         ld.trail_spare = 0
         @test ld.trail_def_spare == 256
@@ -281,10 +281,11 @@ const _GE_CLAUSES = Tuple{_R, Union{Nothing, _R}}[
 ]
 const _GE_GOALS = _R[_rf("o$n", _rv(1)) for n in 1:13]
 _ge_pin(s::String) = String[s, "end"]
-# swipl 10.1.20 (evidence/G1E/oracle_rows.txt: one fresh process per row, run twice)
+# swipl 11.1.0 (af9e2e7e), a fresh process per row; o2 and o4 were `done` and `same(0,0)` at 10.1.20 (evidence/G1E/oracle_rows.txt)
 const _GE_SWIPL = Vector{String}[
-    _ge_pin("o1(n(50000)) det"), _ge_pin("o2(done) det"), _ge_pin("o3(v(7)) det"),
-    _ge_pin("o4(same(0,0)) det"), _ge_pin("o5(v(7)) det"),
+    _ge_pin("o1(n(50000)) det"),
+    _ge_pin("exception(resource_error(stack)) det"), _ge_pin("o3(v(7)) det"),
+    _ge_pin("o4(grew) det"), _ge_pin("o5(v(7)) det"),
     _ge_pin("exception(resource_error(stack)) det"), _ge_pin("o7(x(100000)) det"),
     _ge_pin("o8(sum) det"), _ge_pin("o9(sum) det"), _ge_pin("o10(sum) det"),
     _ge_pin("exception(permission_error(limit,stacks,60000)) det"),

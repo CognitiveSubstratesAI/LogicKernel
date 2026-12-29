@@ -68,11 +68,11 @@ MUTANTS = [
          new="PL_unify_atom(ld, A1, mk_sym(T, :trienode))"),
     # ── T2: pl-tabling.c set_bool_attr, tbl_get/set_predicate_attribute, get_size_or_inf, tbl_reset_tabling_attributes ──
     dict(id="TAB1MIN-B1 set_bool_attr sets the tabled bit, not the flag asked for (KILL tma04, tma11, tma12)", file=TB, targets=TM,
-         old="props.flags |= flag",
-         new="props.flags |= TP_TABLED"),
+         old="set(props, flag)",
+         new="set(props, TP_TABLED)"),
     dict(id="TAB1MIN-B2 set_bool_attr false does not clear the flag (KILL tma05)", file=TB, targets=TM,
-         old="props.flags &= ~flag",
-         new="props.flags &= ~UInt32(0)"),
+         old="clear(props, flag)",
+         new="clear(props, UInt32(0))"),
     dict(id="TAB1MIN-B3 the tabled_variant getter reads the tabled bit (KILL tma03)", file=TB, targets=GET,
          old="PL_unify_integer(ld, value, (p.flags & TP_VARIANT) != 0 ? 1 : 0)",
          new="PL_unify_integer(ld, value, (p.flags & TP_TABLED) != 0 ? 1 : 0)"),
@@ -126,7 +126,7 @@ MUTANTS = [
          old="retractClauseDefinition!(gd, old.predicate, old, false)",
          new="nothing"),
     dict(id="TAB1MIN-C6 the rewrap leaves the old clause reference in the side table (KILL white-box d05w)", file=WR, targets=TM,
-         old="crefs[Int(codes[i + 1])] = cref",
+         old="crefs[Int(codes[i + 1])] = newClauseRef(cref.clause::Clause{T}, word(0))",
          new="nothing"),
     dict(id="TAB1MIN-C7 unify_wrapped links the arguments from the wrong argument position (KILL tmw14, tmw15: the only wrapped heads of arity >= 2; tmw03 and tmw12 are arity 1)", file=WR, targets=TM,
          old="_PL_get_arg(ld, i, head, a)",
@@ -145,10 +145,10 @@ MUTANTS = [
          old="    c = nothing\n    while isCallWrapper(codes[cw])",
          new="    c = nothing\n    if isCallWrapper(codes[cw])"),
     dict(id="TAB1MIN-D5 resetWrappedSupervisor leaves the wrapped supervisor in place (KILL white-box c06 supervisor, tmc07)", file=WR, targets=SUP,
-         old="c.supervisor = def0.code_data.virgin",
-         new="nothing"),
+         old="c.supervisor = def0.code_data.virgin ",
+         new="nothing "),
     dict(id="TAB1MIN-D6 resetWrappedSupervisor keeps the old side table (KILL white-box c06 supervisor_crefs: only if the single-clause supervisor of the called c06 had a side-table entry; the gate decides)", file=WR, targets=SUP,
-         old="c.supervisor_crefs = ClauseRef{T}[]",
+         old="c.supervisor_crefs = supervisor_table(c.supervisor, ClauseRef{T}[])",
          new="nothing"),
     dict(id="TAB1MIN-D7 freeCodesDefinition! never takes the wrapper branch: the wrapper is dropped (KILL tmc02, tmc03, white-box _tm_wrapped)", file=SV, targets=SUP,
          old="if isCallWrapper(codes[skipWrapperPrefix(gd, codes)])   # unlikely",
@@ -180,11 +180,11 @@ MUTANTS = [
          old="code_info(:S_WRAP, 0x00, 0,",
          new="code_info(:S_WRAP, 0x00, 1,"),
     # E6: its `old`/`new` quote opcode NUMBERS (code(163), code(170)): left to tools/renumber_vmi.py (it rewrites mutant texts that quote an opcode number from the
-    # `_CODE_TABLE` order); do not hand-fix. Ran once over the merged table (S_TABLED = code(167), the gap mutant code(173));
+    # `_CODE_TABLE` order); do not hand-fix. Ran once over the merged table (S_TABLED = code(170), the gap mutant code(173));
     # every later merge in the engine-core slot (AR1, TB5-TB7) re-runs it.
     dict(id="TAB1MIN-E6 S_TABLED leaves a gap after S_CALLWRAPPER (KILL test_tabling_min_swipl.jl:455 `S_TABLED == S_CALLWRAPPER + 1`; the table lookup may fail at load first)", file=VM, targets=TM,
-         old="const S_TABLED = code(170)",
-         new="const S_TABLED = code(177)"),
+         old='const S_TABLED = code(172)',
+         new='const S_TABLED = code(179)'),
     # E7-E12 REMOVED (TAB1 TB7M4, D-0238: a retired mutant, never a loosened kill row). They were written for the run loop's named refusals of
     # S_WRAP, S_CALLWRAPPER and S_TABLED (`throw(NotPortedError ...)` right after `@label S_WRAP` etc.). Batch 3 (WRAP1: S_WRAP, S_CALLWRAPPER; TB3: S_TABLED)
     # replaced those refusal bodies by the real blocks (src/pl-wam.jl), so no `old` text can occur, and test_tabling_min_swipl.jl flipped the rows that pinned the

@@ -26,6 +26,23 @@ s13janus11_callback :-
     py_call(janus:query_once("s13janus11_fact(X)"), D),
     get_dict('X', D, here).
 
+% In a thread of 512 KiB of C stack 5000 levels do not fit (measured: 496 bytes a level or more). The level where the conversion stops is ours, not swipl's.
+s13janrec_small(Goal, Status) :-
+    thread_create(Goal, Id, [c_stack(524288)]),
+    thread_join(Id, Status).
+
+s13janrec_to_prolog :-
+    s13janrec_small(py_call(eval("__import__('functools').reduce(lambda x, _: [x], range(5000), [])", py{}, py{}), _), Status),
+    Status = exception(error(python_error('RecursionError', _), _)),
+    s13janrec_small(py_call(int("7"), 7), true).
+
+s13janrec_to_python :-
+    numlist(1, 5000, L),
+    foldl([_,A,[A]]>>true, L, [], Deep),
+    s13janrec_small(py_call(len(Deep), _), Status),
+    Status = exception(error(python_error('RecursionError', _), _)),
+    s13janrec_small(py_call(len([a]), 1), true).
+
 :- begin_tests(s13janus11_to_prolog).
 
 test(int64_max, X == 9223372036854775807) :-
@@ -55,6 +72,20 @@ test(empty_tuple, X == -()) :-
     py_call(tuple([]), X).
 test(none, X == @(none)) :-
     py_call(builtins:list([]):clear(), X).
+% 10.1.21 (packages-swipy 459af9c): an integer key that is no small integer makes the {k:v} form; -1 is a key.
+test(big_int_key, X == {1180591620717411303424:a, b:1}) :-
+    py_call(eval("{2**70: 'a', 'b': 1}", py{}, py{}), X).
+test(big_negative_int_key, X == {-1180591620717411303424:a}) :-
+    py_call(eval("{-(2**70): 'a'}", py{}, py{}), X).
+test(minus_one_key, A == a) :-
+    py_call(eval("{-1: 'a'}", py{}, py{}), X),
+    is_dict(X),
+    get_dict(-1, X, A).
+% nested 50 deep, eleven times: every level entered is left again
+test(nested, true) :-
+    forall(between(1, 11, _),
+           ( py_call(eval("__import__('functools').reduce(lambda x, _: [x], range(50), [])", py{}, py{}), X),
+             X = [_] )).
 test(true, X == @(true)) :-
     py_call(bool(1), X).
 test(false, X == @(false)) :-

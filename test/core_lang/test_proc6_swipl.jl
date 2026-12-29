@@ -181,19 +181,20 @@ end
     @test def.impl_clauses.erased_clauses == 2
     # left to clause GC: not yet unallocated
     @test def.tabling !== nothing && def.events !== nothing
-    # a clause erased in the current generation is not garbage (pl-proc.c ddi_is_garbage: `cl->generation.erased >= start`,
-    # removeClausesPredicate erases at `global_generation()+1` and makes that the generation): the run keeps both
-    @test LK.pl_garbage_collect_clauses!(gd, ld)
-    @test def.impl_clauses.first_clause !== nothing && def.impl_clauses.erased_clauses == 2
-    @test haskey(gd.procedures_dirty, def) && def.tabling !== nothing &&
-        def.events !== nothing
-    # after any later change of the database clause GC finishes it: no running query, the erased clauses are unlinked,
-    # then `maybeUnregisterDirtyDefinition!`
-    @atomic gd._generation += 1
+    # SYNC: 10.1.21: removeClausesPredicate erases at `global_generation()+1` and makes that the generation; a clause erased at the
+    # generation clause GC starts at is garbage (pl-proc.c ddi_is_garbage: `cl->generation.erased > start`). Clause GC finishes it: no
+    # running query, the erased clauses are unlinked, then `maybeUnregisterDirtyDefinition!`
     @test LK.pl_garbage_collect_clauses!(gd, ld)
     @test def.impl_clauses.first_clause === nothing
     @test !haskey(gd.procedures_dirty, def)
     @test def.tabling === nothing && def.events === nothing
+end
+
+"The record of `def` in a clause GC that found no goal running it."
+function _p6_marked(def)
+    ddi = LK.ddi_new(def)
+    LK.ddi_reset!(ddi)
+    return ddi
 end
 
 @testset "destroyDefinition!: no clauses to erase is still erased, not freed" begin
@@ -204,7 +205,7 @@ end
     @test def.module_ == 0 && haskey(gd.procedures_dirty, def)
     @test def.tabling !== nothing                        # returned before unallocDefinition
     # `maybeUnregisterDirtyDefinition!` (clause GC's visit of every dirty definition) finishes it: erased, no clauses
-    LK.maybeUnregisterDirtyDefinition!(gd, def)
+    LK.maybeUnregisterDirtyDefinition!(gd, def, _p6_marked(def))
     @test !haskey(gd.procedures_dirty, def) && _p6_unalloced(def)
 end
 
@@ -293,7 +294,7 @@ end
 @testset "maybeUnregisterDirtyDefinition!: a non-erased predicate is not destroyed" begin
     gd = _P6_GD
     def = _p6_load!(_p6_def(gd, :p6_mu))
-    LK.maybeUnregisterDirtyDefinition!(gd, def)
+    LK.maybeUnregisterDirtyDefinition!(gd, def, _p6_marked(def))
     @test _p6_loaded(def) && (def.flags & LK.P_ERASED) == 0
 end
 

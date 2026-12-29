@@ -1,7 +1,8 @@
 # ORIGINAL: S13SWP5 — packages/ltx2htm/latex2html.pl itself loads and translates. test_s13swp5_l2h.pl (rows
-# t(Name, Line)) is run on the kernel and compared with test_s13swp5_l2h.out, written by swipl 10.1.20 from the same
+# t(Name, Line)) is run on the kernel and compared with test_s13swp5_l2h.out, written by swipl 11.1.0 from the same
 # program (with `foreign` pointing at the directory of its tex.so).
 # NOT RUN on the kernel when written (edit-only, S13SWP5): every expectation on the kernel is UNVERIFIED: gate decides.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel

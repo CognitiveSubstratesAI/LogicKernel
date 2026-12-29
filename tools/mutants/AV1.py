@@ -11,7 +11,9 @@
 # The `old` strings were written BEFORE `tools/warm.sh fmt`: re-check them after it (mutate_drive.py refuses a string that does
 # not occur exactly once).
 T = ["test/core_lang/test_attvar_words.jl"]
-TARGETS = T                                         # the baseline's targets (mutate_ci.py plan reads TARGETS)
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + T                                  # the baseline's targets (mutate_ci.py plan reads TARGETS)
 P = "src/pl-prims.jl"
 W = "src/pl-wam.jl"
 I = "src/pl-inline.jl"
@@ -143,7 +145,7 @@ MUTANTS = [
     dict(id="AV1b-S2 _slot_is_var (I_CATCH/I_CALLCLEANUP) takes an attributed variable for isVar", file=P, targets=T,
          old='''    return k == DU_CELL                                     # isVar(*p)''',
          new='''    return k == DU_CELL || k == DU_ATTVAR                   # isVar(*p)'''),
-    dict(id="AV1b-S3 I_VAR asks isVar, not canBind (the unsplit test)", file=W, targets=T,
+    dict(id="AV1b-S3 I_VAR asks isVar, not canBind (the unsplit test)", file=W, targets=BOOT + T,
          old="tt_v = _slot_can_bind(ld, tt_p + 1)             # deRef(p); canBind(*p)",
          new="tt_v = _slot_is_var(ld, tt_p + 1)             # deRef(p); canBind(*p)"),
     dict(id="AV1b-C1 compare/3 takes an attributed variable for a given order", file=P, targets=T,

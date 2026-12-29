@@ -40,11 +40,11 @@ MUTANTS = [
          equivalent="src/pl-alloc.jl free_lazy_zeroed: the capacity left by empty! shows in no length, no element and no Prolog answer"),
     # ── idleLocalSweep ──
     dict(id="LB15-I1 idleLocalSweep moves the local stack's limit (KILL: the engine's (lTop, lMax, local_spare) is as before)", file=P, targets=T,
-         old="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    return nothing\n",
-         new="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    ld.lMax -= 1\n    return nothing\n"),
+         old="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    if ld.atoms_local.created",
+         new="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    ld.lMax -= 1\n    if ld.atoms_local.created"),
     dict(id="LB15-I2 idleLocalSweep drops the spare of the local stack (KILL: local_spare read before and after)", file=P, targets=T,
-         old="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    return nothing\n",
-         new="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    ld.local_spare = ld.local_spare + 1\n    return nothing\n"),
+         old="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    if ld.atoms_local.created",
+         new="function idleLocalSweep(ld::PL_local_data{T})::Nothing where {T}\n    ld.local_spare = ld.local_spare + 1\n    if ld.atoms_local.created"),
     # ── the two call sites in pl_thread_idle2_va ──
     dict(id="LB15-E1 thread_idle(_, short) does not call idleLocalSweep (equivalent)", file=P, targets=T + [Q],
          old="        idleLocalSweep(ld)                              # idleLocalSweep()  (af9e2e7e pl-alloc.c:1917)\n",

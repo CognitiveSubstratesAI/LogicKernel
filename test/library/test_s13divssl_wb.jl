@@ -234,8 +234,8 @@ end
     @test curve.rank == context.rank - 1
 end
 
-# crypto4pl.c 1934: after a decryption `ERR_print_errors_fp(stderr)` prints what is queued and empties the queue.
-@testset "crypto4pl.c: a decryption prints the queued errors ($LK_TERM_IMPL)" begin
+# crypto4pl.c raise_decrypt_failed: one error for every failure to finalize, and the error queue is empty after it.
+@testset "crypto4pl.c: a failed decryption empties the error queue and prints nothing ($LK_TERM_IMPL)" begin
     _, ld = _dvs_db()
     function term(text::String)
         t = LK.PL_new_term_ref(ld)
@@ -243,31 +243,30 @@ end
         return t
     end
     algorithm, key, none = term("'aes-128-cbc'"), term("'0123456789abcdef'"), term("[]")
-    plain, no_tag = term("hello"), term("-1")
-    cipher, tag = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
-    @test LK.pl_crypto_data_encrypt(
-        ld, plain, algorithm, key, key, no_tag, tag, cipher, none
-    ) == LK.FTRUE
-    function decrypt()
-        r = LK.PL_new_term_ref(ld)
-        out = _dvs_stderr() do
-            @test LK.pl_crypto_data_decrypt(
-                ld, cipher, algorithm, key, key, tag, r, none
-            ) == LK.FTRUE
-        end
-        @test String(copy(LK.PL_get_chars(ld, r, UInt32(LK.CVT_STRING)))) == "hello"
-        return out
-    end
-    while LK.ERR_get_error() != 0                   # what an earlier test left
-    end
-    @test decrypt() == ""
+    r = LK.PL_new_term_ref(ld)
     # a curve that does not exist: libcrypto queues an error
     @test ccall((:EC_GROUP_new_by_curve_name, LK.libcrypto), Ptr{Cvoid}, (Cint,), 0) ==
         C_NULL
-    out = decrypt()
-    @test contains(out, "unknown group") && endswith(out, "\n")
+    out = _dvs_stderr() do
+        @test LK.pl_crypto_data_decrypt(
+            ld, term("abc"), algorithm, key, key, none, r, none
+        ) == LK.FFALSE
+    end
+    @test out == ""
+    @test _dvs_formal(ld) ==
+        "ssl_error(decrypt,crypto,crypto_data_decrypt,'decryption failed')"
     @test LK.ERR_get_error() == 0
-    @test decrypt() == ""
+end
+
+# crypto4pl.c bn_gencb: the search goes on where no signal is pending
+@testset "crypto4pl.c: bn_gencb ($LK_TERM_IMPL)" begin
+    @test LK.bn_gencb(Cint(0), Cint(0), C_NULL) == 1
+    gcb = LK.crypto_new_gencb()
+    @test gcb != C_NULL
+    @test ccall(
+        (:BN_GENCB_call, LK.libcrypto), Cint, (Ptr{Cvoid}, Cint, Cint), gcb, 0, 1
+    ) == 1
+    ccall((:BN_GENCB_free, LK.libcrypto), Cvoid, (Ptr{Cvoid},), gcb)
 end
 
 @testset "crypto4pl.c: a blob's number is its own, whichever thread makes it" begin

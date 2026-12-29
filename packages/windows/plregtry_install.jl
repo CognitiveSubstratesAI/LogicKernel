@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/windows/plregtry.c @ 7b6759776199
+# UPSTREAM: swipl-devel packages/windows/plregtry.c @ be0ec6148b9a
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, University of Amsterdam
 # allow-new-artifact: packages/windows C port (Phase 1), plregtry.c's Win32 calls and install function
@@ -95,7 +95,7 @@ if Sys.iswindows()
     end
     # ORIGINAL (S13WIN0): the rows of `static_extensions` (src/pl-load.jl) only a Windows build has.
     "The static extensions of a Windows build that no other system has."
-    const _WINDOWS_EXTENSIONS = (("plregtry", install_plregtry),)
+    const _WINDOWS_EXTENSIONS = (("plregtry", install_plregtry), _WINCONSOLE_EXTENSIONS...)
 else
     "The predicates of plregtry.c: none, the plugin is built on Windows only."
     const plregtry_extension = ()

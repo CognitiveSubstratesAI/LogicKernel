@@ -63,11 +63,12 @@ end
 "The words of the atoms `ns`."
 _fws(ns::Symbol...) = UInt64[_fw(n) for n in ns]
 
-# swipl's answers (evidence/COMPGAP1/probe_foratoms.out): the atoms of each row, in code order.
+# swipl's answers (evidence/COMPGAP1/probe_foratoms.out): the atoms of each row, in code order. SYNC: 10.1.21: r05 and r11 name the atoms of the
+# LCO copy of the last goal too (`L_ATOM`, a `CA1_DATA` operand): from the text of 10.1.21's pl-comp.c for_atoms_in_codes; 10.1.20 passes them by.
 const _SWIPL_ROWS = Dict(
     "r01" => (:a,), "r02" => (), "r03" => (), "r04" => (),
-    "r05" => (:b,), "r06" => (:c,), "r07" => (:c,), "r08" => (:d,),
-    "r09" => (), "r10" => (:y,), "r11" => (:a, :b, :c, :d),
+    "r05" => (:b, :b), "r06" => (:c,), "r07" => (:c,), "r08" => (:d,),
+    "r09" => (), "r10" => (:y,), "r11" => (:a, :b, :c, :d, :c, :d),
     "r12" => (:a, :b, :c), "r13" => (:a, :b, :x, :c, :y), "r14" => (:k, Symbol("true"))   # `:true` parses as the Bool
 )
 
@@ -124,10 +125,10 @@ _hb(codes::Vector{UInt64}, lits=_FT[]) = LK.Code{_FT}(codes, lits, 1)
             @test got == _fws(_SWIPL_ROWS[name]...)
         end
     end
-    @testset "r05: the LCO copy (L_ATOM) is not visited, b is named once" begin
+    @testset "r05: the LCO copy (L_ATOM) is visited, b is named twice" begin
         cl = _fcompiled()[5][2]
         @test _has(cl, LK.L_ATOM) && _has(cl, LK.B_ATOM)
-        @test _fvisit(cl)[2] == _fws(:b)
+        @test _fvisit(cl)[2] == _fws(:b, :b)
     end
     @testset "r09/r02-r04: a literal that is no symbol, and a head number, call nothing" begin
         for i in (2, 3, 4, 9)
@@ -198,7 +199,7 @@ end
     end
     @testset "H3: B_EQ_VC / B_UNIFY_FC / B_UNIFY_VC read operand 2 as a literal INDEX; only a symbol is an atom" begin
         lits = _FT[_fg(1), _fs("zq_fresh_h3"), _fs("a")]                 # 1: no atom; 2: a symbol the table lacks; 3: a
-        for op in (LK.B_EQ_VC, LK.B_UNIFY_FC, LK.B_UNIFY_VC)
+        for op in (LK.B_EQ_VC, LK.B_NEQ_VC, LK.B_UNIFY_FC, LK.B_UNIFY_VC)
             code = UInt64[op, LK.VAROFFSET(0), 3, op, LK.VAROFFSET(0), 1, exitf...]
             r, got = _fvisit(_hb(code, lits), 7)
             @test r === true

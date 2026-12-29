@@ -38,7 +38,12 @@ function _bh_error_text(gd, ld, f)
     LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, buf)
     old = gd.bootsession
     gd.bootsession = true                       # warning(): `!GD->bootsession` false: no call of print_message/2
+    # the flag `debug_on_error` makes `vwarning` switch the tracer on (pl-init.c:2412), whose silent messages an engine without the
+    # boot files cannot print
+    dbg = LK.truePrologFlag(ld, LK.PLFLAG_DEBUG_ON_ERROR)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
     r = f()
+    dbg && LK.setPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
     gd.bootsession = old
     return r, String(take!(buf))
 end

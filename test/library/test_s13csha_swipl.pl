@@ -9,8 +9,7 @@ r(Goal, T, Line) :-
 
 long(N, A) :- length(L, N), maplist(=(0'a), L), atom_codes(A, L).
 
-% the context string is the struct of sha4pl.c: its bytes at the offsets From-Length (S13DIVCLIB2). Not asked for: 4-7 and
-% what follows the state (never written), 24-31 where algorithm/1 is given (a term handle).
+% the context string is the struct of sha4pl.c: its bytes at the offsets From-Length (S13DIVCLIB2)
 part(C, Ranges, Parts) :- findall(P, ( member(F-N, Ranges), sub_string(C, F, N, _, S), string_codes(S, P) ), Parts).
 after(N, Opts, C) :- sha_new_ctx(C0, Opts), long(N, A), sha_hash_ctx(C0, A, C, _).
 poke(C0, I, B, C) :- string_codes(C0, L0), length(Pre, I), append(Pre, [_|Post], L0), append(Pre, [B|Post], L), string_codes(C, L).
@@ -73,7 +72,23 @@ t(t54, L) :- r(( after(200, [algorithm(sha384)], C), part(C, [0-4, 8-16, 32-220]
 t(t55, L) :- r(( after(300, [algorithm(sha512)], C), part(C, [0-4, 8-16, 32-220], P) ), P, L).
 % a context changed by hand
 t(t56, L) :- r(( sha_new_ctx(C0, []), poke(C0, 1, 0, C), sha_hash_ctx(C, abc, _, H) ), H, L0), sub_atom(L0, 0, 26, _, L).
-t(t57, L) :- r(( sha_new_ctx(C0, []), poke(C0, 16, 5, C), sha_hash_ctx(C, abc, _, H) ), H, L).
-t(t58, L) :- r(( sha_new_ctx(C0, [algorithm(sha512)]), poke(C0, 16, 28, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t57, L) :- e(( sha_new_ctx(C0, []), poke(C0, 16, 5, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t58, L) :- e(( sha_new_ctx(C0, [algorithm(sha512)]), poke(C0, 16, 28, C), sha_hash_ctx(C, abc, _, H) ), H, L).
 t(t59, L) :- r(( sha_new_ctx(C0, []), poke(C0, 40, 64, C), sha_hash_ctx(C, abc, C2, _), part(C2, [40-8], P) ), P, L).
 t(t60, L) :- r(( sha_new_ctx(C0, []), poke(C0, 5, 77, C1), poke(C1, 200, 78, C), sha_hash_ctx(C, abc, C2, _), part(C2, [5-1, 200-1], P) ), P, L).
+% sha4pl.c of 10.1.21: every byte of a context is written, and a context that is not consistent is none
+t(t61, L) :- r(( sha_new_ctx(C, [algorithm(sha1)]), part(C, [0-256], P) ), P, L).
+t(t62, L) :- r(( sha_new_ctx(C, [algorithm(sha224)]), part(C, [0-256], P) ), P, L).
+t(t63, L) :- r(( sha_new_ctx(C, [algorithm(sha256), encoding(octet)]), part(C, [0-256], P) ), P, L).
+t(t64, L) :- r(( sha_new_ctx(C, [algorithm(sha384)]), part(C, [0-256], P) ), P, L).
+t(t65, L) :- r(( sha_new_ctx(C, [encoding(utf8), algorithm(sha512)]), part(C, [0-256], P) ), P, L).
+t(t66, L) :- r(( sha_new_ctx(C0, [algorithm(sha256)]), sha_hash_ctx(C0, abc, C, _), part(C, [0-256], P) ), P, L).
+t(t67, L) :- e(( sha_new_ctx(C0, []), poke(C0, 8, 5, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t68, L) :- e(( sha_new_ctx(C0, []), poke(C0, 8, 1, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t69, L) :- e(( sha_new_ctx(C0, []), poke(C0, 35, 128, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t70, L) :- e(( sha_new_ctx(C0, [algorithm(sha256)]), poke(C0, 248, 64, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t71, L) :- e(( sha_new_ctx(C0, [algorithm(sha512)]), poke(C0, 16, 65, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+t(t72, L) :- r(( sha_new_ctx(C0, []), poke(C0, 248, 64, C), sha_hash_ctx(C, abc, _, H) ), H, L).
+% the formal only: a context prints as a string of 256 characters
+e(Goal, T, L) :- catch(( call(Goal) -> L0 = yes(T) ; L0 = no ), error(E, _), ( functor(E, N, A), arg(1, E, D), L0 = ex(N/A, D) )),
+    format(atom(L), "~q", [L0]).

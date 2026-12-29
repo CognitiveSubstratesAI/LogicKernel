@@ -1,11 +1,11 @@
-# UPSTREAM: swipl-devel src/pl-pro.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-funct.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-pro.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-funct.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
-# PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-pro.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect. Also re-cited: pl-fli.c: access-only (d755bdc4), the validate_api flag ported; PL_get_arg_values, PL_get_list_slice and the validateAPI gate are owner FLI1 (docs/architecture.md, deferred owners).
+# PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-pro.c: cell-tag access behind pl-data.h macros, no change of value, order, error or side effect. Also re-cited: pl-fli.c: access-only (d755bdc4), the validate_api flag ported; PL_get_arg_values, PL_get_list_slice and the validateAPI gate are in src/pl-fli.jl.
 # PORTED FROM pl-pro.c, exactly these: `callProlog` — calling a goal from foreign code, in a query
 # of its own — and `sig_atomic/1`, its first caller: boot/init.pl's `setup_call_cleanup/3` and
 # `setup_call_catcher_cleanup/4` run their Setup goal through it, as once/1; and (BOOTPRED3)
@@ -26,15 +26,24 @@
 # Since PRO2: `setAccessLevel`, `getAccessLevelMask`, `accessLevel`, `pl_metacut`, `trap_gdb` and `'$trap_gdb'/0`, `is_ht_capacity`
 # and `llvm_dummy`.
 #
-# LEFT OUT: the rest of pl-pro.c — `checkStacks` and the C-stack queries.
+# LEFT OUT: the rest of pl-pro.c — `checkStacks`.
 #
 # Since MISC1: `PL_check_data` (false, as the release build answers) and the data checkers it calls in a debug build (`printk`,
 # `unmark_data`, `check_data`, `checkDataEx`, `checkData`, which a release build does not compile: no-ops here).
 
+# No upstream twin: the label `error:` of callProlog (pl-pro.c:492-496), reached when there is no C stack, no term reference or no query.
+"The answer of `callProlog` when it cannot start the goal: false, the pending exception in `ex[]` where the caller gave one."
+function _callProlog_error(
+    ld::PL_local_data, ex::Union{Nothing, Base.RefValue{Int}}
+)::Bool
+    ex !== nothing && (ex[] = ld.exception_term)
+    return false
+end
+
 # PORT: pl-pro.c callProlog
 # DIVERGES: the database `gd` is an argument; `module` is an index into its module table (0 for
-# NULL: the context module, `user` until R2). The functor is its name and arity. `ex` is a reference
-# to a term_t (upstream: `term_t *ex`), `nothing` for NULL. NOT PORTED: `require_c_stack` (no C stack).
+# NULL: the context module). The functor is its name and arity. `ex` is a reference
+# to a term_t (upstream: `term_t *ex`), `nothing` for NULL.
 """
     callProlog(gd, ld, module, goal, flags[, ex]) -> Bool
 
@@ -55,10 +64,13 @@ function callProlog(
     ex2 = 0
     if ex !== nothing
         ex2 = PL_new_term_ref(ld)
+        ex2 == 0 && return _callProlog_error(ld, ex)    # goto error
         ex[] = 0
     end
 
+    require_c_stack(ld, C_STACK_MIN) || return _callProlog_error(ld, ex)
     g = PL_new_term_ref(ld)
+    g == 0 && return _callProlog_error(ld, ex)
     ok, m = PL_strip_module(gd, ld, goal, module_, g)
     ok || return false
     fd = PL_get_functor(ld, g)
@@ -79,6 +91,7 @@ function callProlog(
     proc = resolveProcedure(gd, name, arity, gd.modules[m])
 
     args = PL_new_term_refs(ld, arity)
+    args == 0 && return _callProlog_error(ld, ex)       # goto error
     for n in 0:(arity - 1)
         _PL_get_arg(ld, n + 1, g, args + n)
     end
@@ -99,6 +112,7 @@ function callProlog(
     end
 
     qid = PL_open_query(gd, ld, gd.modules[m], flags, proc, args)
+    qid == 0 && return _callProlog_error(ld, ex)        # goto error
     rval = PL_next_solution(gd, ld, qid) != 0
 
     if !rval && ex !== nothing
@@ -225,9 +239,8 @@ const NOTRACE_VMI = 0x8
 
 # PORT: pl-pro.c notrace as pl_notrace2_va
 # (PRED_IMPL("$notrace", 2, notrace, PL_FA_NOTRACE), pl-pro.c:317-348 at the pin)
-# DIVERGES: `debugstatus` is the local data's `debugstatus_*` fields (one engine, src/pl-global.jl); the two prolog-flag
+# DIVERGES: `debugstatus` is the local data's `debugstatus_*` fields (src/pl-global.jl); the two prolog-flag
 # bits are the kernel's `prolog_flag_mask`; `setPrologRunMode(RUN_MODE_NORMAL)` is `setPrologRunMode!(ld, RUN_MODE_NORMAL)`.
-# The kernel has no tracer to stop, so the debugger status is data here (DBG1 owns the tracer that reads it).
 """
     '\$notrace'(-Flags, -SkipLevel)
 
@@ -353,9 +366,7 @@ end
 # PORT: pl-pro.c resetProlog
 # DIVERGES: the local data is the only argument (upstream's `GET_LD`); `clear_stacks` is a Bool.
 # `Scurin = in` and `Scurout = Suser_output` are the raw assignments of upstream's macros (no reference
-# counts). `gc_status.blocked`, `LD->shift_status.blocked` and `LD->in_print_message` are the garbage collector's and
-# `print_message/2`'s (the kernel's stacks grow by doubling, src/pl-gc.jl, and its messages go through `printMessage`): their
-# resets belong to the steps that port those counters. `LD->depth_info.limit = DEPTH_NO_LIMIT` is the depth limit's (P3, the
+# counts). `LD->depth_info.limit = DEPTH_NO_LIMIT` is the depth limit's (P3, the
 # `$depth_limit*` family, ported). The nesting is a vector (A2), emptied; `autoload.loop` is `nothing`.
 """
     resetProlog(ld, clear_stacks) -> true
@@ -382,7 +393,9 @@ function resetProlog(ld::PL_local_data, clear_stacks::Bool)::Bool
         if isempty(ld.gvar_nb_vars)                             # we would loose nb_setval/2 vars
             emptyStacks!(ld)
         end
-        # gc_status.blocked = 0; LD->shift_status.blocked = 0; LD->in_print_message = 0
+        ld.gc.status.blocked = 0                                # gc_status.blocked = 0
+        ld.shift_status.blocked = 0                             # LD->shift_status.blocked = 0
+        ld.in_print_message = 0                                 # LD->in_print_message = 0
     end
 
     ld.depth_info_limit = DEPTH_NO_LIMIT                        # LD->depth_info.limit = DEPTH_NO_LIMIT (P3)
@@ -875,9 +888,8 @@ const PL_predicates_from_pro = (
 # DIVERGES: the registration form (`PL__t0`, `PL__ctx`); `isCurrentFunctor` takes the functors of `ld.functors`; the atom of `name` is its word
 # (`_atom_word!`), a functor's name is turned into the term by the atom's recorded symbol (`atomSymbol`; a functor whose name has none is skipped). The foreign frame is closed before `PL_retry` returns
 # (`ForeignRedoInt(index+1)` after `PL_close_foreign_frame`, as the other ports do). A block of the array that is `nothing` is skipped; upstream's
-# are all allocated up to `highest`. `PL_LOCK(L_FUNCTOR)` is dropped: a block is stored when it is full of `nothing`, an entry is checked
-# for `nothing` and `VALID_F`, and nothing is removed, so the walk needs no lock beside a thread in `lookupFunctorDef`; GC: functors are never freed (no functor GC), nothing is allocated, so no
-# lifetime is owned by the walk.
+# are all allocated up to `highest`. `PL_LOCK(L_FUNCTOR)` is `functors.lock`, held for each entry and not over
+# the unification (see the loop).
 "`current_functor(?Name, ?Arity)` (pl-funct.c `pl_current_functor`): true when the functor exists; enumerates the functors by index, with `Name` bound the functors of that name."
 function pl_current_functor_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -944,17 +956,24 @@ function pl_current_functor_va(
                 # the name's term is the atom's recorded symbol, as `current_blob` reads it: `_atom_value` would THROW for an atom word with
                 # no symbol (an atom no Prolog term can hold), so such a functor is skipped, not raised.
                 # The built-in atoms have theirs (`registerBuiltinAtomSymbols!`), so the built-in functors are all enumerated.
-                sym =
+                # DIVERGES: upstream holds L_FUNCTOR during the whole walk. Here a unification may look an atom up, which waits for the
+                # atom table's lock, and the collector takes these two the other way round: the functor is read under the lock, unified after.
+                sym = nothing
+                far = 0
+                lock(functors.lock)                     # SYNC: 10.1.21: the functor may be collected
+                try
                     if (
                         fd !== nothing && FUNCTOR_IS_VALID(fd.flags) &&
                         (nm == 0 || nm == fd.name)
                     )
-                        atomSymbol(ld.atom_symbols, indexAtom(fd.name))
-                    else
-                        nothing
+                        sym = atomSymbol(ld.atom_symbols, indexAtom(fd.name))
+                        far = fd.arity
                     end
+                finally
+                    unlock(functors.lock)
+                end
                 if sym !== nothing
-                    if PL_unify_atom(ld, name, sym) && PL_unify_integer(ld, arity, fd.arity)
+                    if PL_unify_atom(ld, name, sym) && PL_unify_integer(ld, arity, far)
                         PL_close_foreign_frame(ld, fid)
                         return PL_retry(index + 1)                # ForeignRedoInt(index+1)
                     else
