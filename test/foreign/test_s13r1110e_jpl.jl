@@ -109,15 +109,18 @@ end
             st, ball = LK.load_file!(gd, ld, path)
             @test st === :ok && ball === nothing
             @test _pk_holds(ld, _R10E, lk_sym(_R10E, :t_vm))
+            noted = true
             @static if Sys.islinux()
                 # (false: the file runs in a task with a stack of its own)
                 if 0 <= _r10e_truth() < Int(LK._pthread_stack()[2])
-                    @test Int(LK._task_stack_room()) <= _r10e_truth()
+                    noted = Int(LK._task_stack_room()) <= _r10e_truth()
+                    @test noted
                 end
             end
             # the VM leaves the stack its size, at most 8 MiB (jpl_stack_option: a process limit of 16 MiB is cut to 8)
             @test Int(LK._task_stack_room()) > min(room, 8 * 1024 * 1024) - 1024 * 1024
-            @test _pk_holds(ld, _R10E, lk_sym(_R10E, :t_low))
+            # (a stack whose end is not noted: the recursion would end this process, and no test would say why)
+            noted && @test _pk_holds(ld, _R10E, lk_sym(_R10E, :t_low))
         end
     end
 end
