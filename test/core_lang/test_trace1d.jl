@@ -46,6 +46,7 @@ function _tdhand(::Type{T}) where {T}
     ld.frames[fr2].programPointer = LK.Code(cl, 3)
     ld.environment_frame = fr2
     gd.bootsession = true
+    gd.initialised = true                                     # the handler halts a system that is still starting
     gd.halt_exit = false                                      # PL_halt records the status, the process stays
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_TTY_CONTROL)        # a key is a line: getSingleChar reads up to the newline
     return gd, ld, cl, (; z, fr1, fr2)
@@ -234,6 +235,22 @@ end
     @test _tdint(ld, "a\n", false) == _TD_WARN * _TD_PROMPT * _TD_AKEY * "\n"
     @test LK.PL_exception(ld, 0) != 0
     LK.PL_clear_exception(ld)
+    # forced: the key leaves the OS thread's signal mask as it is (upstream: unblockSignal(sig), of the OS handler it runs in; S13RULE1J)
+    if !Sys.iswindows()
+        old, now = Ref(LK.SigSet()), Ref(LK.SigSet())
+        task = current_task()
+        sticky, task.sticky = task.sticky, true                     # stay on this OS thread
+        LK._c_sigprocmask(LK.SIG_BLOCK, nothing, old)
+        LK.blockSignal(2)
+        try
+            _tdint(ld, "a\n", false)
+        finally
+            LK._c_sigprocmask(LK.SIG_SETMASK, old, now)
+            task.sticky = sticky
+        end
+        @test LK._c_sigismember(now, 2) == 1
+        LK.PL_clear_exception(ld)
+    end
     # the main thread is asked to end already: the handler answers at once, no key is read, nothing is written
     ld.thread_exit_requested = LK.EXIT_REQ_THREAD
     n3 = length(ld.messages)

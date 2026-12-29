@@ -311,6 +311,13 @@ end
     @test LK.Sfilter_write(LK.ZipEntry(LK.zipper()), _ZE_TEXT, 1, 10) == -1
 end
 
+# what `zown` does for the calling thread (pl-zip.c 102-110): `zdisown` gives up the ownership of the thread that has it
+function _ze_own(z)
+    LK.sys_mutex_lock(z.lock)
+    z.owner = LK.PL_thread_self()
+    return nothing
+end
+
 @testset "Sclose_zip_entry: the three ways out (pl-zip.c 768-791)" begin
     # release(true): the zipper goes idle and gives up the ownership
     b, zi, rc = _ze_writer()
@@ -318,7 +325,7 @@ end
     z.writer = zi
     z.state = LK.ZIP_WRITE_ENTRY
     z.flags = LK.ZIP_RELEASE_ON_CLOSE
-    z.owner = 7
+    _ze_own(z)
     @test LK.Sfilter_close(LK.ZipEntry(z)) == LK.ZIP_OK
     @test z.state == LK.ZIP_IDLE
     @test z.owner == 0
@@ -331,7 +338,7 @@ end
     z = LK.zipper("a.zip")
     z.writer = zi
     z.state = LK.ZIP_CLOSE
-    z.owner = 7
+    _ze_own(z)
     @test LK.Sfilter_close(LK.ZipEntry(z)) == LK.ZIP_OK
     @test z.state == LK.ZIP_IDLE                # zrelease
     @test z.owner == 0

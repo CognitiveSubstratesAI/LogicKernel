@@ -45,6 +45,7 @@ function _tehand(::Type{T}) where {T}
     ld.frames[fr2].programPointer = LK.Code(cl, 3)
     ld.environment_frame = fr2
     gd.bootsession = true
+    gd.initialised = true                                     # the handler halts a system that is still starting
     gd.halt_exit = false                                      # PL_halt records the status, the process stays
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_TTY_CONTROL)        # a key is a line: getSingleChar reads up to the newline
     return gd, ld, cl, (; z, fr1, fr2)

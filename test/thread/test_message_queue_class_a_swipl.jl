@@ -87,7 +87,7 @@ end
     @test q.waiting == 0 && q.waiting_var == 0 && q.wait_for_drain == 0
     @test q.initialized && !q.destroyed && !q.anonymous
     @test q.type == LK.QTYPE_THREAD
-    @test q.drain_var === nothing
+    @test q.drain_var isa Threads.Condition && q.pins == 0        # always made since 10.1.21
     b = _mq_new(3)
     @test b.max_size == 3
     @test b.drain_var isa Threads.Condition

@@ -38,7 +38,9 @@ RUN = TS + TR
 COMP = TS + TB + TR
 DEC = TS + TB + TDC
 GC = TS + TDET
-TARGETS = TS + TB + TR + TDC + TDET   # the baseline's (mutate_ci.py plan reads TARGETS)
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + TS + TB + TR + TDC + TDET   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 C = "src/pl-comp.jl"
 G = "src/pl-gc.jl"
@@ -87,7 +89,7 @@ MUTANTS = [
     dict(id="ARGINL-R5 the argument linked is the next one (KILL g_cf1, g_cf2, g_vf1, g_cfsh, g_lk)", file=W, targets=RUN,
          old="_deref_loc(ld, a3_q + a3_ai))",
          new="_deref_loc(ld, a3_q + a3_ai + 1))"),
-    dict(id="ARGINL-R6 the argument linked is always the first (KILL g_cf2, g_vf2, g_lk2)", file=W, targets=RUN,
+    dict(id="ARGINL-R6 the argument linked is always the first (KILL g_cf2, g_vf2, g_lk2)", file=W, targets=BOOT + RUN,
          old="_deref_loc(ld, a3_q + a3_ai))",
          new="_deref_loc(ld, a3_q + 1))"),
     dict(id="ARGINL-R7 the flag vmi_builtin is not tested: the inline form runs with the flag off (KILL inf_cf, inf_vf, inf_cflast, inf_vflast)", file=W, targets=RUN,
@@ -110,7 +112,7 @@ MUTANTS = [
     dict(id="ARGINL-R12 B_ARG_CF steps over two operands, not three (KILL every g_cf row)", file=W, targets=RUN,
          old="    PC += 3\n    @goto arg3_fast",
          new="    PC += 2\n    @goto arg3_fast"),
-    dict(id="ARGINL-R13 B_ARG_VF reads the index from the compound's slot (KILL g_vf1, g_vf2, g_vfenum)", file=W, targets=RUN,
+    dict(id="ARGINL-R13 B_ARG_VF reads the index from the compound's slot (KILL g_vf1, g_vf2, g_vfenum)", file=W, targets=BOOT + RUN,
          old="a3_idx = varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1",
          new="a3_idx = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1"),
     dict(id="ARGINL-R14 B_ARG_VF never takes the fast route: the index is always taken as no integer (KILL inf_vf, inf_vflast)", file=W, targets=RUN,

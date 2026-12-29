@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-bisim.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-bisim.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-bisim.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-bisim.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 # allow-new-artifact: a port of the pin's src/pl-bisim.c, read in full from the pin (git show 18168e62) for this file
@@ -129,7 +129,7 @@ end
 "Put the functor words back; before anything can allocate, on every exit path (pl-bisim.c)."
 function restore_graph(ld::PL_local_data, b::Vector{bs_node})::Nothing
     for n in b
-        ld.gstack[n.term] = n.functor
+        restoreHiddenFunctor(ld, n.term, n.functor)                 # SYNC: 10.1.21
     end
     return nothing
 end
@@ -666,6 +666,7 @@ function term_quotient(
     ld::PL_local_data{T}, p::Int, g::bs_graph, b::Vector{bs_node}, opaque::word,
     minimal::Bool
 )::Bool where {T}
+    startHideFunctors(ld)                                   # see restoreHiddenFunctor() (SYNC: 10.1.21)
     rc = build_graph(ld, p, b, opaque)
     leaf = Int[]
     nleaf = 0
@@ -674,6 +675,7 @@ function term_quotient(
         grc, leaf, nleaf = setup_graph(ld, g, b)
     end
     restore_graph(ld, b)                                    # the term is usable again
+    endHideFunctors(ld)
 
     # Now the stacks may be touched, so a graph that does not fit in an int can be reported as what it is.
     if grc == BS_GRAPH_OVERFLOW

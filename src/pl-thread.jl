@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-builtin.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-thread.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-builtin.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-mutex.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -13,11 +13,10 @@
 # PREDICATE REFERENCES — the slice of SWI-Prolog's pl-thread.c that records which predicates an
 # ongoing enumeration (retract/1, clause/2, a call) references and at which generation, so that
 # clause garbage collection keeps every clause those enumerations can still see. The rest of
-# pl-thread.c is threads, which the kernel does not have; since Y1 `ThreadCPUTime`, the CPU time of the
-# calling thread, which statistics/2 reads; and the single-thread forms of thread_self/1 and
-# thread_exit/1.
+# pl-thread.c follows, step by step; since Y1 `ThreadCPUTime`, the CPU time of the
+# calling thread, which statistics/2 reads.
 # Since TH1-B the lock table: the L_* mutexes of the database (`new_PL_mutexes`), `PL_LOCK`/`PL_UNLOCK` (pl-thread.h),
-# `holdsLock` and `enableThreads`; no call site takes a lock yet (the sites are placed by TH1-C).
+# `holdsLock` and `enableThreads`; the call sites take them where upstream's do.
 # Since THR-T2 the thread table (`gd.thread`): the record of the main thread, the thread-id allocation and the alias table (`initPrologThreads!`, `alloc_thread`, `free_thread_info`, `aliasThread!`, `get_thread`).
 # Since THR-T3 the current engine: the task-local slot (`GLOBAL_LD`, `TLD_set_LD`, `GET_LD`), `PL_thread_self()`, `PL_current_engine`, `PL_set_engine`, `_PL_switch_engine`, `_PL_reset_engine`, `PL_thread_attach_engine` and `PL_thread_destroy_engine`. `ld` stays an argument everywhere else; the slot is written only at attach, `PL_set_engine` and thread start, never by `PL_next_solution`.
 # Since THR-QTS the timespec helpers of the message-queue code (`timespec_*`, `get_current_timespec`,
@@ -46,7 +45,7 @@ function cgcActivatePredicate!(
         PL_UNLOCK(gd, L_TABLE)
     end
     if ddi !== nothing
-        ddi_add_access_gen!(ddi, gen)
+        ddi_add_access_gen!(gd, ddi, gen)
     end
     return nothing
 end
@@ -87,36 +86,62 @@ function pushPredicateAccessObj!(
     return dref
 end
 
+# PORT: pl-thread.c findPredicateAccessObj
+# SYNC: 11.1.0 2fbf7f01d
+# DIVERGES: the index of the entry (0: NULL), as an entry is a value and not a place.
+"The topmost access object of `def` in this thread (pl-thread.c)."
+function findPredicateAccessObj(ld::PL_local_data{T}, def::Definition{T})::Int where {T}
+    refs = ld.predicate_references
+    top = @atomic :monotonic refs.top
+    while top > 0
+        def_ref(refs, top).predicate === def && return top
+        top -= 1
+    end
+    return 0
+end
+
+# PORT: pl-thread.c popPredicateAccessOutOfOrder
+# SYNC: 11.1.0
+"""
+Move the entries above the topmost reference to `def` one down (pl-thread.c). Clause GC reads the access objects of another thread under that thread's
+`scan_lock` (`markAccessedPredicates!`), so the move holds it. The caller lowers the top.
+"""
+function popPredicateAccessOutOfOrder!(
+    ld::PL_local_data{T}, refs::definition_refs{T}, def::Definition{T}
+)::Nothing where {T}
+    last = @atomic :monotonic refs.top
+    top = last
+    while top > 0                                   # Out of order!
+        if def_ref(refs, top).predicate === def
+            lock(ld.scan_lock)
+            try
+                while top < last
+                    _set_def_ref!(refs, top, def_ref(refs, top + 1))
+                    top += 1
+                end
+            finally
+                unlock(ld.scan_lock)
+            end
+            return nothing
+        end
+        top -= 1
+    end
+    @assert false "popPredicateAccess!: predicate not referenced"
+    return nothing
+end
+
 # PORT: pl-thread.c popPredicateAccess
-# DIVERGES: `leaveDefinition()` is a no-op macro. An out-of-order pop moves the entries above it down under the engine's `scan_lock`
-# (upstream: no lock), so that a clause GC reading the stack does not pass over an entry being moved.
+# DIVERGES: `leaveDefinition()` is a no-op macro.
 "Pop the reference to `def` — normally the top one; out of order is possible (pl-thread.c)."
 function popPredicateAccess!(ld::PL_local_data{T}, def::Definition{T})::Nothing where {T}
     refs = ld.predicate_references
     top = @atomic :monotonic refs.top
     if def_ref(refs, top).predicate === def
         _set_def_ref!(refs, top, definition_ref{T}(nothing, gen_t(0)))
-        @atomic :release refs.top = top - 1
-        return nothing
+    else
+        popPredicateAccessOutOfOrder!(ld, refs, def)
     end
-    i = top
-    while i > 0                                     # Out of order!
-        if def_ref(refs, i).predicate === def
-            lock(ld.scan_lock)
-            try
-                while i < top
-                    _set_def_ref!(refs, i, def_ref(refs, i + 1))
-                    i += 1
-                end
-                @atomic :release refs.top = top - 1
-            finally
-                unlock(ld.scan_lock)
-            end
-            return nothing
-        end
-        i -= 1
-    end
-    @assert false "popPredicateAccess!: predicate not referenced"
+    @atomic :release refs.top = top - 1
     return nothing
 end
 
@@ -165,52 +190,57 @@ end
 """
     ThreadCPUTime(which) -> Float64
 
-The CPU seconds the calling thread has used (pl-thread.c): the user time; the system time is 0.0.
+The CPU seconds the calling thread has used (pl-thread.c): the user time; the system time is 0.0 on Linux.
 """
 function ThreadCPUTime(which::Int)::Float64
+    @static if Sys.iswindows()
+        return thread_cpu_time_nt(Int(gettid()), which)
+    elseif Sys.isapple()
+        th_info = _mac_thread_basic_info(_mac_thread_port())
+        return th_info === nothing ? 0.0 : _mach_cpu_seconds(th_info, which)
+    end
     which == CPU_SYSTEM && return 0.0
     t = _clock_gettime(CLOCK_THREAD_CPUTIME_ID)
     return t === nothing ? 0.0 : t
 end
 
 # PORT: pl-thread.c initPrologThreads
-# (pl-thread.c:990-1061 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
+# (pl-thread.c:990-1061 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1607: the end of `setupProlog`)
 # DIVERGES: a function of the database (upstream: the global GD and the static `PL_local_data`). The record of thread 1 is made with
 # the database, before an engine exists: its local data is entered later (`_set_main_engine!`); `ld.thread_info` names the record. Since THR-T8 the
 # message queue of the thread is made here and kept in `gd.thread.main_messages` (`PL_local_data.thread.messages` of upstream's main thread; the
-# main thread's local data keeps `thread_messages` at `nothing`: `_thread_queue` reads the table). Since THR-T12 `initMutexes` makes the mutex table (src/pl-mutex.jl). `init_predicate_references`, `thread_cputime`, the index mutexes and `pthread_atfork` of upstream's body are the
-# rows of later steps or are covered elsewhere (the lock table is `new_PL_mutexes`; `threads_created` starts at 1 in the
-# constructor of the database). `has_tid` and `tid` are set by `set_system_thread_id` (the thread that makes the database). The alias is entered without the taken-name test: the table is empty.
-"Make thread 1, the main thread: a record with status RUNNING in `gd.thread`, alias `main`; does nothing a second time (pl-thread.c)."
+# main thread's local data keeps `thread_messages` at `nothing`: `_thread_queue` reads the table). Since THR-T12 `initMutexes` makes the mutex table (src/pl-mutex.jl). `init_predicate_references(&PL_local_data)` has no local data to work on yet: the constructor of
+# the local data makes the references empty. The index mutexes are made with `thread_state`, the lock table is
+# `new_PL_mutexes`. `pthread_atfork(...)` is `(void)0` upstream too: `O_ATFORK` (pl-thread.c:910, "Not yet default") is defined by no build. `has_tid` and `tid` are set by `set_system_thread_id` (the thread that makes the database).
+"Make thread 1, the main thread: a record with status RUNNING in `gd.thread`; does nothing a second time (pl-thread.c)."
 function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     PL_LOCK(gd, L_THREAD)
-    ts = gd.thread
-    if ts.infos[1] !== nothing                      # if ( threads_ready )
+    try
+        ts = gd.thread
+        if ts.infos[1] !== nothing                      # if ( threads_ready )
+            return nothing
+        end
+        info = PL_thread_info{T}(
+            1, 1, false, true, false, false, 0, PL_THREAD_RUNNING, 0, nothing, nothing,
+            nothing
+        )                                               # pl_tid = 1; open_count = 1; debug = true; status = PL_THREAD_RUNNING
+        set_system_thread_id(info)                      # set_system_thread_id(info): has_tid and the OS thread id
+        ts.infos[1] = info                              # GD->thread.threads[1] = info
+        ts.highest_allocated = 1
+        ts.highest_id = 1
+        ts.thread_max = 4                               # GD->thread.thread_max = 4; /* see resizeThreadMax() */
+        gd.statistics_thread_cputime = 0.0              # GD->statistics.thread_cputime = 0.0
+        gd.statistics_threads_created = 1               # GD->statistics.threads_created = 1
+        empty!(ts.debug_classes)                        # GD->thread.debug_classes = newHTable(2)
+        mq = message_queue{T}()
+        init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
+        ts.main_messages = mq
+        initMutexes(gd)                                 # initMutexes() (THR-T12)
+        link_mutexes(gd)                                # link_mutexes(): the L_* table is the chain (pl-thread.c:1051)
+        initMessageQueues(gd.atoms)                     # initMessageQueues() (MUTEX4)
+    finally
         PL_UNLOCK(gd, L_THREAD)
-        return nothing
     end
-    info = PL_thread_info{T}(
-        1, 1, false, true, false, false, 0, PL_THREAD_RUNNING, 0, nothing, nothing, nothing,
-        nothing
-    )                                               # pl_tid = 1; open_count = 1; debug = true; status = PL_THREAD_RUNNING
-    set_system_thread_id(info)                      # set_system_thread_id(info): has_tid and the OS thread id
-    ts.infos[1] = info                              # GD->thread.threads[1] = info
-    ts.highest_allocated = 1
-    ts.highest_id = 1
-    ts.thread_max = 4                               # GD->thread.thread_max = 4; /* see resizeThreadMax() */
-    gd.statistics_thread_cputime = 0.0              # GD->statistics.thread_cputime = 0.0
-    gd.statistics_threads_created = 1               # GD->statistics.threads_created = 1
-    empty!(ts.debug_classes)                        # GD->thread.debug_classes = newHTable(2)
-    name = mk_sym(T, :main)
-    info.alias = name                               # aliasThread(1, ATOM_thread, ATOM_main)
-    ts.thread_table[sym_key(name)] = 1
-    mq = message_queue{T}()
-    init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
-    ts.main_messages = mq
-    initMutexes(gd)                                 # initMutexes() (THR-T12)
-    link_mutexes(gd)                                # link_mutexes(): the L_* table is the chain (pl-thread.c:1051)
-    initMessageQueues(gd.atoms)                     # initMessageQueues() (MUTEX4)
-    PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
 
@@ -227,12 +257,15 @@ function _set_main_engine!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing
     main = gd.thread.infos[1]
     (main === nothing || main.thread_data !== nothing) && return nothing
     PL_LOCK(gd, L_THREAD)
-    if main.thread_data === nothing && ld.thread_info === main
-        main.thread_data = ld
-        me = GET_LD(gd)
-        me !== nothing && me !== ld && me.thread_info === main && TLD_set_LD(ld)
+    try
+        if main.thread_data === nothing && ld.thread_info === main
+            main.thread_data = ld
+            me = GET_LD(gd)
+            me !== nothing && me !== ld && me.thread_info === main && TLD_set_LD(ld)
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
 
@@ -246,37 +279,38 @@ end
 function alloc_thread(gd::PL_global_data{T})::PL_thread_info{T} where {T}
     ld = _bare_local_data(gd)
     PL_LOCK(gd, L_THREAD)
-    ts = gd.thread
-    if !isempty(ts.free)                            # info = GD->thread.free
-        i = pop!(ts.free)                           # GD->thread.free = info->next_free; i = info->pl_tid
-    else
-        ts.highest_allocated += 1
-        i = ts.highest_allocated                    # i = info->pl_tid = ++GD->thread.highest_allocated
-        i == ts.thread_max && resizeThreadMax!(gd)  # if ( i == GD->thread.thread_max ) resizeThreadMax();
-        i > ts.peak_id && (ts.peak_id = i)
-        @assert length(ts.infos) == i - 1 "alloc_thread: slot $i is taken"
-        push!(ts.infos, nothing)
+    try
+        ts = gd.thread
+        if !isempty(ts.free)                            # info = GD->thread.free
+            i = pop!(ts.free)                           # GD->thread.free = info->next_free; i = info->pl_tid
+        else
+            ts.highest_allocated += 1
+            i = ts.highest_allocated                    # i = info->pl_tid = ++GD->thread.highest_allocated
+            i == ts.thread_max && resizeThreadMax!(gd)  # if ( i == GD->thread.thread_max ) resizeThreadMax();
+            i > ts.peak_id && (ts.peak_id = i)
+            @assert length(ts.infos) == i - 1 "alloc_thread: slot $i is taken"
+            push!(ts.infos, nothing)
+        end
+        @assert ts.infos[i] === nothing                 # assert(info->status == PL_THREAD_UNUSED)
+        info = PL_thread_info{T}(
+            i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, 0, ld, nothing, nothing
+        )                                               # info->status = PL_THREAD_RESERVED; info->debug = true; info->thread_data = ld
+        @atomic ld.magic = UInt64(0)                    # memset(ld, 0, sizeof(PL_local_data_t)): valid from `initialise_thread` on
+        ts.infos[i] = info                              # GD->thread.threads[i] = info
+        ld.thread_info = info                           # ld->thread.info = info
+        i > ts.highest_id && (ts.highest_id = i)
+        gd.statistics_threads_created += 1
+        return info
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    @assert ts.infos[i] === nothing                 # assert(info->status == PL_THREAD_UNUSED)
-    info = PL_thread_info{T}(
-        i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, 0, ld, nothing, nothing,
-        nothing
-    )                                               # info->status = PL_THREAD_RESERVED; info->debug = true; info->thread_data = ld
-    @atomic ld.magic = UInt64(0)                    # memset(ld, 0, sizeof(PL_local_data_t)): valid from `initialise_thread` on
-    ts.infos[i] = info                              # GD->thread.threads[i] = info
-    ld.thread_info = info                           # ld->thread.info = info
-    i > ts.highest_id && (ts.highest_id = i)
-    gd.statistics_threads_created += 1
-    PL_UNLOCK(gd, L_THREAD)
-    return info
 end
 
 # PORT: pl-thread.c free_thread_info
 # DIVERGES: (1) (representation only) the slot becomes `nothing` and its id enters the free list under L_THREAD (upstream: the record itself,
 # after the lock; see `thread_state`).
-# (2) the handle is looked up only while `symbol` still names a thread blob that is not freed: upstream's `PL_blob_data` reads whatever a
-# freed atom left, here `_blob_term!` of a destroyed slot (`ATOM_TYPE_INVALID`) would raise. Since THR-A3 `return_value` is cleared under L_THREAD as upstream does; the records
-# `return_value` and `goal` (THR-T8) are erased after the lock, as upstream's.
+# (2) the handle of the symbol is read under `handle_mutex`, as upstream; no term is made of the symbol.
+# `return_value` is cleared under L_THREAD; the records `return_value` and `goal` are erased after the lock.
 "Release the record `info`: its alias goes, its slot becomes `nothing` and `highest_id` falls to the highest id still in use (pl-thread.c)."
 function free_thread_info(
     gd::PL_global_data{T}, info::PL_thread_info{T}
@@ -288,50 +322,70 @@ function free_thread_info(
         info.detached = false                       # avoid recursion and we are dead anyway
         free_prolog_thread(gd, data::PL_local_data{T})   # free_prolog_thread(info->thread_data)
     end
+    rec_rv = nothing
+    rec_g = nothing
     PL_LOCK(gd, L_THREAD)
-    ts = gd.thread
-    if info.symbol != 0                             # if ( (th=symbol_thread_handle(info->symbol)) ) th->info = NULL
-        a = fetchAtomArray(gd.atoms, indexAtom(info.symbol))
-        if a.type === thread_blob && !is_freed_atom(a)      # DIVERGES (2)
-            blob = _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
-            th = symbol_thread_handle(gd, blob)
-            th === nothing || (th.info = nothing)
-        end
-    end
-    (info.alias !== nothing && !info.is_engine) && unalias_thread!(gd, info)
-    if info.symbol != 0 && info.detached && !info.is_engine
-        PL_unregister_atom(gd.atoms, info.symbol)   # PL_unregister_atom(info->symbol)
-    end
-    rec_rv = info.return_value
-    info.return_value = nothing                     # rec_rv = info->return_value; info->return_value = NULL (sync with unify_thread_status)
-    rec_g = info.goal
-    info.goal = nothing                             # rec_g
-    if info.class !== nothing
-        _unregister_class!(gd, info.class::Symbol)  # PL_unregister_atom(info->class)
-        info.class = nothing
-    end
-    if info.pl_tid == ts.highest_id
-        i = info.pl_tid - 1
-        while i > 1
-            ih = ts.infos[i]
-            if ih !== nothing && ih.status != PL_THREAD_UNUSED
-                break
+    try
+        ts = gd.thread
+        # SYNC: 10.1.21
+        symbol = UInt64(0)
+        registered = false
+        lock(ts.handle_mutex)                           # see release_thread_handle()
+        try
+            d = info.discarded
+            if d !== nothing
+                (d::thread_handle{T}).info = nothing
+                info.discarded = nothing
             end
-            i -= 1
+            symbol = info.symbol                            # may be reclaimed by atom-GC unless we hold handle_mutex
+            if symbol != 0
+                th = symbol_thread_handle(gd, symbol)
+                if th !== nothing
+                    th.info = nothing
+                    (th.alias !== nothing && !info.is_engine) && unalias_thread!(gd, th)
+                end
+                # atom-GC destroys it: no references
+                ref = @atomic fetchAtomArray(gd.atoms, indexAtom(symbol)).references
+                registered = ref & ATOM_DESTROY_REFERENCE == 0 && ATOM_IS_VALID(ref)    # !ATOM_IS_DESTROYED(ref)
+                info.symbol = 0
+            end
+        finally
+            unlock(ts.handle_mutex)
         end
-        ts.highest_id = i
+        if registered && info.detached && !info.is_engine
+            PL_unregister_atom(gd.atoms, symbol)        # see create_thread_handle()
+        end
+        rec_rv = info.return_value
+        info.return_value = nothing                     # rec_rv = info->return_value; info->return_value = NULL (sync with unify_thread_status)
+        rec_g = info.goal
+        info.goal = nothing                             # rec_g
+        if info.class !== nothing
+            _unregister_class!(gd, info.class::T)  # PL_unregister_atom(info->class)
+            info.class = nothing
+        end
+        if info.pl_tid == ts.highest_id
+            i = info.pl_tid - 1
+            while i > 1
+                ih = ts.infos[i]
+                if ih !== nothing && ih.status != PL_THREAD_UNUSED
+                    break
+                end
+                i -= 1
+            end
+            ts.highest_id = i
+        end
+        ts.infos[info.pl_tid] = nothing
+        push!(ts.free, info.pl_tid)                     # info->next_free = GD->thread.free; GD->thread.free = info
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    ts.infos[info.pl_tid] = nothing
-    push!(ts.free, info.pl_tid)                     # info->next_free = GD->thread.free; GD->thread.free = info
-    PL_UNLOCK(gd, L_THREAD)
     rec_rv === nothing || PL_erase(gd, rec_rv)      # if ( rec_rv ) PL_erase(rec_rv)
     rec_g === nothing || PL_erase(gd, rec_g)        # if ( rec_g )  PL_erase(rec_g)
     return nothing
 end
 
 # PORT: pl-thread.c aliasThread
-# DIVERGES: the database is the engine's (`_query_gd`); `threadTable` holds the thread's id where upstream's holds the handle's symbol;
-# the references on the name and on the handle's symbol are upstream's. Upstream's second test, the name being a message queue (`queueTable`), is made since THR-T4
+# DIVERGES: the database is the engine's (`_query_gd`); `threadTable` is made with the database. Upstream's second test, the name being a message queue (`queueTable`), is made since THR-T4
 # (`lookupHTable` of `gd.thread.queue_table`, which holds a queue's key). A taken name raises `permission_error(create, Type, Name)` with the message
 # "Alias name already taken".
 "Give the thread `tid` the alias `name`; false with the error raised when `name` is taken (pl-thread.c)."
@@ -339,50 +393,39 @@ function aliasThread!(
     ld::PL_local_data{T}, tid::Int, type::T, name::T
 )::Bool where {T}
     gd = _query_gd(ld)
+    taken = false
     PL_LOCK(gd, L_THREAD)
-    ts = gd.thread
-    qt = ts.queue_table
-    if haskey(ts.thread_table, sym_key(name)) ||
-        (qt !== nothing && lookupHTable(qt, sym_key(name)) != NULL_VALUE)   # queueTable && lookupHTableWP(queueTable, name)
-        PL_UNLOCK(gd, L_THREAD)
-        obj = PL_new_term_ref(ld)
-        PL_put_atom(ld, obj, name)
-        return PL_error(
-            ld, "", 0, "Alias name already taken", ERR_PERMISSION, mk_sym(T, :create),
-            type, obj
-        )
-    end
-    info = ts.infos[tid]::PL_thread_info{T}
-    create_thread_handle(gd, info)                  # th = create_thread_handle(info)
-    info.alias = name                               # th->alias = name
-    _registered_atom_word!(gd.atoms, gd.atom_symbols, name)     # PL_register_atom(name)
-    PL_register_atom(gd.atoms, info.symbol)         # PL_register_atom(info->symbol)
-    ts.thread_table[sym_key(name)] = tid            # addNewHTable(threadTable, name, info->symbol)
-    PL_UNLOCK(gd, L_THREAD)
-    return true
-end
-
-# PORT: pl-thread.c unalias_thread
-# DIVERGES: the record `info` holds the alias (upstream: the handle `th`).
-"Remove the alias of the thread `info` from the thread table (pl-thread.c)."
-function unalias_thread!(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
-    name = info.alias
-    if name !== nothing
-        if pop!(gd.thread.thread_table, sym_key(name), 0) != 0   # deleteHTable(threadTable, th->alias)
-            info.alias = nothing
-            w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name::T)
-            PL_unregister_atom(gd.atoms, w)                     # PL_unregister_atom(name)
-            info.symbol != 0 && PL_unregister_atom(gd.atoms, info.symbol)   # PL_unregister_atom(symbol)
+    try
+        ts = gd.thread
+        qt = ts.queue_table
+        taken =
+            haskey(ts.thread_table, sym_key(name)) ||
+            (qt !== nothing && lookupHTable(qt, sym_key(name)) != NULL_VALUE)   # queueTable && lookupHTableWP(queueTable, name)
+        if !taken
+            info = ts.infos[tid]::PL_thread_info{T}
+            th = create_thread_handle(gd, info)
+            if th !== nothing
+                th.alias = name
+                _registered_atom_word!(gd.atoms, gd.atom_symbols, name, ld) # PL_register_atom(name)
+                ts.thread_table[sym_key(name)] = blob_handle(th.symbol::T)  # addNewHTable(threadTable, name, th->symbol): the alias keeps the registration (SYNC: 10.1.21)
+                return true
+            end
         end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    return nothing
+    taken || return PL_no_memory(ld)
+    obj = PL_new_term_ref(ld)
+    PL_put_atom(ld, obj, name)
+    return PL_error(
+        ld, "", 0, "Alias name already taken", ERR_PERMISSION, mk_sym(T, :create), type, obj
+    )
 end
 
 # PORT: pl-thread.c get_thread
 # (pl-thread.c:2580-2628 at the pin)
-# DIVERGES: the record is the result (`nothing`: false, the error raised when `warn`), not an out parameter. The alias table gives the id where
-# upstream's gives the handle's symbol, so the record must still carry the alias: the alias of an engine that has ended stays in the table while
-# another thread may have its id (upstream: `er->info` is NULL then).
+# DIVERGES: the record is the result (`nothing`: false, the error raised when `warn`), not an out parameter.
+# The alias of an engine that has ended stays in the table; its handle has no `info` then.
 "The record of the thread `t` names (an integer or an alias), `nothing` when there is none; raises the error when `warn` (pl-thread.c)."
 function get_thread(
     ld::PL_local_data{T}, t::term_t, warn::Bool
@@ -393,24 +436,19 @@ function get_thread(
     a = PL_get_atom(ld, t)
     if a !== nothing
         er = symbol_thread_handle(gd, a)            # from_symbol:
-        if er !== nothing
-            oinfo = er.info
-            if oinfo !== nothing && !THREAD_STATUS_INVALID(oinfo.status)
-                i = er.engine_id
-            else                                    # no_thread:
-                warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)
+        if er === nothing
+            if !isTextAtom(a)                       # alias name?
+                warn && PL_type_error(ld, "thread", t)
                 return nothing
             end
-        elseif isTextAtom(a)                        # alias name?
-            i = get(ts.thread_table, sym_key(a), 0) # lookupHTable(threadTable, symbol)
-            oinfo = (i < 1 || i > ts.highest_id) ? nothing : ts.infos[i]
-            if oinfo === nothing || oinfo.alias === nothing ||
-                sym_key(oinfo.alias::T) != sym_key(a)
-                warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)
-                return nothing
-            end
-        else
-            warn && PL_type_error(ld, "thread", t)
+            w = get(ts.thread_table, sym_key(a), UInt64(0))     # lookupHTable(threadTable, symbol)
+            w == 0 || (er = symbol_thread_handle(gd, w))        # symbol = word2atom(w); goto from_symbol
+        end
+        oinfo = er === nothing ? nothing : er.info
+        if er !== nothing && oinfo !== nothing && !THREAD_STATUS_INVALID(oinfo.status)
+            i = er.engine_id
+        else                                        # no_thread:
+            warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)
             return nothing
         end
     else
@@ -459,27 +497,32 @@ function PL_unify_thread_id(ld::PL_local_data{T}, t::term_t, i::Int)::Int where 
 end
 
 # PORT: pl-thread.c PL_get_thread_alias
-# DIVERGES: the alias is the result (`nothing`: false) and the record holds it (upstream reads the handle's `alias`).
+# DIVERGES: the alias is the result (`nothing`: false).
 "The alias atom of the thread `tid` (0: the calling thread), or `nothing` when it has none (pl-thread.c)."
 function PL_get_thread_alias(ld::PL_local_data{T}, tid::Int)::Union{Nothing, T} where {T}
     ts = _query_gd(ld).thread
     tid == 0 && (tid = PL_thread_self(ld))
     (tid < 1 || tid > ts.highest_id) && return nothing
     info = ts.infos[tid]
-    return info === nothing ? nothing : info.alias
+    return info === nothing ? nothing : info_alias(_query_gd(ld), info)
 end
 
 # PORT: pl-thread.c unify_thread_id
 # (pl-thread.c:2662-2672 at the pin)
-# DIVERGES: the record holds the alias; the handle is made only when it is needed, which the main thread's never is, and it can always be made, so
-# upstream's integer id (`PL_unify_integer(id, info->pl_tid)`) is not answered. The two-argument form is `LD->thread.info`, the calling thread's.
+# DIVERGES: the two-argument form is `LD->thread.info`, the calling thread's.
 "Unify `id` with the identifier of the thread `info`: its alias, else its id (pl-thread.c)."
 function unify_thread_id(
     ld::PL_local_data{T}, id::term_t, info::PL_thread_info{T}
 )::Bool where {T}
-    info.alias !== nothing && return PL_unify_atom(ld, id, info.alias::T)
-    th = create_thread_handle(_query_gd(ld), info)  # if ( (th = create_thread_handle(info)) )
-    return PL_unify_atom(ld, id, th.symbol::T)
+    alias = info_alias(_query_gd(ld), info)         # if ( (alias = info_alias(info)) ): one read, another thread may take the alias away
+    alias !== nothing && return PL_unify_atom(ld, id, alias)
+    th = create_thread_handle_(_query_gd(ld), info, false)  # if ( (th = create_thread_handle_(info, false)) )
+    if th !== nothing
+        rc = PL_unify_atom(ld, id, th.symbol::T)
+        PL_unregister_atom(_query_gd(ld).atoms, blob_handle(th.symbol::T), ld)  # see create_thread_handle() (SYNC: 10.1.21)
+        return rc
+    end
+    return PL_unify_integer(ld, id, info.pl_tid)    # during destruction?
 end
 
 "Unify `id` with the identifier of the calling thread, `LD->thread.info` (pl-thread.c)."
@@ -575,6 +618,19 @@ function countingMutexLock(cm::counting_mutex)::Nothing
     return nothing
 end
 
+# PORT: pl-thread.h countingMutexTryLock
+# SYNC: 10.1.21
+# DIVERGES: the C mutex is not recursive and a `ReentrantLock` is, so a task that holds `cm` gets the false of a busy mutex from the `owner` test.
+"Take `cm` if it is free and count the lock (pl-thread.h): false when it is held, by this task too."
+function countingMutexTryLock(cm::counting_mutex)::Bool
+    (@atomic cm.owner) === current_task() && return false
+    trylock(cm.mutex) || return false
+    cm.count += one(UInt64)
+    cm.lock_count += one(UInt32)
+    @atomic cm.owner = current_task()
+    return true
+end
+
 # PORT: pl-thread.h countingMutexUnlock
 # (pl-thread.h:304-309 at the pin)
 "Release `cm`; it requires an open hold (`lock_count > 0`) (pl-thread.h)."
@@ -590,10 +646,21 @@ end
 # (pl-thread.h:325 at the pin: `IF_MT(id, countingMutexLock(&_PL_mutexes[id]))`; `IF_MT` is
 # `if ( id == L_THREAD || GD->thread.enabled ) g`, pl-thread.h:286)
 # DIVERGES (TH1-B): a function of the database and the id (upstream: a macro over the global GD and `_PL_mutexes`).
+# DIVERGES (S13PKLOCK7), forced: a region that calls a function which may raise is a `try`/`finally` with the unlock in its `finally`, and an
+# error that upstream raises after an early `PL_UNLOCK` is raised after the `end`. The C cannot raise between the two (its assert ends the
+# process); a Julia error can, and the mutex would stay taken. A region of plain field reads and writes has no `try`.
 "`PL_LOCK(id)`: take the L_* mutex `id` while threads are enabled; L_THREAD is always taken (pl-thread.h)."
 function PL_LOCK(gd::PL_global_data, id::Int)::Nothing
     (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id + 1])
     return nothing
+end
+
+# PORT: pl-thread.h PL_TRYLOCK
+# SYNC: 10.1.21
+"`PL_TRYLOCK(id)`: take the L_* mutex `id` under the same condition as `PL_LOCK`; false when it is held (pl-thread.h)."
+function PL_TRYLOCK(gd::PL_global_data, id::Int)::Bool
+    (id == L_THREAD || gd.thread_enabled) || return true
+    return countingMutexTryLock(gd.mutexes[id + 1])
 end
 
 # PORT: pl-thread.h PL_UNLOCK
@@ -657,19 +724,24 @@ function enableThreads(ld::PL_local_data{T}, enable::Bool)::Bool where {T}
     if enable
         gd.thread_enabled = true                        # print system message?
     else
+        alone = false
+        key::term_t = 0
         PL_LOCK(gd, L_THREAD)
-        if gd.statistics_threads_created - gd.statistics_threads_finished == 1  # I am alone :-(
-            gd.thread_enabled = false
-        else
-            key = PL_new_term_ref(ld)
-            PL_put_atom(ld, key, mk_sym(T, :threads))
+        try
+            alone = gd.statistics_threads_created - gd.statistics_threads_finished == 1 # I am alone :-(
+            if alone
+                gd.thread_enabled = false
+            else
+                key = PL_new_term_ref(ld)
+                PL_put_atom(ld, key, mk_sym(T, :threads))
+            end
+        finally
             PL_UNLOCK(gd, L_THREAD)
-            return PL_error(
-                ld, "", 0, "Active threads", ERR_PERMISSION, mk_sym(T, :modify),
-                mk_sym(T, :flag), key
-            )
         end
-        PL_UNLOCK(gd, L_THREAD)
+        alone || return PL_error(
+            ld, "", 0, "Active threads", ERR_PERMISSION, mk_sym(T, :modify),
+            mk_sym(T, :flag), key
+        )
     end
     return true
 end
@@ -685,8 +757,9 @@ end
 # `Threads.Condition` here; the order is C's (L_ALERT released, then the condition's lock, as `alert_mtx` before L_ALERT). The fence
 # before the type test stands for C's `ATOMIC_OR` on the pending mask (a full barrier): the raiser's write of the mask must not be
 # ordered after its read of the type. The unconditional `cnd_broadcast(&ld->signal.alert_cv)` after the switch is not made
-# (the condition exists only while the waiter waits). No `pthread_kill`/`PostThreadMessage` branch. Returns 1 (true)
-# when a waiter was alerted, -1 otherwise.
+# (the condition exists only while the waiter waits). No `pthread_kill` branch. On Windows
+# the message `WM_SIGNALLED` is posted to the OS thread the engine started on: it ends the wait of `Pause` there. Returns 1 (true)
+# when a waiter was alerted or a message was posted, -1 otherwise.
 """
     alertThread(gd, ld) -> Int
 
@@ -716,6 +789,13 @@ function alertThread(gd::PL_global_data, ld::PL_local_data)::Int
             end
         end
         done && return 1                            # if ( done ) return true;
+    end
+    @static if Sys.iswindows()
+        info = ld.thread_info
+        if info !== nothing && info.has_tid         # if ( info->w32id )
+            win32_post_thread_message(info.tid, WM_SIGNALLED)   # it can fail if the thread is being created
+            return 1
+        end
     end
     return -1
 end
@@ -849,6 +929,10 @@ function _callback_ld(
     return main isa PL_local_data{T} ? main : ld
 end
 
+# ORIGINAL (S13ARCH): `_callback_ld` from the engine alone, for `_closing_ld` (src/os/pl-stream.jl).
+_callback_ld_of(ld::PL_local_data{T}) where {T} =
+    _callback_ld(_query_gd(ld), ld)::PL_local_data{T}
+
 # PORT: pl-thread.c PL_thread_self
 # (pl-thread.c:1745-1755 at the pin)
 # DIVERGES: the form without an argument, over the slot (`GET_LD`); the form `PL_thread_self(ld)` of THR-T2 is the call with the engine in hand.
@@ -866,12 +950,15 @@ end
 PL_current_engine()::Union{Nothing, AbstractLocalData} = GLOBAL_LD()
 
 # PORT: pl-thread.c set_system_thread_id
-# DIVERGES: `PL_thread_info` holds one `tid`, upstream's `pid` (see there); `info->tid = pthread_self()` and the `w32id` and `mac_tid`
-# branches are not kept. A Julia task is not tied to one OS thread: the id is that of the thread the call runs on.
+# DIVERGES: `PL_thread_info` holds one `tid`, upstream's `pid`, `w32id` or `mac_tid` (`gettid`); of `info->tid = pthread_self()` only
+# macOS keeps something, the thread's Mach port, which `ThreadCPUTime` asks for. A Julia task is not tied to one OS thread: the id is that of the thread the call runs on.
 "Mark the record `info` as running on the calling OS thread: `has_tid` and its OS thread id `tid` (pl-thread.c)."
 function set_system_thread_id(info::PL_thread_info)::Nothing
     info.has_tid = true
     info.tid = Int(gettid())                        # info->pid = gettid()
+    @static if Sys.isapple()
+        info.mach_port = _mac_thread_port()         # info->tid = pthread_self()
+    end
     return nothing
 end
 
@@ -886,10 +973,11 @@ system_thread_id(info::PL_thread_info)::Int = info.tid
 system_thread_id(ld::PL_local_data)::Int = ld.thread_info.tid
 
 # PORT: pl-thread.c detach_engine
-# DIVERGES: the OS thread identity (`tid`, `pid`, `c_stack`) is not part of `PL_thread_info`: only `has_tid` is cleared.
+# DIVERGES: `tid` is upstream's `pid`, `w32id` or `mac_tid`; the `pthread_t` and `c_stack` are not part of `PL_thread_info`.
 "Mark the engine `e` as running on no thread (pl-thread.c)."
 function detach_engine!(e::PL_local_data)::Nothing
     e.thread_info.has_tid = false                   # info->has_tid = false
+    e.thread_info.tid = Sys.islinux() ? -1 : 0      # info->pid = -1; info->w32id = 0; info->mac_tid = 0
     return nothing
 end
 
@@ -914,6 +1002,12 @@ function PL_set_engine(
 )::Tuple{Int, Union{Nothing, AbstractLocalData}}
     current = PL_current_engine()
     if new !== current && new !== PL_ENGINE_CURRENT
+        if current !== nothing                      # SYNC: 10.1.21
+            cur = current::PL_local_data
+            # the engine goes idle; a dynamic call: the slot of the task does not know the term type of its engine
+            (@atomic cur.magic) == LD_MAGIC && cur.query == 0 &&
+                Base.invokelatest(idleLocalSweep, cur)
+        end
         if new === PL_ENGINE_MAIN                   # if ( new == PL_ENGINE_MAIN ) new = &PL_local_data;
             new = ldmain === nothing ? PL_ENGINE_NONE : ldmain
         end
@@ -924,25 +1018,26 @@ function PL_set_engine(
             return (PL_ENGINE_INVAL, current)
         end
         gd !== nothing && PL_LOCK(gd, L_THREAD)     # PL_LOCK(L_THREAD);
-        if new !== nothing
-            e = new::PL_local_data
-            if (@atomic e.magic) != LD_MAGIC || e.thread_info.status == PL_THREAD_UNUSED   # if ( new->magic != LD_MAGIC )
-                gd !== nothing && PL_UNLOCK(gd, L_THREAD)
-                return (PL_ENGINE_INVAL, current)
+        try
+            if new !== nothing
+                e = new::PL_local_data
+                if (@atomic e.magic) != LD_MAGIC || e.thread_info.status == PL_THREAD_UNUSED   # if ( new->magic != LD_MAGIC )
+                    return (PL_ENGINE_INVAL, current)
+                end
+                if e.thread_info.has_tid                            # if ( new->thread.info->has_tid )
+                    return (PL_ENGINE_INUSE, current)
+                end
             end
-            if e.thread_info.has_tid                            # if ( new->thread.info->has_tid )
-                gd !== nothing && PL_UNLOCK(gd, L_THREAD)
-                return (PL_ENGINE_INUSE, current)
+            current !== nothing && detach_engine!(current::PL_local_data)   # if ( current ) detach_engine(current);
+            if new !== nothing
+                TLD_set_LD(new)                                     # TLD_set_LD(new)
+                set_system_thread_id((new::PL_local_data).thread_info)
+            else
+                TLD_set_LD(nothing)                                 # TLD_set_LD(NULL)
             end
+        finally
+            gd !== nothing && PL_UNLOCK(gd, L_THREAD)               # PL_UNLOCK(L_THREAD);
         end
-        current !== nothing && detach_engine!(current::PL_local_data)   # if ( current ) detach_engine(current);
-        if new !== nothing
-            TLD_set_LD(new)                                     # TLD_set_LD(new)
-            set_system_thread_id((new::PL_local_data).thread_info)
-        else
-            TLD_set_LD(nothing)                                 # TLD_set_LD(NULL)
-        end
-        gd !== nothing && PL_UNLOCK(gd, L_THREAD)               # PL_UNLOCK(L_THREAD);
     end
     return (PL_ENGINE_SET, current)
 end
@@ -1036,7 +1131,7 @@ end
 # (`init_message_queue(&ldnew->thread.messages, attr->max_queue_size)`). The new thread acquires the
 # current locale of its creator. The standard streams are `copyStandardStreams`' (pl-file.c). `caller` is upstream's `LD`: the slot's local data, except in thread_create/3, which has its
 # engine as an argument (the main thread's need not be in the slot).
-# NOT COPIED: the coverage data (src/pl-coverage.jl, DIVERGES 3). The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the slot as upstream.
+# The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the slot as upstream.
 "Copy the settings a new thread inherits from `ldold` into `ldnew` (pl-thread.c)."
 function copy_local_data!(
     ldnew::PL_local_data{T}, ldold::PL_local_data{T}, attr::PL_thread_attr,
@@ -1100,15 +1195,22 @@ function copy_local_data!(
     mq = message_queue{T}()
     init_message_queue!(mq, attr.max_queue_size)    # init_message_queue(&ldnew->thread.messages, attr->max_queue_size) (THR-T8)
     ldnew.thread_messages = mq
+    init_predicate_references!(ldnew)
+    cov = ldold.coverage.data
+    if cov !== nothing && (cov.flags & COV_TRACK_THREADS) != 0      # ison(ldold->coverage.data, COV_TRACK_THREADS)
+        share_coverage_data(cov)
+        ldnew.coverage.data = cov
+        ldnew.coverage.active = ldold.coverage.active
+    end
     return nothing
 end
 
 # PORT: pl-thread.c PL_thread_attach_engine
 # DIVERGES: (1) `ldmain` is an argument: it names the database, and it is the engine the new one copies only while the record of thread 1 holds
-# no local data; else that record's is copied, as upstream (`GD->thread.threads[1]->thread_data`). (2) `errno` is not set: the refusals (`EINVAL`, `EPERM`, `ENOMEM`) answer -1 only.
-# (3) `alloc_thread` cannot fail (the table grows). (4) `info.task` (ORIGINAL) is the calling task when the
-# thread can be joined: upstream's `info->tid` is then the calling pthread. `info->goal` and `info->module` are not set (they are the zero
-# of a new record); `attr.table_space` and `attr.max_queue_size` are not kept. (5) `$thread_init/0` is called when the system module has a visible procedure of that name, as in
+# no local data; else that record's is copied, as upstream (`GD->thread.threads[1]->thread_data`). (2) `errno` is set right before the
+# return, after the slot is cleared (`Libc.errno`). (3) `alloc_thread` cannot fail (the table grows). (4) `info.task` (ORIGINAL) is the calling task when the
+# thread can be joined: upstream's `info->tid` is then the calling pthread. `attr.table_space` is read by neither (the record's zero becomes
+# the option's in `initialise_thread`; see there). (5) `$thread_init/0` is called when the system module has a visible procedure of that name, as in
 # `start_thread` (`GD->procedures` has no slot for it). (6) the exception the alias test raises
 # stays on the new local data, which is freed. The slot is written by `copy_local_data!` and `initialise_thread`, as upstream.
 """
@@ -1123,14 +1225,16 @@ function PL_thread_attach_engine(
     gd = _query_gd(ldmain)
     cur = GET_LD(gd)                                # GET_LD
     if cur !== nothing                              # if ( LD )
-        if cur.thread_info.open_count + 1 == 0      # errno = EINVAL
+        if cur.thread_info.open_count + 1 == 0      # the count is an Int (upstream: `unsigned short`): it does not get there
+            Libc.errno(EINVAL)
             return -1
         end
         cur.thread_info.open_count += 1             # LD->thread.info->open_count++
         return cur.thread_info.pl_tid
     end
     if !gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL     # if ( !GD->thread.enabled || GD->halt.cleaning != CLN_NORMAL )
-        return -1                                   # errno = EPERM
+        Libc.errno(EPERM)
+        return -1
     end
     _set_main_engine!(gd, ldmain)                   # threads[1]->thread_data, set upstream at initPrologThreads
     info = alloc_thread(gd)                         # if ( !(info = alloc_thread()) ) return -1;
@@ -1142,19 +1246,24 @@ function PL_thread_attach_engine(
     ldnew.GD = gd
     attr === nothing && (attr = PL_thread_attr())   # if ( !attr ) attr = &abuf;
     attr.stack_limit != 0 && (info.stack_limit = attr.stack_limit)
+    info.cancel = attr.cancel                       # info->cancel = attr->cancel
+    info.goal = nothing
+    info.module_ = MODULE_user(gd).index            # info->module = MODULE_user
     info.detached = (attr.flags & PL_THREAD_NOT_DETACHED) == 0
     info.open_count = 1
-    info.cancel = attr.cancel                       # info->cancel = attr->cancel
     copy_local_data!(ldnew, ldmain, attr)
     if !initialise_thread(info)
         free_thread_info(gd, info)
-        return -1                                   # errno = ENOMEM
+        Libc.errno(ENOMEM)
+        return -1
     end
     set_system_thread_id(info)
     _keep_cputime_base!(gd, info)
     info.detached || (info.task = current_task())   # what pthread_join(info->tid) waits for
-    info.class = attr.thread_class === nothing ? :user : Symbol(attr.thread_class)   # info->class = ATOM_user
-    _register_class!(gd, info.class::Symbol)        # PL_new_atom(attr->thread_class): the record's reference
+    info.class = mk_sym(
+        T, attr.thread_class === nothing ? :user : Symbol(attr.thread_class)
+    )   # info->class = ATOM_user
+    _register_class!(gd, info.class::T)             # PL_new_atom(attr->thread_class): the record's reference
     PL_LOCK(gd, L_THREAD)
     info.status = PL_THREAD_RUNNING
     PL_UNLOCK(gd, L_THREAD)
@@ -1165,7 +1274,8 @@ function PL_thread_attach_engine(
             mk_sym(T, _sym_of_text(alias))
         )
             free_thread_info(gd, info)
-            TLD_set_LD(nothing)                     # errno = EPERM; TLD_set_LD(NULL)
+            TLD_set_LD(nothing)                     # TLD_set_LD(NULL)
+            Libc.errno(EPERM)
             return -1
         end
     end
@@ -1240,6 +1350,7 @@ mutable struct thread_message{T}
     message::Union{Nothing, record{T}}                      # message in queue
     key::word                                               # Indexing key
     sequence_id::UInt64                                     # Numbered sequence
+    claimed::Bool                                           # Being taken; see get_message!() (SYNC: 10.1.21)
 end
 
 # PORT: pl-thread.c create_thread_message
@@ -1254,7 +1365,11 @@ function create_thread_message(
     ld::PL_local_data{T}, msg::term_t
 )::thread_message{T} where {T}
     rec = compileTermToHeap(ld, msg, R_NOLOCK)
-    return thread_message{T}(nothing, rec, getIndexOfTerm(ld, msg), UInt64(0))
+    if ld.atoms_local.live != 0                         # SYNC: 10.1.21. atom-GC marks, the local sweep does not: promote
+        atoms = ld.atoms
+        markAtomsRecord(ld, rec, a -> promoteAtomIfLocal(atoms, a, ld))
+    end
+    return thread_message{T}(nothing, rec, getIndexOfTerm(ld, msg), UInt64(0), false)
 end
 
 # PORT: pl-thread.c free_thread_message
@@ -1381,7 +1496,43 @@ const SYS_gettid =
 # `pid_t gettid(void)` as `syscall(__NR_gettid)`; this is that function, the number per architecture (`SYS_gettid`), the result an `Int32`
 # (`pid_t`).
 "The kernel's thread id of the calling thread: the `gettid` system call (pl-thread.c `_syscall0(pid_t, gettid)`)."
-gettid()::Int32 = ccall(:syscall, Clong, (Clong,), SYS_gettid) % Int32
+gettid()::(Sys.isapple() ? Int : Int32) = @static if Sys.iswindows()
+    (@ccall "kernel32".GetCurrentThreadId()::UInt32) % Int32    # info->w32id = GetCurrentThreadId()
+elseif Sys.isapple()
+    _mac_threadid() % Int                                       # uint64_t mac_tid
+else
+    ccall(:syscall, Clong, (Clong,), SYS_gettid) % Int32
+end
+
+# ORIGINAL (S13PLAT2): `pthread_threadid_np(NULL, &info->mac_tid)` of `set_system_thread_id`.
+@static if Sys.isapple()
+    function _mac_threadid()::UInt64
+        tid = Ref{UInt64}(0)
+        @ccall pthread_threadid_np(C_NULL::Ptr{Cvoid}, tid::Ref{UInt64})::Cint
+        return tid[]
+    end
+
+    "The Mach port of the calling thread: `pthread_mach_thread_np(pthread_self())`."
+    _mac_thread_port()::UInt32 = @ccall pthread_mach_thread_np(
+        (@ccall pthread_self()::Ptr{Cvoid})::Ptr{Cvoid}
+    )::UInt32
+
+    "`thread_info(port, THREAD_BASIC_INFO, info, count)`: the ten integers of `struct thread_basic_info`, or `nothing`."
+    function _mac_thread_basic_info(port::UInt32)::Union{Nothing, Vector{Int32}}
+        info = zeros(Int32, 10)                             # THREAD_BASIC_INFO_COUNT
+        count = Ref{UInt32}(length(info))
+        rc = @ccall thread_info(
+            port::UInt32, 3::Cint, info::Ptr{Int32}, count::Ref{UInt32}     # THREAD_BASIC_INFO
+        )::Cint
+        return rc == 0 ? info : nothing                     # KERN_SUCCESS
+    end
+end
+
+# ORIGINAL (S13PLAT3): the arithmetic of the `HAVE_MACH_THREAD_ACT_H` form of `ThreadCPUTime` (pl-thread.c:7954-7982): `user_time` and
+# `system_time` are the first two members of `struct thread_basic_info` (<mach/thread_info.h>), each (seconds, microseconds).
+"The user or system seconds (`which`) in the `struct thread_basic_info` integers `info`."
+_mach_cpu_seconds(info::Vector{Int32}, which::Int)::Float64 =
+    which == CPU_SYSTEM ? info[3] + info[4] / 1.0e6 : info[1] + info[2] / 1.0e6
 
 "The flag of a shutdown wait: pl-thread.c's file static `exit_wait_timeout`, caller-owned."
 mutable struct exit_wait_state
@@ -1458,11 +1609,11 @@ const RETRY_BLOCK = -1.0
 
 # PORT: pl-thread.h message_queue as message_queue
 # (pl-thread.h:187-210 at the pin: head, tail, sequence_next, id, size, max_size, waiting, waiting_var, wait_for_drain, the bit
-# fields anonymous / initialized / destroyed / type, mutex, cond_var, drain_var, gc_mutex)
+# fields anonymous / initialized / destroyed / type, mutex, cond_var, drain_var, gc_mutex; SYNC: 10.1.21: pins)
 # DIVERGES: the synchronisation fold (above). `id` is the queue's atom (`nothing`: NULL_ATOM); `head`/`tail` are `thread_message`s
 # (`nothing`: NULL) of the linked list upstream has, NOT a vector of records; `size`, `max_size` and the three counts are `Int`
-# (`size_t`, `int`); `type` is a `UInt8` (the 2-bit field); `drain_var` is `nothing` until `init_message_queue!` is given a
-# `max_size` other than 0, as upstream. `gc_mutex` (`O_ATOMGC`) is kept: `get_message!` takes it around the unlink.
+# (`size_t`, `int`); `type` is a `UInt8` (the 2-bit field); `drain_var` is made for every queue
+# (SYNC: 10.1.21: `max_size` may be changed). `gc_mutex` (`O_ATOMGC`) is kept: `get_message!` takes it around the unlink.
 "A message queue (pl-thread.h `struct message_queue`): a linked list of `thread_message`s from `head` to `tail`, its counts, its lock and conditions."
 mutable struct message_queue{T} <: AbstractMessageQueue
     head::Union{Nothing, thread_message{T}}             # Head of message queue
@@ -1474,13 +1625,14 @@ mutable struct message_queue{T} <: AbstractMessageQueue
     waiting::Int                                        # # waiting threads
     waiting_var::Int                                    # # waiting with unbound
     wait_for_drain::Int                                 # # threads waiting for write
+    pins::Int                                           # # pin_message_queue() (SYNC: 10.1.21)
     anonymous::Bool                                     # <message_queue>(0x...)
     initialized::Bool                                   # Queue is initialised
     destroyed::Bool                                     # Thread is being destroyed
     type::UInt8                                         # QTYPE_*
     mutex::ReentrantLock                                # Message queue mutex
     cond_var::Threads.Condition                         # condvar for reading
-    drain_var::Union{Nothing, Threads.Condition}        # condvar for writing
+    drain_var::Threads.Condition                        # condvar for writing
     gc_mutex::ReentrantLock                             # Atom GC scanning synchronization
 end
 
@@ -1489,14 +1641,14 @@ end
 function message_queue{T}() where {T}
     m = ReentrantLock()
     return message_queue{T}(
-        nothing, nothing, UInt64(0), nothing, 0, 0, 0, 0, 0, false, false, false,
-        QTYPE_THREAD, m, Threads.Condition(m), nothing, ReentrantLock()
+        nothing, nothing, UInt64(0), nothing, 0, 0, 0, 0, 0, 0, false, false, false,
+        QTYPE_THREAD, m, Threads.Condition(m), Threads.Condition(m), ReentrantLock()
     )
 end
 
 # PORT: pl-thread.c init_message_queue as init_message_queue!
-# (pl-thread.c:5206-5218 at the pin: memset 0, `max_size`, the two mutexes, `cv_init(cond_var)`, `cv_init(drain_var)` when
-# `max_size != 0`, `initialized = true`)
+# (pl-thread.c:5206-5218 at the pin: memset 0, `max_size`, the two mutexes, `cv_init(cond_var)`, `cv_init(drain_var)`
+# (SYNC: 10.1.21: always, `max_size` may be changed), `initialized = true`)
 # DIVERGES: the synchronisation fold (above); the struct exists already (`message_queue{T}()`), so the memset is a reset of every
 # field and the locks are new objects.
 "Reset `queue` to an empty initialised queue of capacity `max_size` (0: unbounded) (pl-thread.c `init_message_queue`)."
@@ -1510,13 +1662,14 @@ function init_message_queue!(queue::message_queue, max_size::Int)::Nothing
     queue.waiting = 0
     queue.waiting_var = 0
     queue.wait_for_drain = 0
+    queue.pins = 0
     queue.anonymous = false
     queue.destroyed = false
     queue.type = QTYPE_THREAD
     queue.mutex = ReentrantLock()                       # simpleMutexInit(&queue->mutex)
     queue.gc_mutex = ReentrantLock()                    # simpleMutexInit(&queue->gc_mutex)
     queue.cond_var = Threads.Condition(queue.mutex)     # cv_init(&queue->cond_var, NULL)
-    queue.drain_var = max_size != 0 ? Threads.Condition(queue.mutex) : nothing
+    queue.drain_var = Threads.Condition(queue.mutex)    # cv_init(&queue->drain_var, NULL)
     queue.initialized = true
     return nothing
 end
@@ -1592,7 +1745,8 @@ function cv_timedwait(
     timedout = true                                     # rc = pthread_cond_timedwait(cond, mutex, api_timeout)
     if timespec_cmp(api_timeout, now) > 0
         fired = Ref(false)                              # the Timer ran: the slice is over
-        timer = Timer(timespec_diff(api_timeout, now)) do _
+        # a `retry_every` or `signals` of any size: a Timer counts milliseconds in a UInt64
+        timer = Timer(min(timespec_diff(api_timeout, now), 1.0e12)) do _
             lock(cond)
             try
                 fired[] = true
@@ -1636,7 +1790,7 @@ function dispatch_cond_wait(
     deadline::Union{Nothing, Float64}, retry_every::Union{Nothing, Float64}
 )::Int where {T}
     gd = _query_gd(ld)
-    cond = wait == QUEUE_WAIT_READ ? queue.cond_var : queue.drain_var::Threads.Condition
+    cond = wait == QUEUE_WAIT_READ ? queue.cond_var : queue.drain_var
     PL_LOCK(gd, L_ALERT)
     ld.thread_alert_cond = cond                     # LD->thread.alert.obj.queue = queue
     ld.thread_alert_type = wait == QUEUE_WAIT_READ ? ALERT_QUEUE_RD : ALERT_QUEUE_WR
@@ -1663,9 +1817,10 @@ function queue_message!(
     ld::PL_local_data{T}, queue::message_queue{T}, msgp::thread_message{T},
     deadline::Union{Nothing, Float64}, retry::Union{Nothing, Float64}
 )::Int where {T}
-    if queue.max_size > 0 && queue.size >= queue.max_size
+    if queue.max_size != 0 && queue.size % UInt >= queue.max_size % UInt    # size_t
         queue.wait_for_drain += 1
-        while queue.size >= queue.max_size
+        # SYNC: 10.1.21: max_size may have been set to 0
+        while queue.max_size != 0 && queue.size % UInt >= queue.max_size % UInt
             rc = dispatch_cond_wait(ld, queue, QUEUE_WAIT_DRAIN, deadline, retry)
             if rc == CV_INTR
                 if is_signalled_unblocked(ld)           # thread-signal
@@ -1741,7 +1896,7 @@ end
 # PORT: pl-thread.c get_message as get_message!
 # (pl-thread.c:4980-5113 at the pin; the `#ifdef O_PLMT` branches only)
 # DIVERGES: the synchronisation fold (above); returns an `Int` (1, 0 or a `MSG_WAIT_*` code). Left out: the QSTAT counters, the DEBUG
-# output, `markAtomsRecord` while `GD->atoms.gc_active` and the `!LD` forced exit of the `CV_INTR` arm.
+# output and the `!LD` forced exit of the `CV_INTR` arm.
 # The queue's lock is held by the caller (it is released while the wait is in `cv_timedwait`).
 """
     get_message!(ld, queue, msg, deadline, retry) -> Int
@@ -1762,12 +1917,16 @@ function get_message!(
     while true
         msgp = queue.head
         prev = nothing
+        skipped_claimed = false
 
         queue.destroyed && return MSG_WAIT_DESTROYED
 
         while msgp !== nothing
             skip = false
-            if msgp.sequence_id < seen                  # Already seen
+            if msgp.claimed                             # another thread is taking it (SYNC: 10.1.21)
+                skipped_claimed = true
+                skip = true
+            elseif msgp.sequence_id < seen              # Already seen
                 skip = true
             else
                 seen = msgp.sequence_id
@@ -1786,9 +1945,42 @@ function get_message!(
                 rc = PL_unify(ld, msg, tmp)
                 if rc
                     ex = PL_new_term_ref(ld)
-                    rc = foreignWakeup(ld, ex)
-                    if !rc && !PL_is_variable(ld, ex)
-                        PL_raise_exception(ld, ex)
+                    # SYNC: 10.1.21
+                    unlocked = false
+                    if (@atomic :monotonic ld.alerted) & ALERT_WAKEUP != 0
+                        msgp.claimed = true             # Woken goals may use this queue:
+                        pin_message_queue(queue)        # run them without holding its lock
+                        unlock(queue.mutex)
+                        unlocked = true
+                    end
+                    try
+                        rc = foreignWakeup(ld, ex)
+                        if !rc && !PL_is_variable(ld, ex)
+                            PL_raise_exception(ld, ex)
+                        end
+                    finally                             # the caller unlocks the queue, also after a Julia error
+                        if unlocked
+                            lock(queue.mutex)
+                            queue.pins -= 1             # the caller releases the queue
+                            msgp.claimed = false
+                        end
+                    end
+                    if unlocked
+                        if queue.destroyed
+                            PL_discard_foreign_frame(ld, fid)
+                            return MSG_WAIT_DESTROYED
+                        end
+                        if rc                           # the list may have changed
+                            prev = nothing
+                            m = queue.head
+                            while m !== msgp
+                                @assert m !== nothing
+                                prev = m
+                                m = m.next
+                            end
+                        elseif queue.waiting != 0       # others may have skipped it
+                            cv_broadcast(queue.cond_var)
+                        end
                     end
                 end
 
@@ -1816,7 +2008,7 @@ function get_message!(
                     free_thread_message!(msgp)
                     queue.size -= 1
                     if queue.wait_for_drain != 0
-                        cv_signal(queue.drain_var::Threads.Condition)
+                        cv_signal(queue.drain_var)
                     end
 
                     PL_close_foreign_frame(ld, fid)
@@ -1833,6 +2025,7 @@ function get_message!(
             msgp = msgp.next
         end
 
+        skipped_claimed && (seen = UInt64(0))           # reconsider it if the claim fails (SYNC: 10.1.21)
         queue.waiting += 1
         queue.waiting_var += isvar
         rc = dispatch_cond_wait(ld, queue, QUEUE_WAIT_READ, deadline, retry)
@@ -1877,9 +2070,7 @@ function destroy_message_queue!(queue::message_queue)::Nothing
     end
 
     cv_destroy(queue.cond_var)
-    if queue.max_size > 0
-        cv_destroy(queue.drain_var::Threads.Condition)
-    end
+    cv_destroy(queue.drain_var)
     return nothing
 end
 
@@ -2005,7 +2196,7 @@ function unlocked_message_queue_create(
         if q.anonymous
             PL_unregister_atom(gd.atoms, blob_handle(q.id::T), ld)  # reclaim on GC
         else
-            _registered_atom_word!(gd.atoms, gd.atom_symbols, q.id::T)  # protect against reclaim
+            _registered_atom_word!(gd.atoms, gd.atom_symbols, q.id::T, ld)  # protect against reclaim
         end
         return q
     end
@@ -2043,7 +2234,7 @@ end
 
 # PORT: pl-thread.c get_message_queue_unlocked
 # (pl-thread.c:5631-5694 at the pin; MT: the caller holds L_THREAD)
-# DIVERGES: the queue is the result (`nothing`: false, the error raised). `threadTable` gives the id (upstream: the handle, whose `engine_id` it reads). The main
+# DIVERGES: the queue is the result (`nothing`: false, the error raised). The main
 # thread's queue is not in its local data, so thread 1 answers `gd.thread.main_messages` (`_thread_message_queue`, THR-T8),
 # as upstream answers `&info->thread_data->thread.messages`.
 "The queue `t` names (a queue id, a thread alias or a thread id), without locking it; `nothing` after the error (pl-thread.c)."
@@ -2088,27 +2279,29 @@ function get_message_queue_unlocked(
             q === nothing || return q::message_queue{T}
         end
     end
-    w = get(ts.thread_table, sym_key(name), 0)           # lookupHTable(threadTable, id)
+    w = get(ts.thread_table, sym_key(name), UInt64(0))   # lookupHTable(threadTable, id)
     if w != 0
-        return _thread_message_queue(ld, t, w)           # goto have_tid
+        th = symbol_thread_handle(_query_gd(ld), w)
+        if th !== nothing
+            return _thread_message_queue(ld, t, th.engine_id)    # tid = th->engine_id; goto have_tid
+        end
     end
 
     PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
     return nothing
 end
 
-# PORT: pl-thread.c get_message_queue
-# (pl-thread.c:5698-5733 at the pin)
-# DIVERGES: the queue is the result (`nothing`: false, the error raised); on success the queue's mutex is held by the calling task (pair
-# with `release_message_queue`). A queue blob is found through `queue_of_blob` (upstream: `PL_get_blob` and the type pointer).
-"The queue `t` names, locked; `nothing` after the error (pl-thread.c)."
-function get_message_queue(
+# PORT: pl-thread.c get_message_queue_locked
+# SYNC: 10.1.21
+# DIVERGES: the queue is the result (`nothing`: false, the error raised). A queue blob is found through `queue_of_blob` (upstream:
+# `PL_get_blob` and the type pointer).
+"As `get_message_queue`, but the caller holds `L_THREAD` (pl-thread.c)."
+function get_message_queue_locked(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, message_queue{T}} where {T}
-    gd = _query_gd(ld)
     a = PL_get_atom(ld, t)
     if a !== nothing
-        q = queue_of_blob(gd, a)
+        q = queue_of_blob(_query_gd(ld), a)
         if q !== nothing
             lock(q.mutex)
             if !q.destroyed
@@ -2120,17 +2313,43 @@ function get_message_queue(
         end
     end
 
-    PL_LOCK(gd, L_THREAD)
     q = get_message_queue_unlocked(ld, t)
     if q !== nothing
         lock(q.mutex)
         if q.destroyed
-            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
-            unlock(q.mutex)
+            try
+                PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
+            finally
+                unlock(q.mutex)
+            end
             q = nothing
         end
     end
-    PL_UNLOCK(gd, L_THREAD)
+    return q
+end
+
+# PORT: pl-thread.c get_message_queue
+# SYNC: 10.1.21
+# (for a named queue L_THREAD is held until the queue is locked; message_queue_destroy/1 does the same and removes the queue from the table, so
+# no thread can have found a named queue without having it locked when it is destroyed)
+# DIVERGES: the queue is the result (`nothing`: false, the error raised); on success the queue's mutex is held by the calling task (pair
+# with `release_message_queue`).
+"The queue `t` names, locked; `nothing` after the error (pl-thread.c)."
+function get_message_queue(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, message_queue{T}} where {T}
+    gd = _query_gd(ld)
+    a = PL_get_atom(ld, t)
+    if a !== nothing && queue_of_blob(gd, a) !== nothing
+        return get_message_queue_locked(ld, t)          # anonymous queue
+    end
+
+    PL_LOCK(gd, L_THREAD)
+    q = try
+        get_message_queue_locked(ld, t)
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
     return q
 end
 
@@ -2140,7 +2359,7 @@ end
 function release_message_queue(queue::message_queue)::Nothing
     del =
         queue.destroyed &&
-        !(queue.waiting != 0 || queue.wait_for_drain != 0) &&
+        !(queue.waiting != 0 || queue.wait_for_drain != 0 || queue.pins != 0) &&
         queue.type != QTYPE_THREAD
 
     unlock(queue.mutex)
@@ -2148,6 +2367,24 @@ function release_message_queue(queue::message_queue)::Nothing
     if del
         destroy_message_queue!(queue)
     end
+    return nothing
+end
+
+# PORT: pl-thread.c pin_message_queue
+# SYNC: 10.1.21
+"Pin the locked `queue`: it is not freed if it is destroyed, so it can be read without holding its lock (pl-thread.c)."
+function pin_message_queue(queue::message_queue)::Nothing
+    queue.pins += 1
+    return nothing
+end
+
+# PORT: pl-thread.c unpin_message_queue
+# SYNC: 10.1.21
+"Undo one `pin_message_queue`, destroying the queue if it was destroyed meanwhile and nothing else uses it (pl-thread.c)."
+function unpin_message_queue(queue::message_queue)::Nothing
+    lock(queue.mutex)
+    queue.pins -= 1
+    release_message_queue(queue)                        # may free the queue
     return nothing
 end
 
@@ -2247,8 +2484,8 @@ end
 #
 # The wrappers are ported from upstream over the linked-list queue of THR-QTS (the decision R10 (a)); `message_queue_property/2`,
 # `message_queue_set/2` and `is_message_queue/1` are the second half (THR-T7, below). `thread_get_message/1` and `thread_peek_message/1` read the
-# calling thread's own queue, `ld.thread_messages`; it is made by thread creation (R5) and is `nothing` for the main thread until
-# then (see `_own_queue`).
+# calling thread's own queue, `ld.thread_messages`; it is made by thread creation (R5), the main thread's by
+# `initPrologThreads!` (see `_thread_queue`).
 
 # PORT: pl-thread.c thread_send_message
 # (pl-thread.c:5388-5408 at the pin)
@@ -2427,7 +2664,8 @@ function peek_message(
     msgp = queue.head
 
     while msgp !== nothing
-        if key != 0 && msgp.key != 0 && key != msgp.key
+        if msgp.claimed ||                              # being taken; see get_message!() (SYNC: 10.1.21)
+            (key != 0 && msgp.key != 0 && key != msgp.key)
             msgp = msgp.next
             continue
         end
@@ -2451,8 +2689,8 @@ end
 
 # PORT: pl-thread.c thread_peek_message as pl_thread_peek_message1_va
 # (PRED_IMPL("thread_peek_message", 1, thread_peek_message_1, PL_FA_ISO), pl-thread.c:5454-5464)
-# DIVERGES: a thread whose own queue is not made (`_own_queue`: R5) has nothing to peek at, so the call fails; upstream's queue of such a
-# thread is an empty one.
+# Every thread that runs a goal has a queue of its own (`initPrologThreads!`, `copy_local_data!`); without one (a bare record) the call fails as on
+# upstream's empty queue.
 "`thread_peek_message(?Term)`: look at the first message of the calling thread's own queue that unifies, without removing it (pl-thread.c)."
 function pl_thread_peek_message1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2502,8 +2740,11 @@ function pl_message_queue_create1_va(
     gd = _query_gd(ld)
 
     PL_LOCK(gd, L_THREAD)
-    rval = unlocked_message_queue_create(ld, A1, 0) !== nothing
-    PL_UNLOCK(gd, L_THREAD)
+    rval = try
+        unlocked_message_queue_create(ld, A1, 0) !== nothing
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
 
     return rval ? FTRUE : FFALSE
 end
@@ -2539,8 +2780,11 @@ function pl_message_queue_create2_va(
     end
 
     PL_LOCK(gd, L_THREAD)
-    q = unlocked_message_queue_create(ld, A1, max_size)
-    PL_UNLOCK(gd, L_THREAD)
+    q = try
+        unlocked_message_queue_create(ld, A1, max_size)
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
 
     return q !== nothing ? FTRUE : FFALSE
 end
@@ -2558,10 +2802,30 @@ function pl_message_queue_destroy1_va(
     gd = _query_gd(ld)
     ts = gd.thread
 
-    q = get_message_queue(ld, A1)
+    # SYNC: 10.1.21
+    q = nothing
+    thread_queue = false
+    PL_LOCK(gd, L_THREAD)                               # other threads find named queues holding L_THREAD until they locked the queue
+    try
+        q = get_message_queue_locked(ld, A1)
+        thread_queue = q !== nothing && q.type == QTYPE_THREAD
+        if q !== nothing && !thread_queue
+            lock(ts.queueTable_mutex)                   # see markAtomsMessageQueues()
+            try
+                v = deleteHTable(ts.queue_table::QueueTable{T}, sym_key(q.id::T))
+                if v != NULL_VALUE && !q.anonymous
+                    ts.queue_refs[Int(v)] = nothing
+                end
+            finally
+                unlock(ts.queueTable_mutex)
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
     q === nothing && return FFALSE
 
-    if q.type == QTYPE_THREAD
+    if thread_queue
         release_message_queue(q)
 
         return if PL_error(
@@ -2572,16 +2836,6 @@ function pl_message_queue_destroy1_va(
         else
             FFALSE
         end
-    end
-
-    lock(ts.queueTable_mutex)                           # see markAtomsMessageQueues()
-    try
-        v = deleteHTable(ts.queue_table::QueueTable{T}, sym_key(q.id::T))
-        if v != NULL_VALUE && !q.anonymous
-            ts.queue_refs[Int(v)] = nothing
-        end
-    finally
-        unlock(ts.queueTable_mutex)
     end
 
     if !q.anonymous
@@ -2600,7 +2854,7 @@ function pl_message_queue_destroy1_va(
         cv_broadcast(q.cond_var)
     end
     if q.wait_for_drain != 0
-        cv_broadcast(q.drain_var::Threads.Condition)
+        cv_broadcast(q.drain_var)
     end
 
     release_message_queue(q)
@@ -2630,11 +2884,18 @@ function pl_is_message_queue1_va(
 
     qt = ts.queue_table
     if qt !== nothing                                    # queueTable && PL_get_atom(A1, &id)
-        v = lookupHTable(qt, sym_key(id))                # lookupHTableWP(queueTable, id)
-        if v != NULL_VALUE
-            q2 = ts.queue_refs[Int(v)]
-            return q2 !== nothing && !(q2::message_queue{T}).destroyed ? FTRUE : FFALSE
+        rc = false
+        PL_LOCK(gd, L_THREAD)                            # see get_message_queue() (SYNC: 10.1.21)
+        try
+            v = lookupHTable(qt, sym_key(id))                # lookupHTableWP(queueTable, id)
+            if v != NULL_VALUE
+                q2 = ts.queue_refs[Int(v)]
+                rc = q2 !== nothing && !(q2::message_queue{T}).destroyed
+            end
+        finally
+            PL_UNLOCK(gd, L_THREAD)
         end
+        return rc ? FTRUE : FFALSE
     end
 
     return FFALSE
@@ -2643,12 +2904,15 @@ end
 # ── message_queue_property/2 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-thread.c message_queue_alias_property
-"`message_queue_property(Queue, alias(Name))`: the id of a named queue (pl-thread.c)."
+# DIVERGES: the queue of a thread has no id (`nothing`; upstream 0): `PL_unify_atom(prop, 0)` leaves an unbound argument unbound and
+# fails for any other.
+"`message_queue_property(Queue, alias(Name))`: the id of a named queue; the queue of a thread leaves `Name` unbound (pl-thread.c)."
 function message_queue_alias_property(
     ld::PL_local_data{T}, q::message_queue{T}, prop::term_t
 )::Bool where {T}
     if !q.anonymous
-        return PL_unify_atomic(ld, prop, q.id::T)       # PL_unify_atom(prop, q->id)
+        id = q.id                                       # PL_unify_atom(prop, q->id)
+        return id === nothing ? PL_is_variable(ld, prop) : PL_unify_atomic(ld, prop, id)
     end
     return false
 end
@@ -2667,7 +2931,7 @@ function message_queue_max_size_property(
     ld::PL_local_data{T}, q::message_queue{T}, prop::term_t
 )::Bool where {T}
     ms = q.max_size
-    if ms > 0
+    if ms != 0                                          # queue->max_size > 0 (size_t)
         return PL_unify_integer(ld, prop, ms)
     end
     return false
@@ -2714,7 +2978,7 @@ end
 function get_prop_def(
     ld::PL_local_data{T}, t::term_t, expected::Symbol, plist::Tuple{Vararg{Symbol}}
 )::Tuple{Int, Int} where {T}
-    na = PL_get_name_arity(ld, t)                        # PL_get_functor(t, &f)
+    na = PL_get_functor(ld, t)                           # a reserved symbol (`[]`) has a functor too: domain_error, not type_error
     if na !== nothing
         name, arity = na
         if arity == 1
@@ -2738,72 +3002,116 @@ end
 _queue_get_prop_def(ld::PL_local_data, t::term_t)::Tuple{Int, Int} =
     get_prop_def(ld, t, :message_queue_property, qprop_list)
 
-# ORIGINAL: the state of `message_queue_property/2` (upstream `qprop_enum`) as one `Int`: `x` is the queue's number in `queue_refs`
-# (0: none yet, or a queue that is not in `queue_refs`, found again through the first argument), `e` (the queues are enumerated) and
-# `ep` (the properties are enumerated) are 0 or 1, `p` is the property index 1..4.
-"Encode the state of `message_queue_property/2`."
-_qpenc(x::Int, e::Int, ep::Int, p::Int)::Int = (((x * 2 + e) * 2 + ep) * 8) + p
-
-# ORIGINAL: the inverse of `_qpenc`: `(x, e, ep, p)`.
-"Decode the state of `message_queue_property/2`."
-function _qpdec(c::Int)::NTuple{4, Int}
-    p = c & 7
-    c >>= 3
-    ep = c & 1
-    c >>= 1
-    e = c & 1
-    c >>= 1
-    return (c, e, ep, p)
+# PORT: pl-thread.c release_enum_queue
+# SYNC: 10.1.21
+"Unpin the queue of `state` and give the reference on its handle back (pl-thread.c)."
+function release_enum_queue(ld::PL_local_data{T}, state::qprop_enum)::Nothing where {T}
+    q = state.q
+    if q !== nothing
+        unpin_message_queue(q::message_queue{T})
+        state.q = nothing
+    end
+    if state.id != 0
+        PL_unregister_atom(_query_gd(ld).atoms, state.id, ld)
+        state.id = UInt64(0)
+    end
+    return nothing
 end
 
-# ORIGINAL: `advanceTableEnum(state->e, NULL, &tv)` over the queue table: the number of the next live queue after `x`.
-# DIVERGES: the queues come in the order of their creation (upstream: the order of the table's buckets, which no answer relies on);
-# a queue is live when the table maps its id to its number (a destroyed queue was deleted from the table, a name made again has a new number).
-"The number of the first queue after number `x` that is in the queue table, or 0."
-function _next_queue(ts::thread_state{T}, x::Int)::Int where {T}
+# PORT: pl-thread.c next_enum_queue
+# SYNC: 10.1.21
+# (the queue is pinned, so that its properties can be read while it may be destroyed; it is only valid if it is still in the table under
+# L_THREAD, see `get_message_queue`; the reference to its handle, which may be reclaimed: see `release_message_queue_ref!`)
+# DIVERGES: the queues come in the order of their creation (upstream: the order of the table's buckets, which no answer relies on): the
+# enumerator is the number `state.x` of the last queue looked at in `queue_refs`, and the table must still map the queue's id to it.
+# Pinned in test/core_lang/test_s13ruled2_wb.jl.
+"Get the next queue from the queue table into `state`, pinned and with a reference to its handle; false when there is none (pl-thread.c)."
+function next_enum_queue(ld::PL_local_data{T}, state::qprop_enum)::Bool where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    release_enum_queue(ld, state)
+
     qt = ts.queue_table
-    qt === nothing && return 0
-    refs = ts.queue_refs
-    for s in (x + 1):length(refs)
-        r = refs[s]
-        if r !== nothing
-            q = r::message_queue{T}
-            if !q.destroyed && lookupHTable(qt, sym_key(q.id::T)) == UInt64(s)
-                return s
+    qt === nothing && return false
+    while state.x < length(ts.queue_refs)               # advanceTableEnum(state->e, &k, &tv)
+        state.x += 1
+        found = nothing
+        PL_LOCK(gd, L_THREAD)
+        lock(ts.queueTable_mutex)
+        try
+            r = ts.queue_refs[state.x]
+            if r !== nothing
+                q = r::message_queue{T}
+                if lookupHTable(qt, sym_key(q.id::T)) == UInt64(state.x)    # lookupHTableWP(queueTable, k) == q
+                    lock(q.mutex)
+                    try
+                        if !q.destroyed
+                            found = q
+                            pin_message_queue(q)
+                            if !q.anonymous             # registered by the queue
+                                state.id = _registered_atom_word!(
+                                    gd.atoms, gd.atom_symbols, q.id::T
+                                )
+                            end
+                        end
+                    finally
+                        unlock(q.mutex)
+                    end
+                end
             end
+        finally
+            unlock(ts.queueTable_mutex)
+            PL_UNLOCK(gd, L_THREAD)
+        end
+
+        if found !== nothing
+            state.q = found
+            if found.anonymous
+                bytes = _mqref_bytes(state.x)
+                w, new = lookupBlob(
+                    gd.atoms, bytes, length(bytes), message_queue_blob, nothing, ld
+                )
+                state.id = w
+                @assert !new
+            end
+            return true
         end
     end
-    return 0
+    return false
 end
 
 # PORT: pl-thread.c advance_qstate
-# DIVERGES: the state is `(x, e, ep, p)`, see `_qpenc`; returns `(more, x, p)`.
-"Step the state of `message_queue_property/2` to the next property, then to the next queue (pl-thread.c)."
-function advance_qstate(
-    ts::thread_state{T}, x::Int, e::Int, ep::Int, p::Int
-)::Tuple{Bool, Int, Int} where {T}
-    if ep != 0
-        p += 1
-        if p <= length(qprop_list)
-            return (true, x, p)
+# SYNC: 10.1.21
+"Step `state` to the next property, then to the next queue; false at the end (pl-thread.c)."
+function advance_qstate(ld::PL_local_data, state::qprop_enum)::Bool
+    if state.enum_properties
+        state.p += 1
+        if state.p <= length(qprop_list)
+            return true
         end
-        p = 1
+        state.p = 1
     end
-    if e != 0
-        nx = _next_queue(ts, x)
-        if nx != 0
-            return (true, nx, p)
-        end
+    if state.enum_queues
+        return next_enum_queue(ld, state)
     end
-    return (false, x, p)
+    return false
+end
+
+# PORT: pl-thread.c done_qstate
+# SYNC: 10.1.21
+# DIVERGES: the state is named by its index `k` in `ld.queue_enums`, where it is from the first call on (upstream: `allocated`).
+"End the enumeration `k` of `message_queue_property/2`: release its queue and give the state back (pl-thread.c `done_qstate`, `free_qstate`)."
+function done_qstate(ld::PL_local_data, k::Int)::Nothing
+    release_enum_queue(ld, ld.queue_enums.states[k])
+    free_foreign_state!(ld.queue_enums, k)
+    return nothing
 end
 
 # PORT: pl-thread.c message_queue_property as pl_message_queue_property2_va
-# (PRED_IMPL("message_queue_property", 2, message_property, PL_FA_NONDETERMINISTIC), pl-thread.c:5964-6085)
-# DIVERGES: the retry state is an `Int` (`_qpenc`); there is no foreign state to free on a cut (`free_qstate`) and no table enumerator
-# to free: the table is read by `_next_queue`. For a queue given as the first argument the state names it by its number in `queue_refs`
-# (a queue that is not in `queue_refs`, a thread's own, is found again through the first argument on a redo). The control flow is
-# upstream's.
+# (PRED_IMPL("message_queue_property", 2, message_property, PL_FA_NONDETERMINISTIC))
+# SYNC: 10.1.21
+# DIVERGES: the retry state is a record of `ld.queue_enums` from the first call on, where upstream copies it from the C stack at the first
+# retry; an error of Julia's own ends the enumeration too. The control flow is upstream's, the `case -1` after the pin included.
 "`message_queue_property(?Queue, ?Property)`, non-deterministic: `alias(Name)`, `size(N)`, `max_size(N)` and `waiting(N)` of one queue or of every queue (pl-thread.c)."
 function pl_message_queue_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2812,105 +3120,97 @@ function pl_message_queue_property2_va(
     queue = PL__t0
     property = PL__t0 + 1
     ctl = PL_foreign_control(PL__ctx)
-    x = 0
-    e = 0
-    ep = 0
-    p = 1
+    pool = ld.queue_enums
+    k = 0
 
     if ctl == FRG_FIRST_CALL
         if PL_is_variable(ld, queue)
             ts.queue_table === nothing && return FFALSE          # if ( !queueTable ) return false
             st, pidx = _queue_get_prop_def(ld, property)
-            if st == 1
-                p = pidx
-                e = 1
-            elseif st == 0
-                e = 1
-                p = 1
-                ep = 1
-            else
-                return FFALSE
-            end
+            st == -1 && return FFALSE
+            q0 = nothing
         else
             q0 = get_message_queue(ld, queue)
             q0 === nothing && return FFALSE
-            release_message_queue(q0)                            # FIXME upstream: we need some form of locking!
+            pin_message_queue(q0)                                # the queue may be destroyed
+            release_message_queue(q0)
             st, pidx = _queue_get_prop_def(ld, property)
-            if st == 1
-                p = pidx
-            elseif st == 0
-                p = 1
-                ep = 1
-            else
-                return FFALSE
-            end
-            i = findfirst(r -> r === q0, ts.queue_refs)
-            x = i === nothing ? 0 : i
+            st == -1 && return FFALSE                            # case -1: fail
         end
+        k = alloc_foreign_state!(pool)
+        state = pool.states[k]                                   # memset(&statebuf, 0, sizeof(statebuf))
+        state.enum_queues = q0 === nothing                       # state->e = newTableEnumWP(queueTable)
+        state.x = 0
+        state.q = q0
+        state.id = UInt64(0)
+        state.p = st == 1 ? pidx : 1
+        state.enum_properties = st == 0
     elseif ctl == FRG_REDO
-        x, e, ep, p = _qpdec(PL_foreign_context(PL__ctx))
+        k = PL_foreign_context_address(PL__ctx)
+        state = pool.states[k]
     elseif ctl == FRG_CUTTED
-        return FTRUE                                             # free_qstate(state): nothing is held
+        done_qstate(ld, PL_foreign_context_address(PL__ctx))     # free_qstate(state)
+        return FTRUE
     else
         return FFALSE
     end
 
-    # enumerate:
-    if e != 0 && x == 0                                          # first time, enumerating queues
-        x = _next_queue(ts, 0)
-        x == 0 && return FFALSE
-    end
-
-    local q::message_queue{T}
-    if x != 0
-        r = ts.queue_refs[x]
-        r === nothing && return FFALSE
-        q = r::message_queue{T}
-    else                                                         # a thread's queue: found again through `queue`
-        qt = get_message_queue(ld, queue)
-        qt === nothing && return FFALSE
-        release_message_queue(qt)
-        q = qt
-    end
-
-    a1 = PL_new_term_ref(ld)
-    if ep == 0
-        _PL_get_arg(ld, 1, property, a1)
-    end
-
-    while true
-        if _queue_prop_call(ld, p, q, a1)
-            if ep != 0
-                PL_unify_functor(ld, property, mk_sym(T, qprop_list[p]), 1) || return FFALSE
-                a = PL_new_term_ref(ld)
-                _PL_get_arg(ld, 1, property, a)                  # PL_unify_term(property, PL_FUNCTOR, f, PL_TERM, a1)
-                PL_unify(ld, a, a1) || return FFALSE
+    try
+        # enumerate:
+        if state.q === nothing                                   # first time, enumerating queues
+            @assert state.enum_queues
+            if !next_enum_queue(ld, state)
+                done_qstate(ld, k)
+                return FFALSE
             end
-            if e != 0
-                unify_queue(ld, queue, q) || return FFALSE
-            end
-
-            more, x, p = advance_qstate(ts, x, e, ep, p)
-            if more
-                return PL_retry(_qpenc(x, e, ep, p))             # ForeignRedoPtr(state)
-            end
-            return FTRUE
         end
 
-        more, x, p = advance_qstate(ts, x, e, ep, p)
-        more || return FFALSE                                    # error:
-        if e != 0
-            r = ts.queue_refs[x]
-            r === nothing && return FFALSE                       # destroyed by another thread since
-            q = r::message_queue{T}
+        a1 = PL_new_term_ref(ld)
+        if !state.enum_properties
+            _PL_get_arg(ld, 1, property, a1)
         end
+
+        while true
+            q = state.q::message_queue{T}
+            if _queue_prop_call(ld, state.p, q, a1)
+                ok = true
+                if state.enum_properties
+                    ok = PL_unify_functor(ld, property, mk_sym(T, qprop_list[state.p]), 1)
+                    if ok
+                        a = PL_new_term_ref(ld)
+                        _PL_get_arg(ld, 1, property, a)          # PL_unify_term(property, PL_FUNCTOR, f, PL_TERM, a1)
+                        ok = PL_unify(ld, a, a1)
+                    end
+                end
+                if ok && state.enum_queues
+                    ok = unify_queue(ld, queue, q)               # PL_unify_atom(queue, state->id): the queue's id
+                end
+                if !ok                                           # goto error
+                    done_qstate(ld, k)
+                    return FFALSE
+                end
+
+                if advance_qstate(ld, state)
+                    return PL_retry_address(k)                   # ForeignRedoPtr(state)
+                end
+                done_qstate(ld, k)
+                return FTRUE
+            end
+
+            if !advance_qstate(ld, state)                        # error:
+                done_qstate(ld, k)
+                return FFALSE
+            end
+        end
+    catch
+        k in pool.free || done_qstate(ld, k)
+        rethrow()
     end
 end
 
 # PORT: pl-thread.c message_queue_set as pl_message_queue_set2_va
 # (PRED_IMPL("message_queue_set", 2, message_queue_set, 0), pl-thread.c:6088-6132)
-# DIVERGES: a queue made without a bound has no drain condition (`init_message_queue!`); giving it a bound makes one, where upstream's
-# zeroed `drain_var` already works as a condition variable for the writers that then wait for room.
+# SYNC: 10.1.21: every writer is woken (`cv_broadcast`), and a bound that is taken away (0) wakes them too.
 "`message_queue_set(+Queue, +Property)`: `max_size(Size)` changes the capacity of the queue and wakes the writers waiting for room (pl-thread.c)."
 function pl_message_queue_set2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2925,17 +3225,13 @@ function pl_message_queue_set2_va(
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, A2, a)
         if sym_key(na[1]) == sym_key(mk_sym(T, :max_size))
-            mx = PL_get_size_ex(ld, a)
+            mx = _get_size_bits(ld, a)
             if mx !== nothing
                 omax = q.max_size
 
                 q.max_size = mx
-                if mx != 0 && q.drain_var === nothing        # DIVERGES: upstream's zeroed `drain_var` is a usable condition
-                    q.drain_var = Threads.Condition(q.mutex)
-                end
-
-                if mx > omax && q.wait_for_drain != 0
-                    cv_signal(q.drain_var::Threads.Condition)    # Queue drained. wakeup writers
+                if (mx == 0 || mx % UInt > omax % UInt) && q.wait_for_drain != 0
+                    cv_broadcast(q.drain_var)                    # Queue drained. wakeup writers
                 end
 
                 rc = true
@@ -2964,27 +3260,52 @@ end
 
 # PORT: pl-thread.c threadName
 # (pl-thread.c:2018-2036 at the pin)
-# DIVERGES: the engine is an argument (`PL_thread_self` and `GD`); the alias is the record's (upstream reads the handle's `alias` through
-# `info->symbol`); the answer is a `String` (upstream: `PL_atom_chars` or a string in a stack buffer). An id that names no record
+# DIVERGES: the engine is an argument (`PL_thread_self` and `GD`); the answer is a `String` (upstream: `PL_atom_chars` or a string in a stack buffer). An id that names no record
 # (upstream indexes `GD->thread.threads` unchecked) is named by its number.
 "The name of the thread `id` (0: the calling thread) for messages: its alias, else its number; `[Not a prolog thread]` for a negative id (pl-thread.c)."
 function threadName(ld::PL_local_data{T}, id::Int)::String where {T}
     id == 0 && (id = PL_thread_self(ld))            # if ( id == 0 ) id = PL_thread_self()
     id < 0 && return "[Not a prolog thread]"
 
-    ts = _query_gd(ld).thread
+    gd = _query_gd(ld)
+    ts = gd.thread
     info = id <= length(ts.infos) ? ts.infos[id] : nothing   # info = GD->thread.threads[id]
-    if info !== nothing && info.alias !== nothing   # info->symbol && (th=symbol_thread_handle(info->symbol)) && th->alias
-        return sym_text(info.alias::T)              # PL_atom_chars(th->alias)
-    end
+    alias = info === nothing ? nothing : info_alias(gd, info)  # one read, another thread may take it away
+    alias !== nothing && return _message_text(alias)    # PL_atom_chars(alias)
     return string(id)                               # snprintf(tmp, sizeof tmp, "%d", id)
 end
 
 # PORT: pl-thread.c symbol_alias
-# DIVERGES: the argument is the record: the thread has no handle blob yet (`symbol_thread_handle`), the alias is on the record (`th->alias`).
-# `nothing` is upstream's NULL_ATOM.
-"The alias of the thread `info`, `nothing` if it has none (pl-thread.c)."
-symbol_alias(info::PL_thread_info{T}) where {T} = info.alias
+# DIVERGES: the database is an argument; the symbol is its atom word; `nothing` is upstream's NULL_ATOM.
+"The alias of the thread the thread blob of word `symbol` names, `nothing` if it has none (pl-thread.c)."
+function symbol_alias(gd::PL_global_data{T}, symbol::UInt64)::Union{Nothing, T} where {T}
+    th = symbol_thread_handle(gd, symbol)
+    return th === nothing ? nothing : th.alias
+end
+
+# PORT: pl-thread.c info_alias
+# SYNC: 11.1.0
+# DIVERGES: the database is an argument; `nothing` is upstream's NULL_ATOM.
+"""
+The alias of the thread `info`, `nothing` if it has none (pl-thread.c). Atom-GC may reclaim `info.symbol` at any moment. `release_thread_handle` clears
+`info.symbol` holding `handle_mutex`, so we must hold it while using the symbol. The alias itself is registered.
+"""
+function info_alias(
+    gd::PL_global_data{T}, info::PL_thread_info{T}
+)::Union{Nothing, T} where {T}
+    alias::Union{Nothing, T} = nothing
+    handle_mutex = gd.thread.handle_mutex
+
+    lock(handle_mutex)
+    symbol = info.symbol
+    if symbol != 0
+        th = symbol_thread_handle(gd, symbol)
+        th === nothing || (alias = th.alias)
+    end
+    unlock(handle_mutex)
+
+    return alias
+end
 
 # PORT: pl-thread.c unify_engine_status
 # DIVERGES: `LD` is the argument `ld`; the unused `info` is kept.
@@ -3010,10 +3331,13 @@ function unify_thread_status(
         rc = false
         if info.is_engine
             lock && PL_LOCK(gd, L_THREAD)
-            if !info.has_tid
-                rc = unify_engine_status(ld, status, info)
+            try
+                if !info.has_tid
+                    rc = unify_engine_status(ld, status, info)
+                end
+            finally
+                lock && PL_UNLOCK(gd, L_THREAD)
             end
-            lock && PL_UNLOCK(gd, L_THREAD)
         end
         return rc || PL_unify_atom(ld, status, mk_sym(T, :running))
     elseif stat == PL_THREAD_EXITED
@@ -3022,11 +3346,14 @@ function unify_thread_status(
 
         if info.return_value !== nothing
             lock && PL_LOCK(gd, L_THREAD)
-            rv = info.return_value
-            if rv !== nothing                       # if ( info->return_value ), again under the lock
-                rc = PL_recorded(ld, rv, tmp)
+            try
+                rv = info.return_value
+                if rv !== nothing                       # if ( info->return_value ), again under the lock
+                    rc = PL_recorded(ld, rv, tmp)
+                end
+            finally
+                lock && PL_UNLOCK(gd, L_THREAD)
             end
-            lock && PL_UNLOCK(gd, L_THREAD)
         end
 
         if !rc
@@ -3044,11 +3371,14 @@ function unify_thread_status(
         rc = true
 
         lock && PL_LOCK(gd, L_THREAD)
-        rv = info.return_value
-        if rv !== nothing                           # if ( info->return_value )
-            rc = PL_recorded(ld, rv, tmp)
+        try
+            rv = info.return_value
+            if rv !== nothing                           # if ( info->return_value )
+                rc = PL_recorded(ld, rv, tmp)
+            end
+        finally
+            lock && PL_UNLOCK(gd, L_THREAD)
         end
-        lock && PL_UNLOCK(gd, L_THREAD)
 
         if !rc
             return raiseStackOverflow(ld, GLOBAL_OVERFLOW)
@@ -3082,12 +3412,11 @@ function thread_id_property(
 end
 
 # PORT: pl-thread.c thread_alias_property
-# DIVERGES: `info->symbol` and `symbol_alias(symbol)` are `symbol_alias(info)` (see there).
 "`thread_property(Thread, alias(Alias))`: the alias of a thread that has one (pl-thread.c)."
 function thread_alias_property(
     ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
 )::Bool where {T}
-    alias = symbol_alias(info)
+    alias = info_alias(_query_gd(ld), info)
     if alias !== nothing
         return PL_unify_atom(ld, prop, alias::T)
     end
@@ -3129,14 +3458,17 @@ function thread_debug_mode_property(
     dbgmode = -1
 
     PL_LOCK(gd, L_THREAD)
-    tld = info.thread_data
-    if tld === nothing && ld.thread_info === info
-        tld = ld
+    try
+        tld = info.thread_data
+        if tld === nothing && ld.thread_info === info
+            tld = ld
+        end
+        if tld !== nothing                              # if ( info->thread_data ) WITH_LD(info->thread_data)
+            dbgmode = (tld::PL_local_data{T}).debugstatus_debugging ? 1 : 0   # dbgmode = debugstatus.debugging
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    if tld !== nothing                              # if ( info->thread_data ) WITH_LD(info->thread_data)
-        dbgmode = (tld::PL_local_data{T}).debugstatus_debugging ? 1 : 0   # dbgmode = debugstatus.debugging
-    end
-    PL_UNLOCK(gd, L_THREAD)
 
     if dbgmode != -1
         return PL_unify_bool_ex(ld, prop, dbgmode == 1)
@@ -3153,27 +3485,41 @@ function thread_engine_property(
 end
 
 # PORT: pl-thread.c thread_thread_property
-# DIVERGES: `symbol_alias` of the running thread's symbol reads its handle, then the handle's record (`symbol_alias` here takes the
-# record): the port's aliases live on the record, a handle gets its copy only when its engine ends.
+# SYNC: 11.1.0: the handle is read under `handle_mutex` and the symbol of the thread is registered while it is unified.
+# DIVERGES: an alias is a symbol, not an `atom_t`: it
+# needs no registration.
 "`thread_property(Thread, thread(Thread))`: the thread an engine runs in; fails for a thread that is no engine (pl-thread.c)."
 function thread_thread_property(
     ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
 )::Bool where {T}
+    gd = _query_gd(ld)
+    thread::Union{Nothing, T} = nothing             # atom_t thread = NULL_ATOM;
+    alias::Union{Nothing, T} = nothing
+
     if info.is_engine                               # if ( info->is_engine )
-        gd = _query_gd(ld)
-        a = _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
-        th = symbol_thread_handle(gd, a)::thread_handle{T}  # symbol_thread_handle(info->symbol)
-        thread = th.interactor_thread
-        if thread !== nothing                       # if ( th->interactor.thread )
-            h = symbol_thread_handle(gd, thread::T)
-            alias = h === nothing ? nothing : h.alias       # symbol_alias(th->interactor.thread)
-            if alias === nothing && h !== nothing && h.info !== nothing
-                alias = symbol_alias(h.info::PL_thread_info{T})
+        handle_mutex = gd.thread.handle_mutex
+        lock(handle_mutex)                          # see info_alias()
+        try
+            symbol = info.symbol
+            th = symbol == 0 ? nothing : symbol_thread_handle(gd, symbol)
+            th === nothing || (thread = th.interactor_thread)   # (thread=th->interactor.thread)
+            if thread !== nothing
+                alias = symbol_alias(gd, blob_handle(thread::T))
+                if alias === nothing &&
+                    !registerAtomIfLive(gd.atoms, blob_handle(thread::T), ld)
+                    thread = nothing
+                end
             end
-            return PL_unify_atom(ld, prop, alias === nothing ? thread::T : alias::T)
+        finally
+            unlock(handle_mutex)
         end
     end
-    return false
+
+    alias === nothing || return PL_unify_atom(ld, prop, alias::T)
+    thread === nothing && return false
+    rc = PL_unify_atom(ld, prop, thread::T)
+    PL_unregister_atom(gd.atoms, blob_handle(thread::T), ld)
+    return rc
 end
 
 # PORT: pl-thread.c thread_class_property
@@ -3182,7 +3528,7 @@ function thread_class_property(
     ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
 )::Bool where {T}
     if info.class !== nothing
-        return PL_unify_atom(ld, prop, mk_sym(T, info.class::Symbol))
+        return PL_unify_atom(ld, prop, info.class::T)
     end
     return false
 end
@@ -3200,6 +3546,22 @@ function thread_tid_property(
         end
     end
     return false
+end
+
+# PORT: pl-thread.c sync_local_definitions
+# SYNC: 10.1.21
+"""
+Wait for the threads that walk the clauses or the clause indexes of our thread-local definitions (pl-thread.c). Other threads may access them:
+
+  - the definitions of a thread are destroyed after its status left `PL_THREAD_RUNNING` under `L_THREAD`. So, look them up and use them under
+    `L_THREAD` after checking the status;
+  - walking the clauses and clause indexes requires `local_defs_mutex`. `localClauseGC` and `cleanDefinition!` call this function before what they
+    unlinked is released.
+"""
+function sync_local_definitions(gd::PL_global_data)::Nothing
+    lock(gd.thread.local_defs_mutex)                    # simpleMutexLock(&local_defs_mutex)
+    unlock(gd.thread.local_defs_mutex)
+    return nothing
 end
 
 # PORT: pl-thread.c sizeof_local_definitions
@@ -3248,7 +3610,12 @@ function sizeof_thread(
         size += _size_stack(eld, :trail) + 8 * eld.trail_spare
         q = _thread_queue(eld)
         q === nothing || (size += sizeof_message_queue(q))
-        size += sizeof_local_definitions(eld)
+        lock(_query_gd(ld).thread.local_defs_mutex)     # simpleMutexLock(&local_defs_mutex) (SYNC: 10.1.21)
+        try
+            size += sizeof_local_definitions(eld)
+        finally
+            unlock(_query_gd(ld).thread.local_defs_mutex)
+        end
         pool = eld.tabling.node_pool
         pool === nothing || (size += pool.size)     # size += ld->tabling.node_pool->size
     end
@@ -3263,8 +3630,11 @@ function thread_size_property(
 )::Bool where {T}
     gd = _query_gd(ld)
     PL_LOCK(gd, L_THREAD)
-    size = sizeof_thread(ld, info)
-    PL_UNLOCK(gd, L_THREAD)
+    size = try
+        sizeof_thread(ld, info)
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
     if size != 0
         return PL_unify_int64(ld, prop, size)
     end
@@ -3459,10 +3829,10 @@ end
 
 # PORT: pl-thread.c debug_thread_class
 # (pl-thread.c:2852-2859 at the pin)
-# DIVERGES: `GD` is the engine's database; the table maps a class Symbol to a Bool (see `thread_state`), a class not in it is false.
+# DIVERGES: `GD` is the engine's database; the table maps a class atom's `sym_key` to a Bool (see `thread_state`), a class not in it is false.
 "Whether the threads of class `class` run in debug mode, as `'\$debug_thread_class'/4` set it (pl-thread.c)."
-function debug_thread_class(ld::PL_local_data{T}, class::Symbol)::Bool where {T}
-    return get(_query_gd(ld).thread.debug_classes, class, false)   # lookupHTable(GD->thread.debug_classes, class) == ATOM_true
+function debug_thread_class(ld::PL_local_data{T}, class::T)::Bool where {T}
+    return get(_query_gd(ld).thread.debug_classes, sym_key(class), false)   # lookupHTable(GD->thread.debug_classes, class) == ATOM_true
 end
 
 # PORT: pl-thread.c update_debug_mode_from_class
@@ -3483,38 +3853,37 @@ function update_debug_mode_from_class(
     return rc
 end
 
-# ORIGINAL: `info->class` is an `atom_t` upstream; here a `Symbol`, whose atom carries the record's reference.
+# ORIGINAL: `info->class` is an `atom_t` upstream; here the atom's term, whose word carries the record's reference.
 "Take the reference a thread record holds on the atom of its class `class`."
-function _register_class!(gd::PL_global_data{T}, class::Symbol)::Nothing where {T}
-    _registered_atom_word!(gd.atoms, gd.atom_symbols, mk_sym(T, class))
+function _register_class!(gd::PL_global_data{T}, class::T)::Nothing where {T}
+    _registered_atom_word!(gd.atoms, gd.atom_symbols, class)
     return nothing
 end
 
 # ORIGINAL: the release of `_register_class!`'s reference.
 "Drop the reference a thread record holds on the atom of its class `class`."
-function _unregister_class!(gd::PL_global_data{T}, class::Symbol)::Nothing where {T}
-    w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, mk_sym(T, class))
+function _unregister_class!(gd::PL_global_data{T}, class::T)::Nothing where {T}
+    w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, class)
     PL_unregister_atom(gd.atoms, w)
     return nothing
 end
 
 # PORT: pl-thread.c set_thread_class
 # (pl-thread.c:2875-2887 at the pin)
-# DIVERGES: the calling engine `ld` is an argument, to reach the local data of the main thread's record (`_thread_ld`: upstream's
-# `info->thread_data` is always set); a record with no local data at all is not updated (upstream would use a NULL pointer). `class`
-# is a Symbol or `nothing`; the references are those of its atom.
+# SYNC: 10.1.21: the thread's local data `tld` is an argument (upstream's `ld`).
+# DIVERGES: the calling engine `ld` is an argument. `class` is an atom or `nothing` (upstream: 0).
 "Give the thread `info` the class `class` and update its debug mode from it (pl-thread.c)."
 function set_thread_class(
-    ld::PL_local_data{T}, info::PL_thread_info{T}, class::Union{Nothing, Symbol}
+    ld::PL_local_data{T}, info::PL_thread_info{T}, tld::PL_local_data{T},
+    class::Union{Nothing, T}
 )::Bool where {T}
-    if info.class !== class
-        old = info.class
+    old = info.class
+    if old === nothing || class === nothing ? old !== class : sym_key(old) != sym_key(class)     # info->class != class
         info.class = class
         gd = _query_gd(ld)
         old === nothing || _unregister_class!(gd, old)          # PL_unregister_atom(old)
         class === nothing || _register_class!(gd, class)        # PL_register_atom(class)
-        tld = _thread_ld(ld, info)
-        tld === nothing || update_debug_mode_from_class(tld, nothing, ld)
+        update_debug_mode_from_class(tld, nothing, ld)
     end
 
     return true
@@ -3532,18 +3901,18 @@ function pl_debug_thread_class4_va(
     cls === nothing && return FFALSE
     dbg = PL_get_stdbool_ex(ld, PL__t0 + 1)
     dbg === nothing && return FFALSE
-    class = _sym_of_text(sym_text(cls::T))
+    class = cls::T                                  # any atom, compared by its handle
 
     if debug_thread_class(ld, class) != dbg
         matching = 0
         set = 0
 
-        ts.debug_classes[class] = dbg::Bool         # updateHTable(GD->thread.debug_classes, class, dbg ? ATOM_true : ATOM_false)
+        ts.debug_classes[sym_key(class)] = dbg::Bool    # updateHTable(GD->thread.debug_classes, class, dbg ? ATOM_true : ATOM_false)
 
         for i in 1:ts.highest_id
             info = ts.infos[i]
             if info !== nothing &&
-                info.class === class &&
+                info.class !== nothing && sym_key(info.class::T) == sym_key(class) &&      # info->class == class
                 _thread_ld(ld, info) !== nothing &&         # info->thread_data
                 (info.status == PL_THREAD_RUNNING || info.in_exit_hooks)
                 matching += 1
@@ -3580,9 +3949,8 @@ end
 
 # PORT: pl-thread.c set_thread as pl_set_thread2_va
 # (PRED_IMPL("set_thread", 2, set_thread, 0), pl-thread.c:3050-3097)
-# DIVERGES: the `alias` property enters the alias for `PL_thread_self()` as upstream does (the calling thread, not `A1`'s: upstream's
-# line); `info->symbol && symbol_alias(info->symbol)` is `info.alias`; a thread with no local data (`_thread_ld`) gives no
-# `debug_mode` answer (false; upstream's NULL `thread_data`).
+# SYNC: 10.1.21: the alias is entered for the thread `A1` names; `debug_mode` and `class` of a thread that ended raise an existence error.
+# DIVERGES: `acquire_ldata(info)` is `_acquire_ldata`, `release_ldata` has nothing to release.
 "`set_thread(+Thread, +Property)`: set `alias(Alias)`, `debug(Bool)`, `debug_mode(Bool)` or `class(Class)` of a thread; `Thread` may be `self` (pl-thread.c)."
 function pl_set_thread2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3609,7 +3977,7 @@ function pl_set_thread2_va(
         if key == sym_key(mk_sym(T, :alias))
             alias = PL_get_atom_ex(ld, arg)
             if alias !== nothing
-                if info.alias !== nothing           # info->symbol && symbol_alias(info->symbol)
+                if info_alias(_query_gd(ld), info) !== nothing
                     return if PL_error(
                         ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol("re-alias")),
                         mk_sym(T, :thread), A1
@@ -3619,7 +3987,7 @@ function pl_set_thread2_va(
                         FFALSE
                     end
                 end
-                return if aliasThread!(ld, PL_thread_self(ld), mk_sym(T, :thread), alias::T)
+                return if aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)
                     FTRUE
                 else
                     FFALSE
@@ -3636,15 +4004,29 @@ function pl_set_thread2_va(
         elseif key == sym_key(mk_sym(T, :debug_mode))
             val = PL_get_stdbool_ex(ld, arg)
             if val !== nothing
-                tld = _thread_ld(ld, info)
-                tld === nothing && return FFALSE
+                tld = info === ld.thread_info ? ld : _acquire_ldata(ld, info)
+                if tld === nothing                  # the thread may exit
+                    return if PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), A1)
+                        FTRUE
+                    else
+                        FFALSE
+                    end
+                end
                 return debugmode(tld, val::Bool, nothing, UInt32(0), ld) ? FTRUE : FFALSE
             end
             return FFALSE
         elseif key == sym_key(mk_sym(T, :class))
             class = PL_get_atom_ex(ld, arg)
             if class !== nothing
-                return if set_thread_class(ld, info, _sym_of_text(sym_text(class::T)))
+                tld = info === ld.thread_info ? ld : _acquire_ldata(ld, info)
+                if tld === nothing                  # the thread may exit
+                    return if PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), A1)
+                        FTRUE
+                    else
+                        FFALSE
+                    end
+                end
+                return if set_thread_class(ld, info, tld, class::T)
                     FTRUE
                 else
                     FFALSE
@@ -3659,6 +4041,28 @@ function pl_set_thread2_va(
     end
 end
 
+# ORIGINAL (S13PLAT6): on Windows upstream links winpthreads, whose two functions keep a number that nothing reads (mingw-w64 v12.0.0,
+# winpthreads/src/thread.c:1842-1855); Julia's C library there has neither.
+@static if Sys.iswindows()
+    "The concurrency level of a Windows build."
+    const WINPTHREADS_CONCURRENCY = Threads.Atomic{Int}(0)
+end
+
+"`pthread_getconcurrency()`."
+_pthread_getconcurrency()::Int = @static if Sys.iswindows()
+    WINPTHREADS_CONCURRENCY[]
+else
+    Int(ccall((:pthread_getconcurrency, LIBC), Cint, ()))
+end
+
+"`pthread_setconcurrency(level)`: 0, or the error number."
+_pthread_setconcurrency(level::Cint)::Int = @static if Sys.iswindows()
+    WINPTHREADS_CONCURRENCY[] = level
+    0
+else
+    Int(ccall((:pthread_setconcurrency, LIBC), Cint, (Cint,), level))
+end
+
 # PORT: pl-thread.c thread_setconcurrency as pl_thread_setconcurrency2_va
 # (PRED_IMPL("thread_setconcurrency", 2, thread_setconcurrency, 0), pl-thread.c:3523-3544; the `HAVE_PTHREAD_SETCONCURRENCY` branch)
 # DIVERGES: `ThError(rc)` is `strerror(rc)` (`MSG_ERRNO` of `PL_error` with the code `rc`). As upstream, the predicate succeeds
@@ -3667,13 +4071,13 @@ end
 function pl_thread_setconcurrency2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    val = Int(ccall((:pthread_getconcurrency, LIBC), Cint, ()))   # pthread_getconcurrency()
+    val = _pthread_getconcurrency()                 # pthread_getconcurrency()
 
     if PL_unify_integer(ld, PL__t0, val)
         if PL_compare(ld, PL__t0, PL__t0 + 1) != 0
             v = PL_get_integer_ex(ld, PL__t0 + 1)
             if v !== nothing
-                rc = Int(ccall((:pthread_setconcurrency, LIBC), Cint, (Cint,), Cint(v)))
+                rc = _pthread_setconcurrency(Cint(v))
                 if rc != 0
                     return if PL_error(
                         ld, "", 0, MSG_ERRNO, ERR_SYSCALL, "pthread_setconcurrency", rc
@@ -3694,15 +4098,22 @@ end
 
 # PORT: pl-thread.c set_os_thread_name_from_charp
 # DIVERGES: the text is a Julia string; `strncpy(name, s, 15)` is the first 15 BYTES of `s` up to its first NUL, then a NUL; the glibc
-# form `pthread_setname_np(pthread_self(), name)` is the one built (`HAVE_PTHREAD_SETNAME_NP_WITH_TID`). The thread's name is what
-# `/proc/self/task/<tid>/comm` reads.
+# form `pthread_setname_np(pthread_self(), name)` is the one built (`HAVE_PTHREAD_SETNAME_NP_WITH_TID`), on macOS the form without a
+# thread. The thread's name is what `/proc/self/task/<tid>/comm` reads. On Windows, where upstream calls the winpthreads library's
+# function, it is `SetThreadDescription`, the system's own.
 "Name the calling OS thread `s` (cut to 15 bytes); whether the C library accepted it (pl-thread.c)."
 function set_os_thread_name_from_charp(s::AbstractString)::Bool
     bytes = Vector{UInt8}(codeunits(s))
     nul = findfirst(==(0x00), bytes)                    # strncpy stops at the first NUL
     nul === nothing || resize!(bytes, nul - 1)
     length(bytes) > 15 && resize!(bytes, 15)            # name[15] = EOS
+    @static if Sys.iswindows()
+        return win32_set_thread_description(bytes)
+    end
     push!(bytes, 0x00)
+    @static if Sys.isapple()
+        return ccall((:pthread_setname_np, LIBC), Cint, (Ptr{UInt8},), bytes) == 0
+    end
     self = ccall((:pthread_self, LIBC), Culong, ())
     return ccall((:pthread_setname_np, LIBC), Cint, (Culong, Ptr{UInt8}), self, bytes) == 0
 end
@@ -3712,6 +4123,7 @@ end
 # mark (`PL_STRINGS_MARK`).
 "Name the calling OS thread after the atom `alias`; whether the C library accepted it (pl-thread.c)."
 function set_os_thread_name(alias::T)::Bool where {T}
+    isTextAtom(alias) || return false                   # get_atom_text(alias, &text) fails: no blob, not `[]`
     b = Vector{UInt8}(codeunits(sym_text(alias)))
     text = PL_chars_t(b, length(b), ENC_UTF8, false)
     PL_mb_text(text, REP_MB) || return false            # PL_atom_mbchars(alias, &len, &s, REP_MB)
@@ -3720,8 +4132,9 @@ end
 
 # ORIGINAL: upstream's threads are OS threads of their own. A task may run on the first thread of the process, whose name is the name of
 # the process (`/proc/self/comm`, ps): that one is not renamed.
-"Whether the calling OS thread is the first thread of the process."
-_on_process_thread()::Bool = Int(gettid()) == Int(Libc.getpid())
+# On macOS and Windows a thread's name is not the name of the process, so there every thread is named, as upstream does.
+"Whether the calling OS thread is the first thread of the process and has the process's name."
+_on_process_thread()::Bool = Sys.islinux() && Int(gettid()) == Int(Libc.getpid())
 
 # ── THR-A15: the thread table scans, the page rounding, the predicate-reference vector and the message-queue blob hooks ────────────
 # (pl-thread.c at swipl-devel 18168e62). The functions of the thread block that other lines of the port (create, join, signals,
@@ -3736,17 +4149,17 @@ end
 
 # PORT: pl-thread.c round_pages
 # (pl-thread.c:488-499 at the pin: `ROUND(n, psize)` = `((n + psize - 1) & ~(psize - 1))`, pl-incl.h:621)
-# DIVERGES: `psize` is `sysconf(_SC_PAGESIZE)` (30 on Linux), as upstream's `sysconf(_SC_PAGESIZE)`; the fallback 8192 of the C code is used for an answer below 1.
+# DIVERGES: `sysconf(_SC_PAGESIZE)` is `pgsize()` (src/pl-alloc.jl), which knows macOS's number; Windows has no sysconf (`#else`: 8192).
 "Round the stack size `n` up to a multiple of the page size, which the pthread stack size must be (pl-thread.c)."
 function round_pages(n::Integer)::Int
-    psize = Int(ccall((:sysconf, LIBC), Clong, (Cint,), Cint(30)))   # sysconf(_SC_PAGESIZE)
+    psize = @static Sys.iswindows() ? 8192 : pgsize()
     psize < 1 && (psize = 8192)
     return (Int(n) + psize - 1) & ~(psize - 1)
 end
 
 # PORT: pl-thread.c ldata_in_use
-# DIVERGES: the database is an argument; upstream reads `info->access.ldata` (the local data the thread currently accesses, a
-# member of the lock-free access block, left for a later piece): the local data a record owns (`thread_data`) is what is read here.
+# DIVERGES: the database is an argument; upstream reads `info->access.ldata`, the local data another thread is reading, so that it is not
+# freed meanwhile. Here the garbage collector keeps it (see `_acquire_ldata`): the local data a record owns (`thread_data`) is read.
 "Whether some thread record owns the local data `ld` (pl-thread.c)."
 function ldata_in_use(gd::PL_global_data{T}, ld::AbstractLocalData)::Bool where {T}
     ts = gd.thread
@@ -3955,7 +4368,7 @@ end
 
 # PORT: pl-thread.c release_message_queue_ref as release_message_queue_ref!
 # DIVERGES: this method takes the blob TERM (the `release` slot is the method on the atom word, below). The queue is the slot of `gd.thread.queue_refs` the blob names; `simpleMutexDelete` and `PL_free(q)`
-# are the slot being cleared; the `queueTable_mutex` is taken for the table delete (upstream relies on the atom GC holding L_THREAD).
+# are the slot being cleared.
 "Destroy the queue the message-queue blob `aref` holds and drop it from the queue table when it is not yet destroyed (pl-thread.c)."
 function release_message_queue_ref!(ld::PL_local_data{T}, aref::T)::Bool where {T}
     ts = _query_gd(ld).thread
@@ -3963,15 +4376,17 @@ function release_message_queue_ref!(ld::PL_local_data{T}, aref::T)::Bool where {
     q = serial == 0 ? nothing : ts.queue_refs[serial]
     if q !== nothing
         qq = q::message_queue{T}
-        destroy_message_queue!(qq)                      # can be called twice
-        if !qq.destroyed
-            lock(ts.queueTable_mutex)
-            try
+        # SYNC: 10.1.21
+        lock(ts.queueTable_mutex)
+        try
+            qq.pins != 0 && return false                # see next_enum_queue()
+            if !qq.destroyed
                 deleteHTable(ts.queue_table::QueueTable{T}, sym_key(qq.id::T))
-            finally
-                unlock(ts.queueTable_mutex)
             end
+        finally
+            unlock(ts.queueTable_mutex)
         end
+        destroy_message_queue!(qq)                      # can be called twice
         ts.queue_refs[serial] = nothing                 # simpleMutexDelete(&q->mutex); PL_free(q)
     end
     return true
@@ -4077,9 +4492,12 @@ function maybe_free_local_data!(gd::PL_global_data, ld::AbstractLocalData)::Noth
         free_local_data(ld)
     else
         PL_LOCK(gd, L_THREAD)
-        clean_ld_free_list!(gd)
-        pushfirst!(gd.thread.ld_free_list, ld)  # ld->next_free = ld_free_list
-        PL_UNLOCK(gd, L_THREAD)
+        try
+            clean_ld_free_list!(gd)
+            pushfirst!(gd.thread.ld_free_list, ld)  # ld->next_free = ld_free_list
+        finally
+            PL_UNLOCK(gd, L_THREAD)
+        end
     end
     return nothing
 end
@@ -4172,7 +4590,7 @@ function predicates_in_use(
     for i in 1:ts.highest_id
         info = ts.infos[i]
         if info !== nothing
-            def = info.access_predicate
+            def = @atomic info.access_predicate
             if def !== nothing
                 push!(preds, def)
             end
@@ -4218,6 +4636,18 @@ const PL_THREAD_CANCEL_MUST_JOIN = 2    # cancelled, must join
 # PORT: pl-thread.h C_STACK_MIN
 # (pl-thread.h:617 at the pin: the C stack that must be free again before `c_stack_low` is cleared)
 const C_STACK_MIN = 32 * 1024
+
+# PORT: pl-thread.h NEW_C_STACK_MIN
+# (pl-thread.h:638 at 11.1.0: the least C stack thread_create/3 gives a thread)
+const NEW_C_STACK_MIN = C_STACK_MIN * 2
+
+# ORIGINAL: the part of a task's stack `stack_avail` does not count. Upstream needs `C_STACK_MIN` (32 KiB) for all that runs before the next
+# check. Here the same stretch needs more: (1) the lowest 32 KiB of a task's stack are the guard pages (JuliaLang/julia v1.13.5,
+# src/gc-stacks.c:23, `jl_guard_size`); (2) the first call of a method compiles it on the stack of the task that calls it, and type
+# inference and LLVM's passes recurse there (LLVM itself gives its threads 8 MiB where the system's default is 512 KiB); (3) a frame of the
+# virtual machine's loop is larger than upstream's. An overflow is no Prolog error, so the reserve is chosen large: 1 MiB of the 8 MiB a
+# task has (src/options.h:113, `JL_STACK_SIZE`). The number is not measured. A thread with the option c_stack(Size) gets it on top of Size.
+const C_STACK_RESERVE = UInt(1024 * 1024)
 
 # PORT: pl-thread.c gc_sig_request
 # DIVERGES: a signal that is none of the three is an assertion error (upstream's `assert(0)` and then 0).
@@ -4390,7 +4820,7 @@ end
 # (pl-thread.c:1065-1100 at the pin)
 # DIVERGES: a function of the database. (1) `destroyHTableWP(queueTable)` is `destroyHTable` on the queue table (its `free_symbol` hook
 # runs on every queue), `queueTable = NULL` is `nothing` and `simpleMutexDelete(&queueTable_mutex)` has nothing to delete. (2) the free list,
-# whose records upstream leaves dangling, is emptied. (3) `threadTable` is a `Dict` that is emptied. (4) `freeHeap(info)`
+# whose records upstream leaves dangling, is emptied. (3) `threadTable` is emptied. (4) `freeHeap(info)`
 # for each record is the record dropped: `infos` is cut to the slot of thread 1, which is `nothing`, so `initPrologThreads!` makes a main
 # thread again (`threads_ready = false`); `free_lingering` and `PL_free(GD->thread.threads)` have nothing to release.
 "Release the thread table: the queues, the user mutexes, the alias table and every thread record (pl-thread.c)."
@@ -4415,25 +4845,27 @@ end
 
 # PORT: pl-thread.c PL_cleanup_fork
 # DIVERGES: `will_exec = true` is under `O_ATFORK`, which no build defines; `stopItimer()` (under `O_PROFILE`, which the pin's build has)
-# is not called: an interval timer made with `setitimer` survives an exec, and the profiler's timer here is a POSIX per-process timer
-# (`timer_create`), which an exec deletes; `resetSignalMask()` clears the process signal mask with `sigprocmask`, and a Julia task holds no signal mask of its own to clear.
-"Remove the traces of Prolog that must not leak into a process that is about to exec (pl-thread.c): nothing to remove here."
+# is not called: an interval timer made with `setitimer` survives an exec, the profiler's timer here (`timer_create`) belongs to its process: a
+# forked child has none and an exec deletes it. The mask is the one of the OS thread the calling task runs on: the thread that execs.
+"Remove the traces of Prolog that must not leak into a process that is about to exec: the signal mask (pl-thread.c)."
 function PL_cleanup_fork()::Nothing
+    resetSignalMask()
     return nothing
 end
 
 # PORT: pl-thread.c stack_avail
-# DIVERGES: upstream reads the C stack through `CStackSize()` and answers `(size_t)-1` when it has no information (`cinfo` NULL). The
-# kernel runs on Julia task stacks, whose room `CStackSize` does not measure (it answers for the OS thread: src/os/pl-cstack.jl), so this
-# is not wired to it and takes the NULL case: the largest `UInt`.
-"The room left on the C stack of the calling thread: unknown, so the largest `UInt` (pl-thread.c)."
+# DIVERGES: upstream takes the base of the stack from `CStackSize()`. The engine runs on the stack of a Julia task, whose base the runtime
+# tells (`_task_stack_room`, src/os/pl-cstack.jl); `CStackSize` answers for the OS thread. `C_STACK_RESERVE` of the room is not counted.
+# Without information the answer is `(size_t)-1`, as upstream's.
+"The room left on the C stack of the calling thread, the reserve not counted; the largest `UInt` when it is not known (pl-thread.c)."
 function stack_avail(ld::PL_local_data)::UInt
-    return typemax(UInt)
+    avail = _task_stack_room()
+    avail == typemax(UInt) && return avail
+    return avail > C_STACK_RESERVE ? avail - C_STACK_RESERVE : UInt(0)
 end
 
 # PORT: pl-thread.c require_c_stack
-# DIVERGES: the engine's record is `ld.thread_info`; the error is `PL_resource_error(ld, "c_stack")`; with `stack_avail` unknown the
-# stack is never low and the answer is true.
+# DIVERGES: the engine's record is `ld.thread_info`; the error is `PL_resource_error(ld, "c_stack")`.
 "Whether `needed` bytes of C stack are free; when they are not, `resource_error(c_stack)` is raised once until the stack is free again (pl-thread.c)."
 function require_c_stack(ld::PL_local_data{T}, needed::Integer)::Bool where {T}
     info = ld.thread_info
@@ -4492,6 +4924,17 @@ function signalGCThread(ld::PL_local_data{T}, sig::Int)::Bool where {T}
     return raiseSignal(ld, sig)                  # raiseSignal(LD, sig)
 end
 
+# PORT: pl-thread.c gcByGCThread
+# SYNC: 10.1.21
+"""
+True if global atom and clause GC are done by the gc thread (pl-thread.c), so a `SIG_ATOM_GC` or `SIG_CLAUSE_GC` raised in another thread only asks
+for its local sweep or local clause GC (see `agc_handler` and `cgc_handler`).
+"""
+function gcByGCThread(ld::PL_local_data)::Bool
+    gd = _query_gd(ld)
+    return truePrologFlag(ld, PLFLAG_GCTHREAD) && !gd.bootsession && gc_running(gd) > 0
+end
+
 # PORT: pl-thread.c isSignalledGCThread
 # DIVERGES: the database is `_query_gd(ld)`; `PL_pending(sig)` is `pendingGcSignal` (src/pl-gc.jl).
 "Whether the collector thread was signalled `sig` (its request word), or this engine has `sig` pending when no collector thread runs (pl-thread.c)."
@@ -4503,9 +4946,8 @@ function isSignalledGCThread(ld::PL_local_data{T}, sig::Int)::Bool where {T}
     return pendingGcSignal(ld, sig)                 # PL_pending(sig) == true
 end
 
-# ORIGINAL: `acquire_ldata(info)` (pl-inline.h:817-826) without its mark: `LD->thread.info->access.ldata` keeps the data from being freed, which the
-# Julia GC does here. A
-# record of the main thread that holds none yet (`_set_main_engine!`): the caller's own engine is its local data.
+# ORIGINAL: `acquire_ldata(info)` (pl-inline.h:817-826). DIVERGES (forced): the mark `LD->thread.info->access.ldata` is not set: it makes another thread put off `free()`
+# of the data, and there is no `free()` here: the collector keeps what this thread refers to (row in test/core_lang/test_s13rule1i_wb.jl). A record of the main thread that holds none yet (`_set_main_engine!`): the caller's own engine is its local data.
 "The local data of the thread whose record is `info`, or `nothing`: the record's own while it is valid (`LD_MAGIC`), else `ld` when `info` is `ld`'s record."
 function _acquire_ldata(
     ld::PL_local_data{T}, info::PL_thread_info{T}
@@ -4522,7 +4964,7 @@ end
 # DIVERGES: (1) a slot that is `nothing` (a record that was freed; upstream's array keeps a record) is skipped; the local data of each record is
 # `_acquire_ldata`, and `release_ldata` has nothing to release. (2) the size of a local stack is `_used_stack(tld, :local)` (`ltop - lbase`, in
 # bytes); `ld->clauses.erased_skipped` is `tld.clauses_erased_skipped` (counted by `visibleClauseCNT`, src/pl-inline.jl; S99-CGC), added for a thread whose stack is not empty, as upstream. (3) the non-`O_PLMT` branch is not compiled.
-# (3) Upstream's `PL_create_engine` gives every engine a thread record; the engines the host made with `PL_local_data{T}(gd)` share the main
+# (4) Upstream's `PL_create_engine` gives every engine a thread record; the engines the host made with `PL_local_data{T}(gd)` share the main
 # thread's, so those no record names are added after the records, from the list and under the locks of `markPredicatesHostEngines`.
 "Add up the local stack sizes of the threads that run (pl-thread.c); false when clause GC is active, which already knows."
 function cgc_thread_stats(ld::PL_local_data{T}, stats::cgc_stats)::Bool where {T}
@@ -4545,7 +4987,7 @@ function cgc_thread_stats(ld::PL_local_data{T}, stats::cgc_stats)::Bool where {T
             return false
         end
     end
-    for eld in _host_engines(gd)                    # DIVERGES (3)
+    for eld in _host_engines(gd)                    # DIVERGES (4)
         (@atomic eld.magic) == LD_MAGIC || continue
         info = eld.thread_info
         counted = info.thread_data === eld || (info.thread_data === nothing && eld === ld)
@@ -4619,7 +5061,11 @@ end
 # ── THR-A20: the counted-mutex chain, the recursive mutex and the message queues' atom marking (pl-thread.c at swipl-devel 18168e62) ──
 # The `thread_handle` group is THR-A23, `resizeThreadMax` and the interactor functions are THR-A24 (both below); the procps cache and
 # `Sync*CPU` (under `LINUX_PROCFS`, which a build with `PTHREAD_CPUCLOCKS` does not compile) came with `reinit_threads_after_fork` (S13PROCPS).
-# Not written: the functions of other builds (`deleteMutexes`, `W32initMutexes`, `DllMain`, ...).
+# No code: `W32initMutexes`, `deleteMutexes` and `DllMain` (`USE_CRITICAL_SECTIONS`, a Windows DLL): they make and delete the critical sections of
+# `_PL_mutexes` when the DLL is loaded and unloaded. The locks here are fields that the constructor of the database makes, and the collector
+# takes them with it. `DllMain` also stores the DLL's handle in `GD->thread.instance`, which nothing reads.
+# Two more of them: `win_thread_initialize` (`PTW32_STATIC_LIB`: it attaches a statically linked pthreads-win32) and `pl_dispatch_sem_init`
+# (`USE_DISPATCH_SEM`, macOS: a semaphore of libdispatch in the shape of `sem_init`).
 
 # PORT: pl-thread.c markAtomsMessageQueue
 # DIVERGES: the record of each message is handed to `mark`: a queue does not name its atom table, so the two callers below pass
@@ -4673,24 +5119,22 @@ function markAtomsMessageQueues(
         e = newTableEnum(qt::QueueTable{T})
         try
             while true
+                found = false
+                q::Union{Nothing, message_queue{T}} = nothing
                 lock(ts.queueTable_mutex)           # simpleMutexLock(&queueTable_mutex)
-                found, _, v = advanceTableEnum(e)
-                if !found
-                    unlock(ts.queueTable_mutex)
-                    break
-                end
-                q = ts.queue_refs[Int(v)]           # message_queue *q = val2ptr(tv)
-                if q === nothing
-                    unlock(ts.queueTable_mutex)
-                    continue
-                end
-                gm = (q::message_queue{T}).gc_mutex
-                lock(gm)                            # simpleMutexLock(&q->gc_mutex)
-                unlock(ts.queueTable_mutex)
                 try
-                    markAtomsMessageQueue(q::message_queue{T}, mark)
+                    found, _, v = advanceTableEnum(e)
+                    found && (q = ts.queue_refs[Int(v)])    # message_queue *q = val2ptr(tv)
+                    q === nothing || lock(q.gc_mutex)       # simpleMutexLock(&q->gc_mutex)
                 finally
-                    unlock(gm)                      # simpleMutexUnlock(&q->gc_mutex)
+                    unlock(ts.queueTable_mutex)
+                end
+                found || break
+                q === nothing && continue
+                try
+                    markAtomsMessageQueue(q, mark)
+                finally
+                    unlock(q.gc_mutex)              # simpleMutexUnlock(&q->gc_mutex)
                 end
             end
         finally
@@ -4938,9 +5382,7 @@ end
 # `load_thread` (below). (2) the payload of a thread blob is the handle's
 # NUMBER in `gd.thread.handles` (upstream: the 8 bytes of the `thread_handle *`); a freed handle's slot is `nothing` (`PL_free`).
 # (3) `info.symbol` of this port's record is the blob's atom word (`lookupBlob`'s `w`), 0 for none. (4) `thread_handle` keeps `info`,
-# `symbol`, `alias`, `engine_id`, `flags` and `next_free` of upstream and flattens `interactor` as `interactor_*`; the alias of this
-# port's threads is still `info.alias` (pl-incl.jl `PL_thread_info`): `th.alias` is `nothing` until the code that makes aliases
-# writes it (`PL_get_thread_alias` and `symbol_alias` read `info.alias`). (5) `GD->thread` statics `gced_threads` and
+# `symbol`, `alias`, `engine_id`, `flags` and `next_free` of upstream and flattens `interactor` as `interactor_*`. (5) `GD->thread` statics `gced_threads` and
 # `thread_gc_running` are fields of `gd.thread`. (6) `destroy_interactor` is an argument: the last of `discard_thread`, the optional second of
 # `thread_gc_loop`; the default raises. `start_thread_gc_thread` hands over `destroy_interactor!`, which upstream calls directly.
 
@@ -4986,37 +5428,118 @@ function symbol_thread_handle(
     gd::PL_global_data{T}, a::T
 )::Union{Nothing, thread_handle{T}} where {T}
     is_blob(a) || return nothing                    # a && (data=PL_blob_data(a, &len, &type))
-    at = atomValue(gd.atoms, blob_handle(a))
-    at.type === thread_blob || return nothing       # type == &thread_blob
+    return symbol_thread_handle(gd, blob_handle(a))
+end
+
+"`symbol_thread_handle` of an atom word (pl-thread.c); it makes no term and takes no lock, so it may be used under `handle_mutex`."
+function symbol_thread_handle(
+    gd::PL_global_data{T}, w::UInt64
+)::Union{Nothing, thread_handle{T}} where {T}
+    w == 0 && return nothing                        # a && ...: NULL_ATOM
+    at = fetchAtomArray(gd.atoms, indexAtom(w))
+    (at.type === thread_blob && length(at.name) >= 8) || return nothing     # type == &thread_blob
     serial = Int(reinterpret(Int64, at.name[1:8])[1])
     (1 <= serial <= length(gd.thread.handles)) || return nothing
     return gd.thread.handles[serial]::Union{Nothing, thread_handle{T}}
 end
 
-# PORT: pl-thread.c create_thread_handle
-# DIVERGES: the database is an argument; `PL_malloc` does not fail (the NULL result is not made); the handle's mutex is a `ReentrantLock`
-# (`simpleMutexInit`); `info->symbol` is the blob's atom word (DIVERGES (3)).
-"The handle of the thread `info`: the one it has, else a new one with its blob (pl-thread.c)."
-function create_thread_handle(
+# PORT: pl-thread.c current_thread_handle
+# SYNC: 10.1.21
+"""
+The handle of `info` with its symbol registered, or `nothing` if there is none (pl-thread.c). The caller holds `handle_mutex`. `free_thread_info`
+sets the status to `PL_THREAD_UNUSED` before it takes `handle_mutex`, so we never give a handle to a freed thread. If atom-GC is destroying the
+handle, its `release_thread_handle` waits for `handle_mutex`. We detach the handle from `info`, so the release merely frees it, and the caller can
+create a new one.
+"""
+function current_thread_handle(
     gd::PL_global_data{T}, info::PL_thread_info{T}
-)::thread_handle{T} where {T}
-    if info.symbol != 0                             # if ( (symbol=info->symbol) )
-        a = _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
-        return symbol_thread_handle(gd, a)::thread_handle{T}
+)::Union{Nothing, thread_handle{T}} where {T}
+    symbol = info.symbol
+    (info.status == PL_THREAD_UNUSED || symbol == 0) && return nothing
+    th = symbol_thread_handle(gd, symbol)
+    registerAtomIfLive(gd.atoms, symbol) && return th
+
+    th === nothing || (th.info = nothing)
+    info.symbol = 0
+    return nothing
+end
+
+# PORT: pl-thread.c init_interactor_mutex
+# SYNC: 11.1.0
+# DIVERGES: the mutex is a `ReentrantLock` of its own (`simpleMutexInit`), not the room behind the handle, which is therefore not made larger.
+"""
+Give the handle `th` of an engine its mutex, if it has none (pl-thread.c). `thread_property/2` may create the handle of an engine before
+`\$engine_create/3` sets `info.is_engine`.
+"""
+function init_interactor_mutex(th::thread_handle)::Nothing
+    th.interactor_mutex === nothing && (th.interactor_mutex = ReentrantLock())
+    return nothing
+end
+
+# PORT: pl-thread.c create_thread_handle_
+# SYNC: 10.1.21: the symbol of the handle is registered and the caller must unregister it. A detached thread holds a registration of its symbol, which
+# is dropped by `free_thread_info`. `nothing`: the thread is gone. 11.1.0: `owner`.
+# DIVERGES: the database is an argument; `PL_malloc` does not fail (the NULL result is not made); `info->symbol` is the blob's atom word
+# (DIVERGES (3)).
+"""
+The handle of the thread `info`: the one it has, else a new one with its blob (pl-thread.c). Only the `owner`, the code that creates the thread, may
+create the handle of a thread that is still `PL_THREAD_RESERVED`. `thread_property/2` may hold the `info` of a thread that terminated, after it was
+reused for a new thread. If it created the handle before `thread_create/3` set `info.detached`, the detached registration would be missing.
+"""
+function create_thread_handle_(
+    gd::PL_global_data{T}, info::PL_thread_info{T}, owner::Bool
+)::Union{Nothing, thread_handle{T}} where {T}
+    handle_mutex = gd.thread.handle_mutex
+
+    lock(handle_mutex)
+    th = try
+        current_thread_handle(gd, info)
+    finally
+        unlock(handle_mutex)
     end
-    mutex = info.is_engine ? ReentrantLock() : nothing  # ref->interactor.mutex = ...; simpleMutexInit(...)
+    th === nothing || return th
+
     ref = thread_handle{T}(                         # memset(ref, 0, sizeof(*ref))
-        info, nothing, nothing, info.pl_tid, UInt32(0), 0, 0, 0, nothing, mutex, nothing,
+        nothing, nothing, nothing, info.pl_tid, UInt32(0), 0, 0, 0, nothing, nothing,
+        nothing,
         nothing
     )
+    info.is_engine && init_interactor_mutex(ref)
     ref.serial = registry_add!(gd.thread.handles, ref)   # its own number: other threads make handles too
     bytes = _thread_handle_bytes(ref.serial)
     w, new = lookupBlob(gd.atoms, bytes, length(bytes), thread_blob)
-    @assert new                                     # assert(new)
+    @assert new                                     # registered
     ref.symbol = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
-    info.symbol = w                                 # info->symbol = ref->symbol
+
+    late = false
+    lock(handle_mutex)
+    try
+        th = current_thread_handle(gd, info)
+        late =
+            th !== nothing || info.status == PL_THREAD_UNUSED ||
+            (!owner && info.status == PL_THREAD_RESERVED)
+        if !late
+            ref.info = info
+            info.symbol = w                         # info->symbol = ref->symbol
+            if info.detached && !info.is_engine
+                PL_register_atom(gd.atoms, w)       # see free_thread_info()
+            end
+        end
+    finally
+        unlock(handle_mutex)
+    end
+    if late                                         # another thread was faster or the thread is gone
+        PL_unregister_atom(gd.atoms, w)             # ref.info is nothing: release frees ref
+        return th
+    end
     return ref
 end
+
+# PORT: pl-thread.c create_thread_handle
+"`create_thread_handle_` for the code that creates the thread (pl-thread.c)."
+create_thread_handle(
+    gd::PL_global_data{T}, info::PL_thread_info{T}
+) where {T} = create_thread_handle_(gd, info, true)::Union{Nothing, thread_handle{T}}
 
 # ORIGINAL: `PL_free(ref)` of a handle: its slot in `gd.thread.handles` is cleared.
 "Free the handle `ref`: its slot in `gd.thread.handles` becomes `nothing`."
@@ -5071,9 +5594,20 @@ end
 function release_thread_handle(gd::PL_global_data{T}, aref::T)::Bool where {T}
     ref = symbol_thread_handle(gd, aref)
     ref === nothing && return true
+    # SYNC: 10.1.21
+    lock(gd.thread.handle_mutex)                    # We are called from atom-GC, so we cannot use L_THREAD
     info = ref.info
     if info !== nothing                             # if ( (info=ref->info) )
-        info.symbol = 0                             # TBD: Dubious
+        info.symbol = 0                             # free_thread_info() clears ref.info
+        if info.discarded !== nothing               # a re-created handle: an older one is already queued
+            ref.info = nothing
+            info = nothing
+        else
+            info.discarded = ref
+        end
+    end
+    unlock(gd.thread.handle_mutex)
+    if info !== nothing
         gc_thread(gd, ref)
     else
         _free_thread_handle!(gd, ref)               # PL_free(ref)
@@ -5150,8 +5684,7 @@ const thread_blob = PL_blob_t(
 # PORT: pl-thread.c discard_thread
 # DIVERGES: (1) `pthread_detach` of a thread with a task marks it detached, `pthread_join` is `wait(info.task)` (a failed task is joined all
 # the same); the compare-and-swap on `joining_by` is made under `L_THREAD`. (2) `destroy_interactor` is the last argument (DIVERGES (6)
-# of the block). (3) Upstream dereferences `info` after `(info=h->info) && ...` also when it is NULL: here a handle without a record
-# is left alone.
+# of the block).
 "Release what is left of the finished thread of the handle `h`: detach or join it, wait for its data to go, free its record (pl-thread.c)."
 function discard_thread(
     gd::PL_global_data{T}, h::thread_handle{T}, destroy_interactor::F=_no_destroy_interactor
@@ -5160,29 +5693,50 @@ function discard_thread(
         destroy_interactor(h, true, false)          # cannot be running
         return nothing
     end
+    # SYNC: 10.1.21
     alive = false
+    join = false
+    info = nothing
+    handle_mutex = gd.thread.handle_mutex
     PL_LOCK(gd, L_THREAD)
-    info = h.info
-    if info !== nothing
+    try                                             # an error gives the lock back (DIVERGES, forced: the C cannot raise here)
+        lock(handle_mutex)
+        info = h.info
+        info === nothing || (info.discarded = nothing)  # h is freed when we are done
+        unlock(handle_mutex)
+        if info === nothing                             # already reclaimed
+            return nothing
+        end
         alive = is_alive(info.status)
         if alive && !info.detached
             if info.has_tid
-                info.detached = true                # pthread_detach(info->tid) == 0
+                lock(handle_mutex)                      # the handle may have been re-created: register it
+                try
+                    info.detached = true                    # pthread_detach(info->tid) == 0
+                    info.symbol != 0 && registerAtomIfLive(gd.atoms, info.symbol)   # see free_thread_info()
+                finally
+                    unlock(handle_mutex)
+                end
+            end
+        elseif !alive && !info.detached
+            join = info.joining_by == 0                 # COMPARE_AND_SWAP_INT(&info->joining_by, 0, -1)
+            if join
+                info.joining_by = -1
+            else                                        # thread_join/2 is joining and reclaims the thread
+                lock(handle_mutex)
+                h.info = nothing
+                info.discarded = nothing
+                unlock(handle_mutex)
+                return nothing
             end
         end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    PL_UNLOCK(gd, L_THREAD)
-    info === nothing && return nothing              # DIVERGES (3)
+    info = info::PL_thread_info{T}
 
     if !alive
         delay = 0.0001
-        join = false
-        PL_LOCK(gd, L_THREAD)
-        if !info.detached && info.joining_by == 0   # COMPARE_AND_SWAP_INT(&info->joining_by, 0, -1)
-            info.joining_by = -1
-            join = true
-        end
-        PL_UNLOCK(gd, L_THREAD)
         if join && info.task !== nothing
             try
                 wait(info.task::Task)               # pthread_join
@@ -5207,7 +5761,8 @@ function _no_destroy_interactor(h, gc::Bool, unlock::Bool)
 end
 
 # PORT: pl-thread.c thread_gc_loop
-# DIVERGES: the database is an argument and the function runs as a `Task` (`start_thread_gc_thread`): the signal mask is not set;
+# DIVERGES: the database is an argument and the function runs as a `Task` (`start_thread_gc_thread`): the signal mask is not set (forced: it
+# belongs to an OS thread, which runs other tasks too; rows in test/core_lang/test_s13rule1i_wb.jl);
 # `destroy_interactor` is the optional argument handed to `discard_thread`; the pop of `gced_threads` is made under `gced_lock`.
 "Discard and free every handle on the chain of handles awaiting collection, then clear `thread_gc_running` (pl-thread.c)."
 function thread_gc_loop(
@@ -5255,8 +5810,7 @@ end
 # ── THR-A24: engines as interactors, the thread array's capacity and the console (pl-thread.c at swipl-devel 18168e62) ──
 # DIVERGES (for the block): (1) the database and the engine's local data are arguments (`GET_LD`, `GD`); the current engine is the calling task's
 # slot (THR-T3), which `activate_interactor`, `suspend_interactor`, `PL_create_engine` and `PL_destroy_engine` read and write as upstream does.
-# (2) the functions that end an engine here, `done_interactor!` and `destroy_interactor!`, first copy the
-# record's alias into `th.alias`, where `unalias_thread` reads it upstream (this line's alias lives on `PL_thread_info`). (3) LEFT TO OTHER LINES OR BUILDS:
+# (2) LEFT TO OTHER LINES OR BUILDS:
 # (the engine predicates `$engine_create`/3, `engine_destroy/1`, `engine_post/2,3`, `engine_fetch/1`, `engine_next/2` and `interactor_post_answer*` are
 # the block "S02-ENG" below), `dummy_handler` (compiled only on other builds:
 # the `HAVE_SEM_TIMEDWAIT` branch; `reinit_threads_after_fork`, the procps cache and `Sync*CPU` are written since, S13PROCPS), `deleteMutexes`, `W32initMutexes`, `DllMain` and the other Windows functions.
@@ -5282,33 +5836,9 @@ function _handle_engine(th::thread_handle{T})::Union{Nothing, PL_local_data{T}} 
     return ld isa PL_local_data{T} ? ld : nothing
 end
 
-# ORIGINAL: the symbol (the blob atom) of the thread whose id is `tid`: from its record when it has one, else from the handle of an engine
-# that has ended (its record is gone, its handle and alias stay). Upstream's `threadTable` holds the symbol itself; this line's holds the id,
-# which another thread may have by now: the record and the handle must carry the alias `name`.
-"The blob of the thread or engine with the alias `name`, which the alias table maps to the id `tid`; `nothing` when it has no handle."
-function _symbol_of_tid(
-    gd::PL_global_data{T}, tid::Int, name::T
-)::Union{Nothing, T} where {T}
-    ts = gd.thread
-    info = (1 <= tid <= length(ts.infos)) ? ts.infos[tid] : nothing
-    if info !== nothing && info.symbol != 0 && info.alias !== nothing &&
-        sym_key(info.alias::T) == sym_key(name)
-        return _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
-    end
-    for h in ts.handles                             # an engine that has ended: its handle stays
-        if h isa thread_handle{T} && h.engine_id == tid && h.symbol !== nothing &&
-            h.alias !== nothing && sym_key(h.alias::T) == sym_key(name)
-            return h.symbol::T
-        end
-    end
-    return nothing
-end
-
 # PORT: pl-thread.c get_interactor
 # (pl-thread.c:4048-4093 at the pin)
-# DIVERGES: the result is the handle or `nothing` (upstream: a Bool and `*thp`); the database and the local data are arguments; the alias
-# table gives the thread's id and `_symbol_of_tid` the symbol (upstream: the table holds the symbol); an alias that names a thread without a
-# handle reads as a handle that is no interactor (`type_error(engine, T)`), as upstream's `from_symbol` does for such a symbol.
+# DIVERGES: the result is the handle or `nothing` (upstream: a Bool and `*thp`); the database and the local data are arguments.
 "The handle of the engine `t` names (its blob, or its alias), else `nothing`; the error is raised when `warn` (pl-thread.c)."
 function get_interactor(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, warn::Bool
@@ -5329,15 +5859,10 @@ function get_interactor(
             warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :engine), t)
             return nothing
         elseif isTextAtom(symbol)
-            tid = get(gd.thread.thread_table, sym_key(symbol), 0)   # lookupHTable(threadTable, symbol)
-            if tid != 0
-                s2 = _symbol_of_tid(gd, tid, symbol)
-                if s2 !== nothing
-                    symbol = s2                     # symbol = word2atom(w); goto from_symbol
-                    continue
-                end
-                warn && PL_type_error(ld, "engine", t)
-                return nothing
+            w = get(gd.thread.thread_table, sym_key(symbol), UInt64(0))     # lookupHTable(threadTable, symbol)
+            if w != 0
+                symbol = _blob_term!(gd.atoms, gd.atom_symbols, T, w)       # symbol = word2atom(w); goto from_symbol
+                continue
             end
             warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :engine), t)
             return nothing
@@ -5374,7 +5899,8 @@ const YIELD_ENGINE_YIELD = 256
 
 # PORT: pl-thread.c thread_symbol
 # (pl-thread.c:4391-4398 at the pin)
-# DIVERGES: the database is read from `ld`; the symbol is the atom (`T`), `nothing` where the C returns NULL_ATOM (a record with no handle yet).
+# DIVERGES: the database is read from `ld`; the symbol is the atom (`T`), `nothing` where the C returns NULL_ATOM (a thread
+# without an alias that nothing asked for its handle).
 "The symbol the thread of `ld` is known by: inside an engine its caller thread, else its own handle's symbol (pl-thread.c)."
 function thread_symbol(ld::PL_local_data{T})::Union{Nothing, T} where {T}
     gd = _query_gd(ld)
@@ -5451,17 +5977,18 @@ function PL_destroy_engine(
     return false
 end
 
-# ORIGINAL: `unalias_thread` over a handle (the form upstream has; the record form above is this line's): the alias `th.alias` leaves the
-# thread table and the handle.
-"Remove the alias of the handle `th` from the thread table (pl-thread.c `unalias_thread`, over the handle)."
-function _unalias_handle!(gd::PL_global_data{T}, th::thread_handle{T})::Nothing where {T}
+# PORT: pl-thread.c unalias_thread
+# DIVERGES: the database is an argument.
+"Remove the alias of the handle `th` from the thread table (pl-thread.c)."
+function unalias_thread!(gd::PL_global_data{T}, th::thread_handle{T})::Nothing where {T}
     name = th.alias
     if name !== nothing
-        if pop!(gd.thread.thread_table, sym_key(name), 0) != 0      # deleteHTable(threadTable, th->alias)
+        symbol = pop!(gd.thread.thread_table, sym_key(name), UInt64(0))     # deleteHTable(threadTable, th->alias)
+        if symbol != 0
             th.alias = nothing                      # th->alias = NULL_ATOM;
             w = _uncounted_atom_word!(gd.atoms, gd.atom_symbols, name::T)
             PL_unregister_atom(gd.atoms, w)                         # PL_unregister_atom(name)
-            PL_unregister_atom(gd.atoms, blob_handle(th.symbol::T)) # PL_unregister_atom(symbol)
+            PL_unregister_atom(gd.atoms, symbol)
         end
     end
     return nothing
@@ -5469,7 +5996,7 @@ end
 
 # PORT: pl-thread.c destroy_interactor
 # (pl-thread.c:4179-4206 at the pin)
-# DIVERGES: see (2) of the block: the alias is copied from the record to the handle before the engine goes and `th.info` is cleared here. The query
+# DIVERGES: `th.info` is cleared here. The query
 # is closed in the engine's own local data (`PL_set_engine` to it and back). the mutex is a
 # `ReentrantLock` (`simpleMutexUnlock`, `simpleMutexDelete`: unlock, then drop it); the `O_PLMT` branch only.
 "End the interactor `th`: its query is closed, its engine destroyed, its package and mutex dropped and its alias removed (pl-thread.c)."
@@ -5485,7 +6012,6 @@ function destroy_interactor!(
     end
     info = th.info
     if info !== nothing
-        th.alias === nothing && (th.alias = info.alias)     # DIVERGES (2)
         PL_destroy_engine(info.thread_data::Union{Nothing, PL_local_data{T}})   # PL_destroy_engine(th->info->thread_data);
         @atomic gd.thread.engines_finished += 1     # ATOMIC_INC(&GD->statistics.engines_finished);
         th.info = nothing                           # assert(th->info == NULL || gc): free_thread_info does it upstream
@@ -5493,26 +6019,28 @@ function destroy_interactor!(
     package = th.interactor_package
     package === nothing || PL_erase(gd, package)
     th.interactor_package = nothing                 # PL_erase(th->interactor.package); th->interactor.package = 0;
-    th.flags &= ~(TH_INTERACTOR_NOMORE | TH_INTERACTOR_DONE)    # clear(th, (TH_INTERACTOR_NOMORE|TH_INTERACTOR_DONE));
+    clear(th, TH_INTERACTOR_NOMORE | TH_INTERACTOR_DONE)    # clear(th, (TH_INTERACTOR_NOMORE|TH_INTERACTOR_DONE));
     mutex = th.interactor_mutex
     if unlock && mutex !== nothing
         Base.unlock(mutex)                          # simpleMutexUnlock(th->interactor.mutex); (`engine_destroy` locked it)
     end
-    th.interactor_mutex = nothing                   # simpleMutexDelete(th->interactor.mutex); th->interactor.mutex = NULL;
-    _unalias_handle!(gd, th)                        # unalias_thread(th);
+    # SYNC: 10.1.21
+    if gc                                           # otherwise other threads may use it;
+        th.interactor_mutex = nothing               # it is deleted by release_thread_handle()
+    end
+    unalias_thread!(gd, th)                         # unalias_thread(th);
     return nothing
 end
 
 # PORT: pl-thread.c done_interactor
 # (pl-thread.c:4216-4230 at the pin)
-# DIVERGES: see (2) of the block. The asserts of the `#ifndef NDEBUG` branch are `@assert`s over the engine's record.
+# DIVERGES: the asserts of the `#ifndef NDEBUG` branch are `@assert`s over the engine's record.
 "The engine of the handle `th` computed its last result: destroy the engine, keep the handle and its alias valid for the last `engine_next/2` (pl-thread.c)."
 function done_interactor!(gd::PL_global_data{T}, th::thread_handle{T})::Nothing where {T}
     info = th.info::PL_thread_info{T}
     @assert info.open_count == 1                    # assert(e->thread.info->open_count == 1);
     @assert info.thread_data === PL_current_engine()    # assert(e == LD);
-    th.flags |= TH_INTERACTOR_DONE                  # set(th, TH_INTERACTOR_DONE);
-    th.alias === nothing && (th.alias = info.alias) # DIVERGES (2)
+    set(th, TH_INTERACTOR_DONE)                  # set(th, TH_INTERACTOR_DONE);
     PL_thread_destroy_engine()                      # PL_thread_destroy_engine();
     @atomic gd.thread.engines_finished += 1         # ATOMIC_INC(&GD->statistics.engines_finished);
     th.info = nothing                               # assert(th->info == NULL): free_thread_info does it upstream
@@ -5579,7 +6107,7 @@ function pl_engine_create3_va(
     alias = vals[2] === nothing ? nothing : vals[2]::T
     attrs = PL_thread_attr()                        # PL_thread_attr_t attrs = {0};
     if stack != 0
-        attrs.stack_limit = stack                   # attrs.stack_limit = stack
+        attrs.stack_limit = stack < 0 ? typemax(Int) : stack    # attrs.stack_limit = stack (a size_t past 2^63-1, `inf` included)
     else
         attrs.stack_limit = _stack_limit_bytes(ld)  # attrs.stack_limit = LD->stacks.limit
     end
@@ -5588,8 +6116,9 @@ function pl_engine_create3_va(
     new === nothing && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE      # return PL_no_memory()
     info = new.thread_info::PL_thread_info{T}
     info.is_engine = true                           # new->thread.info->is_engine = true
-    th = create_thread_handle(gd, info)             # th = create_thread_handle(new->thread.info)
-    th.flags |= TH_IS_INTERACTOR                    # set(th, TH_IS_INTERACTOR)
+    th = create_thread_handle(gd, info)::thread_handle{T}   # th = create_thread_handle(new->thread.info)
+    init_interactor_mutex(th)                       # may be created without (SYNC: 11.1.0)
+    set(th, TH_IS_INTERACTOR)                    # set(th, TH_IS_INTERACTOR)
     @atomic gd.thread.engines_created += 1          # ATOMIC_INC(&GD->statistics.engines_created)
 
     if alias !== nothing
@@ -5669,8 +6198,8 @@ function interactor_post_answer_nolock(
 
     if th.interactor_query == 0
         if (th.flags & TH_INTERACTOR_NOMORE) != 0
-            th.flags &= ~TH_INTERACTOR_NOMORE       # clear(th, TH_INTERACTOR_NOMORE)
-            th.flags |= TH_INTERACTOR_DONE          # set(th, TH_INTERACTOR_DONE)
+            clear(th, TH_INTERACTOR_NOMORE)       # clear(th, TH_INTERACTOR_NOMORE)
+            set(th, TH_INTERACTOR_DONE)          # set(th, TH_INTERACTOR_DONE)
             return false
         end
         return PL_existence_error(ld, "engine", ref)
@@ -5699,7 +6228,7 @@ function interactor_post_answer_nolock(
         PL_close_query(eld, q)
         th.interactor_query = 0
         done_interactor!(gd, th)
-        th.flags |= TH_INTERACTOR_NOMORE            # set(th, TH_INTERACTOR_NOMORE)
+        set(th, TH_INTERACTOR_NOMORE)            # set(th, TH_INTERACTOR_NOMORE)
     elseif rc == PL_S_FALSE
         PL_close_query(eld, q)
         th.interactor_query = 0
@@ -5779,6 +6308,9 @@ function pl_engine_post2_va(
     _lock_interactor!(ld, th, "post_to", A1) || return FFALSE   # simpleMutexLock(th->interactor.mutex)
     mutex = th.interactor_mutex::ReentrantLock
     try
+        if th.interactor_query == 0                 # destroyed while we waited (SYNC: 10.1.21)
+            return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :engine), A1) ? FTRUE : FFALSE
+        end
         if th.interactor_package === nothing        # if ( !th->interactor.package )
             th.interactor_package = PL_record(ld, A2)
             return FTRUE
@@ -5917,7 +6449,7 @@ end
 
 # PORT: pl-thread.c reinit_threads_after_fork
 # (pl-thread.c:910-962 at the pin, `#ifdef O_ATFORK`, "Not yet default")
-# DIVERGES: a function of the database `gd`; the calling engine is `GET_LD(gd)`. Nothing registers it: the kernel has no `pthread_atfork`.
+# DIVERGES: a function of the database `gd`; the calling engine is `GET_LD(gd)`. Nothing registers it, as upstream, where `pthread_atfork` is `(void)0` without `O_ATFORK`.
 # `will_exec` is a field of `gd` (upstream's static is set by `PL_cleanup_fork`, which here has no database, so nothing sets it).
 # `*GD->thread.threads[1] = *info` moves the record object to slot 1 and leaves the old slot free (`nothing`) instead of copying its
 # members and marking the old one `PL_THREAD_UNUSED` (neither puts it in the free list). A record with no local data (a thread that has ended and is not joined) is only
@@ -5973,7 +6505,7 @@ end
 # PORT: pl-thread.c GCmain
 # (pl-thread.c:7187-7226 at the pin)
 # DIVERGES: the body of the task `GCthread` spawns, a function of the database. (1) No signal mask: it belongs to an OS thread and a task
-# has none of its own; the name is given to the OS thread the task starts on (`_on_process_thread`). (2) The engine is made from the record of thread 1 (`PL_thread_attach_engine`'s argument); a record
+# has none of its own (row in test/core_lang/test_s13rule1i_wb.jl); the name is given to the OS thread the task starts on (`_on_process_thread`). (2) The engine is made from the record of thread 1 (`PL_thread_attach_engine`'s argument); a record
 # that holds no engine yet is a failed attach. (3) `_PL_predicate`'s cached `GD->procedures.dgc0` is a `PL_predicate` each start. (4) The
 # query runs in a foreign frame of its own, as `start_thread`'s. (5) The resets are in `finally` blocks: a Julia error in the collector
 # leaves no `GC_id` of a dead thread and no start under way. `GC_starting` is reset under `gc_mutex`, where `GCthread` tests it.
@@ -6021,8 +6553,7 @@ end
 # PORT: pl-thread.c close_procps_entry
 # (pl-thread.c:7600-7608 at the pin, `#ifndef PTHREAD_CPUCLOCKS`, `LINUX_PROCFS`)
 # The /proc cache of the thread CPU times (this function and the next three) is compiled only where `PTHREAD_CPUCLOCKS` is not
-# defined (cmake/Config.cmake:433 defines it on Linux): upstream reads the CPU clock of the thread; here another thread has no
-# clock to read, and `ThreadCPUTime` of a record uses them.
+# defined (cmake/Config.cmake:434 defines it on Linux): there `ThreadCPUTime` reads the CPU clock of the thread, here too.
 "Close a /proc entry of the CPU-time cache that is in use, and clear it (pl-thread.c)."
 function close_procps_entry(e::procps_entry)::Nothing
     if e.tid != 0
@@ -6114,14 +6645,38 @@ function get_procps_entry(
 end
 
 # PORT: pl-thread.c ThreadCPUTime
-# (pl-thread.c:7686-7718 at the pin, the `LINUX_PROCFS` form)
+# (pl-thread.c:7928-7950 at af9e2e7e, the `PTHREAD_CPUCLOCKS` form, which a Linux build has: cmake/Config.cmake:434)
+# SYNC: 11.1.0
 # DIVERGES: the form for a given thread's record (upstream: `LD->thread.info`), beside the calling thread's clock above. A Julia task is
-# not an OS thread: the counter is that of the OS thread `info.tid` the task started on, which counts every task that thread runs and is
-# not zero when the Prolog thread starts. A record with no id (`tid` 0: a free cache slot has that id) answers 0.0, as an unreadable
-# entry does. The count is in ticks of 1/100 second, as upstream reads it.
-"The CPU seconds of the OS thread of the record `info`, user or system by `which`, read from `/proc`; 0.0 when it cannot be read (pl-thread.c)."
+# not an OS thread: the clock is that of the OS thread `info.tid` the task started on, which counts every task that thread runs and is
+# not zero when the Prolog thread starts. A record with no id (`tid` 0, which would name the calling thread) answers 0.0, as `!info->has_tid`.
+"The CPU seconds of the OS thread of the record `info`, by its CPU clock; the system time is 0.0 on Linux; 0.0 when there is no clock (pl-thread.c)."
 function ThreadCPUTime(gd::PL_global_data, info::PL_thread_info, which::Int)::Float64
     info.tid == 0 && return 0.0
+    @static if Sys.iswindows()
+        return thread_cpu_time_nt(info.tid, which)
+    elseif Sys.isapple()                                        # the HAVE_MACH_THREAD_ACT_H form (pl-thread.c:7954-7982)
+        th_info = _mac_thread_basic_info(info.mach_port)
+        return th_info === nothing ? 0.0 : _mach_cpu_seconds(th_info, which)
+    elseif Sys.islinux()
+        which == CPU_SYSTEM && return 0.0                       # NO_THREAD_SYSTEM_TIME
+        t = _clock_gettime(_thread_cpuclockid(info.tid))        # pthread_getcpuclockid(info->tid, &clock_id), clock_gettime(clock_id, &ts)
+        return t === nothing ? 0.0 : t
+    else
+        return _procfs_cpu_time(gd, info, which)
+    end
+end
+
+# ORIGINAL: `pthread_getcpuclockid` for the thread id `gettid()` answers: a record keeps that id, not a `pthread_t`. It is what glibc computes
+# (`MAKE_THREAD_CPUCLOCK(tid, CPUCLOCK_SCHED)` of the Linux ABI).
+"The id of the CPU clock of the OS thread `tid` of this process (Linux)."
+_thread_cpuclockid(tid::Int)::Cint = ((~tid << 3) | 6) % Cint
+
+# PORT: pl-thread.c ThreadCPUTime as _procfs_cpu_time
+# (pl-thread.c:7686-7718 at the pin, the `LINUX_PROCFS` form: a system without CPU clocks of threads)
+# DIVERGES: as `ThreadCPUTime` above. The count is in ticks of 1/100 second, as upstream reads it.
+"The CPU seconds of the OS thread of the record `info`, user or system by `which`, read from `/proc`; 0.0 when it cannot be read (pl-thread.c)."
+function _procfs_cpu_time(gd::PL_global_data, info::PL_thread_info, which::Int)::Float64
     e = get_procps_entry(gd, info.tid)
     e === nothing && return 0.0
     buffer = Vector{UInt8}(undef, 1000)
@@ -6149,9 +6704,12 @@ end
 "Keep the user clock of the OS thread `info.tid`: what it ran before the Prolog thread of the record `info` started."
 function _keep_cputime_base!(gd::PL_global_data, info::PL_thread_info)::Nothing
     PL_LOCK(gd, L_THREAD)
-    info.cputime_tid = info.tid
-    info.cputime_base = ThreadCPUTime(gd, info, CPU_USER)
-    PL_UNLOCK(gd, L_THREAD)
+    try
+        info.cputime_tid = info.tid
+        info.cputime_base = ThreadCPUTime(gd, info, CPU_USER)
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
     return nothing
 end
 
@@ -6164,8 +6722,11 @@ function _cputime_since_start(
     info.tid == info.cputime_tid || return 0.0
     info.task === current_task() && Int(gettid()) != info.tid && return 0.0
     after_fork || PL_LOCK(gd, L_THREAD)
-    now = ThreadCPUTime(gd, info, CPU_USER)
-    after_fork || PL_UNLOCK(gd, L_THREAD)
+    now = try
+        ThreadCPUTime(gd, info, CPU_USER)
+    finally
+        after_fork || PL_UNLOCK(gd, L_THREAD)
+    end
     return max(now - info.cputime_base, 0.0)
 end
 
@@ -6201,7 +6762,7 @@ end
 # (pl-thread.c:1944-2003 at the pin)
 # DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (as `handleSignals`). The BLOCKING arm
 # is the `STDC_CV_ALERT` one: `LD->signal.alert_mtx` and `alert_cv` are ONE `Threads.Condition`, made per wait and published in
-# `ld.thread_alert_cond` (`alertThread` notifies it). The `__WINDOWS__` and `SIG_ALERT` (`sigwait`) arms are not taken (no OS
+# `ld.thread_alert_cond` (`alertThread` notifies it, on Windows too, before it posts a message). The `__WINDOWS__` and `SIG_ALERT` (`sigwait`) arms are not taken (no OS
 # signal reaches a Task) and nor is the `Pause(0.001)` fallback. The type is set under L_ALERT, after the condition's lock is held
 # (C sets it before `mtx_lock`, unlocked); the lock is held from the `is_signalled` test to the `wait`, so a raise cannot fall between.
 "Wait for a signal and answer its number; -1 when the signal queue ran or an exception is pending (pl-thread.c)."
@@ -6361,9 +6922,9 @@ function destroy_thread_message_queue!(q::message_queue)::Nothing
         lock(q.mutex)                               # simpleMutexLock(&q->mutex);
         try
             q.destroyed = true
-            if q.waiting != 0 || q.wait_for_drain != 0
+            if q.waiting != 0 || q.wait_for_drain != 0 || q.pins != 0  # pins: SYNC: 10.1.21
                 q.waiting != 0 && cv_broadcast(q.cond_var)
-                q.wait_for_drain != 0 && cv_broadcast(q.drain_var::Threads.Condition)
+                q.wait_for_drain != 0 && cv_broadcast(q.drain_var)
             else
                 done = true
             end
@@ -6379,11 +6940,11 @@ end
 # ── THR-T8 (R5, first half): thread creation and start (pl-thread.c at swipl-devel 18168e62) ─────────────────────────────────────
 # DIVERGES (for the block; audit D-1271, decision R5 (a)): a Prolog thread is a `Threads.@spawn` task, not a `pthread_t`: the task may move
 # between OS threads, so `tid`, the affinity and `ThreadCPUTime` of another thread are not the OS thread's. `affinity` is checked
-# (`set_affinity`) and `c_stack` read by `thread_create/3`, and neither is applied (a Julia task has no CPU set and no C stack size to set). Daemons
+# (`set_affinity`) and not applied (a Julia task has no CPU set). `c_stack` sizes the task's own stack (`_create_thread_task`). Daemons
 # and CI run with `-t >= 4`. A later change to an adopted pthread is behind `start_thread` only. The alias names the OS thread the
 # task STARTS on (`set_os_thread_name`, S13RESATOM3): a task that moves leaves the name behind, the pool's thread keeps it after the end
 # of the Prolog thread, and a thread without an alias does not take the name of its creator's OS thread as a pthread does; the first thread
-# of the process is never renamed (`_on_process_thread`). `blockSignal(SIGINT)` is not called: Julia's runtime directs that signal. The
+# of the process is never renamed (`_on_process_thread`). `blockSignal(SIGINT)` is not called (src/pl-setup.jl, INIT18). The
 # thread events, `at_exit` and the creator link are `freePrologThread!`'s and `start_thread`'s (S13THX).
 
 # PORT: pl-thread.c make_thread_options
@@ -6411,37 +6972,33 @@ function set_thread_completion(
     gd::PL_global_data{T}, ld::PL_local_data{T}, info::PL_thread_info{T}, rc::Bool, ex::Int
 )::Nothing where {T}
     PL_LOCK(gd, L_THREAD)
-    if rc
-        info.status = PL_THREAD_SUCCEEDED
-    elseif ex != 0
-        if info.detached
-            info.return_value = nothing
-            info.status = PL_THREAD_EXCEPTION
-        else
-            inner = PL_new_term_ref(ld)
-            if classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&
-                _PL_get_arg(ld, 1, ex, inner) &&        # get rid of unwind()
-                _PL_get_arg(ld, 1, inner, inner)        # get rid of thread_exit()
-                info.return_value = PL_record(ld, inner)
-                info.status = PL_THREAD_EXITED
-            else
-                info.return_value = PL_record(ld, ex)
+    try
+        if rc
+            info.status = PL_THREAD_SUCCEEDED
+        elseif ex != 0
+            if info.detached
+                info.return_value = nothing
                 info.status = PL_THREAD_EXCEPTION
+            else
+                inner = PL_new_term_ref(ld)
+                if classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&
+                    _PL_get_arg(ld, 1, ex, inner) &&        # get rid of unwind()
+                    _PL_get_arg(ld, 1, inner, inner)        # get rid of thread_exit()
+                    info.return_value = PL_record(ld, inner)
+                    info.status = PL_THREAD_EXITED
+                else
+                    info.return_value = PL_record(ld, ex)
+                    info.status = PL_THREAD_EXCEPTION
+                end
             end
+        else
+            info.status = PL_THREAD_FAILED
         end
-    else
-        info.status = PL_THREAD_FAILED
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
-
-# PORT: pl-thread.c free_qstate
-# (pl-thread.c:5955-5961 at the pin)
-# DIVERGES: the enumeration state of `message_queue_property/2` is an `Int` (`_qpenc`, see its DIVERGES): there is no table enumerator to
-# free (`freeTableEnum`) and no foreign state to hand back (`freeForeignState`); the answer is nothing.
-"Release the enumeration state of `message_queue_property/2`: nothing is held (pl-thread.c)."
-free_qstate(state::Int)::Nothing = nothing
 
 # PORT: pl-thread.c $thread_local_clause_count as pl_thread_local_clause_count3_va
 # (PRED_IMPL("$thread_local_clause_count", 3, thread_local_clause_count, 0), pl-thread.c:8189-8216)
@@ -6462,10 +7019,16 @@ function pl_thread_local_clause_count3_va(
     info === nothing && return FFALSE
 
     number_of_clauses = 0
-    PL_LOCK(gd, L_THREAD)
-    ldef = getProcDefinitionForThread(def, info.pl_tid)
-    ldef === nothing || (number_of_clauses = Int(ldef.impl_clauses.number_of_clauses))
-    PL_UNLOCK(gd, L_THREAD)
+    PL_LOCK(gd, L_THREAD)                               # see sync_local_definitions() (SYNC: 10.1.21)
+    try
+        if info.status == PL_THREAD_RUNNING
+            ldef = getProcDefinitionForThread(def, info.pl_tid)
+            ldef === nothing ||
+                (number_of_clauses = Int(ldef.impl_clauses.number_of_clauses))
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
 
     return PL_unify_integer(ld, A3, number_of_clauses) ? FTRUE : FFALSE
 end
@@ -6489,11 +7052,24 @@ function pl_thread_local_predicate_size3_va(
     info === nothing && return FFALSE
 
     size = 0
-    PL_LOCK(gd, L_THREAD)
-    ldef = getProcDefinitionForThread(def, info.pl_tid)
-    found = ldef !== nothing
-    found && (size = sizeof_predicate(ldef::Definition{T}))
-    PL_UNLOCK(gd, L_THREAD)
+    found = false
+    PL_LOCK(gd, L_THREAD)                               # see sync_local_definitions() (SYNC: 10.1.21)
+    try
+        if info.status == PL_THREAD_RUNNING
+            ldef = getProcDefinitionForThread(def, info.pl_tid)
+            if ldef !== nothing
+                found = true
+                lock(gd.thread.local_defs_mutex)            # simpleMutexLock(&local_defs_mutex)
+                try
+                    size = sizeof_predicate(ldef)
+                finally
+                    unlock(gd.thread.local_defs_mutex)
+                end
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
 
     return found && PL_unify_int64(ld, A3, size) ? FTRUE : FFALSE
 end
@@ -6646,7 +7222,7 @@ function add_wait_for_module(ld::PL_local_data{T}, m::module_t{T})::Bool where {
     wch.type = TWF_MODULE
     wch.obj = m
     wch.generation = m.last_modified
-    m.flags |= M_WAITED_FOR
+    set(m, M_WAITED_FOR)
     return add_wch(ld, wch)
 end
 
@@ -6826,8 +7402,7 @@ function signal_waiting_threads(
 )::Int where {T}
     gd = _query_gd(ld)
     twf = ld.thread_waiting_for
-    # a caller that is registered holds the lock of its own area: it waits for no other one (two such threads would wait for each other)
-    lock_ = twf === nothing || twf.registered === nothing
+    lock_ = twf === nothing || twf.locked !== m         # do we already hold it? (SYNC: 10.1.21)
 
     updating(ld, m) && return 0
     wa = m.wait::thread_wait_area
@@ -6969,7 +7544,9 @@ function pl_thread_wait2_va(
 
             twf.signalled = false
             ign_filter = true
+            olocked = twf.locked                                # SYNC: 10.1.21
             lock(wa.mutex)
+            twf.locked = module_
             try
                 while true
                     if ign_filter || wait_filter_satisfied(ld)
@@ -7000,6 +7577,8 @@ function pl_thread_wait2_va(
                     end
                 end
             finally
+                unregister_waiting(gd, module_, ld)             # signal_waiting_threads() walks
+                twf.locked = olocked                            # the list holding the mutex
                 unlock(wa.mutex)
             end
         end
@@ -7019,7 +7598,7 @@ const thread_update_options = (
 # PORT: pl-thread.c thread_update as pl_thread_update2_va
 # (PRED_IMPL("thread_update", 2, thread_update, PL_FA_TRANSPARENT), pl-thread.c:6667-6725)
 # DIVERGES: the DEBUG output is left out; the updating cell is popped in a `finally` (upstream has no unwind, a Julia exception must not leave
-# the cell in the chain), and so is the lock. `lock_` is read before `ensure_waiting_for`, as upstream; the wakeup is `_cv_wake`, as in
+# the cell in the chain), and so is the lock. the wakeup is `_cv_wake`, as in
 # `signal_waiting_threads`.
 "`thread_update(:Goal, +Options)`: run `Goal`, then wake the threads waiting on the module (`notify(broadcast|signal)`, `module(M)`) (pl-thread.c)."
 function pl_thread_update2_va(
@@ -7027,8 +7606,6 @@ function pl_thread_update2_va(
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     gd = _query_gd(ld)
-    twf0 = ld.thread_waiting_for
-    lock_ = twf0 === nothing || twf0.registered === nothing
     options = PL_new_term_ref(ld)
 
     ok, mi = PL_strip_module(gd, ld, A2, 0, options)
@@ -7056,7 +7633,12 @@ function pl_thread_update2_va(
     wakeupThreadsModule(ld, module_, UInt32(0))
 
     rc = false
-    lock_ && lock(wa.mutex)
+    olocked = twf.locked                                # SYNC: 10.1.21
+    lock_ = olocked !== module_
+    if lock_
+        lock(wa.mutex)
+        twf.locked = module_
+    end
     try
         mc = module_cell{T}(module_, twf.updating)
         twf.updating = mc
@@ -7070,7 +7652,10 @@ function pl_thread_update2_va(
             _cv_wake(wa.cond, is_broadcast)         # cv_broadcast(&module->wait->cond), cv_signal(&module->wait->cond)
         end
     finally
-        lock_ && unlock(wa.mutex)
+        if lock_
+            twf.locked = olocked
+            unlock(wa.mutex)
+        end
     end
     return rc ? FTRUE : FFALSE
 end
@@ -7083,8 +7668,8 @@ end
 # set by the thread's start, is a magic that is not 0. The CPU time kept in the record is its OS thread's
 # since the thread started (`_cputime_since_start`): tasks that share an OS thread at the same time are each charged the whole of it, so
 # `statistics.thread_cputime` counts that time twice, and a thread whose task moved to another OS thread is charged 0.0. `creator_seq_id`
-# is not kept: a reused slot gets a new record, so the creator's record names no other thread. The user mutexes the thread holds stay locked by it, as at the pin (no
-# `mutex_unlock_all` here; THR-T12). `ld.thread_info` has a record type. The slot of the calling task is restored last.
+# is not kept: a reused slot gets a new record, so the creator's record names no other thread. The hooks' warning
+# goes to `Serror(ld)`. The main thread has no task, so its mutexes are not released here: the database ends with it. `ld.thread_info` has a record type. The slot of the calling task is restored last.
 "End the thread whose local data is `ld`: status EXITED when still RUNNING, its own queue destroyed, the record freed when detached (pl-thread.c)."
 function freePrologThread!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, after_fork::Bool=false
@@ -7122,8 +7707,19 @@ function freePrologThread!(
             info.in_exit_hooks = false
             endCritical(ld)                             # TBD: exception?
         end
+        # SYNC: 10.1.21: release mutexes we hold
+        if !info.is_engine && info.has_tid && info.task === current_task()  # pthread_equal(info->tid, pthread_self())
+            unlock_mutexes_of_thread(ld)
+        end
     else
         info.detached = true                            # cleanup
+    end
+
+    # SYNC: 10.1.21: wait for thread_create/3 using inherit_from(Me)
+    delay = 0.0001
+    while (@atomic info.inheriting) > 0
+        Pause(nothing, delay)
+        delay < 0.01 && (delay *= 2)
     end
 
     if ld.profile.active != PROF_INACTIVE               # #ifdef O_PROFILE (pl-thread.c:783-790)
@@ -7136,6 +7732,7 @@ function freePrologThread!(
 
     cleanupLocalDefinitions(gd, ld)                     # cleanupLocalDefinitions(ld) (THR-T14)
     releaseReservedAtoms(ld)                            # releaseReservedAtoms(ld)
+    releaseLocalAtoms(ld)                               # releaseLocalAtoms(ld) (SYNC: 10.1.21)
     @atomic ld.magic = UInt64(0)                        # ld->magic = 0
     if !isempty(ld.slots)                               # if ( ld->stacks.global.base ): otherwise not initialised
         lock(ld.scan_lock)                              # simpleMutexLock(&ld->thread.scan_lock)
@@ -7156,19 +7753,24 @@ function freePrologThread!(
         info.joined_by_creator = true
     end
 
-    if !after_fork
-        PL_LOCK(gd, L_THREAD)
-        gd.statistics_threads_finished += 1             # GD->statistics.threads_finished++
-        @assert gd.statistics_threads_created - gd.statistics_threads_finished >= 1
-        gd.statistics_thread_cputime += info.statistics.cputime     # GD->statistics.thread_cputime += time
+    detached = false
+    after_fork || PL_LOCK(gd, L_THREAD)
+    try                                                 # an error gives the lock back (DIVERGES, forced: the C's assert ends the process)
+        if !after_fork
+            gd.statistics_threads_finished += 1             # GD->statistics.threads_finished++
+            @assert gd.statistics_threads_created - gd.statistics_threads_finished >= 1
+            gd.statistics_thread_cputime += info.statistics.cputime     # GD->statistics.thread_cputime += time
+        end
+        q = ld.thread_messages
+        q === nothing || destroy_thread_message_queue!(q::message_queue{T})
+        info.thread_data = nothing                      # avoid a loop
+        info.has_tid = false                            # needed?
+        detached = info.detached                        # see thread_detach/1 (SYNC: 10.1.21)
+    finally
+        after_fork || PL_UNLOCK(gd, L_THREAD)
     end
-    q = ld.thread_messages
-    q === nothing || destroy_thread_message_queue!(q::message_queue{T})
-    info.thread_data = nothing                          # avoid a loop
-    info.has_tid = false                                # needed?
-    after_fork || PL_UNLOCK(gd, L_THREAD)
 
-    (info.detached || acknowledge) && free_thread_info(gd, info)    # if ( info->detached || acknowledge )
+    (detached || acknowledge) && free_thread_info(gd, info)    # if ( info->detached || acknowledge )
 
     TLD_set_LD(old_ld)
     return nothing
@@ -7194,7 +7796,7 @@ function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool wher
         info.status = PL_THREAD_RUNNING
         PL_UNLOCK(gd, L_THREAD)
 
-        alias = info.alias                              # info->symbol && (th=symbol_thread_handle(info->symbol)) && th->alias
+        alias = info_alias(gd, info)
         if alias !== nothing && !_on_process_thread()
             set_os_thread_name(alias::T)
         end
@@ -7255,10 +7857,46 @@ function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool wher
     return true
 end
 
+# PORT: pl-thread.c end_inherit
+# SYNC: 10.1.21
+# DIVERGES: `release_ldata` has nothing to release (see `_acquire_ldata`).
+"Release the target of thread_create/3's `inherit_from` option (pl-thread.c). See `freePrologThread!`, which waits for `inheriting` to drop to 0."
+function end_inherit(ld::PL_local_data{T}, ldold::PL_local_data{T})::Nothing where {T}
+    if ldold !== ld
+        @atomic ldold.thread_info.inheriting -= 1       # ATOMIC_DEC(&ldold->thread.info->inheriting)
+    end
+    return nothing
+end
+
+# ORIGINAL: `pthread_attr_setstacksize(&pattr, c_stack)` and `pthread_create(&info->tid, &pattr, start_thread, info)` (pl-thread.c:2620-2639).
+# Without the option (`c_stack` is `(size_t)-1`) the task is `Threads.@spawn`'s, whose stack is the runtime's 8 MiB (`JL_STACK_SIZE`); glibc
+# gives a thread the soft `RLIMIT_STACK`, 8 MiB by default. With it the task gets a stack of `c_stack` bytes plus `C_STACK_RESERVE`, which
+# `stack_avail` does not count, and the record `CStackSize` reads (`info->c_stack->size = c_stack`). The three lines after `Task` are
+# `Threads.@spawn`'s own (base/threadingconstructs.jl:529-546). The runtime takes the next size of its pools (src/gc-stacks.c:93-111), so the
+# stack may be larger than asked. `nothing`: the system has no room for the stack.
+"Make the task that runs `start_thread`, with a stack for `c_stack` bytes (`typemax(UInt)`: the default size), and schedule it."
+function _create_thread_task(
+    gd::PL_global_data{T}, info::PL_thread_info{T}, c_stack::UInt
+)::Union{Nothing, Task} where {T}
+    c_stack == typemax(UInt) && return Threads.@spawn start_thread(gd, info)
+    c_stack > UInt(typemax(Int)) - C_STACK_RESERVE && return nothing
+    run_thread =
+        () -> (thread_c_stack_info(c_stack_info(false, 0, c_stack)); start_thread(gd, info))
+    task = try
+        Task(run_thread, Int(c_stack + C_STACK_RESERVE))
+    catch e
+        e isa OutOfMemoryError || rethrow()
+        return nothing
+    end
+    task.sticky = false
+    Threads._spawn_set_thrpool(task, :default)
+    return schedule(task)
+end
+
 # PORT: pl-thread.c pl_thread_create as pl_thread_create3_va
 # (pl-thread.c:2396-2570 at the pin; the table line is `FRG("thread_create", 3, pl_thread_create, META|ISO)`, pl-ext.c:183, with the meta spec `0?+`, pl-ext.c:409)
-# DIVERGES: R5 (a) (see the header of the block): the thread is `Threads.@spawn start_thread(gd, info)` and `pthread_create`'s failure
-# branch (`ERR_SYSCALL`) cannot occur. The values of `PL_scan_options` are a vector (`nothing`: the option is not given; upstream's defaults
+# DIVERGES: R5 (a) (see the header of the block): the thread is a task (`_create_thread_task`), and `pthread_create` fails only for want
+# of memory for its stack (upstream: `EAGAIN` as the answer, `ENOMEM` in `errno`). The values of `PL_scan_options` are a vector (`nothing`: the option is not given; upstream's defaults
 # are applied here: `debug` 2, `detached` false, `class` `user`). `at_exit` is registered on the new thread's `this_thread_exit` list. The
 # main thread's local data is not in the record (`PL_thread_info`): `inherit_from(main)` from the main thread inherits from the calling local
 # data, and from another thread it does too (upstream: the main thread's `PL_local_data`). `stack_limit(Size)` is kept in the record, in
@@ -7301,6 +7939,7 @@ function pl_thread_create3_va(
     debug = vals[2]                                     # nothing: upstream's 2
     detached = vals[3] === true
     stack = vals[4] === nothing ? 0 : vals[4]::Int
+    c_stack = vals[5] === nothing ? typemax(UInt) : (vals[5]::Int) % UInt
     at_exit = vals[6]
     inherit_from = vals[7]
     queue_max = vals[9] === nothing ? 0 : vals[9]::Int
@@ -7314,13 +7953,32 @@ function pl_thread_create3_va(
     attr = PL_thread_attr()
     attr.max_queue_size = queue_max
     if inherit_from !== nothing
-        oinfo = get_thread(ld, inherit_from::Int, true)
-        if oinfo === nothing
+        # SYNC: 10.1.21. DIVERGES: the record of the main thread may hold no local data yet: the caller's is used
+        found::Union{Nothing, PL_local_data{T}} = nothing
+        PL_LOCK(gd, L_THREAD)                           # the thread must be alive
+        try
+            oinfo = get_thread(ld, inherit_from::Int, true)
+            if oinfo !== nothing
+                od = oinfo.thread_data
+                if oinfo.status == PL_THREAD_CREATED && od !== nothing
+                    found = od::PL_local_data{T}            # not yet started: magic is not set
+                elseif oinfo.status == PL_THREAD_RUNNING
+                    found = od === nothing ? ld : _acquire_ldata(ld, oinfo)
+                end
+                if found !== nothing
+                    ldold = found                           # released by end_inherit()
+                    found === ld || (@atomic oinfo.inheriting += 1)     # see freePrologThread!()
+                else
+                    PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), inherit_from::Int)  # PL_existence_error("thread", inherit_from)
+                end
+            end
+        finally
+            PL_UNLOCK(gd, L_THREAD)
+        end
+        if found === nothing
             free_thread_info(gd, info)
             return FFALSE
         end
-        od = oinfo.thread_data
-        od === nothing || (ldold = od::PL_local_data{T})  # a record without local data: the caller's is used
     else
         attr.flags |= PL_THREAD_CUR_STREAMS
     end
@@ -7331,6 +7989,7 @@ function pl_thread_create3_va(
         if !(
             idname !== nothing && alias !== nothing && sym_key(idname) == sym_key(alias::T)
         )
+            end_inherit(ld, ldold)
             free_thread_info(gd, info)
             return if PL_error(ld, "thread_create", 3, "", ERR_UNINSTANTIATION, 2, A2)
                 FTRUE
@@ -7341,38 +8000,36 @@ function pl_thread_create3_va(
     end
 
     if stack != 0
-        info.stack_limit = stack
+        info.stack_limit = stack < 0 ? typemax(Int) : stack     # (a size_t past 2^63-1)
     else
         info.stack_limit = _stack_limit_bytes(ldold)    # info->stack_limit = ldold->stacks.limit
     end
     ldnew.stacks_limit = min(info.stack_limit ÷ 8, typemax(Int) >> 8)   # as `initialise_thread`, which runs in the thread
 
-    th = create_thread_handle(gd, info)             # th = create_thread_handle(info)
+    th = create_thread_handle(gd, info)::thread_handle{T}   # th = create_thread_handle(info)
     if alias !== nothing
         if !aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)
+            end_inherit(ld, ldold)
             free_thread_info(gd, info)
             return FFALSE
         end
     end
     if !unify_thread_id(ld, A2, info)
+        end_inherit(ld, ldold)
         free_thread_info(gd, info)
         if PL_exception(ld, 0) == 0
             return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, A2) ? FTRUE : FFALSE   # PL_uninstantiation_error(id)
         end
         return FFALSE
     end
-    if !info.detached
-        PL_unregister_atom(gd.atoms, blob_handle(th.symbol::T), ld)     # PL_unregister_atom(th->symbol)
-    end
+    PL_unregister_atom(gd.atoms, blob_handle(th.symbol::T), ld)     # see create_thread_handle() (SYNC: 10.1.21)
 
     info.goal = PL_record(ld, A1)
-    info.module_ = if ld.environment_frame != 0
-        contextModule(gd, ld, ld.environment_frame)    # PL_context()
-    else
-        MODULE_user(gd).index    # PL_context()
-    end    # PL_context()
+    # the pin keeps the module until the new thread runs the goal in it (SYNC: 11.1.0 77c3148da)
+    info.module_ = PL_context(ld).index                 # PL_context()
     copy_local_data!(ldnew, ldold, attr, ld)
     ldnew.thread_creator = ldold.thread_info            # creator (creator_seq_id: see `freePrologThread!`)
+    end_inherit(ld, ldold)
     ldnew.child_cputime = 0.0                           # ldnew->thread.child_cputime = 0.0 (pl-thread.c:2327)
     ldnew.child_inferences = 0                          # ldnew->thread.child_inferences = 0 (pl-thread.c:2327)
     if at_exit !== nothing                              # register_event_hook(&ldnew->event.hook.onthreadexit, ...)
@@ -7381,21 +8038,39 @@ function pl_thread_create3_va(
             gd, ld, get_event_list!(gd, ldnew, loc), nothing, false, at_exit::Int, 0
         )
     end
-    info.class = class === nothing ? :user : _sym_of_text(sym_text(class::T))
-    _register_class!(gd, info.class::Symbol)            # PL_register_atom(info->class)
+    info.class = class === nothing ? mk_sym(T, :user) : class::T
+    _register_class!(gd, info.class::T)                 # PL_register_atom(info->class)
 
     affinity = vals[8]
     if affinity !== nothing && set_affinity(ld, affinity::Int) != 0     # rc = set_affinity(affinity, &pattr)
         free_thread_info(gd, info)
         return FFALSE                                   # the error of `get_cpuset` is pending
     end
+    if c_stack != typemax(UInt)
+        c_stack = _cstack_round_pages(max(c_stack, UInt(NEW_C_STACK_MIN)))
+    end
 
     PL_LOCK(gd, L_THREAD)
-    info.status = PL_THREAD_CREATED
-    # (`errormonitor`: a Julia exception no frame of the engine catches ends the task alone, and who waits for the thread's answer waits for ever;
-    # upstream a fault of a thread ends the process. It is at least written to the standard error of the process.)
-    info.task = errormonitor(Threads.@spawn start_thread(gd, info)) # pthread_create(&info->tid, &pattr, start_thread, info)
-    PL_UNLOCK(gd, L_THREAD)
+    task = try
+        info.status = PL_THREAD_CREATED
+        # (`errormonitor`: a Julia exception no frame of the engine catches ends the task alone, and who waits for the thread's answer waits for ever;
+        # upstream a fault of a thread ends the process. It is at least written to the standard error of the process.)
+        t = _create_thread_task(gd, info, c_stack)      # rc = pthread_create(&info->tid, &pattr, start_thread, info)
+        t === nothing || (info.task = errormonitor(t))
+        t
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
+    if task === nothing
+        free_thread_info(gd, info)
+        return if PL_error(
+            ld, "", 0, Libc.strerror(EAGAIN), ERR_SYSCALL, "pthread_create", ENOMEM
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    end
     info.open_count = 1
 
     return FTRUE
@@ -7436,16 +8111,22 @@ function pl_thread_join2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     gd = _query_gd(ld)
 
+    info = nothing
+    refused = false
     PL_LOCK(gd, L_THREAD)
-    info = get_thread(ld, A1, true)
-    if info === nothing
+    try                                                 # an error gives the lock back (DIVERGES, forced: the C cannot raise here)
+        info = get_thread(ld, A1, true)
+        info === nothing && return FFALSE
+        refused =
+            info === ld.thread_info || info.detached || info.joining_by != 0 ||
+            info.task === nothing
+        refused || (info.joining_by = PL_thread_self(ld))   # COMPARE_AND_SWAP_INT(&info->joining_by, 0, PL_thread_self())
+    finally
         PL_UNLOCK(gd, L_THREAD)
-        return FFALSE
     end
+    info = info::PL_thread_info{T}
 
-    if info === ld.thread_info || info.detached || info.joining_by != 0 ||
-        info.task === nothing
-        PL_UNLOCK(gd, L_THREAD)
+    if refused
         msg = if info.joining_by != 0
             "Already being joined"
         elseif info.detached
@@ -7464,8 +8145,6 @@ function pl_thread_join2_va(
             FFALSE
         end
     end
-    info.joining_by = PL_thread_self(ld)                # COMPARE_AND_SWAP_INT(&info->joining_by, 0, PL_thread_self())
-    PL_UNLOCK(gd, L_THREAD)
 
     rc = pthread_join_interruptible(ld, info.task::Task)
     if rc != 0
@@ -7480,7 +8159,7 @@ function pl_thread_join2_va(
     PL_UNLOCK(gd, L_THREAD)
     if ok
         rval = unify_thread_status(ld, A2, info, status, false)
-        info.joining_by = 0
+        # keep joining_by: see discard_thread() (SYNC: 10.1.21)
         if info.joined_by_creator                       # that was (thus) me
             ld.child_cputime += info.statistics.cputime
             ld.child_inferences += Int64(info.statistics.inferences)
@@ -7506,31 +8185,44 @@ function pl_thread_detach1_va(
     A1 = PL__t0
     gd = _query_gd(ld)
 
+    release = false
+    joining = false
+    info = nothing
     PL_LOCK(gd, L_THREAD)
-    info = get_thread(ld, A1, true)
-    if info === nothing
-        PL_UNLOCK(gd, L_THREAD)
-        return FFALSE
-    end
-
-    if !info.detached
-        if info.joining_by != 0
-            PL_UNLOCK(gd, L_THREAD)
-            return if PL_error(
-                ld, "", 0, "Thread is being joined", ERR_PERMISSION, mk_sym(T, :detach),
-                mk_sym(T, :thread), A1
-            )
-                FTRUE
+    try
+        info = get_thread(ld, A1, true)
+        joining = info !== nothing && !info.detached && info.joining_by != 0
+        if info !== nothing && !info.detached && !joining
+            # SYNC: 10.1.21. DIVERGES: the status is tested too, the record of the main thread may have no local data yet (`_set_main_engine!`)
+            if info.thread_data === nothing && !is_alive(info.status)
+                release = true                          # exited without being detached, see freePrologThread!()
             else
-                FFALSE
+                lock(gd.thread.handle_mutex)            # see create_thread_handle()
+                try
+                    info.detached = true                # pthread_detach(info->tid) succeeded
+                    if info.symbol != 0                 # atom-GC may be destroying it: release_thread_handle() clears it
+                        registerAtomIfLive(gd.atoms, info.symbol, ld)
+                    end
+                finally
+                    unlock(gd.thread.handle_mutex)
+                end
             end
         end
-        if info.symbol != 0                             # if ( info->symbol )
-            PL_register_atom(gd.atoms, info.symbol)     # PL_register_atom(info->symbol)
-        end
-        info.detached = true                            # pthread_detach(info->tid) succeeded
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    PL_UNLOCK(gd, L_THREAD)
+    info === nothing && return FFALSE
+    if joining
+        return if PL_error(
+            ld, "", 0, "Thread is being joined", ERR_PERMISSION, mk_sym(T, :detach),
+            mk_sym(T, :thread), A1
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    end
+    release && free_thread_info(gd, info)
     return FTRUE
 end
 
@@ -7553,7 +8245,7 @@ end
 # DIVERGES: a function of the database and the calling thread's local data. `info->cancel` is called as
 # `cancel(gd, id)`. The acknowledgements are awaited by polling the statuses every 0.05 seconds, the branch upstream takes when its
 # dispatch semaphore cannot be made: a task posts no `sem_canceled`. `threads_ready` has no member: the main thread's record marks
-# the table as made (`initPrologThreads!`). The join of a thread with `joining_by` set by someone else waits for its task, whose
+# the table as made (`initPrologThreads!`). The join of a thread waits for its task, whose
 # Julia error is not rethrown; `pthread_join` cannot fail. A thread busy on the caller's Julia thread answers only when it yields.
 "Ask the running threads to end with `unwind(halt(Status))`, wait `halt_grace_time` for them, join the finished ones; false when one is left running (pl-thread.c)."
 function exitPrologThreads!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
@@ -7566,19 +8258,25 @@ function exitPrologThreads!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
         info = ts.infos[i]
         if info !== nothing && info.thread_data !== nothing && i != me
             st = info.status
-            if st == PL_THREAD_FAILED || st == PL_THREAD_EXITED || st == PL_THREAD_EXCEPTION
+            # SYNC: 10.1.21
+            if st == PL_THREAD_SUCCEEDED || st == PL_THREAD_FAILED ||
+                st == PL_THREAD_EXITED ||
+                st == PL_THREAD_EXCEPTION
                 PL_LOCK(gd, L_THREAD)
-                cas_failed = info.joining_by != 0
-                cas_failed || (info.joining_by = me)    # COMPARE_AND_SWAP_INT(&info->joining_by, 0, me)
+                swapped =
+                    !info.is_engine && info.has_tid && !info.detached &&
+                    info.joining_by == 0
+                swapped && (info.joining_by = me)       # COMPARE_AND_SWAP_INT(&info->joining_by, 0, me)
                 PL_UNLOCK(gd, L_THREAD)
-                if cas_failed && info.task !== nothing
+                if swapped && info.task !== nothing
                     try
                         wait(info.task::Task)            # pthread_join(info->tid, &r)
                     catch
                     end
                 end
             elseif st == PL_THREAD_RUNNING && !info.is_engine
-                tld = info.thread_data::PL_local_data{T}
+                tld = _acquire_ldata(ld, info)          # the thread may exit (SYNC: 10.1.21)
+                tld === nothing && continue
                 tld.thread_exit_requested = EXIT_REQ_PROCESS
                 cancel = info.cancel
                 if cancel !== nothing
@@ -7768,16 +8466,19 @@ function pl_thread_signal2_va(
     sig = PL_get_integer(ld, goal)
     if sig !== nothing                                  # if ( PL_get_integer(goal, &sig) )
         if sig >= 1 && sig < SIG_ATOM_GC
+            rc = false
             PL_LOCK(gd, L_THREAD)
-            info = get_thread(ld, thread, true)
-            if info !== nothing
-                if !is_alive(info.status)
-                    PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
+            try
+                info = get_thread(ld, thread, true)
+                rc = info !== nothing
+                if rc && !is_alive((info::PL_thread_info{T}).status)
+                    rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
                 end
-                PL_thread_raise(ld, info.pl_tid, sig)
+                rc && PL_thread_raise(ld, (info::PL_thread_info{T}).pl_tid, sig)    # SYNC: 10.1.21
+            finally
+                PL_UNLOCK(gd, L_THREAD)
             end
-            PL_UNLOCK(gd, L_THREAD)
-            return FTRUE
+            return rc ? FTRUE : FFALSE
         else
             return PL_domain_error(ld, "signal", goal) ? FTRUE : FFALSE
         end
@@ -7785,42 +8486,45 @@ function pl_thread_signal2_va(
 
     sg = thread_sig{T}(nothing, m, PL_record(ld, goal), false)  # allocHeapOrHalt; sg->goal = PL_record(goal)
 
-    PL_LOCK(gd, L_THREAD)
     rc = true
-    info = get_thread(ld, thread, true)
-    if info === nothing
-        rc = false
-    elseif !is_alive(info.status)
-        rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
-    end
-
-    tld = nothing
-    if rc
-        tld = _thread_ld(ld, info::PL_thread_info{T})   # ld = info->thread_data
-        if tld === nothing                              # a record without an engine is not alive
+    PL_LOCK(gd, L_THREAD)
+    try
+        info = get_thread(ld, thread, true)
+        if info === nothing
+            rc = false
+        elseif !is_alive(info.status)
             rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
         end
-    end
 
-    if rc && tld !== nothing
-        if tld.thread_sig_head === nothing              # if ( !ld->thread.sig_head )
-            tld.thread_sig_head = sg
-            tld.thread_sig_tail = sg
-        else
-            (tld.thread_sig_tail::thread_sig{T}).next = sg
-            tld.thread_sig_tail = sg
+        tld = nothing
+        if rc
+            tld = _thread_ld(ld, info::PL_thread_info{T})   # ld = info->thread_data
+            if tld === nothing                              # a record without an engine is not alive
+                rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
+            end
         end
-        sg = nothing
-        raiseSignal(tld, SIG_THREAD_SIGNAL)          # raiseSignal(ld, SIG_THREAD_SIGNAL)
-        if (info::PL_thread_info{T}).has_tid && alertThread(gd, tld) == 0
-            rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
-        end
-    end
 
-    if sg !== nothing
-        PL_erase(ld, sg.goal::record{T})                    # PL_erase(sg->goal); freeHeap(sg)
+        if rc && tld !== nothing
+            if tld.thread_sig_head === nothing              # if ( !ld->thread.sig_head )
+                tld.thread_sig_head = sg
+                tld.thread_sig_tail = sg
+            else
+                (tld.thread_sig_tail::thread_sig{T}).next = sg
+                tld.thread_sig_tail = sg
+            end
+            sg = nothing
+            raiseSignal(tld, SIG_THREAD_SIGNAL)          # raiseSignal(ld, SIG_THREAD_SIGNAL)
+            if (info::PL_thread_info{T}).has_tid && alertThread(gd, tld) == 0
+                rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
+            end
+        end
+
+        if sg !== nothing
+            PL_erase(ld, sg.goal::record{T})                    # PL_erase(sg->goal); freeHeap(sg)
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
     end
-    PL_UNLOCK(gd, L_THREAD)
 
     return rc ? FTRUE : FFALSE
 end
@@ -8125,8 +8829,7 @@ end
 # ── THR-T14 (R12, first half): per-thread definitions (pl-thread.c at swipl-devel 18168e62; audit D-1271, decision R12 (a)) ─────────
 # DIVERGES (for the block): the functions exist and are tested directly; since THR-T15 `setThreadLocalDefinition!` (src/pl-proc.jl) is the
 # `O_ENGINES` branch, so every thread-local predicate has a `local_` vector. The memory of a destroyed local definition is the
-# garbage collector's: `destroyLocalDefinition` (src/pl-wam.jl) leaves the clauses to clause GC. `statistics.predicates` and `module->code_size` are not
-# kept (the kernel keeps neither: src/pl-modul.jl `module_code_size`). `acquire_ldata`/`release_ldata` (the pin on another thread's local
+# garbage collector's: `destroyLocalDefinition` (src/pl-wam.jl) drops the references. `acquire_ldata`/`release_ldata` (the pin on another thread's local
 # data while it is read) are not needed: a local data stays reachable through `info.thread_data` until the record drops it.
 
 # PORT: pl-thread.c new_ldef_vector
@@ -8216,17 +8919,18 @@ end
 # (pl-thread.c:8105-8128 at the pin)
 # DIVERGES: the database `gd` and the local data `ld` are arguments; the copy is made field by field (upstream: `*local = *def`) with an empty clause
 # list holding a copy of the argument masks, `events` and `tabling` of `def`; no `local_` vector (the union member is overwritten by the clause list upstream);
+# SYNC: 11.1.0: `filling`, `last_erased` and `erased_args` of the copy start empty (the constructor's values).
 # `lingering` stays empty (upstream's copy shares the cells of `def`, which one of the two would release twice);
-# `statistics.predicates` is not kept; the supervisor starts as the virgin one and `setDefaultSupervisor` chooses
+# the supervisor starts as the virgin one and `setDefaultSupervisor` chooses
 # the definition's own, as upstream's call does.
 "Create a thread-local definition for the predicate `def`: dynamic, P_THREAD_LOCAL cleared, P_LOCALISED set, no clauses (pl-thread.c)."
 function localiseDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::definition{T}
 )::definition{T} where {T}
     cl = ClauseList{T}()
-    src = def.impl_clauses.args
+    src = @atomic :acquire def.impl_clauses.args
     if src !== nothing                                  # memcpy(local->impl.any.args, def->impl.any.args, bytes)
-        cl.args = arg_info[
+        @atomic :release cl.args = arg_info[
             arg_info(a.speedup, a.list, a.ln_buckets, a.assessed, a.meta) for a in src
         ]
     end
@@ -8241,11 +8945,13 @@ function localiseDefinition(
         ClauseRef{T}[],
         def.code_data, def.impl_foreign_function, def.module_, def.shared
     )
+    local_def.functor = def.functor                     # (`functor_ref` stays false: the instance took no reference, `def` keeps the functor)
     local_def.last_modified = def.last_modified
     local_def.events = def.events
     local_def.tabling = def.tabling
     local_def.module_ == 0 ||
         ATOMIC_ADD(gd.modules[local_def.module_], Val(:code_size), SIZEOF_DEFINITION)   # ATOMIC_ADD
+    @atomic gd.modules.gc_sync.statistics_predicates += 1       # ATOMIC_INC(&GD->statistics.predicates)
     setDefaultSupervisor(gd, local_def, ld)
     registerLocalDefinition(ld, def)
     return local_def
@@ -8282,7 +8988,7 @@ end
 # DIVERGES: (1) THREAD: the statistics are read from the target's local data while its task may run (see `pl_statistics_ld`); a second
 # thread that ends meanwhile keeps its data reachable here, a collection of the target moves its stacks and the size read is one of
 # before or after. (2) `cputime` and `runtime` are recomputed from the calling thread's clock for itself, and for another
-# thread from `/proc` (`ThreadCPUTime` of a record, which names what that counts), 0.0 for an engine that is on no thread (`has_tid`,
+# thread from the clock of its OS thread (`ThreadCPUTime` of a record), 0.0 for an engine that is on no thread (`has_tid`,
 # pl-thread.c:7520); the system time of any thread is 0.0, as in the build of the pin (`NO_THREAD_SYSTEM_TIME`). (3) a
 # thread that has ended has no data: the permission error.
 "`thread_statistics(+Thread, +Key, -Value)`: `statistics/2` of another thread (pl-thread.c)."
@@ -8292,16 +8998,47 @@ function pl_thread_statistics3_va(
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
     gd = _query_gd(ld)
 
+    ended = false
+    counted = false
+    n = 0
     PL_LOCK(gd, L_THREAD)
-    info = get_thread(ld, A1, true)
-    if info === nothing
+    try
+        info = get_thread(ld, A1, true)
+        info === nothing && return FFALSE
+
+        tld0 = _thread_ld(ld, info)
+        if tld0 === nothing
+            ended = true
+        else
+            k = PL_get_atom(ld, A2)                     # if ( !PL_get_atom(A2, &k) ) k = 0
+            key = k === nothing || is_blob(k) ? :_ : _sym_of_text(sym_text(k))  # a blob has no text and is no key
+            tld = tld0::PL_local_data{T}
+            if key === :heapused                        # the same on all threads: our own
+                tld = ld
+            elseif key === :cputime || key === :runtime
+                tld.statistics.user_cputime = if tld === ld
+                    ThreadCPUTime(CPU_USER)
+                elseif info.has_tid                     # if ( info->has_tid )
+                    ThreadCPUTime(gd, info, CPU_USER)
+                else
+                    0.0
+                end
+            elseif key === :system_time
+                tld.statistics.system_cputime = ThreadCPUTime(CPU_SYSTEM)
+            elseif key === :warnings || key === :errors
+                counted = true
+                n = key === :warnings ? tld.statistics.warnings : tld.statistics.errors
+            end
+
+            if !counted && tld !== ld                   # self: unlock first to avoid deadlock
+                return pl_statistics_ld(ld, tld, A2, A3) ? FTRUE : FFALSE
+            end
+        end
+    finally
         PL_UNLOCK(gd, L_THREAD)
-        return FFALSE
     end
 
-    tld0 = _thread_ld(ld, info)
-    if tld0 === nothing
-        PL_UNLOCK(gd, L_THREAD)
+    if ended
         return if PL_error(
             ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :statistics), mk_sym(T, :thread), A1
         )
@@ -8310,36 +9047,9 @@ function pl_thread_statistics3_va(
             FFALSE
         end
     end
+    counted && return PL_unify_integer(ld, A3, n) ? FTRUE : FFALSE
 
-    k = PL_get_atom(ld, A2)                             # if ( !PL_get_atom(A2, &k) ) k = 0
-    key = k === nothing || is_blob(k) ? :_ : _sym_of_text(sym_text(k))     # a blob has no text and is no key
-    tld = tld0::PL_local_data{T}
-    if key === :heapused                                # the same on all threads: our own
-        tld = ld
-    elseif key === :cputime || key === :runtime
-        tld.statistics.user_cputime = if tld === ld
-            ThreadCPUTime(CPU_USER)
-        elseif info.has_tid                             # if ( info->has_tid )
-            ThreadCPUTime(gd, info, CPU_USER)
-        else
-            0.0
-        end
-    elseif key === :system_time
-        tld.statistics.system_cputime = ThreadCPUTime(CPU_SYSTEM)
-    elseif key === :warnings || key === :errors
-        PL_UNLOCK(gd, L_THREAD)
-        n = key === :warnings ? tld.statistics.warnings : tld.statistics.errors
-        return PL_unify_integer(ld, A3, n) ? FTRUE : FFALSE
-    end
-
-    if tld === ld                                       # self: unlock first to avoid deadlock
-        PL_UNLOCK(gd, L_THREAD)
-        return pl_statistics_ld(ld, A2, A3) ? FTRUE : FFALSE
-    end
-
-    rval = pl_statistics_ld(ld, tld, A2, A3)
-    PL_UNLOCK(gd, L_THREAD)
-    return rval ? FTRUE : FFALSE
+    return pl_statistics_ld(ld, A2, A3) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
@@ -8422,7 +9132,14 @@ const PL_predicates_from_thread = (
     PL_extension("is_thread", 1, pl_is_thread1_va, PL_FA_VARARGS),
     PL_extension("set_thread", 2, pl_set_thread2_va, PL_FA_VARARGS),
     PL_extension("thread_setconcurrency", 2, pl_thread_setconcurrency2_va, PL_FA_VARARGS),
-    PL_extension("thread_affinity", 3, pl_thread_affinity3_va, PL_FA_VARARGS),
+    # #ifdef HAVE_PRED_THREAD_AFFINITY: HAVE_SCHED_SETAFFINITY and PID_IDENTIFIES_THREAD (pl-thread.h:63: __linux__)
+    (
+        if Sys.islinux()
+            (PL_extension("thread_affinity", 3, pl_thread_affinity3_va, PL_FA_VARARGS),)
+        else
+            ()
+        end
+    )...,
     PL_extension("\$thread_sigwait", 1, pl_thread_sigwait1_va, PL_FA_VARARGS),
     PL_extension("\$debug_thread_class", 4, pl_debug_thread_class4_va, PL_FA_VARARGS),
     PL_extension("debug_reset_from_class", 0, pl_debug_reset_from_class0_va, PL_FA_VARARGS),

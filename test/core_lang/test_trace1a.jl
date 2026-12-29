@@ -186,6 +186,10 @@ end
     nf1 = ld.nfliframes
     @test LK.messageToString(ld, t1) == "tr1a_text"
     @test LK.messageToString(ld, t2) == "λ x"                # recoded as UTF-8
+    nul = LK.mk_sym(_TR, LK._sym_of_text("a\0b"))
+    _trdef!(gd, ld, m, :message_to_string, _TR[s("tr1a_nul"), nul], nothing)
+    @test LK.messageToString(ld, msg("tr1a_nul")) === nothing    # 10.1.21: a text with a 0 code is none, silently
+    @test LK.PL_exception(ld, 0) == 0
     @test ld.nfliframes == nf1                               # the foreign frame was discarded
     # exceptionDetails: user_output flushed, the pending term written quoted, then the message
     LK.PL_put_atom(ld, ld.exception_pending, s("tr1a_msg"))

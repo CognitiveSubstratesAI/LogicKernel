@@ -17,6 +17,7 @@ ossp :- uuid:current_predicate(ossp_uuid/2).
 t(t01, L) :- r(( uuid(U), shape(U, V) ), V, L).
 t(t02, L) :- r(( uuid(U, [version(4)]), shape(U, V) ), V, L).
 t(t03, L) :- r(( uuid(U, [format(atom)]), shape(U, V) ), V, L).
+% 10.1.21; the installed swipl is 10.1.20 and answers yes(0) (packages/clib 5ff56f17c, uuid.pl random_uuid)
 t(t04, L) :- r(( uuid(U, [format(integer)]), integer(U), U >= 0, U < 1<<128, N is (U >> 76) /\ 15 ), N, L).
 t(t05, L) :- r(( uuid(A), uuid(B), A \== B ), x, L).
 t(t06, L) :- r(uuid(_, [version(1)]), x, L).

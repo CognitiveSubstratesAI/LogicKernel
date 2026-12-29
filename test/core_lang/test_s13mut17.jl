@@ -74,7 +74,9 @@ end
 # so a connection does not show a lost address; the name is a numeric one, which no resolver is asked for.
 @testset "a named host's address is in the sockaddr (SK-A8)" begin
     _, ld = _m17_engine()
-    s = LK.plsocket(0, Cint(-1), 0, LK.AF_INET, nothing, nothing, LK.word(0), nothing)
+    s = LK.plsocket(
+        0, Cint(-1), 0, LK.AF_INET, nothing, nothing, LK.word(0), nothing, C_NULL
+    )
     host = mk_expr(
         _M17, _M17[lk_sym(_M17, :(:)), lk_sym(_M17, Symbol("127.1.2.3")), lk_gnd(_M17, 258)]
     )
@@ -94,7 +96,9 @@ end
     )::Cssize_t
     try
         both = LK.PLSOCK_INSTREAM | LK.PLSOCK_OUTSTREAM
-        s = LK.plsocket(0, fds[1], both, LK.AF_UNIX, nothing, nothing, LK.word(0), nothing)
+        s = LK.plsocket(
+            0, fds[1], both, LK.AF_UNIX, nothing, nothing, LK.word(0), nothing, C_NULL
+        )
         @test peer() == -1                          # nothing to read, no end: EAGAIN
         @test LK.nbio_close_output(s) == 0
         @test s.socket == fds[1] && s.flags == LK.PLSOCK_INSTREAM
@@ -110,7 +114,10 @@ end
     gd, ld = _m17_engine()
     w = LK._uncounted_atom_word!(gd.atoms, gd.atom_symbols, lk_sym(_M17, :s13m17_socket))
     refs() = Int(LK.ATOM_REF_COUNT((@atomic LK.atomValue(gd.atoms, w).references)))
-    s = LK.plsocket(0, Cint(-1), 0, LK.AF_INET, nothing, nothing, LK.word(0), nothing)
+    # a number no open file has: a socket below 0 is a closed one, which 11.1.0 refuses (VALID_SOCKET)
+    s = LK.plsocket(
+        0, typemax(Cint), 0, LK.AF_INET, nothing, nothing, LK.word(0), nothing, C_NULL
+    )
     LK.nbio_set_symbol(s, gd.atoms, w)
     stream() = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
     c0 = refs()
@@ -121,34 +128,8 @@ end
     @test s.flags == LK.PLSOCK_INSTREAM | LK.PLSOCK_OUTSTREAM
 end
 
-# pl-prof.c:1270-1276: `if ( c < 0 ) return c;` ends the walk over the siblings. The procedure has two nodes, the first one raises: a walk
-# that goes on adds the second one's answer to the -1.
-@testset "sumProfile ends at the exception of the first child (DF-5)" begin
-    gd = LK.PL_global_data{_M17}()
-    gd.halt_exit = false
-    ld = LK.PL_local_data{_M17}(gd)
-    ld.GD = gd
-    LK._set_main_engine!(gd, ld)
-    LK.PL_open_foreign_frame(ld)
-    def(name) = LK.lookupProcedure(lk_sym(_M17, name), 1, LK.MODULE_user(gd)).definition
-    pf, pg, ph = def(:s13m17_pf), def(:s13m17_pg), def(:s13m17_ph)
-    @test [LK.profCall(ld, d) for d in (pf, ph, pg)] == [1, 2, 3]
-    LK.profResumeParent(ld, 1)
-    @test LK.profCall(ld, pg) == 4                  # pg twice: under pf, and under pf's other child ph
-    root = LK.prof_node_at(ld, 1)
-    @test LK.sumProfile(ld, root, pg, LK.node_sum{_M17}(), 0) == 2
-    t = LK.PL_new_term_refs(ld, 2)
-    LK.putSlotValue!(ld, t + 1, lk_sym(_M17, :main), LK.PutVarMap())
-    ball = mk_expr(_M17, _M17[lk_sym(_M17, :throw), lk_sym(_M17, :s13sig)])
-    LK.putSlotValue!(ld, t + 2, ball, LK.PutVarMap())
-    ctx = LK.foreign_context{_M17}(LK.FRG_FIRST_CALL, UInt(0), nothing)
-    @test LK.pl_thread_signal2_va(ld, t, 2, ctx) == LK.FTRUE
-    sum = LK.node_sum{_M17}()
-    @test LK.sumProfile(ld, root, pg, sum, 0) == -1
-    @test sum.calls == 0
-    @test LK.PL_exception(ld, 0) != 0
-    LK.PL_clear_exception(ld)
-end
+# The trunk's row DF-5 (sumProfile's `if ( c < 0 ) return c;`) has no code here: 11.1.0 (pl-prof.c get_prof_index, sum_node) sums from an index of
+# the tree, whose exception is asked in test_s13divprof1_swipl.jl.
 
 # rdf_db.c:4616-4625 by_inverse, and :6668-6690: the index of the swapped pattern. With the subject's index an inverse search on the subject
 # reads the chain of the subject for a pattern that has none.
@@ -200,15 +181,15 @@ end
 
 "A database record of the environment `env`; the handles are numbers that are never followed."
 _m17_db(db::Int, env, dbenv::Int) =
-    LK.dbh(Ptr{Cvoid}(db), true, 0, UInt32(0), 0, 0, env, Ptr{Cvoid}(dbenv))
-_m17_env() = LK.dbenvh(C_NULL, true, 0, UInt32(0), 0, nothing)
+    LK.dbh(Ptr{Cvoid}(db), LK.word(1), 0, UInt32(0), 0, 0, env, Ptr{Cvoid}(dbenv))
+_m17_env() = LK.dbenvh(C_NULL, LK.word(1), 0, UInt32(0), 0, nothing)
 
 # DB_ENV->close() closes the databases of the environment in libdb 5.3: their handles are gone (packages/bdb/bdb4pl.jl `_bdb_drop_dbs`; the
 # C keeps the pointer). The program row reads such a handle, which ends the process.
 @testset "the handles of a closed environment are dropped, no others (BDB-1)" begin
     st, env = LK.bdb_state(), _m17_env()
     mine, other = _m17_db(16, env, 32), _m17_db(48, _m17_env(), 64)
-    push!(st.dbs, mine, nothing, other)
+    foreach(p -> LK.registry_add!(st.dbs, p), (mine, nothing, other))
     @test LK._bdb_drop_dbs(st, env, Ptr{Cvoid}(32)) === nothing
     @test mine.db == C_NULL
     @test other.db == Ptr{Cvoid}(48)

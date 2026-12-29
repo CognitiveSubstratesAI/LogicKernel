@@ -99,6 +99,9 @@ end
         println(io, Int(seed), " ", off, " ", len, " ", Int(h))
     end
     @test bytes2hex(sha1(take!(io))) == "02deabd1d66695c040d213923b53c99b69911416"
+    # MurmurHashWide (10.1.21): the text's 4-byte code points, so MurmurHashAligned2 of the same bytes
+    @test LogicKernel.MurmurHashWide(buf, 16, UInt32(0x1a3be34a)) ==
+        MurmurHashAligned2(buf, 16, UInt32(0x1a3be34a))
     for (seed, off, len, want) in (
         (0x1a3be34a, 0, 0, 1747181055), (0x1a3be34a, 0, 1, 2329118897),
         (0x1a3be34a, 0, 7, 472877332), (0x1a3be34a, 0, 8, 1224129436),

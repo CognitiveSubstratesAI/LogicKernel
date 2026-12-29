@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/tipc/tipcutils/tipc-config.c @ aade2981e622
+# UPSTREAM: swipl-devel packages/tipc/tipcutils/tipc-config.c @ 55403caaa318
 # CLASS: code
 # COPYRIGHT: Copyright (c) 2004-2006, Ericsson AB
 # COPYRIGHT: Copyright (c) 2005-2006, Wind River Systems
@@ -31,7 +31,9 @@
 #
 # S13CLIBC2: the TIPC configuration tool, a command line program over the kernel's TIPC configuration service (Netlink
 # for the own node, a TIPC socket for another one). packages/tipc/CMakeLists.txt does not build it. The code upstream
-# keeps under `#if 0` (port statistics, zone master, link blocking, peer address) is not here.
+# keeps under `#if 0` is not here: port statistics (`show_port_stats`, `reset_port_stats`), `media_addr_string2`, `get_peer_address`, link
+# blocking (`link_block`, `link_unblock`), the zone master (`zone_master_node`, `get_zone_master`, `start_zone_master`, `kill_zone_master`,
+# `zone_master_main`).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) the program is a function: `argv` (with the program name first) and the standard streams are arguments;
@@ -441,7 +443,9 @@ function tipc_config_write_uninterrupted(sk::Cint, buf::Vector{UInt8})::Int
     len = length(buf)
     while true
         c = GC.@preserve buf Int(
-            @ccall write(sk::Cint, pointer(buf, at)::Ptr{UInt8}, len::Csize_t)::Cssize_t
+            @ccall gc_safe = true write(
+                sk::Cint, pointer(buf, at)::Ptr{UInt8}, len::Csize_t
+            )::Cssize_t
         )
         c < len || return 0
         if c == -1
@@ -465,7 +469,9 @@ end
 # ORIGINAL (S13CLIBC2): `recv(fd, mem, sizeof(mem), 0)`.
 function _tipc_config_recv(fd::Cint, mem::Vector{UInt8})::Int
     return Int(
-        @ccall recv(fd::Cint, mem::Ptr{UInt8}, length(mem)::Csize_t, 0::Cint)::Cssize_t
+        @ccall gc_safe = true recv(
+            fd::Cint, mem::Ptr{UInt8}, length(mem)::Csize_t, 0::Cint
+        )::Cssize_t
     )
 end
 
@@ -645,7 +651,7 @@ function tipc_config_do_command_tipc(
         _tipc_u32!(tipc_dest, 8, st.dest)                       # addr.name.name.instance
         _tipc_u32!(tipc_dest, 12, UInt32(0))                    # addr.name.domain
 
-        sent = @ccall sendto(
+        sent = @ccall gc_safe = true sendto(
             tsd::Cint, req::Ptr{UInt8}, length(req)::Csize_t, 0::Cint,
             tipc_dest::Ptr{UInt8}, SIZEOF_SOCKADDR_TIPC::Cuint
         )::Cssize_t

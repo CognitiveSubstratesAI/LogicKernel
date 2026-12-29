@@ -50,8 +50,8 @@ MUTANTS = [
          old='        _mapfile_close(table.fd)\n        table.fd = -1\n\n        table.window = 0\n        table.window_size',
          new='        table.fd = -1\n\n        table.window = 0\n        table.window_size'),
     dict(id="S13TAB2-15 close_table does not unmap", file=F, targets=T,
-         old='        _mapfile_munmap(table.buffer, table.size)\n        table.fd >= 0',
-         new='        table.fd >= 0'),
+         old='            _mapfile_munmap(table.buffer, table.size)\n            table.fd >= 0',
+         new='            table.fd >= 0'),
     dict(id="S13TAB2-16 a failed open leaves the unmap out", file=F, targets=T,
          old='    table.buffer != C_NULL && _mapfile_munmap(table.buffer, table.size)\n',
          new=''),
@@ -61,4 +61,7 @@ MUTANTS = [
     dict(id="S13TAB2-18 a number at the end of the mapping is not read", file=F, targets=T,
          old='    b = _tab_slice(t, s, n)\n',
          new='    b = UInt8[]\n'),
+    dict(id="S13TAB2-19 a number column without a digit answers no value", file=F, targets=T,
+         old='format_error(ld, "match_record", a, f)          # no return: the value is 0, as upstream\n',
+         new='format_error(ld, "match_record", a, f)\n            return (MATCH_NORECORD, next)\n'),
 ]

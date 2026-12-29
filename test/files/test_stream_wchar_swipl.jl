@@ -80,16 +80,20 @@ end
     @test LK.Sclose(s) == 0
 end
 
-@testset "w04 Sgetcode in ENC_WCHAR gives the signed 32-bit value (pl-stream.c:1402-1426: `c = chr`; the pin has no get_wchar of a stream)" begin
+# the codes and warnings are swipl 11.1.0's (af9e2e7e): get_code/2 of a file of these bytes opened with encoding(wchar_t), twice
+@testset "w04 Sgetcode in ENC_WCHAR: a value that is no code point is 65533 with a warning (pl-stream.c Sgetcode, VALID_CODE_POINT)" begin
     for (bytes, want) in (
-        (UInt8[0, 0, 0, 0x80], -2147483648), (UInt8[0xff, 0xff, 0xff, 0xff], -1),
-        (UInt8[0xff, 0xff, 0xff, 0x7f], 2147483647),
-        (UInt8[1, 2, 3, 4], Int(only(reinterpret(Int32, UInt8[1, 2, 3, 4]))))
+        (UInt8[0, 0, 0, 0x80], 65533), (UInt8[0xff, 0xff, 0xff, 0xff], 65533),
+        (UInt8[0xff, 0xff, 0xff, 0x7f], 65533), (UInt8[1, 2, 3, 4], 65533),
+        (UInt8[0, 0xd8, 0, 0], 65533), (UInt8[0, 0, 0x11, 0], 65533),
+        (UInt8[0xff, 0xff, 0x10, 0], 1114111)
     )
         s = _wc_in(bytes)
         @test LK.Sgetcode(s) == want
-        @test LK.Sgetcode(s) == -1                     # then the end, no warning
-        @test (s.flags & LK.SIO_WARN) == 0
+        bad = want == 65533
+        @test ((s.flags & LK.SIO_WARN) != 0) == bad
+        @test s.message == (bad ? "Illegal UCS character" : nothing)
+        @test LK.Sgetcode(s) == -1                     # then the end
         @test LK.Sclose(s) == 0
     end
 end

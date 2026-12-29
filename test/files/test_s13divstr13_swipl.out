@@ -1,6 +1,5 @@
 pend_empty-yes([97,98]/end_of_file/[])
 pend_tail-yes([a,b|A]-A)
-pend_utf8-yes([97]-1/1/1)
 pend_utf16-yes([128512,97]-6/2/1)
 pend_utf16be-yes([128512,97]-6/2/1)
 pend_wchar-yes([97,128512]-8/2/1)

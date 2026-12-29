@@ -89,20 +89,27 @@ end
     end
 end
 
-# no swipl row (see the header): the kernel drops a name that is not valid UTF-8; the names that are valid stay
+# no swipl row (see the header): the kernel drops a name that is not valid UTF-8; the names that are valid stay.
+# The file is made by libc with the bytes as they are, and the testset first sees it in the directory: a file system that
+# refuses the name (macOS) is skipped by name, not passed in silence
 @testset "NEXT2: expand drops a directory entry whose name is not valid UTF-8 (kernel behaviour; swipl stops on it)" begin
-    ld = _n2_ld()
-    mktempdir() do d
-        write(joinpath(d, "good.txt"), "")
-        bad = String(UInt8[0x62, 0x61, 0x64, 0xff, 0x2e, 0x74, 0x78, 0x74])
-        try
-            write(joinpath(d, bad), "")
-        catch
-            # a file system that refuses the name: the row then only checks the good name
+    if Sys.islinux()
+        ld = _n2_ld()
+        mktempdir() do d
+            write(joinpath(d, "good.txt"), "")
+            bad = String(UInt8[0x62, 0x61, 0x64, 0xff, 0x2e, 0x74, 0x78, 0x74])
+            f = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), string(d, "/", bad), "w")
+            @test f != C_NULL
+            f == C_NULL || ccall(:fclose, Cint, (Ptr{Cvoid},), f)
+            names = LK._readdir_names(d)
+            @test bad in names && "good.txt" in names
+            r = LK.expand(ld, d * "/*")
+            @test r !== nothing && all(isvalid, r)
+            @test [basename(x) for x in r] == ["good.txt"]
+            ccall(:unlink, Cint, (Cstring,), string(d, "/", bad))
         end
-        r = LK.expand(ld, d * "/*")
-        @test r !== nothing && all(isvalid, r)
-        @test [basename(x) for x in r] == ["good.txt"]
+    else
+        @test_skip "this file system may refuse a name that is not valid UTF-8"
     end
 end
 
@@ -114,6 +121,41 @@ end
     LK.mb_add_path("a.txt", info)
     @test info.files == ["a.txt"] && info.fend == 1
     LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
+end
+
+# the same through `expand` (NEXT2-13: it adds the directory's names with mb_add_path, not as they are). In a UTF-8 locale and in the C locale
+# the later `utf8_exists_file` of each name gives the same answer either way; in an ISO 8859-1 locale the name of the byte 0xE9 is found only when
+# it was recoded. The locale is compiled here by `localedef` into a temporary directory (LOCPATH), nothing is installed. swipl 11.1.0 in that
+# locale: `expand_file_name('*', L)` of this directory answers a.txt and é.txt
+@testset "NEXT2: expand in an ISO 8859-1 locale answers the names as UTF-8" begin
+    if Sys.islinux() && Sys.which("localedef") !== nothing &&
+        isfile("/usr/share/i18n/locales/en_US")
+        ld = _n2_ld()
+        mktempdir() do locdir
+            run(`localedef -i en_US -f ISO-8859-1 $(joinpath(locdir, "latin1"))`)
+            mktempdir() do d
+                write(joinpath(d, "a.txt"), "")
+                name = string(d, "/", String(UInt8[0xe9, 0x2e, 0x74, 0x78, 0x74]))
+                f = ccall(:fopen, Ptr{Cvoid}, (Cstring, Cstring), name, "w")
+                @test f != C_NULL
+                f == C_NULL || ccall(:fclose, Cint, (Ptr{Cvoid},), f)
+                r = withenv("LOCPATH" => locdir) do
+                    try
+                        LK._libc_setlocale(LK.LC_CTYPE, "latin1")
+                        @test first(LK._libc_setlocale(LK.LC_CTYPE, nothing)) == "latin1"
+                        LK.expand(ld, d * "/*")
+                    finally
+                        delete!(ENV, "LOCPATH")
+                        LK._libc_setlocale(LK.LC_CTYPE, "C.utf8")
+                    end
+                end
+                @test r !== nothing && sort([basename(x) for x in r]) == ["a.txt", "é.txt"]
+                ccall(:unlink, Cint, (Cstring,), name)
+            end
+        end
+    else
+        @test_skip "no localedef or no locale sources here: no ISO 8859-1 locale can be made"
+    end
 end
 
 _N2_LOCALE === nothing || LK._libc_setlocale(LK.LC_CTYPE, _N2_LOCALE)

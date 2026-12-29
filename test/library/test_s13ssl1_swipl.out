@@ -71,3 +71,8 @@ t70 ex(ssl_error('00000000','lib(0)','','reason(0)'))
 t71 yes([235,112,240,29])
 t72 no
 t73 ex(type_error(integer,a))
+t74 yes(same)
+t75 yes(hash_stream)
+t76 yes(186-120)
+t77 ex(uninstantiation_error(foo))
+t78 yes(186-120-closed)

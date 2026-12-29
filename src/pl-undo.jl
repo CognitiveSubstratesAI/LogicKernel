@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-undo.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-undo.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-undo.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-undo.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2925, SWI-Prolog Solutions b.v.
 # (the year range is copied exactly as pl-undo.c at the pin has it, typo included: tools/port_check.jl compares the line)
@@ -13,7 +13,7 @@
 #
 # NOT PORTED, each to its owner (docs/architecture.md TX1):
 #   * `undo_blob` installs `write` (the blob is written `<undo>(0x<number>)`, upstream `<undo>(%p)` of the record)
-#     and `save`; nothing calls `save` or `load_undo_ref`, and a saved state cannot hold one (no QLF state of a goal).
+#     and `save`, which a saved state calls and which refuses, as upstream's.
 #   * a raising undo goal: `'$run_undo'/1` (boot/syspred.pl) calls `'$urgent_exception'/3` for it, ported in R2 (src/pl-prims.jl `pl_urgent_exception3_va`).
 
 # allow-new-artifact: a port of src/pl-undo.c, read with git show at the pin 18168e629eab (the reference corpus is the pin)
@@ -96,7 +96,7 @@ function write_undo_ref(
 end
 
 # PORT: pl-undo.c save_undo_ref
-# DIVERGES: no caller of the `save` slot (no saved states of blobs); `fd` is unused and left out, as upstream; `%p` as `write_undo_ref`.
+# DIVERGES: `fd` is unused and left out, as upstream; `%p` as `write_undo_ref`.
 "Refuse to save the undo blob `aref`: a warning, and false (pl-undo.c `save_undo_ref`)."
 function save_undo_ref(
     gd::PL_global_data{T}, ld::PL_local_data{T}, aref::word
@@ -132,10 +132,11 @@ end
 # Synced to cf6960c2: the target's type is `PL_BLOB_NOCOPY|PL_BLOB_LOCAL` (was `PL_BLOB_UNIQUE`): the blob's data is the record itself,
 # not a copy of its pointer, and the blob belongs to the thread (it is on the thread's undo list, its goal runs there). Every
 # `'$undo'/1` call records its own goal, so each call makes its own blob under either flag set; here the payload is the record's
-# number in `gd.undo_refs`, one per call, and the kernel is single-threaded: the flag edit is a representation matter only.
-"The blob type of an undo goal (pl-undo.c `undo_blob`): unique by payload, non-text, named `undo`."
+# number in `gd.undo_refs`, one per call. The local sweep reclaims the blob when the undo list no longer holds it.
+# SYNC: 10.1.21
+"The blob type of an undo goal (pl-undo.c `undo_blob`): local to the thread, non-text, named `undo`."
 const undo_blob = PL_blob_t(
-    PL_BLOB_UNIQUE,
+    PL_BLOB_NOCOPY | PL_BLOB_LOCAL,
     "undo",
     release_undo_blob,
     nothing,
@@ -181,7 +182,8 @@ end
 # PORT: pl-undo.c $undo as pl_undo1_va
 # (PRED_IMPL("$undo", 1, undo, 0), pl-undo.c:133-157)
 # DIVERGES: the room for the three cells and the saved old value of the trailed assignment is ensured first (`ensureGlobalSpace`;
-# `allocGlobal` and `TrailAssignment` do it upstream); `*ul` after `deRef` is the cell itself (the list's cell is never a reference).
+# `allocGlobal` and `TrailAssignment` do it upstream), and may collect as `allocGlobal` may (pl-alloc.c:811): the hooks that run on backtracking
+# leave their list on the global stack below the next choice point, so a failure driven loop over undo/1 needs that collection; `*ul` after `deRef` is the cell itself (the list's cell is never a reference).
 # Synced to cf6960c2: the target calls `PL_unregister_atom(u)` (the reference of `lookupBlob`) once the atom is on the undo list, which
 # marks it, and on the failing arm (`allocGlobal` failed); the pin keeps that reference, so no undo blob is ever released there.
 "`'\$undo'(:Goal)`: run `Goal` when the binding state in which this call succeeded is undone, i.e. on backtracking (pl-undo.c)."
@@ -194,7 +196,8 @@ function pl_undo1_va(
         gd = _query_gd(ld)
         u = save_undo(gd, ld, A1)                   # atom_t u = save_undo(A1)
 
-        if ensureGlobalSpace(ld, 4)                 # if ( (p=allocGlobal(3)) )
+        if ensureGlobalSpace(ld, 4, ALLOW_GC, :undo1)   # G1-GC safe point: undo1
+            # if ( (p=allocGlobal(3)) )
             p = allocGlobalCells!(ld, 3)
             ul = ld.undo_list                       # Word ul = valTermRef(LD->undo.undo_list); deRef(ul)
             ld.gstack[p] = ld.functor_dot2          # p[0] = FUNCTOR_dot2
@@ -221,8 +224,7 @@ end
 
 # PORT: pl-undo.c push_undo
 # DIVERGES: `p` is a global position; the schedule is `ld.undo_scheduled` (a Vector of atom words); `updateAlerted` is called without the `ALERT_UNDO` test only to set the bit.
-# Synced to cf6960c2: the target registers the scheduled atom with `registerAtomLocally(u)` (the buffer belongs to this thread; was
-# `PL_register_atom`); the call is `PL_register_atom` here, the pin's.
+# SYNC: 10.1.21 (`registerAtomLocally`)
 "Schedule the undo goals of the list in the cell at `p`, which is being undone, when its head is an undo blob (pl-undo.c)."
 function push_undo(ld::PL_local_data, p::Int)::Nothing
     p, w = deRefM(ld, p)                            # deRef(p)
@@ -231,7 +233,7 @@ function push_undo(ld::PL_local_data, p::Int)::Nothing
         if ld.gstack[f] == ld.functor_dot2          # if ( f->definition == FUNCTOR_dot2 )
             a = ld.gstack[f + 1]                    # word w = f->arguments[0]
             isAtomW(a) || return nothing            # if ( !isAtom(w) ) return
-            PL_register_atom(ld.atoms, a)           # PL_register_atom(u)
+            registerAtomLocally(ld.atoms, a)        # registerAtomLocally(u): the buffer belongs to this thread
             push!(ld.undo_scheduled, a)             # addBuffer(LD->undo.scheduled, u, atom_t)
             if ((@atomic :monotonic ld.alerted) & ALERT_UNDO) == 0   # if ( !(LD->alerted&ALERT_UNDO) )
                 updateAlerted(ld)
@@ -271,8 +273,7 @@ function put_scheduled_undo(
 end
 
 # PORT: pl-undo.c run_undo_hooks
-# DIVERGES: `'$syspreds'` is the module of boot/syspred.pl. A raising goal is `'$run_undo'/1`'s: named refusal, owner P3 (see the file
-# header). The procedure is made at the first call and kept in `GD->procedures.drun_undo1`, as upstream does (`_PL_predicate`); the
+# DIVERGES: `'$syspreds'` is the module of boot/syspred.pl. The procedure is made at the first call and kept in `GD->procedures.drun_undo1`, as upstream does (`_PL_predicate`); the
 # placeholder the global data starts with has arity 0 (as `findReset`'s `findall_loop/4`).
 "Run `'\$syspreds':'\$run_undo'/1` on the scheduled goals in a frame of its own; false with the exception pending (pl-undo.c)."
 function run_undo_hooks(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
@@ -287,11 +288,13 @@ function run_undo_hooks(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where
         pred = gd.procedures_drun_undo1             # _PL_predicate("$run_undo", 1, "$syspreds", &GD->procedures.drun_undo1)
 
         ld.undo_running += 1                        # LD->undo.running++
-        list = PL_new_term_ref(ld)
-        rc =
+        rc = try
+            list = PL_new_term_ref(ld)
             list != 0 && put_scheduled_undo(gd, ld, list) &&
-            PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, list)
-        ld.undo_running -= 1                        # LD->undo.running--
+                PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, list)
+        finally                                     # also when a Julia error leaves the goal (S13HOLD7): the C has no such exit
+            ld.undo_running -= 1                        # LD->undo.running--
+        end
 
         PL_close_foreign_frame(ld, fid)
         return rc

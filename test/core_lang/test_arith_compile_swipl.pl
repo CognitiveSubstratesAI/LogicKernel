@@ -67,6 +67,14 @@ t8(R) :- nest(17, 5, 9, 4, Y), nest(5, 3, 2, 1, Z), R = Y-Z.
 slots(A, B, C, D, E, F, Y) :- Y is A + B * C - D + E * F.
 slotcmp(A, B, C, D, E) :- E > D, D >= C, C > B, B > A.
 chain(A, Y) :- B is A + 1, C is B * 2, D is C - A, E is D * D, F is E - B, Y = [B, C, D, E, F].
+% the comparison instructions A_LT .. A_NE themselves: an operand that is an expression (10.1.21 compiles `Var < Var` and `Var < Int` to one instruction)
+xlt(A, B) :- A + 0 < B.
+xle(A, B) :- A + 0 =< B.
+xgt(A, B) :- A + 0 > B.
+xge(A, B) :- A + 0 >= B.
+xeq(A, B) :- A + 0 =:= B.
+xne(A, B) :- A + 0 =\= B.
+t28(R) :- findall(X-Y-Os, ( member(X-Y, [1-2, 2-2, 3-2, 2.0-2, 1-1.5, 100000000000000000000-3]), findall(O, ( member(O, [xlt, xle, xgt, xge, xeq, xne]), G =.. [O, X, Y], call(G) ), Os) ), R).
 t9(R) :- slots(1, 2, 3, 4, 5, 6, A), chain(7, B), yn1(slotcmp5, 0, C), R = [A, B, C].
 slotcmp5(A) :- slotcmp(A, 1, 2, 3, 4).
 % a variable bound to a compound, read at run time (the slow path of A_VAR)

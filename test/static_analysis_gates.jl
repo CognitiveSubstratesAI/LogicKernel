@@ -213,9 +213,39 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
         "Union{Nothing, AbstractMessageQueue}",
         "forward reference: message_queue{T} is defined in pl-thread.jl, after PL_local_data{T} (pl-global.jl) which holds it"
     ),
+    "code_gc_sync.functor_atoms" => (
+        "Union{Nothing, AbstractFunctorAtoms}",
+        "forward reference: functor_atoms{T} is defined in pl-funct.jl, after code_gc_sync (pl-incl.jl) which holds it; newDefinition asserts the type"
+    ),
     "thread_state.gced_threads" => (
         "Union{Nothing, AbstractThreadHandle}",
         "forward reference: thread_handle{T} is defined in pl-thread.jl, after PL_global_data{T}.thread -> thread_state which holds it"
+    ),
+    "PL_thread_info.discarded" => (
+        "Union{Nothing, AbstractThreadHandle}",
+        "forward reference: thread_handle{T} is defined in pl-thread.jl, after PL_thread_info (pl-incl.jl) which holds it; the one reader that " *
+        "goes into it, free_thread_info, asserts the type, the others test it against nothing"
+    ),
+    "qprop_enum.q" => (
+        "Union{Nothing, AbstractMessageQueue}",
+        "forward reference: message_queue{T} is defined in pl-thread.jl, after qprop_enum (pl-incl.jl), whose pool PL_local_data{T} holds; " *
+        "message_queue_property/2 asserts the type"
+    ),
+    "tbl_component.owner" => (
+        "Union{Nothing, AbstractTblHandles}",
+        "cycle tbl_handles{T}.handles -> tbl_handle_slot{T} -> object -> tbl_component{T} -> owner -> tbl_handles{T}; it is only compared " *
+        "by identity with the handles of the running thread"
+    ),
+    "worklist.owner" => (
+        "Union{Nothing, AbstractTblHandles}",
+        "cycle tbl_handles{T}.handles -> tbl_handle_slot{T} -> object -> tbl_worklist{T} -> owner -> tbl_handles{T}; it is only compared " *
+        "by identity with the handles of the running thread"
+    ),
+    "linger_list.object" => (
+        "Union{Int64, UInt64, clause_index{clause_ref{Int64, clause_list{Int64}}}, clause_ref{Int64, clause_list{Int64}}, " *
+        "supervisor_table{clause_ref{Int64, clause_list{Int64}}}}",
+        "the C's `void *object` (pl-alloc.h struct linger_list): the five things a definition lingers, each concrete; one more than the " *
+        "four types a Union may have here. free_lingering! and the two walks for a supervisor's table narrow it with `isa`"
     ),
     "PL_global_data.resources_DB" => (
         "Union{Nothing, AbstractZipper}",
@@ -253,7 +283,7 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
         "four types a Union may have here. Read once, by exit_scan, as a triple's readers leave"
     ),
     "rdf_db.search_states" => (
-        "foreign_state_pool",
+        "rdf_state_pool",
         "cycle search_state -> rdf_db -> search_states: the element type holds the database, so it cannot be named here; the one reader, " *
         "_search_states, asserts the concrete type"
     ),

@@ -143,11 +143,13 @@ end
     @test LK.PL_get_uintptr(ld, _f9_int(ld, typemin(Int))) === nothing
     @test LK.PL_get_uintptr(ld, _f9_atom(ld, "a")) === nothing
     @test LK.PL_get_uintptr(ld, t) === nothing                              # 2^64-1 is no int64
-    # PL_get_pointer: any int64, a negative one too (the cast keeps the bits)
-    @test LK.PL_get_pointer(ld, _f9_int(ld, 1234)) == 1234
-    @test LK.PL_get_pointer(ld, _f9_int(ld, 0)) == 0
-    @test LK.PL_get_pointer(ld, _f9_int(ld, -7)) == -7
-    @test LK.PL_get_pointer(ld, _f9_int(ld, typemax(Int))) == typemax(Int)
+    # PL_get_pointer: a pointer integer only (0bf03c7fb), a negative one too (the cast keeps the bits)
+    for i in (1234, 0, -7)
+        q = _f9_var(ld)
+        @test LK.PL_put_pointer(ld, q, i) && LK.PL_get_pointer(ld, q) == i
+        @test LK.PL_get_pointer(ld, _f9_int(ld, i)) === nothing
+    end
+    @test LK.PL_get_pointer(ld, _f9_int(ld, typemax(Int))) === nothing
     @test LK.PL_get_pointer(ld, _f9_atom(ld, "a")) === nothing
     @test LK.PL_exception(ld, 0) == 0                                       # no type_error(address, _): that is the _ex's
     @test LK.PL_get_pointer(ld, t) === nothing

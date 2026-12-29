@@ -8,7 +8,7 @@
 #     PL_get_file_nameW: get_file_name (the error terms are those of PL_get_file_name) then the UTF-8 name as one `wchar_t` per code point and a
 #         final 0 (wchar_t is 32 bits on Linux).
 # What swipl 10.1.20 does answer is the error terms of the shared `get_file_name` (evidence/SMALLGAP4/probe_file_name_w.pl and .out:
-# exists_file(_) -> instantiation_error, f(x) -> type_error(string, f(x)), a 0-code -> domain_error(file_name, ..), 4096 characters ->
+# exists_file(_) -> instantiation_error, f(x) -> type_error(string, f(x)), a 0-code -> representation_error(nul_terminated_string(..)), 4096 characters ->
 # representation_error(max_path_length)); the rows below read the same four through the exception term.
 # test/files/test_smallgap4.jl — NOT RUN when written (edit-only lane). Mutation-tested by tools/mutants/SMALLGAP4.py.
 using Test, LogicKernel
@@ -89,7 +89,7 @@ end
     codes233 = mk_expr(_S4T, _S4T[_s4a("[|]"), lk_gnd(_S4T, 233), mk_nil(_S4T)])
     @test name_w(codes233) == (Cwchar_t[233, 0], false)               # a code list: its characters
     # the errors of get_file_name, through the exception term, the buffer `nothing`
-    @test name_w(_s4s("x\0y")) == (nothing, true)                      # domain_error(file_name, ..) (swipl probe)
+    @test name_w(_s4s("x\0y")) == (nothing, true)                      # representation_error(nul_terminated_string(..)) (10.1.21, pl-files.c); 10.1.20: domain_error(file_name, ..)
     @test name_w(mk_expr(_S4T, _S4T[_s4a("f"), _s4a("x")])) == (nothing, true)     # type_error(string, f(x)) (swipl probe)
     @test name_w(_s4s("a"^4095)) == (W("a"^4095), false)
     @test name_w(_s4s("a"^4096)) == (nothing, true)                    # representation_error(max_path_length) (swipl probe)

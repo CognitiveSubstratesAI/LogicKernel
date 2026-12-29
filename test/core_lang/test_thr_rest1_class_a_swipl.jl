@@ -306,9 +306,9 @@ end
     @test _main(gd).debug == false
     # class(Atom) (swipl: thread_property(main,class(C)) follows)
     @test _ok(gd, ld, st(_rs("main"), _rf("class", _rs("r04c"))))
-    @test _main(gd).class === :r04c
+    @test LK.sym_text(_main(gd).class) == "r04c"
     @test _ok(gd, ld, st(_rs("main"), _rf("class", _rs("user"))))
-    @test _main(gd).class === :user
+    @test LK.sym_text(_main(gd).class) == "user"
     # debug_mode(Bool) (swipl: the flag `debug` follows; `on` is accepted)
     @test _ok(gd, ld, st(_rs("main"), _rf("debug_mode", _rs("true"))))
     @test ld.debugstatus_debugging == true
@@ -320,13 +320,13 @@ end
     # a worker (swipl: debug(true), class(cls1), debug_mode(true) true; alias(zz) permission_error(re-alias,thread,w))
     info = _spawn(gd, ld, _worker("r04"), "r04w", _rf("class", _rs("r04wc")))
     @test _getmsg(gd, ld, "r04_ready")
-    @test info.class === :r04wc
+    @test LK.sym_text(info.class) == "r04wc"
     @test _err(gd, ld, st(_rs("r04w"), _rf("alias", _rs("r04zz"))),
         _rf("permission_error", _rs("re-alias"), _rs("thread"), _rs("r04w")))
     @test _ok(gd, ld, st(_rs("r04w"), _rf("debug", _rs("true"))))
     @test info.debug == true
     @test _ok(gd, ld, st(_rs("r04w"), _rf("class", _rs("r04c2"))))
-    @test info.class === :r04c2
+    @test LK.sym_text(info.class) == "r04c2"
     wld = _copy_standard_streams!(LK._thread_ld(ld, info), ld)
     @test _ok(gd, ld, st(_rs("r04w"), _rf("debug_mode", _rs("true"))))
     @test wld.debugstatus_debugging == true

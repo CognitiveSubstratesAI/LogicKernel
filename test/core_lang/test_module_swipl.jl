@@ -421,7 +421,7 @@ const _SYNTAX = LK.M_CHARESCAPE | LK.DBLQ_STRING | LK.BQ_CODES | LK.O_RATIONAL_S
         @test m.code_size ==
             LK.SIZEOF_PROC *
               count(p -> p.definition.module_ == m.index, values(m.procedures); init=0)
-        @test m.var_prefix == 0 && m.references == 0
+        @test m.var_prefix == 0 && (@atomic m.gc_references) == 0
         # before the boot no module has had a clause added (setLastModifiedPredicate!): initBuildIns! asserts none
         # (WHEN2 removed library/when.pl's stand-in, which had asserted into `system`)
         @test m.last_modified == 0
@@ -437,7 +437,9 @@ const _SYNTAX = LK.M_CHARESCAPE | LK.DBLQ_STRING | LK.BQ_CODES | LK.O_RATIONAL_S
     @test nilm !== txtm && length(gd.modules) == 7          # system, user, prolog, wb_a, \$wb_d, [], '[]'
     # a module is never removed from the vector, and a definition holds its index
     @test LK.lookupProcedure(_tls(:p), 1, a).definition.module_ == a.index
-    @test LK.M_DESTROYED == UInt32(0x00010000)                     # pl-incl.h
+    # pl-incl.h:2339-2342 (af9e2e7e): the flags of `gc_flags`, in the place of 10.1.20's M_DESTROYED
+    @test (LK.MG_PINNED, LK.MG_CANDIDATE, LK.MG_DESTROY, LK.MG_TEMPORARY) ==
+        (0x1, 0x2, 0x4, 0x8)
 end
 
 @testset "the super modules: add, delete, set, clear, levels, cycles (pl-modul.c, by the source)" begin
@@ -565,38 +567,38 @@ end
 @testset "the byte counts of a module: upstream's sizes on a 64-bit build (pl-modul.c sizeof_module)" begin
     gd, ld = _db()
     m = LK.lookupModule(gd, _tls(:bc_m))
-    # swipl: 656 for an empty module: 128 and the tables of 8 exports and 16 procedures
-    @test LK.sizeof_module(gd, ld, m) == 128 + (72 + 16 * 8) + (72 + 16 * 16) == 656
+    # swipl 11.1.0: 688 for an empty module: 144 and the tables of 8 exports and 16 procedures
+    @test LK.sizeof_module(gd, ld, m) == 144 + (80 + 16 * 8) + (80 + 16 * 16) == 688
     pr = LK.lookupProcedure(_tls(:f), 1, m)
     cl = LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 1)), nothing, pr, m)
     LK.assertDefinition!(gd, pr.definition, cl::LK.Clause{_TL}, LK.CL_END)
     # f(1) compiles to `h_smallint 1 i_exitfact`: three words; a clause is sizeofClause(words) + SIZEOF_CREF_CLAUSE words
     # of 8 bytes, 8 * (8 + 3 + 3) = 112, as in swipl
     @test length(cl.codes) == 3 && LK.sizeofClause(3) == 11 && LK.SIZEOF_CREF_CLAUSE == 3
-    # a procedure takes 24 bytes, its definition 128; swipl: 920
-    @test LK.sizeof_predicate(pr.definition) == 128 + 112
-    @test LK.sizeof_module(gd, ld, m) == 656 + 24 + 128 + 112 == 920
+    # a procedure takes 24 bytes, its definition 152; swipl: 976
+    @test LK.sizeof_predicate(pr.definition) == 152 + 112
+    @test LK.sizeof_module(gd, ld, m) == 688 + 24 + 152 + 112 == 976
     # … and '$module_property'/2 answers them: size(S) the first, program_size(P) the second
     rc, ans = _call(gd, ld, "\$module_property", [_tls(:bc_m), _tlf("size", _tlv())])
-    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 920))
+    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 976))
     rc, ans = _call(
         gd, ld, "\$module_property", [_tls(:bc_m), _tlf("program_size", _tlv())]
     )
-    # the program size is the module's record: the procedure (SIZEOF_PROC, 152) and the clause
-    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 152 + 112))
+    # the program size is the module's record: the procedure (SIZEOF_PROC, 176) and the clause
+    @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 176 + 112))
     cl2 = LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 2)), nothing, pr, m)
     LK.assertDefinition!(gd, pr.definition, cl2::LK.Clause{_TL}, LK.CL_END)
-    @test LK.sizeof_module(gd, ld, m) == 1032
+    @test LK.sizeof_module(gd, ld, m) == 1088
     # a procedure of ANOTHER module that this module's table holds (an import): the definition is that module's, not counted
     other = LK.lookupModule(gd, _tls(:bc_other))
     po = LK.lookupProcedure(_tls(:g), 1, other)
     clo = LK.compileClause(gd, ld, _tlf("g", lk_gnd(_TL, 1)), nothing, po, other)
     LK.assertDefinition!(gd, po.definition, clo::LK.Clause{_TL}, LK.CL_END)
     m.procedures[(sym_key(_tls(:g)), 1)] = po
-    @test LK.sizeof_module(gd, ld, m) == 1032 + 24 && LK.sizeof_module(gd, ld, other) == 920
+    @test LK.sizeof_module(gd, ld, m) == 1088 + 24 && LK.sizeof_module(gd, ld, other) == 976
     # an erased clause counts until clause GC takes it off the list
     cl.flags |= LK.CL_ERASED
-    @test LK.sizeof_module(gd, ld, m) == 1032 + 24
+    @test LK.sizeof_module(gd, ld, m) == 1088 + 24
 end
 
 @testset "set_module(program_space(N)): the limit is stored (pl-modul.c set_module)" begin

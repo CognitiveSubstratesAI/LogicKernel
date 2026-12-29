@@ -270,7 +270,7 @@ test(make_integer_2, fail) :-
     make_uint64(123, 124).
 
 :- if(current_prolog_flag(bounded,false)).
-test(make_uint64_2, error(representation_error(uint64_t))) :-
+test(make_uint64_2, error(representation_error(uint64_t(_)))) :-
     Val is 0xffffffffffffffff + 999, % uses extended integers
     make_uint64(Val, _Y).
 :- endif.
@@ -292,7 +292,7 @@ test(make_int64_2, error(type_error(integer,abc))) :-
     make_int64(abc, _Y).
 
 :- if(current_prolog_flag(bounded,false)).
-test(make_int64_2, error(representation_error(int64_t))) :-
+test(make_int64_2, error(representation_error(int64_t(_)))) :-
     Val is 0xffffffffffffffff + 999, % uses extended integers
     make_int64(Val, _Y).
 :- endif.
@@ -827,6 +827,8 @@ test(throw, error(uninstantiation_error(abc),_)) :-
 
 test(throw, error(representation_error(some_resource))) :-
     throw_representation_error_cpp(some_resource).
+test(throw, error(representation_error(uint(-1)))) :-
+    throw_representation_error_culprit_cpp(uint, -1).
 
 test(throw, error(type_error(int, "abc"))) :-
     throw_type_error_cpp(int, "abc").

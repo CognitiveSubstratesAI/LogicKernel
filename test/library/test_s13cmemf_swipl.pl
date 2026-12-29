@@ -23,6 +23,12 @@ add(H, Mode, Text) :- open_memory_file(H, Mode, S), write(S, Text), close(S).
 cs(A) :- atom_codes(A, [104, 233, 108, 8364, 111]).       % latin, two-byte and three-byte characters
 wide(A) :- atom_codes(A, [97, 955, 10, 98]).
 
+% a UTF-8 file with bytes that are no UTF-8
+bad(H) :- new_memory_file(H), open_memory_file(H, write, S), set_stream(S, type(binary)),
+    put_bytes([97, 128, 129, 98, 226, 130, 99], S), close(S).
+put_bytes([], _).
+put_bytes([B|Bs], S) :- put_byte(S, B), put_bytes(Bs, S).
+
 % creation, writing, reading back
 t(t01, L) :- r(( new_memory_file(H), size_memory_file(H, N), memory_file_to_atom(H, A) ), N-A, L).
 t(t02, L) :- r(( w(H, 'hello world'), size_memory_file(H, N), memory_file_to_atom(H, A) ), N-A, L).
@@ -96,7 +102,7 @@ t(t42, L) :- r(( cs(X), w(H, X), utf8_position_memory_file(H, P0, Z0), open_memo
 t(t43, L) :- r(( new_memory_file(H), open_memory_file(H, write, S, [encoding(octet)]), close(S),
                     utf8_position_memory_file(H, _, _) ), x, L).
 
-% seeking: eof counts back from the end
+% seeking: an offset from the end is negative, a positive one is refused
 t(t44, L) :- r(( w(H, abcdefgh), open_memory_file(H, read, S), seek(S, 2, eof, P), get_char(S, C),
                     seek(S, 1, bof, _), get_char(S, D), close(S),
                     open_memory_file(H, update, U), seek(U, 3, eof, _), write(U, 'Z'), close(U),
@@ -105,6 +111,35 @@ t(t44, L) :- r(( w(H, abcdefgh), open_memory_file(H, read, S), seek(S, 2, eof, P
 % set_stream_position/2 wants the seek function a memory file has (S13FSEEK)
 t(t45, L) :- r(( w(H, abcdef), open_memory_file(H, read, S), get_char(S, A), stream_property(S, position(P0)), get_char(S, B), set_stream_position(S, P0), get_char(S, C), close(S) ), [A,B,C], L).
 t(t46, L) :- r(( w(H, abc), open_memory_file(H, read, S), catch(seek(S, 100, bof, _), error(F, _), true), close(S) ), F, L).
+
+% memfile.c of 10.1.21: the bytes of an invalid UTF-8 text are characters as the reader decodes them
+t(t47, L) :- r(( bad(H), size_memory_file(H, O, octet), memory_file_to_codes(H, C, octet) ), O-C, L).
+t(t48, L) :- r(( bad(H), insert_memory_file(H, 2, 'X'), memory_file_to_codes(H, C, octet) ), C, L).
+t(t49, L) :- r(( bad(H), delete_memory_file(H, 5, 1), memory_file_to_codes(H, C, octet) ), C, L).
+t(t50, L) :- r(( bad(H), memory_file_substring(H, 2, 2, _, S), string_codes(S, C) ), C, L).
+% a part behind the gap
+t(t51, L) :- r(( w(H, abcdefghij), delete_memory_file(H, 0, 1), memory_file_substring(H, 5, 2, A, S) ), A-S, L).
+t(t52, L) :- r(( w(H, abcdefghij), insert_memory_file(H, 3, 'XY'), memory_file_substring(H, 6, 3, A, S1),
+                 memory_file_substring(H, 1, 6, B, S2), memory_file_substring(H, 0, 5, C, S3) ), [A-S1,B-S2,C-S3], L).
+t(t53, L) :- r(( w(H, 'ab\ncd\nef\ngh'), insert_memory_file(H, 4, 'X\nY'), at(H, 6, R1), at(H, 9, R2), at(H, 14, R3),
+                 memory_file_line_position(H, 5, 1, O) ), [R1, R2, R3, O], L).
+t(t54, L) :- r(( w(H, 'ab\n'), at(H, 3, R1), at(H, 4, R2), memory_file_line_position(H, 2, 0, O) ), [R1, R2, O], L).
+% the lines of the one-byte and the wide encodings
+t(t55, L) :- r(( atom_to_memory_file('ab\ncde\nf\n', A), findall(O-R, ( between(0, 10, O), at(A, O, R) ), Rs) ), Rs, L).
+t(t56, L) :- r(( wide(X), atom_to_memory_file(X, A), findall(O-R, ( between(0, 5, O), at(A, O, R) ), Rs),
+                 memory_file_line_position(A, 2, 0, P) ), Rs-P, L).
+% an atom that is no text
+t(t57, L) :- r(( open_null_stream(S), atom_to_memory_file(S, _) ), x, L).
+t(t58, L) :- r(( atom_to_memory_file([], H), memory_file_to_atom(H, A), size_memory_file(H, N) ), A-N, L).
+t(t59, L) :- r(( w(H, a), atom_to_memory_file(H, _) ), x, L).
+% seeking back from the end
+t(t60, L) :- r(( w(H, abcdefgh), open_memory_file(H, read, S), seek(S, -2, eof, P), get_char(S, C),
+                 seek(S, 0, eof, Q), get_char(S, D), close(S) ), [P, C, Q, D], L).
+t(t61, L) :- r(( w(H, abcdefgh), open_memory_file(H, update, U), seek(U, -3, eof, P), write(U, 'Z'), close(U),
+                 memory_file_to_atom(H, A) ), P-A, L).
+% a file that is freed while it is open
+t(t62, L) :- r(( w(H, abc), open_memory_file(H, read, S), free_memory_file(H), \+ is_stream(S),
+                 catch(size_memory_file(H, _), error(E, _), true), hide(E, E2) ), E2, L).
 
 % the sizes swipl 10.1.20 answers after free_on_close without reading data: nothing to count, or a cached size
 freed_nothing(N, M) :- w(H, ''), open_memory_file(H, read, S, [free_on_close(true)]), close(S),

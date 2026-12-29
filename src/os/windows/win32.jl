@@ -9,7 +9,7 @@
 # (`Vector{UInt16}`); a text handed to Windows is NUL ended here, a text from Windows has its NUL cut off; a `HANDLE`, `HKEY`,
 # `HMODULE` or `HWND` is a `Ptr{Cvoid}`; a `DWORD`, `LONG` or `BOOL` is 32 bits on every Windows (`UInt32`, `Int32`, `Cint`), a
 # C `long` is not used. The API calls are `stdcall`, which only a 32-bit x86 build tells from `ccall`.
-# UNVERIFIED: written without a Windows machine; the numbers are those of the Windows SDK headers, which are not in the pin.
+# NOT RUN on Windows. S13PLAT compared the numbers of the Windows files with the public mingw-w64 headers: all equal.
 
 "`BOOL` of <windef.h>."
 const WIN_BOOL = Cint

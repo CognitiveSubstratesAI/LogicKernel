@@ -83,3 +83,6 @@ t(t71, L) :- r(((unicode_name(C, N), C >= 0x100)), C-N, L).
 t(t72, L) :- r(((unicode_name(C, N), C =:= 0x3401)), C-N, L).
 
 rows(72).
+
+% t73: 10.1.21 (packages-utf8proc 8fca2af), upstream's test_uniname.pl; the installed swipl is 10.1.20 and answers 65.
+t(t73, L) :- r((unicode_name(C, "LATIN CAPITAL LETTER A\u0000junk")), C, L).

@@ -249,7 +249,7 @@ end
     @test LK.Sset_filter(closed, nothing) == -1
     @test LK.Sset_filter(parent, closed) == -1
     @test parent.upstream === nothing && closed.downstream === nothing
-    @test parent.references[] == 0 && closed.references[] == 0
+    @test parent.references[] == 0 && closed.references[] == LK.SIO_REF_CLOSED
     # a filter on a parent, then Sclose of the filter with close_parent = false: the parent stays open
     @test LK.Sset_filter(parent, filter) == 0
     @test LK.Sclose(filter) == 0                               # the record's close callback unlinks
@@ -426,8 +426,8 @@ end
     @test impl.log == ["write", "close"]
     @test filter.magic == LK.SIO_CMAGIC && parent.magic == LK.SIO_MAGIC
     @test parent.upstream === nothing && filter.downstream === nothing
-    @test parent.references[] == 0 && filter.references[] == 0
-    @test !filter.erased
+    @test parent.references[] == 0 && filter.references[] == LK.SIO_REF_CLOSED
+    @test filter.erased                                        # 10.1.21: every closed stream is
     @test LK.Sclose(parent) == 0
     @test _sf_bytes(bufp, sizep) == _sf_xor("q")
     # close_parent = true: both closed; closing the parent again is the usual -1 of a closed stream
@@ -442,7 +442,7 @@ end
     LK.Sacquire(filter)
     @test filter.references[] == 2                              # the link and the acquire
     @test LK.Sclose(filter) == 0
-    @test filter.references[] == 1 && filter.erased             # the callback's unlink took the link's reference
+    @test LK.SIO_REF_COUNT(filter.references[]) == 1 && filter.erased             # the callback's unlink took the link's reference
     @test LK.Srelease(filter)                                 # the last: unallocStream would run
     # the close callback fails (the parent is closed already): -1, and the filter is closed all the same
     parent, _, _ = _sf_out()

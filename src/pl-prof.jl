@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-prof.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-prof.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-prof.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-prof.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -9,7 +9,8 @@
 #
 # PROF1 and S13PROF1 (pl-prof.c): the profiler: the call tree (`call_node`, src/pl-incl.jl), its builders, called at the VM's call,
 # exit and fail ports (src/pl-wam.jl), the clocks, `startProfiler` and `stopProfiler`, and the predicates that run it (profiler/2,
-# '$profile'/4), read it ('$prof_sibling_of'/2, '$prof_node'/8, '$prof_procedure_data'/8, '$prof_statistics'/8) or reset it.
+# '$profile'/4), read it ('$prof_sibling_of'/2, '$prof_node'/8, '$prof_procedure_data'/9, '$prof_procedures'/1,
+# '$prof_statistics'/9) or reset it. SYNC: 11.1.0 5cb4b79f8, e1347f87a.
 #
 # DIVERGES (file-wide):
 #   1. NODE POINTERS: see src/pl-incl.jl (an `Int` index into `ld.profile.node_table`).
@@ -20,15 +21,15 @@
 #   4. A NODE THAT WAS FREED: the index a choice point keeps from before `reset_profiler` names no node: `lookback` ends there and
 #      `profFail` leaves no current node, so the next call makes a root.
 #   5. MEMORY: no `allocHeap`; the `prof_ref` chains are vectors (new references are pushed at the end and unified from the end,
-#      upstream's order of `r->next = callers; callers = r`), so `free_relatives` empties a vector where C `freeHeap`s each link.
+#      upstream's order of `r->next = callers; callers = r`), so `free_relatives` empties a vector where C `freeHeap`s each link; `free_prof_index` has no twin.
 #   6. THE MODULE REFERENCE (PROF1, third piece; read at the pin 18168e62): `profCall` takes a reference on the definition's module
 #      with `acquireModulePtr` (pl-prof.c:1731), and `freeProfileNode` gives it back through the default profile type's `release`
 #      entry, `prof_release_def` (`releaseModule(def->module)`, pl-prof.c:1345, 1925); both are ported. As upstream, a ROOT node's
 #      references are never released (only the children of a freed node are: `freeProfileData` frees the roots without the release),
 #      and a call that finds its node again takes a reference too. A foreign type's `release` gets the node's handle at the same
 #      place. NOT PORTED: `node_name` exists under `#ifdef O_DEBUG` only, for `DEBUG(MSG_PROF_CALL, ..)` lines.
-#   7. LEFT OUT (read at the pin 18168e62): `callTimer` (pl-prof.c:664) and `check_thread_cycles` (pl-prof.c:243) sit inside
-#      `#ifdef __WINDOWS__` (`timeSetEvent`, `QueryThreadCycleTime`), which a Linux build leaves out.
+#   7. THE TIMER OF THE OTHER SYSTEMS (S13PLAT4): Windows' is `timeSetEvent`, as upstream, but it sets an event the ports read in the place
+#      of calling `callTimer`, which has no twin; macOS has no `timer_create`, so it is a libdispatch timer. See `_setitimer`.
 
 # No upstream twin: upstream's `allocHeapOrHalt` + `memset` of a node; its pointer is the index `ld.profile.node_table` gives it.
 "Allocate a call node for `handle` of profile type `type`; its pointer (an `Int` index, never 0)."
@@ -78,12 +79,12 @@ function prof_status_atom(::Type{T}, s::Int)::T where {T}
 end
 
 # PORT: pl-prof.c get_node
-"The node pointer in `'\$prof_node'(Ptr)` (`t`), or `nothing` with `type_error(profile_node, T)` raised (pl-prof.c)."
+"The node pointer in `'\$profile_node'(Ptr)` (`t`), or `nothing` with `type_error(profile_node, T)` raised (pl-prof.c)."
 function get_node(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
-    if PL_is_functor(ld, t, mk_sym(T, Symbol("\$prof_node")), 1)        # FUNCTOR_dprof_node1
+    if PL_is_functor(ld, t, mk_sym(T, Symbol("\$profile_node")), 1)     # FUNCTOR_dprof_node1 (ATOMS: `$profile_node`)
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, t, a)
-        ptr = PL_get_int64(ld, a)                       # PL_get_pointer(a, &ptr)
+        ptr = PL_get_pointer(ld, a)                     # PL_get_pointer(a, &ptr)
         if ptr !== nothing && prof_node_at(ld, ptr) !== nothing
             return ptr
         end
@@ -93,12 +94,12 @@ function get_node(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T
 end
 
 # PORT: pl-prof.c unify_node
-"Unify `t` with `'\$prof_node'(Ptr)` for the node `ptr` (pl-prof.c)."
+"Unify `t` with `'\$profile_node'(Ptr)` for the node `ptr` (pl-prof.c)."
 function unify_node(ld::PL_local_data{T}, t::term_t, ptr::Int)::Bool where {T}
-    PL_unify_functor(ld, t, mk_sym(T, Symbol("\$prof_node")), 1) || return false
+    PL_unify_functor(ld, t, mk_sym(T, Symbol("\$profile_node")), 1) || return false
     a = PL_new_term_ref(ld)
     _PL_get_arg(ld, 1, t, a)
-    return PL_unify_int64(ld, a, ptr)                   # PL_POINTER
+    return PL_unify_pointer(ld, a, ptr)                 # PL_POINTER, node
 end
 
 # PORT: pl-prof.c $prof_sibling_of as pl_prof_sibling_of2_va
@@ -224,6 +225,16 @@ function _prof_ref_kind(n::call_node{T})::Int where {T}
     return handle == Ptr{Cvoid}(1) ? PROF_REF_RECURSIVE : PROF_REF_DEF
 end
 
+# PORT: pl-prof.c add_prof_mem
+"The sum of two memory records (pl-prof.c; SYNC: 11.1.0 e1347f87a)."
+add_prof_mem(to::prof_mem, from::prof_mem)::prof_mem =
+    prof_mem(to.allocated + from.allocated, to.discarded + from.discarded)
+
+# PORT: pl-prof.c sub_prof_mem
+"The memory record `to` less `from` (pl-prof.c; SYNC: 11.1.0 e1347f87a)."
+sub_prof_mem(to::prof_mem, from::prof_mem)::prof_mem =
+    prof_mem(to.allocated - from.allocated, to.discarded - from.discarded)
+
 # PORT: pl-prof.c prof_ref
 "A caller or callee of a procedure in the summary (pl-prof.c `struct prof_ref`)."
 mutable struct prof_ref{T}
@@ -233,6 +244,8 @@ mutable struct prof_ref{T}
     cycle::Int
     ticks::Int
     sibling_ticks::Int
+    mem::prof_mem
+    sibling_mem::prof_mem
     calls::Int                                  # calls to/from this predicate
     redos::Int                                  # redos to/from this predicate
     exits::Int                                  # exits to/from this predicate
@@ -243,6 +256,8 @@ end
 mutable struct node_sum{T}
     ticks::Int
     sibling_ticks::Int
+    mem::prof_mem
+    sibling_mem::prof_mem
     calls::Int
     redos::Int
     exits::Int
@@ -250,7 +265,9 @@ mutable struct node_sum{T}
     callers::Vector{prof_ref{T}}
     callees::Vector{prof_ref{T}}
 end
-node_sum{T}() where {T} = node_sum{T}(0, 0, 0, 0, 0, 0, prof_ref{T}[], prof_ref{T}[])
+node_sum{T}() where {T} = node_sum{T}(
+    0, 0, prof_mem(), prof_mem(), 0, 0, 0, 0, prof_ref{T}[], prof_ref{T}[]
+)
 
 # PORT: pl-prof.c free_relatives
 # DIVERGES: file-wide 5: the chain is a Vector, emptied where C walks `r->next` and `freeHeap`s each link.
@@ -284,6 +301,8 @@ function add_parent_ref!(
             r.exits += self.exits
             r.ticks += self.ticks
             r.sibling_ticks += self.sibling_ticks
+            r.mem = add_prof_mem(r.mem, self.mem)
+            r.sibling_mem = add_prof_mem(r.sibling_mem, self.sibling_mem)
             return nothing
         end
     end
@@ -297,6 +316,8 @@ function add_parent_ref!(
             cycle,
             self.ticks,
             self.sibling_ticks,
+            self.mem,
+            self.sibling_mem,
             self.calls,
             node_redos(self),
             self.exits
@@ -315,7 +336,10 @@ function add_recursive_ref!(sum::node_sum{T}, count::Int, cycle::Int)::Nothing w
         end
     end
     push!(
-        sum.callers, prof_ref{T}(PROF_REF_RECURSIVE, nothing, 0, cycle, 0, 0, count, 0, 0)
+        sum.callers,
+        prof_ref{T}(
+            PROF_REF_RECURSIVE, nothing, 0, cycle, 0, 0, prof_mem(), prof_mem(), count, 0, 0
+        )
     )
     return nothing
 end
@@ -334,6 +358,8 @@ function add_sibling_ref!(
             r.exits += sibling.exits
             r.ticks += sibling.ticks
             r.sibling_ticks += sibling.sibling_ticks
+            r.mem = add_prof_mem(r.mem, sibling.mem)
+            r.sibling_mem = add_prof_mem(r.sibling_mem, sibling.sibling_mem)
             return nothing
         end
     end
@@ -341,69 +367,143 @@ function add_sibling_ref!(
         sum.callees,
         prof_ref{T}(
             kind, handle, sibling.type, cycle, sibling.ticks,
-            sibling.sibling_ticks,
+            sibling.sibling_ticks, sibling.mem, sibling.sibling_mem,
             sibling.calls, node_redos(sibling), sibling.exits
         )
     )
     return nothing
 end
 
-# PORT: pl-prof.c sumProfile
-# DIVERGES: the `type` argument is left out: the caller always passes `&prof_default_type` and nothing reads it.
-"Sum the procedure `handle` over the subtree of the node `n`: the number of nodes of it, or -1 when a signal handler raised (pl-prof.c)."
-function sumProfile(
-    ld::PL_local_data{T}, n::call_node{T}, handle::Union{Definition{T}, Ptr{Cvoid}},
-    sum::node_sum{T}, seen::Int
-)::Int where {T}
-    count = 0
+# pl-prof.c on the index: $prof_procedure_data/9 sums the nodes of one handle. Walking the whole call tree for each predicate makes
+# collecting all data quadratic, so we index the tree once: for each handle the nodes in depth-first order and, for each node, the number
+# of its ancestors with the same handle (`seen`, the cycle). The index only depends on the shape of the tree, which only changes when a
+# node is added or all nodes are freed. It is thus valid as long as LD->profile.nodes is unchanged. (SYNC: 11.1.0 5cb4b79f8)
+const PROF_INDEX_SIGNAL_CHECK = 0xffff          # check signals every 64K nodes
 
-    if n.handle === handle
-        PL_handle_signals(ld) < 0 && return -1
-
-        count += 1
-        sum.ticks += n.ticks
-        if seen == 0
-            sum.sibling_ticks += n.sibling_ticks
-        else                                            # nested: n's ticks are in the outer siblings
-            sum.sibling_ticks -= n.ticks
-        end
-
-        if n.parent != 0
-            p = prof_node_at(ld, n.parent)::call_node{T}
-            kind = _prof_ref_kind(p)
-            add_parent_ref!(
-                sum, n, kind, kind == PROF_REF_DEF ? p.handle : nothing, p.type, seen
-            )
-        else
-            add_parent_ref!(sum, n, PROF_REF_SPONTANEOUS, nothing, 0, seen)
-        end
-
-        n.recur != 0 && add_recursive_ref!(sum, n.recur, seen)
-
-        s = n.siblings
-        while s != 0
-            sn = prof_node_at(ld, s)::call_node{T}
-            add_sibling_ref!(sum, sn, seen)
-            s = sn.next
-        end
-
-        seen += 1
+# PORT: pl-prof.c handle_nodes
+"The nodes of `handle` in the index `idx`, a new empty record when there is none (pl-prof.c)."
+function handle_nodes(
+    idx::prof_index{T}, handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}
+)::prof_handle_nodes{T} where {T}
+    h = get(idx.table, handle, nothing)
+    if h === nothing
+        h = prof_handle_nodes{T}(idx.all, 0, prof_occurrence{T}[])
+        idx.all = h
+        idx.table[handle] = h
     end
+    return h
+end
+
+# PORT: pl-prof.c add_occurrence
+# DIVERGES: no `false` for a failing `realloc`: `push!` throws.
+"Add the node `n` to the nodes `h` of its handle (pl-prof.c)."
+function add_occurrence(h::prof_handle_nodes{T}, n::call_node{T})::Nothing where {T}
+    push!(h.occurrences, prof_occurrence{T}(n, h.depth))
+    return nothing
+end
+
+# PORT: pl-prof.c get_prof_index
+# DIVERGES: no `free_prof_index`: an index nobody refers to is the garbage collector's.
+"The index of the call tree, built if the tree changed; `nothing` with an exception on a signal (pl-prof.c)."
+function get_prof_index(ld::PL_local_data{T})::Union{Nothing, prof_index{T}} where {T}
+    idx = ld.profile.index
+    visited = 0
+
+    idx !== nothing && idx.nodes == ld.profile.nodes && return idx
+
+    ld.profile.index = nothing
+    idx = prof_index{T}()
+
+    rootp = ld.profile.roots
+    while rootp != 0
+        root = prof_node_at(ld, rootp)::call_node{T}
+        n = root
+        while true
+            visited += 1                                # enter n
+            if (visited & PROF_INDEX_SIGNAL_CHECK) == 0 && PL_handle_signals(ld) < 0
+                return nothing
+            end
+            h = handle_nodes(idx, n.handle)
+            add_occurrence(h, n)
+            h.depth += 1
+            if n.siblings != 0
+                n = prof_node_at(ld, n.siblings)::call_node{T}
+                continue
+            end
+
+            while true                                  # leave n
+                h = idx.table[n.handle]
+                h.depth -= 1
+                n === root && @goto next_root
+                if n.next != 0
+                    n = prof_node_at(ld, n.next)::call_node{T}
+                    break
+                end
+                n = prof_node_at(ld, n.parent)::call_node{T}
+            end
+        end
+        @label next_root
+        rootp = root.next
+    end
+
+    idx.nodes = ld.profile.nodes
+    ld.profile.index = idx
+    return idx
+end
+
+# PORT: pl-prof.c sum_node
+"Add the node `n`, which has `seen` ancestors of the same handle, to `sum` (pl-prof.c)."
+function sum_node(
+    ld::PL_local_data{T}, n::call_node{T}, sum::node_sum{T}, seen::Int
+)::Nothing where {T}
+    sum.ticks += n.ticks
+    sum.mem = add_prof_mem(sum.mem, n.mem)
+    if seen == 0
+        sum.sibling_ticks += n.sibling_ticks
+        sum.sibling_mem = add_prof_mem(sum.sibling_mem, n.sibling_mem)
+    else                                                # nested: n's ticks are in the outer siblings
+        sum.sibling_ticks -= n.ticks
+        sum.sibling_mem = sub_prof_mem(sum.sibling_mem, n.mem)
+    end
+
+    if n.parent != 0
+        p = prof_node_at(ld, n.parent)::call_node{T}
+        kind = _prof_ref_kind(p)
+        add_parent_ref!(
+            sum, n, kind, kind == PROF_REF_DEF ? p.handle : nothing, p.type, seen
+        )
+    else
+        add_parent_ref!(sum, n, PROF_REF_SPONTANEOUS, nothing, 0, seen)
+    end
+
+    n.recur != 0 && add_recursive_ref!(sum, n.recur, seen)
 
     s = n.siblings
     while s != 0
         sn = prof_node_at(ld, s)::call_node{T}
-        c = sumProfile(ld, sn, handle, sum, seen)
-        c < 0 && return c
-        count += c
+        add_sibling_ref!(sum, sn, seen)
         s = sn.next
     end
+    return nothing
+end
 
-    return count
+# ORIGINAL: `PL_unify_term(t, PL_FUNCTOR, FUNCTOR_mem4, PL_INT64, .., PL_INT64, .., PL_INT64, .., PL_INT64, ..)`, three times in pl-prof.c.
+"Unify `t` with `mem(a1, a2, a3, a4)`."
+function _unify_mem4(
+    ld::PL_local_data{T}, t::term_t, a1::Int, a2::Int, a3::Int, a4::Int
+)::Bool where {T}
+    PL_unify_functor(ld, t, mk_sym(T, :mem), 4) || return false
+    a = PL_new_term_ref(ld)
+    vals = (a1, a2, a3, a4)
+    for i in 1:4
+        _PL_get_arg(ld, i, t, a)
+        PL_unify_int64(ld, a, vals[i]) || return false
+    end
+    return true
 end
 
 # PORT: pl-prof.c unify_relatives
-"Unify the list `list` with the `node/7` terms of the references `refs` (pl-prof.c)."
+"Unify the list `list` with the `node/8` terms of the references `refs` (pl-prof.c)."
 function unify_relatives(
     gd::PL_global_data{T}, ld::PL_local_data{T}, list::term_t, refs::Vector{prof_ref{T}}
 )::Bool where {T}
@@ -424,7 +524,7 @@ function unify_relatives(
         end
 
         rc || return false
-        PL_unify_functor(ld, head, mk_sym(T, :node), 7) || return false
+        PL_unify_functor(ld, head, mk_sym(T, :node), 8) || return false
         a = PL_new_term_ref(ld)
         vals = (nothing, r.cycle, r.ticks, r.sibling_ticks, r.calls, r.redos, r.exits)
         for i in 1:7
@@ -432,6 +532,11 @@ function unify_relatives(
             ok = i == 1 ? PL_unify(ld, a, tmp) : PL_unify_int64(ld, a, vals[i]::Int)
             ok || return false
         end
+        _PL_get_arg(ld, 8, head, a)
+        _unify_mem4(
+            ld, a, r.mem.allocated, r.sibling_mem.allocated, r.mem.discarded,
+            r.sibling_mem.discarded
+        ) || return false
     end
 
     return PL_unify_nil(ld, tail)
@@ -479,28 +584,35 @@ function prof_release_def(
     return nothing
 end
 
-# PORT: pl-prof.c $prof_procedure_data as pl_prof_procedure_data8_va
-# (PRED_IMPL("$prof_procedure_data", 8, prof_procedure_data, PL_FA_TRANSPARENT))
-"`'\$prof_procedure_data'(+PI, -Ticks, -TicksSiblings, -Calls, -Redos, -Exits, -Callers, -Callees)` (pl-prof.c)."
-function pl_prof_procedure_data8_va(
+# PORT: pl-prof.c $prof_procedure_data as pl_prof_procedure_data9_va
+# (PRED_IMPL("$prof_procedure_data", 9, prof_procedure_data, PL_FA_TRANSPARENT)) SYNC: 11.1.0 5cb4b79f8, e1347f87a
+"""
+`'\$prof_procedure_data'(+PI, -Ticks, -TicksSiblings, -Calls, -Redos, -Exits, -Callers, -Callees, -Memory)`: Memory is
+`mem(Allocated, AllocatedSiblings, Discarded, DiscardedSiblings)`, in bytes of global stack (pl-prof.c).
+"""
+function pl_prof_procedure_data9_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     gd = _query_gd(ld)
     handle = get_handle(gd, ld, PL__t0)
     handle === nothing && return FFALSE
     collectSiblingsTime(ld)
-    sum = node_sum{T}()
-    count = 0
-    n = ld.profile.roots
-    while n != 0
-        nn = prof_node_at(ld, n)::call_node{T}
-        c = sumProfile(ld, nn, handle, sum, 0)
-        c < 0 && return FFALSE
-        count += c
-        n = nn.next
-    end
+    idx = get_prof_index(ld)
+    idx === nothing && return FFALSE
+    h = get(idx.table, handle, nothing)
+    h === nothing && return FFALSE                      # nothing known about this one
 
-    count == 0 && return FFALSE                         # nothing known about this one
+    sum = node_sum{T}()
+    for i in 0:(length(h.occurrences) - 1)
+        if (i & PROF_INDEX_SIGNAL_CHECK) == PROF_INDEX_SIGNAL_CHECK &&
+            PL_handle_signals(ld) < 0
+            free_relatives(sum.callers)
+            free_relatives(sum.callees)
+            return FFALSE
+        end
+        o = h.occurrences[i + 1]
+        sum_node(ld, o.node, sum, o.seen)
+    end
 
     rc = (
         PL_unify_uint64(ld, PL__t0 + 1, sum.ticks % UInt64) &&
@@ -509,7 +621,11 @@ function pl_prof_procedure_data8_va(
         PL_unify_uint64(ld, PL__t0 + 4, sum.redos % UInt64) &&
         PL_unify_uint64(ld, PL__t0 + 5, sum.exits % UInt64) &&
         unify_relatives(gd, ld, PL__t0 + 6, sum.callers) &&
-        unify_relatives(gd, ld, PL__t0 + 7, sum.callees)
+        unify_relatives(gd, ld, PL__t0 + 7, sum.callees) &&
+        _unify_mem4(
+            ld, PL__t0 + 8, sum.mem.allocated, sum.sibling_mem.allocated, sum.mem.discarded,
+            sum.sibling_mem.discarded
+        )
     )
 
     free_relatives(sum.callers)
@@ -518,10 +634,42 @@ function pl_prof_procedure_data8_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-prof.c $prof_statistics as pl_prof_statistics8_va
-# (PRED_IMPL("$prof_statistics", 8, prof_statistics, 0))
-"`'\$prof_statistics'(-Samples, -Ticks, -AccountingTicks, -Time, -Nodes, -Period, -Ports, -Mode)` (pl-prof.c)."
-function pl_prof_statistics8_va(
+# PORT: pl-prof.c $prof_procedures as pl_prof_procedures1_va
+# (PRED_IMPL("$prof_procedures", 1, prof_procedures, 0)) SYNC: 11.1.0 5cb4b79f8
+"""
+`'\$prof_procedures'(-Ids)`: the list of the identifier of each procedure or other profiled object that has a node in the call tree, in
+no particular order (pl-prof.c).
+"""
+function pl_prof_procedures1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    tail = PL_copy_term_ref(ld, PL__t0)
+    head = PL_new_term_ref(ld)
+
+    idx = get_prof_index(ld)
+    idx === nothing && return FFALSE
+
+    h = idx.all
+    while h !== nothing
+        if !PL_unify_list(ld, tail, head, tail) ||
+            !unify_node_id(gd, ld, head, h.occurrences[1].node)
+            return FFALSE
+        end
+        h = h.next
+    end
+
+    return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prof.c $prof_statistics as pl_prof_statistics9_va
+# (PRED_IMPL("$prof_statistics", 9, prof_statistics, 0)) SYNC: 11.1.0 e1347f87a
+"""
+`'\$prof_statistics'(-Samples, -Ticks, -AccountingTicks, -Time, -Nodes, -Period, -Ports, -Mode, -Memory)`: Memory is `mem(Allocated,
+Discarded, GCReclaimed, GCCount)`, the global stack (bytes) allocated, discarded by backtracking and reclaimed by GC while profiling and
+the number of garbage collections (pl-prof.c).
+"""
+function pl_prof_statistics9_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p = ld.profile
@@ -540,7 +688,11 @@ function pl_prof_statistics8_va(
         PL_unify_uint64(ld, PL__t0 + 4, p.nodes % UInt64) &&
         PL_unify_integer(ld, PL__t0 + 5, p.sample_period) &&
         PL_unify_atom(ld, PL__t0 + 6, mk_sym(T, ports)) &&
-        PL_unify_atom(ld, PL__t0 + 7, prof_status_atom(T, p.mode))
+        PL_unify_atom(ld, PL__t0 + 7, prof_status_atom(T, p.mode)) &&
+        _unify_mem4(
+            ld, PL__t0 + 8, p.mem.allocated, p.mem.discarded, p.mem.gc_reclaimed,
+            p.mem.gc_count
+        )
     )
         FTRUE
     else
@@ -549,17 +701,42 @@ function pl_prof_statistics8_va(
 end
 
 # PORT: pl-prof.c collectSiblingsNode
-"The ticks of the subtree of `n`, setting each node's `sibling_ticks` (pl-prof.c)."
-function collectSiblingsNode(ld::PL_local_data{T}, n::call_node{T})::Int where {T}
-    count = 0
-    s = n.siblings
-    while s != 0
-        sn = prof_node_at(ld, s)::call_node{T}
-        count += collectSiblingsNode(ld, sn)
-        n.sibling_ticks = count
-        s = sn.next
+# SYNC: 11.1.0 5cb4b79f8 (no recursion)
+"""
+Compute `sibling_ticks` and `sibling_mem` of the tree below `root`: the sums of the ticks and memory of all nodes below a node. A
+depth-first walk without recursion: each node adds its totals to its parent when we leave it (pl-prof.c).
+"""
+function collectSiblingsNode(
+    ld::PL_local_data{T}, root::call_node{T}
+)::Nothing where {T}
+    n = root
+
+    root.sibling_ticks = 0
+    root.sibling_mem = prof_mem()
+
+    while true
+        if n.siblings != 0                              # enter the first child
+            n = prof_node_at(ld, n.siblings)::call_node{T}
+            n.sibling_ticks = 0
+            n.sibling_mem = prof_mem()
+            continue
+        end
+
+        while true                                      # leave n
+            n === root && return nothing
+            p = prof_node_at(ld, n.parent)::call_node{T}
+            p.sibling_ticks += n.ticks + n.sibling_ticks
+            p.sibling_mem = add_prof_mem(p.sibling_mem, n.mem)
+            p.sibling_mem = add_prof_mem(p.sibling_mem, n.sibling_mem)
+            if n.next != 0                              # enter the next child of p
+                n = prof_node_at(ld, n.next)::call_node{T}
+                n.sibling_ticks = 0
+                n.sibling_mem = prof_mem()
+                break
+            end
+            n = p
+        end
     end
-    return count + n.ticks
 end
 
 # PORT: pl-prof.c collectSiblingsTime
@@ -611,6 +788,7 @@ function freeProfileData(ld::PL_local_data{T})::Nothing where {T}
     n = ld.profile.roots
     ld.profile.roots = 0
     ld.profile.current = 0
+    ld.profile.index = nothing                          # free_prof_index(LD->profile.index)
 
     while n != 0
         nxt = (prof_node_at(ld, n)::call_node{T}).next
@@ -625,9 +803,8 @@ end
 
 # PORT: pl-prof.c stopProfiler
 # DIVERGES: `WITH_LD_IF_PROFILING_AND(LD->profile.active)` is the local `p`, the profiled thread's local data; an engine without a
-# database has no profiled thread. `ThreadCPUTime` is the calling thread's clock (src/pl-thread.jl) where upstream reads the profiled
-# thread's: they differ only when another thread stops a CPU profile: `PL_cleanup`, which resets the profiler next, or a `$profile/4` whose
-# goal ended its own profile (`profiler/2` looks at the state of its own thread first). There is no signal handler to reset.
+# database has no profiled thread. `ThreadCPUTime` is the profiled thread's clock, as upstream: another thread may stop a CPU profile
+# (`PL_cleanup`, a `$profile/4` whose goal ended its own profile). There is no signal handler to reset.
 "Stop the profiler of the thread that is profiled, whichever thread calls; always true (pl-prof.c)."
 function stopProfiler(ld::PL_local_data{T})::Bool where {T}
     gd = ld.GD
@@ -636,7 +813,13 @@ function stopProfiler(ld::PL_local_data{T})::Bool where {T}
     p === nothing && return true
     p = p::PL_local_data{T}
     if p.profile.active != PROF_INACTIVE
-        tend = PROF_IS_CPU(p.profile.active) ? ThreadCPUTime(CPU_USER) : WallTime(ld)
+        tend = if !PROF_IS_CPU(p.profile.active)
+            WallTime(ld)
+        elseif p === ld
+            ThreadCPUTime(CPU_USER)
+        else
+            ThreadCPUTime(gd, p.thread_info, CPU_USER)
+        end
 
         p.profile.time += tend - p.profile.time_at_start
 
@@ -651,6 +834,11 @@ function stopProfiler(ld::PL_local_data{T})::Bool where {T}
             p === ld && p.profile.statics.itimer != -1 && _drain_ticks(p)   # (the ticks since the last port)
             stopItimer(p)
         end
+        prof_mem_charge(p, p.profile.current, p.profile.current)
+        p.profile.mem.gc_reclaimed +=
+            p.gc.stats.totals.global_gained - p.profile.mem.gc_start
+        p.profile.mem.gc_count +=
+            p.gc.stats.totals.collections - p.profile.mem.gc_count_start
         activateProfiler(p, PROF_INACTIVE)
     end
     return true
@@ -665,62 +853,77 @@ function activateProfiler(ld::PL_local_data{T}, active::Int)::Bool where {T}
         ok || return PL_not_implemented_feature(ld, why, "exact_cputime")
     end
 
+    active != PROF_INACTIVE && disableProcedureGC(gd)       # we keep Definition pointers (SYNC: 11.1.0 ff01f74d8)
+
+    p = ld.profile
+    refused = false
+    tid::term_t = 0
+    msg = ""
     PL_LOCK(gd, L_THREAD)
+    try
+        profiling = gd.profile.thread
+        refused = active != PROF_INACTIVE && profiling !== nothing
+        if refused
+            tid = PL_new_term_ref(ld)
 
-    profiling = gd.profile.thread
-    if active != PROF_INACTIVE && profiling !== nothing
-        tid = PL_new_term_ref(ld)
+            PL_unify_thread_id(ld, tid, ld.thread_info.pl_tid)
+            msg = string(
+                "Already profiling thread ",
+                (profiling::PL_local_data{T}).thread_info.pl_tid
+            )
+        else
+            p.active = active
+            for i in 1:MAX_PROF_TYPES
+                ty = gd.profile.types[i]
+                if ty !== nothing && ty.activate != C_NULL
+                    ccall(ty.activate, Cvoid, (Bool,), active != PROF_INACTIVE)
+                end
+            end
 
-        PL_unify_thread_id(ld, tid, ld.thread_info.pl_tid)
-        msg = string(
-            "Already profiling thread ", (profiling::PL_local_data{T}).thread_info.pl_tid
-        )
+            if active != PROF_INACTIVE
+                p.mode = active
+                p.mem.last = prof_mem_clock(ld)
+                p.mem.gc_start = ld.gc.stats.totals.global_gained
+                p.mem.gc_count_start = ld.gc.stats.totals.collections
+                p.time_at_start =
+                    PROF_IS_CPU(active) ? ThreadCPUTime(CPU_USER) : WallTime(ld)
+                p.time_at_last_tick = 0
+                if PROF_IS_EXACT(active)
+                    period = p.sample_period
 
+                    invariant_tsc(ld)
+                    period == 0 && (period = DEFAULT_SAMPLE_PERIOD)
+                    c = p.clock
+                    c.win_length = trunc(
+                        Int, prof_clock_per_ns(ld) * Float64(period) * 1000.0
+                    )
+                    c.long_interval = trunc(
+                        Int, prof_clock_per_ns(ld) * PROF_LONG_INTERVAL_NS
+                    )
+                    c.start_ns = prof_mono_ns(ld)
+                    c.win_cpu = prof_thread_cpu_ns(ld)
+                    c.start = prof_clock(ld)
+                    c.last = c.start
+                    c.win_start = c.start
+                    c.raw = 0
+                    c.accounting = 0
+                    c.win_accounting = 0
+                    c.win_nodes = 0
+                end
+
+                gd.profile.thread = ld
+            else
+                gd.profile.thread = nothing
+            end
+        end
+    finally
         PL_UNLOCK(gd, L_THREAD)
-
+    end
+    if refused
         return PL_error(
             ld, "", 0, msg, ERR_PERMISSION, mk_sym(T, :profile), mk_sym(T, :thread), tid
         )
     end
-
-    p = ld.profile
-    p.active = active
-    for i in 1:MAX_PROF_TYPES
-        ty = gd.profile.types[i]
-        if ty !== nothing && ty.activate != C_NULL
-            ccall(ty.activate, Cvoid, (Bool,), active != PROF_INACTIVE)
-        end
-    end
-
-    if active != PROF_INACTIVE
-        p.mode = active
-        p.time_at_start = PROF_IS_CPU(active) ? ThreadCPUTime(CPU_USER) : WallTime(ld)
-        p.time_at_last_tick = 0
-        if PROF_IS_EXACT(active)
-            period = p.sample_period
-
-            invariant_tsc(ld)
-            period == 0 && (period = DEFAULT_SAMPLE_PERIOD)
-            c = p.clock
-            c.win_length = trunc(Int, prof_clock_per_ns(ld) * Float64(period) * 1000.0)
-            c.long_interval = trunc(Int, prof_clock_per_ns(ld) * PROF_LONG_INTERVAL_NS)
-            c.start_ns = prof_mono_ns(ld)
-            c.win_cpu = prof_thread_cpu_ns(ld)
-            c.start = prof_clock(ld)
-            c.last = c.start
-            c.win_start = c.start
-            c.raw = 0
-            c.accounting = 0
-            c.win_accounting = 0
-            c.win_nodes = 0
-        end
-
-        gd.profile.thread = ld
-    else
-        gd.profile.thread = nothing
-    end
-
-    PL_UNLOCK(gd, L_THREAD)
 
     updateAlerted(ld)
 
@@ -738,6 +941,9 @@ function startProfiler(ld::PL_local_data{T}, how::Int)::Bool where {T}
         ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD
     end
 
+    @static if Sys.iswindows()                              # its startProfiler() samples the CPU time in both modes
+        how = PROF_CPU
+    end
     timer = how == PROF_CPU ? ITIMER_PROF : ITIMER_REAL
 
     activateProfiler(ld, how) || return false               # e.g., already profiling
@@ -745,6 +951,9 @@ function startProfiler(ld::PL_local_data{T}, how::Int)::Bool where {T}
     errno = _setitimer(ld, timer, ld.profile.sample_period) # period in usecs.
     if errno != 0
         activateProfiler(ld, PROF_INACTIVE)
+        @static if Sys.iswindows()
+            return PL_error(ld, "", 0, "", ERR_SYSCALL, "timeSetEvent", errno)
+        end
         return PL_error(ld, "", 0, MSG_ERRNO, ERR_SYSCALL, "setitimer", errno)
     end
 
@@ -817,6 +1026,7 @@ function resetProfiler(ld::PL_local_data{T})::Bool where {T}
     ld.profile.ticks = 0
     ld.profile.accounting_ticks = 0
     ld.profile.time = 0.0
+    ld.profile.mem = ld_profile_mem()                   # memset(&LD->profile.mem, 0, ..)
     ld.profile.mode = PROF_INACTIVE
     ld.profile.accounting = false
 
@@ -853,7 +1063,6 @@ end
 
 # PORT: pl-prof.c profiler as pl_profiler2_va
 # (PRED_IMPL("profiler", 2, profiler, 0))
-# DIVERGES: `PL_compare` has no `CMP_ERROR` result here (src/pl-list.jl: the comparison cannot fail), so that test is unwritten.
 "`profiler(-Old, +New)`: unify Old with the state of the profiler and set it to New (pl-prof.c)."
 function pl_profiler2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -862,6 +1071,7 @@ function pl_profiler2_va(
     PL_unify_atom(ld, A1, prof_status_atom(T, ld.profile.active)) || return FFALSE
     rc = PL_compare(ld, A1, A2)
     rc == CMP_EQUAL && return FTRUE
+    rc == CMP_ERROR && return FFALSE
     val = get_prof_status(ld, A2)
     val === nothing && return FFALSE
     val == ld.profile.active && return FTRUE
@@ -951,7 +1161,10 @@ function precise_thread_cpu_clock(ld::PL_local_data{T})::Tuple{Bool, String} whe
         step = 0
         changes = 0
 
-        start = prof_mono_ns(ld)
+        @static if Sys.iswindows()
+            check_thread_cycles(st, _thread_cycles, () -> prof_mono_ns(ld))
+        end
+        start = prof_mono_ns(ld)                        # after check_thread_cycles()
         t0 = prof_thread_cpu_ns(ld)
         while changes < 2 && prof_mono_ns(ld) - start < 3000000
             t = prof_thread_cpu_ns(ld)
@@ -966,6 +1179,9 @@ function precise_thread_cpu_clock(ld::PL_local_data{T})::Tuple{Bool, String} whe
             "thread CPU clock: ", changes, " changes in 3ms, last step ", step,
             " ns (need 2 changes, step < 100000 ns)"
         )
+        @static if Sys.iswindows()
+            msg = string(msg, _cycles_why(st))
+        end
         @static if Sys.ARCH === :x86_64                 # #ifdef PROF_CLOCK_TSC
             msg = string(msg, "; invariant TSC: ", invariant_tsc(ld) ? "yes" : "no")
         end
@@ -1003,13 +1219,20 @@ end
 # `profCall`, `profResumeParent`, `profExit`, `profFail` and `prof_call` build the tree and count calls, exits, fails and recursion; the
 # VM calls them while `ld.profile.active` is set (src/pl-wam.jl). The charge functions read the clocks below (pl-prof.c:57-153, 274-400).
 
-# ORIGINAL: Linux's `CLOCK_MONOTONIC` (<time.h>).
-"`CLOCK_MONOTONIC` (Linux)."
-const CLOCK_MONOTONIC = Cint(1)
+# ORIGINAL: `CLOCK_MONOTONIC` (<time.h>).
+"`CLOCK_MONOTONIC` of this system."
+const CLOCK_MONOTONIC = Cint(os_number_ex(:CLOCK_MONOTONIC))
 
 # PORT: pl-prof.c prof_mono_ns
+# DIVERGES: on Windows the static `freq` is not kept: `QueryPerformanceFrequency` is asked each time (it is fixed while the system runs).
 "The OS monotonic clock in nsec (pl-prof.c)."
 function prof_mono_ns(ld::PL_local_data{T})::Int where {T}
+    @static if Sys.iswindows()
+        now, freq = Ref(Int64(0)), Ref(Int64(0))
+        ccall((:QueryPerformanceFrequency, "kernel32"), stdcall, Cint, (Ref{Int64},), freq)
+        ccall((:QueryPerformanceCounter, "kernel32"), stdcall, Cint, (Ref{Int64},), now)
+        return trunc(Int, Float64(now[]) * (1.0e9 / Float64(freq[])))
+    end
     ts = Ref((Int64(0), Int64(0)))
     ccall((:clock_gettime, LIBC), Cint, (Cint, Ref{NTuple{2, Int64}}), CLOCK_MONOTONIC, ts)
     return ts[][1] * 1000000000 + ts[][2]
@@ -1035,10 +1258,78 @@ end
     return prof_mono_ns(ld)
 end
 
+# PORT: pl-prof.c check_thread_cycles
+# (swipl-devel af9e2e7e, src/pl-prof.c:263-293; `#ifdef __WINDOWS__`)
+# DIVERGES: the three statics are fields of the engine's `prof_statics`; `QueryThreadCycleTime(GetCurrentThread(), &c)` is `query()`, `nothing`
+# where the call fails, and `prof_mono_ns()` is `mono()`, so the calibration runs on any system. A second reading that fails gives no
+# rate (upstream leaves it unset).
+"""
+    check_thread_cycles(st, query, mono) -> Nothing
+
+Calibrate the thread's cycle counter against the monotonic clock: the best rate of 3 runs of 1 ms, taken as good between 0.1 and 100
+cycles per nsec (pl-prof.c).
+"""
+function check_thread_cycles(st::prof_statics, query::Q, mono::M)::Nothing where {Q, M}
+    best = 0.0
+
+    for _ in 1:3                                        # max of 3 to avoid preemption
+        c0 = query()
+        c0 === nothing && break
+        ns0 = mono()
+        ns1 = mono()
+        while ns1 - ns0 < 1000000                       # 1 ms
+            ns1 = mono()
+        end
+        c1 = query()
+        if c1 !== nothing && c1 > c0
+            rate = Float64(c1 - c0) / Float64(ns1 - ns0)
+            rate > best && (best = rate)
+        end
+    end
+
+    st.cycles_rate = best
+    if best > 0.1 && best < 100.0                       # 100 MHz .. 100 GHz
+        st.cycles_per_ns = best
+        st.cycles_ok = 1
+    else
+        st.cycles_ok = 0
+    end
+    return nothing
+end
+
+# ORIGINAL: the `Ssnprintf` of `precise_thread_cpu_clock` for Windows (pl-prof.c:343-347).
+"What `check_thread_cycles` found, for the text of `precise_thread_cpu_clock`."
+_cycles_why(st::prof_statics)::String = string(
+    "; QueryThreadCycleTime(): ", st.cycles_ok == 1 ? "used" : "rejected", ", ",
+    Base.Ryu.writefixed(st.cycles_rate, 3), " cycles/ns"
+)
+
+@static if Sys.iswindows()
+    # ORIGINAL: `QueryThreadCycleTime(GetCurrentThread(), &c)` (<realtimeapiset.h>).
+    "The cycles the calling thread has used, or `nothing` when the call fails."
+    function _thread_cycles()::Union{Nothing, UInt64}
+        c = Ref(UInt64(0))
+        me = ccall((:GetCurrentThread, "kernel32"), stdcall, Ptr{Cvoid}, ())
+        rc = ccall(
+            (:QueryThreadCycleTime, "kernel32"), stdcall, Cint, (Ptr{Cvoid}, Ref{UInt64}),
+            me, c
+        )
+        return rc == 0 ? nothing : c[]
+    end
+end
+
 # PORT: pl-prof.c prof_thread_cpu_ns
 "The CPU time of the calling thread in nsec (pl-prof.c)."
-prof_thread_cpu_ns(ld::PL_local_data{T}) where {T} =
-    _llround(ThreadCPUTime(CPU_USER) * 1e9)::Int
+function prof_thread_cpu_ns(ld::PL_local_data{T})::Int where {T}
+    @static if Sys.iswindows()
+        st = ld.profile.statics
+        if st.cycles_ok == 1
+            c = _thread_cycles()
+            return trunc(Int, Float64(c === nothing ? UInt64(0) : c) / st.cycles_per_ns)
+        end
+    end
+    return _llround(ThreadCPUTime(CPU_USER) * 1e9)
+end
 
 # PORT: pl-prof.c prof_clock_per_ns
 # DIVERGES: the static `per_ns` is a field of the engine's `prof_statics`.
@@ -1073,9 +1364,6 @@ function thread_prof_ticks(ld::PL_local_data{T})::Int where {T}
 
     return t1 - t0                                      # nanoseconds
 end
-
-# NOT PORTED: `check_thread_cycles` (:243), `callTimer` (:664) and the first `stopItimer` (:701) sit inside `#ifdef __WINDOWS__`
-# (QueryThreadCycleTime, `timeSetEvent`, `timeKillEvent`); the pin's Linux build never compiles them.
 
 # PORT: pl-prof.c invariant_tsc
 # DIVERGES: the static `tsc_ok` is a field of the engine's `prof_statics`; `__get_cpuid` (the test of the highest leaf, then the leaf) is
@@ -1117,10 +1405,15 @@ end
 # differs: a tick never falls inside the profiler's own work, so `accounting_ticks` stays 0 in the sampling modes, and the expiries of
 # one long interval arrive together: the first gets its time, the others count as samples of about 0 nsec.
 
-# ORIGINAL: Linux's `ITIMER_*` (<sys/time.h>).
-"`ITIMER_REAL` (Linux): wall time."
+# On Windows upstream's `timeSetEvent` calls `callTimer` on a thread of the system. Here it gets TIME_CALLBACK_EVENT_SET and an event, which
+# Windows sets at each expiry, and the ports read the event. Expiries between two ports are one tick then, which gets the whole time.
+# macOS has neither `timer_create` nor unnamed semaphores. Its timer is libdispatch's, whose handler is `dispatch_semaphore_signal`
+# itself. It counts wall time in both modes, as the timer of Windows does; what a tick is worth is still read from the mode's clock.
+
+# ORIGINAL: `ITIMER_*` (<sys/time.h>), the numbers of Linux and macOS.
+"`ITIMER_REAL`: wall time."
 const ITIMER_REAL = 0
-"`ITIMER_PROF` (Linux): the CPU time of the process."
+"`ITIMER_PROF`: the CPU time of the process."
 const ITIMER_PROF = 2
 
 # ORIGINAL: Linux's `SIGALRM` (<signal.h>); `SIGPROF` is in src/pl-setup.jl.
@@ -1132,57 +1425,142 @@ const _SIZEOF_SEM_T = 32
 
 # ORIGINAL: upstream's `setitimer(timer, &value, &ovalue)` with the interval and the first value `usec`, by `timer_create` (see above).
 # The `sem_t` is made once per engine and never freed: a notification that is on its way when the timer is deleted may still post it.
-"Arm a timer of the ITIMER_* `timer` that expires each `usec` microseconds; 0, or the errno of the call that failed."
-function _setitimer(ld::PL_local_data{T}, timer::Int, usec::Int)::Int where {T}
-    st = ld.profile.statics
-    if st.sem == C_NULL
-        sem = Base.Libc.malloc(_SIZEOF_SEM_T)
-        sem == C_NULL && return Int(Base.Libc.errno())
-        ccall((:sem_init, LIBC), Cint, (Ptr{Cvoid}, Cint, Cuint), sem, 0, 0)
-        st.sem = sem
-    end
-    while _sem_trywait(st.sem)                          # posts of an earlier timer
+@static if Sys.iswindows()
+    # `timeSetEvent(10, round(sample_period/1000), .., TIME_PERIODIC)`: the delay is 10 ms whatever the period is, which is the resolution
+    # (<mmiscapi2.h>: TIME_PERIODIC 1, TIME_CALLBACK_EVENT_SET 0x10).
+    "Arm the multimedia timer; 0, or the error number when Windows makes none."
+    function _setitimer(ld::PL_local_data{T}, timer::Int, usec::Int)::Int where {T}
+        st = ld.profile.statics
+        if st.sem == C_NULL                             # an event that `WaitForSingleObject` resets
+            st.sem = ccall(
+                (:CreateEventW, "kernel32"), stdcall, Ptr{Cvoid},
+                (Ptr{Cvoid}, Cint, Cint, Ptr{UInt16}), C_NULL, 0, 0, C_NULL
+            )
+            st.sem == C_NULL && return Int(Libc.GetLastError())
+        end
+        _sem_trywait(st.sem)                            # an expiry of an earlier timer
+        id = ccall(
+            (:timeSetEvent, "winmm"), stdcall, UInt32,
+            (UInt32, UInt32, Ptr{Cvoid}, UInt, UInt32), 10, div(usec, 1000), st.sem, 0, 0x11
+        )
+        id == 0 && return Int(Libc.GetLastError())
+        st.timerid = Ptr{Cvoid}(UInt(id))
+        return 0
     end
 
-    clock = timer == ITIMER_PROF ? CLOCK_PROCESS_CPUTIME_ID : CLOCK_REALTIME
-    # struct sigevent (64 bytes): sigev_value, sigev_signo and sigev_notify (SIGEV_THREAD = 2), the function, its attributes (NULL)
-    sev = Ref((
-        UInt64(UInt(st.sem)), UInt64(2) << 32,
-        UInt64(UInt(cglobal((:sem_post, LIBC)))), UInt64(0),
-        UInt64(0), UInt64(0), UInt64(0), UInt64(0)
-    ))
-    id = Ref{Ptr{Cvoid}}(C_NULL)
-    rc = ccall(
-        (:timer_create, LIBC), Cint, (Cint, Ref{NTuple{8, UInt64}}, Ref{Ptr{Cvoid}}),
-        clock, sev, id
-    )
-    rc == 0 || return Int(Base.Libc.errno())
-
-    # struct itimerspec: it_interval and it_value; as `setitimer`, 1 second or more in the sub-second field is EINVAL
-    nsec = Int64(usec) * 1000
-    value = Ref((Int64(0), nsec, Int64(0), nsec))
-    rc = ccall(
-        (:timer_settime, LIBC), Cint,
-        (Ptr{Cvoid}, Cint, Ref{NTuple{4, Int64}}, Ptr{Cvoid}), id[], 0, value, C_NULL
-    )
-    if rc != 0
-        errno = Int(Base.Libc.errno())
-        _timer_delete(id[])
-        return errno
+    # ORIGINAL: `timeKillEvent(timer)`, whose answer `stopItimer` does not read.
+    "Stop the multimedia timer `id`; true."
+    function _timer_delete(id::Ptr{Cvoid})::Bool
+        ccall((:timeKillEvent, "winmm"), stdcall, UInt32, (UInt32,), UInt(id) % UInt32)
+        return true
     end
-    st.timerid = id[]
-    return 0
+
+    # ORIGINAL: WAIT_OBJECT_0 is 0.
+    "Reset the event `sem`; false when it was not set."
+    _sem_trywait(sem::Ptr{Cvoid})::Bool =
+        ccall(
+            (:WaitForSingleObject, "kernel32"), stdcall, UInt32, (Ptr{Cvoid}, UInt32), sem,
+            0
+        ) == 0
+elseif Sys.isapple()
+    # <dispatch/source.h>, <dispatch/semaphore.h>, <dispatch/time.h>: DISPATCH_TIME_NOW is 0; the queue is the default global one.
+    "Arm a libdispatch timer that expires each `usec` microseconds; 0, or EINVAL as `setitimer` answers for 1 second or more."
+    function _setitimer(ld::PL_local_data{T}, timer::Int, usec::Int)::Int where {T}
+        st = ld.profile.statics
+        0 <= usec < 1000000 || return Int(Libc.EINVAL)
+        usec == 0 && return 0                           # `setitimer` with a zero value arms none
+        if st.sem == C_NULL
+            st.sem = ccall(:dispatch_semaphore_create, Ptr{Cvoid}, (Int,), 0)
+            st.sem == C_NULL && return Int(Libc.ENOMEM)
+        end
+        while _sem_trywait(st.sem)                      # posts of an earlier timer
+        end
+        queue = ccall(:dispatch_get_global_queue, Ptr{Cvoid}, (Int, UInt), 0, 0)
+        src = ccall(
+            :dispatch_source_create, Ptr{Cvoid}, (Ptr{Cvoid}, UInt, UInt, Ptr{Cvoid}),
+            cglobal(:_dispatch_source_type_timer), 0, 0, queue
+        )
+        src == C_NULL && return Int(Libc.ENOMEM)
+        ccall(:dispatch_set_context, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), src, st.sem)
+        ccall(
+            :dispatch_source_set_event_handler_f, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), src,
+            cglobal(:dispatch_semaphore_signal)
+        )
+        nsec = usec * 1000
+        start = ccall(:dispatch_time, UInt64, (UInt64, Int64), 0, nsec)
+        ccall(
+            :dispatch_source_set_timer, Cvoid, (Ptr{Cvoid}, UInt64, UInt64, UInt64), src,
+            start, nsec, 0
+        )
+        ccall(:dispatch_resume, Cvoid, (Ptr{Cvoid},), src)
+        st.timerid = src
+        return 0
+    end
+
+    "Cancel the timer `id` and give it back; true."
+    function _timer_delete(id::Ptr{Cvoid})::Bool
+        id == C_NULL && return true                     # a period of 0 made none
+        ccall(:dispatch_source_cancel, Cvoid, (Ptr{Cvoid},), id)
+        ccall(:dispatch_release, Cvoid, (Ptr{Cvoid},), id)
+        return true
+    end
+
+    "Take one post of the semaphore `sem`; false when there is none."
+    _sem_trywait(sem::Ptr{Cvoid})::Bool =
+        ccall(:dispatch_semaphore_wait, Int, (Ptr{Cvoid}, UInt64), sem, 0) == 0
+else
+    "Arm a timer of the ITIMER_* `timer` that expires each `usec` microseconds; 0, or the errno of the call that failed."
+    function _setitimer(ld::PL_local_data{T}, timer::Int, usec::Int)::Int where {T}
+        st = ld.profile.statics
+        if st.sem == C_NULL
+            sem = Base.Libc.malloc(_SIZEOF_SEM_T)
+            sem == C_NULL && return Int(Base.Libc.errno())
+            ccall((:sem_init, LIBC), Cint, (Ptr{Cvoid}, Cint, Cuint), sem, 0, 0)
+            st.sem = sem
+        end
+        while _sem_trywait(st.sem)                          # posts of an earlier timer
+        end
+
+        clock = timer == ITIMER_PROF ? CLOCK_PROCESS_CPUTIME_ID : CLOCK_REALTIME
+        # struct sigevent (64 bytes): sigev_value, sigev_signo and sigev_notify (SIGEV_THREAD = 2), the function, its attributes (NULL)
+        sev = Ref((
+            UInt64(UInt(st.sem)), UInt64(2) << 32,
+            UInt64(UInt(cglobal((:sem_post, LIBC)))), UInt64(0),
+            UInt64(0), UInt64(0), UInt64(0), UInt64(0)
+        ))
+        id = Ref{Ptr{Cvoid}}(C_NULL)
+        rc = ccall(
+            (:timer_create, LIBC), Cint, (Cint, Ref{NTuple{8, UInt64}}, Ref{Ptr{Cvoid}}),
+            clock, sev, id
+        )
+        rc == 0 || return Int(Base.Libc.errno())
+
+        # struct itimerspec: it_interval and it_value; as `setitimer`, 1 second or more in the sub-second field is EINVAL
+        nsec = Int64(usec) * 1000
+        value = Ref((Int64(0), nsec, Int64(0), nsec))
+        rc = ccall(
+            (:timer_settime, LIBC), Cint,
+            (Ptr{Cvoid}, Cint, Ref{NTuple{4, Int64}}, Ptr{Cvoid}), id[], 0, value, C_NULL
+        )
+        if rc != 0
+            errno = Int(Base.Libc.errno())
+            _timer_delete(id[])
+            return errno
+        end
+        st.timerid = id[]
+        return 0
+    end
+
+    # ORIGINAL: `timer_delete(id)`, which disarms the timer too.
+    "Delete the timer `id`; true when the call succeeds."
+    _timer_delete(id::Ptr{Cvoid})::Bool =
+        ccall((:timer_delete, LIBC), Cint, (Ptr{Cvoid},), id) == 0
+
+    # ORIGINAL: `sem_trywait(sem) == 0`.
+    "Take one post of the semaphore `sem`; false when there is none."
+    _sem_trywait(sem::Ptr{Cvoid})::Bool =
+        ccall((:sem_trywait, LIBC), Cint, (Ptr{Cvoid},), sem) == 0
 end
-
-# ORIGINAL: `timer_delete(id)`, which disarms the timer too.
-"Delete the timer `id`; true when the call succeeds."
-_timer_delete(id::Ptr{Cvoid})::Bool =
-    ccall((:timer_delete, LIBC), Cint, (Ptr{Cvoid},), id) == 0
-
-# ORIGINAL: `sem_trywait(sem) == 0`.
-"Take one post of the semaphore `sem`; false when there is none."
-_sem_trywait(sem::Ptr{Cvoid})::Bool =
-    ccall((:sem_trywait, LIBC), Cint, (Ptr{Cvoid},), sem) == 0
 
 # ORIGINAL: the delivery of the timer's expiries (see above).
 "Tick the profiler once for each expiry of the interval timer since the last port."
@@ -1321,6 +1699,48 @@ function prof_charge(ld::PL_local_data{T}, ptr::Int, accounting::Bool)::Nothing 
     return nothing
 end
 
+# pl-prof.c on the global stack accounting (SYNC: 11.1.0 e1347f87a): like the exact time modes, we read a clock each time the current
+# node of the call tree changes and charge the difference to the node we leave. The clock is the global stack in use plus what GC has
+# reclaimed, such that GC does not make it go back. It does go back if backtracking discards global stack. On backtracking we read the
+# clock before the stacks are reset (`profBacktrack`), charging what was allocated to the current node, and after (`profFail`), charging
+# what was discarded to the node that created the choicepoint. E.g., for p :- \+ \+ q, q allocated X and p discarded X. Other events that
+# make the clock go back, such as exceptions, charge the discarded memory to the current node.
+
+# PORT: pl-prof.c prof_mem_clock
+"The bytes of global stack in use plus those the collector reclaimed (pl-prof.c)."
+prof_mem_clock(ld::PL_local_data)::Int =
+    _used_stack(ld, :global) + Int(ld.gc.stats.totals.global_gained)
+
+# PORT: pl-prof.c prof_mem_charge
+"Charge the global stack allocated since the last call to `alloc_node`, or what was discarded to `discard_node` (pl-prof.c)."
+function prof_mem_charge(
+    ld::PL_local_data{T}, alloc_node::Int, discard_node::Int
+)::Nothing where {T}
+    now = prof_mem_clock(ld)
+    mem = ld.profile.mem
+    last = mem.last
+
+    mem.last = now
+    if now > last
+        delta = now - last
+
+        mem.allocated += delta
+        node = prof_node_at(ld, alloc_node)
+        if node !== nothing
+            node.mem = prof_mem(node.mem.allocated + delta, node.mem.discarded)
+        end
+    elseif now < last
+        delta = last - now
+
+        mem.discarded += delta
+        node = prof_node_at(ld, discard_node)
+        if node !== nothing
+            node.mem = prof_mem(node.mem.allocated, node.mem.discarded + delta)
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-prof.c prof_accounting_begin
 "Start counting the profiler's own work (pl-prof.c)."
 function prof_accounting_begin(ld::PL_local_data{T})::Nothing where {T}
@@ -1330,6 +1750,7 @@ function prof_accounting_begin(ld::PL_local_data{T})::Nothing where {T}
     elseif ld.profile.statics.itimer != -1              # (the ticks since the last port: `_drain_ticks`)
         _drain_ticks(ld)
     end
+    prof_mem_charge(ld, ld.profile.current, ld.profile.current)
     ld.profile.accounting = true
     return nothing
 end
@@ -1458,7 +1879,9 @@ end
 # PORT: pl-prof.c profCall
 # DIVERGES: `def->module` is the index `def.module_` into the database's module table.
 "A call to `def`: the node's pointer (the current node's, for a predicate not profiled), taking a reference on its module (pl-prof.c)."
-function profCall(ld::PL_local_data{T}, def::Definition{T})::Int where {T}
+@noinline function profCall(
+    ld::PL_local_data{T}, def::Definition{T}
+)::Int where {T}
     (def.flags & P_NOPROFILE) != 0 && return ld.profile.current
 
     acquireModulePtr(_query_gd(ld), _query_gd(ld).modules[def.module_])
@@ -1525,10 +1948,18 @@ function profFailToCP(ld::PL_local_data{T}, current::Int, cp_node::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-prof.c profBacktrack
+"Called on backtracking before the stacks are reset (pl-prof.c; see `profFail`)."
+function profBacktrack(ld::PL_local_data{T})::Nothing where {T}
+    prof_mem_charge(ld, ld.profile.current, 0)
+    return nothing
+end
+
 # PORT: pl-prof.c profFail
 # DIVERGES: file-wide 4: a choice point whose node was freed leaves no current node.
 "Fail to the choicepoint's node: the nodes of the branch from the current one back to the common ancestor have failed (pl-prof.c)."
 function profFail(ld::PL_local_data{T}, cp_node::Int)::Nothing where {T}
+    prof_mem_charge(ld, ld.profile.current, cp_node)
     prof_accounting_begin(ld)
 
     if ld.profile.ports_control != PROFC_FALSE
@@ -1615,9 +2046,10 @@ const PL_predicates_from_profile = (
     ),
     PL_extension(
         "\$prof_procedure_data",
-        8,
-        pl_prof_procedure_data8_va,
+        9,
+        pl_prof_procedure_data9_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
-    PL_extension("\$prof_statistics", 8, pl_prof_statistics8_va, PL_FA_VARARGS)
+    PL_extension("\$prof_procedures", 1, pl_prof_procedures1_va, PL_FA_VARARGS),
+    PL_extension("\$prof_statistics", 9, pl_prof_statistics9_va, PL_FA_VARARGS)
 )

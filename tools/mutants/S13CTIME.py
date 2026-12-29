@@ -30,7 +30,7 @@ MUTANTS = [
     dict(id="CT-O1 install(false) installs", file=C, targets=T,
          old="        values[2] === false && (flags |= EV_NOINSTALL)\n", new="\n"),
     dict(id="CT-R1 a relative time is taken as absolute", file=C, targets=T,
-         old="    ev.at = _time_now_us() + _time_us(t)\n", new="    ev.at = _time_us(t)\n"),
+         old="min(now + _time_us(s), ", new="min(_time_us(s), "),
     dict(id="CT-S1 a removed event answers the permission error", file=C, targets=T,
          old="            return CLIB_TIME_EXISTENCE\n", new="            return CLIB_TIME_PERMISSION\n"),
     dict(id="CT-C1 current_alarms says scheduled for a done alarm", file=C, targets=T,

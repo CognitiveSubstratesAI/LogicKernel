@@ -175,9 +175,12 @@ _slc_locales() = String[first(LK._libc_setlocale(c, nothing)) for c in _SLC_CATS
         @test occursin(_codes(cat), t0)                                       # every category is queried
     end
 
+    # a first database sets locales from the environment (LC_COLLATE, "C" till then), as PL_initialise does: it is made
+    # before the locales are read, so that the rows' own database changes none that they are compared with
+    LK.PL_local_data{_TL}(LK.PL_global_data{_TL}())
     before = _slc_locales()
-    # rows t25, t26 and t31 build a locale name holding the character 0 (`atom_codes/2`): the name ends at its NUL (t25 'C',
-    # t26 ok), and t31 is the representation_error(encoding) of the 0x20AC after it
+    # rows t25, t26 and t31 build a locale name holding the character 0 (`atom_codes/2`): t25 and t26 end in
+    # representation_error(nul_terminated_string(A)), and t31 is the representation_error(encoding) of the 0x20AC after it
     kl = kernel_lines(_TL, _SLC_PL, names)
     @test length(kl) == length(expected)
     for i in eachindex(kl)
@@ -190,6 +193,6 @@ _slc_locales() = String[first(LK._libc_setlocale(c, nothing)) for c in _SLC_CATS
     if swipl === nothing
         @info "SETLOCALE DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
-        @test swipl_lines(_SLC_PL, names) == expected                         # the .out is swipl's, still
+        @test swipl_lines(_SLC_PL, names) == expected    # the .out is swipl's, still
     end
 end

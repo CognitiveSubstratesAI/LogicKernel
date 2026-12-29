@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/hash_stream.c @ 1bf95202fc6b
+# UPSTREAM: swipl-devel packages/clib/hash_stream.c @ ed3593ebb246
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2015, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -103,14 +103,14 @@ function Sfilter_read(ctx::hash_context, mem::Vector{UInt8}, from::Int, size::In
 end
 
 # PORT: hash_stream.c hash_write as Sfilter_write
-# DIVERGES: each call writes what is left of the `size` bytes.
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 "Hash the bytes and write them to the original stream (hash_stream.c)."
 function Sfilter_write(ctx::hash_context, mem::Vector{UInt8}, from::Int, size::Int)::Int
     written = 0
     hash_append(ctx, mem[from:(from + size - 1)], size)
     while written < size
         wr = Sfwrite(mem, from + written, 1, size - written, ctx.stream)
-        wr >= 0 || return wr
+        wr > 0 || return -1
         written += wr
     end
     return size
@@ -121,7 +121,9 @@ end
 function Sfilter_control(ctx::hash_context, op::Int, arg)::Int
     op == SIO_SETENCODING && return 0                       # allow switching encoding
     rc = S_control(ctx.stream, op, arg)
-    return rc == SCONTROL_NONE ? -1 : rc
+    # SYNC: 10.1.21 (packages-clib 5ff56f1): the flush of a stream without a control function is no error
+    rc == SCONTROL_NONE && return op == SIO_FLUSHOUTPUT ? 0 : -1
+    return rc
 end
 
 # PORT: hash_stream.c hash_close as Sfilter_close
@@ -192,10 +194,13 @@ function hash_open_filter(
         Sset_filter(s, s2)
         return true                             # the caller releases `s`
     end
-    return false
+    ctx.close_parent = false                    # restores s and frees ctx
+    Sclose(s2)
+    return PL_uninstantiation_error(ld, new)
 end
 
 # PORT: hash_stream.c pl_stream_hash_open as pl_stream_hash_open3_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (PL_register_foreign("open_hash_stream", 3, pl_stream_hash_open, 0))
 # DIVERGES: (2) varargs; `Snew` does not fail for want of memory.
 "`open_hash_stream(+OrgStream, -HashStream, +Options)` (hash_stream.c)."
@@ -240,21 +245,51 @@ function pl_stream_hash_open3_va(
     return ok ? FTRUE : FFALSE
 end
 
+# ORIGINAL (S13CCRY): C's assignment of the struct (`copy = *ctx`) for the states, which hold vectors here.
+"A copy of the state of a running hash."
+function hash_state_copy(s::md5_state_t)::md5_state_t
+    c = md5_state_t()
+    copyto!(c.count, s.count)
+    copyto!(c.abcd, s.abcd)
+    copyto!(c.buf, s.buf)
+    return c
+end
+function hash_state_copy(s::clib_sha1_ctx)::clib_sha1_ctx
+    c = clib_sha1_ctx()
+    c.count = s.count
+    copyto!(c.hash, s.hash)
+    copyto!(c.wbuf, s.wbuf)
+    return c
+end
+function hash_state_copy(s::sha2_ctx)::sha2_ctx
+    c = sha2_ctx()
+    c.sha2_len = s.sha2_len
+    c.ctx256.count = s.ctx256.count
+    copyto!(c.ctx256.hash, s.ctx256.hash)
+    copyto!(c.ctx256.wbuf, s.ctx256.wbuf)
+    c.ctx512.count = s.ctx512.count
+    copyto!(c.ctx512.hash, s.ctx512.hash)
+    copyto!(c.ctx512.wbuf, s.ctx512.wbuf)
+    return c
+end
+
 # ORIGINAL (S13CCRY): the `switch` of `pl_stream_hash` on the algorithm, behind the barrier of the filter's type.
-"Finish the hash of `ctx` into `hval`."
+# SYNC: 10.1.21 (packages-clib 5ff56f1): a copy of the state is finished, so that the stream can go on.
+"Finish a copy of the hash of `ctx` into `hval`."
 function hash_finish(ctx::hash_context, hval::Vector{UInt8})::Nothing
     state = ctx.state
     if state isa md5_state_t
-        copyto!(hval, md5_finish(state))
+        copyto!(hval, md5_finish(hash_state_copy(state)))
     elseif state isa clib_sha1_ctx                      # HASH_ALGORITHM_SHA1: the state was made for the algorithm
-        copyto!(hval, sha1_end(state))
+        copyto!(hval, sha1_end(hash_state_copy(state)))
     else
-        copyto!(hval, sha2_end(state))
+        copyto!(hval, sha2_end(hash_state_copy(state::sha2_ctx)))
     end
     return nothing
 end
 
 # PORT: hash_stream.c pl_stream_hash as pl_stream_hash2_va
+# SYNC: 10.1.21 (packages-clib 5ff56f1)
 # (PL_register_foreign("stream_hash", 2, pl_stream_hash, 0))
 # DIVERGES: (2) varargs.
 "`stream_hash(+HashStream, -Hash)`: the digest of what passed through the stream (hash_stream.c)."
@@ -267,7 +302,8 @@ function pl_stream_hash2_va(
     s = PL_get_stream_handle(ld, stream)
     s === nothing && return FFALSE
     if Sferror(s) != 0 || ((s.flags & SIO_OUTPUT) != 0 && Sflush(s) < 0)
-        return PL_release_stream(ld, s) ? FTRUE : FFALSE
+        PL_release_stream(ld, s)                            # raises the error if any
+        return FFALSE
     end
 
     f = s.filter

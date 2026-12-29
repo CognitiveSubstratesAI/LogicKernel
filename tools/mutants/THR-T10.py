@@ -33,8 +33,8 @@ MUTANTS = [
     dict(
         id='T10-M2 the recorded goal of a queued signal is erased at once (KILL T10 r08: the queued goal loses its atom references)',
         file=T,
-        old='        sg = nothing\n        raiseSignal(tld, SIG_THREAD_SIGNAL)',
-        new='        raiseSignal(tld, SIG_THREAD_SIGNAL)',
+        old='            sg = nothing\n            raiseSignal(tld, SIG_THREAD_SIGNAL)',
+        new='            raiseSignal(tld, SIG_THREAD_SIGNAL)',
     ),
     dict(
         id='T10-M3 thread_signal/2 raises no signal (KILL T10 r01, b7)',
@@ -45,8 +45,8 @@ MUTANTS = [
     dict(
         id='T10-M4 a signal to a thread that ended is queued (KILL T10 r03 e1)',
         file=T,
-        old='    elseif !is_alive(info.status)\n        rc = PL_error(',
-        new='    elseif false\n        rc = PL_error(',
+        old='        elseif !is_alive(info.status)\n            rc = PL_error(',
+        new='        elseif false\n            rc = PL_error(',
     ),
     dict(
         id='T10-M5 the integer branch of thread_signal/2 takes 0 (KILL T10 r03)',

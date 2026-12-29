@@ -58,10 +58,22 @@ function _sa_part(part::String)::Bool
     _sa_mark(part)
     return true
 end
-"The dispatch check's entries: the manifest less those analysed inside a caller (the manifest)."
-const _SA_DISPATCH = [
-    e for e in DISPATCH_MANIFEST if !haskey(JET_ANALYSED_THROUGH, (e[1], e[2]))
-]
+# THE RUN LOOP'S THREE ENTRIES HAVE FIXED PLACES. `PL_next_solution_guarded` takes 2140 to 4200 s on each term type (Evidence runs
+# 52230313298, 51826313087), every other entry under 30 s. In the manifest's order their shards moved with every row added before them: all three
+# stood in shard 12/18 of run 52369887862, which was cut at the job's 180 minutes. `_SA_LOOP_AT` puts them in three shards, for 9 and for 18.
+const _SA_LOOP_AT = (1, 54, 102)
+"The dispatch check's entries: the manifest less those analysed inside a caller (the manifest), the run loop's at `_SA_LOOP_AT`."
+const _SA_DISPATCH =
+    let rows = [
+            e for e in DISPATCH_MANIFEST if !haskey(JET_ANALYSED_THROUGH, (e[1], e[2]))
+        ]
+        isloop(e) = e[1] === LK.PL_next_solution_guarded
+        loop, out = filter(isloop, rows), filter(!isloop, rows)
+        length(loop) == length(_SA_LOOP_AT) ||
+            error("static analysis: $(length(loop)) entries of the run loop")
+        foreach((at, e) -> insert!(out, at, e), _SA_LOOP_AT, loop)
+        out
+    end
 "AllocCheck's entries: those marked allocation-free."
 const _SA_NOALLOC = [e for e in DISPATCH_MANIFEST if e[3]]
 
@@ -242,6 +254,16 @@ end
             )
             @test count(e -> (e[1], e[2]) == loop, _SA_DISPATCH) == 1
         end
+        # ... each in a shard of its own (`_SA_LOOP_AT`), and nothing lost by the move
+        @test findall(e -> e[1] === LK.PL_next_solution_guarded, _SA_DISPATCH) ==
+            collect(_SA_LOOP_AT)
+        @test allunique(_SA_DISPATCH) &&
+            length(_SA_DISPATCH) == length(DISPATCH_MANIFEST) - length(JET_ANALYSED_THROUGH)
+        for n in (9, 18)
+            @test allunique(
+                only(filter(k -> lk_in_sa_slice(i, (k, n)), 1:n)) for i in _SA_LOOP_AT
+            )
+        end
         calls(f, tt, name) = any(
             x -> x isa GlobalRef && x.name === name, first(code_lowered(f, tt)).code
         )
@@ -383,7 +405,7 @@ end
                 "I_EXIT", "exit_continue", "L_NOLCO", "L_VAR", "L_ATOM", "L_NIL",
                 "L_SMALLINT",
                 "I_LCALL", "I_TCALL", "I_CUT", "B_VAR0", "B_VAR1", "B_VAR2", "B_VAR",
-                "bvar_cont", "B_ARGVAR", "I_VAR", "I_NONVAR", "I_INTEGER", "I_RATIONAL",
+                "B_ARGVAR", "I_VAR", "I_NONVAR", "I_INTEGER", "I_RATIONAL",
                 "I_FLOAT", "I_NUMBER", "I_ATOMIC", "I_ATOM", "I_STRING", "I_COMPOUND",
                 "I_CALLABLE", "I_CHP", "I_SSU_CHOICE", "I_SSU_COMMIT", "S_SSU_DET", "S_DET",   # (SSU2, SSU1b)
                 "I_CONTEXT", "I_CALLM", "I_DEPARTM",                                  # (MOD3a)

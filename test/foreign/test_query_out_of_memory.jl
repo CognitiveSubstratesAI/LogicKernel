@@ -14,12 +14,15 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
 
+"What the loud value does before it throws."
+const _BEFORE = Ref{Function}(Returns(nothing))
+
 "A host value; `throws` makes its equality raise what an allocation Julia cannot make raises."
 struct _HostEq
     throws::Bool
 end
 function Base.isequal(a::_HostEq, b::_HostEq)::Bool
-    (a.throws || b.throws) && throw(OutOfMemoryError())
+    (a.throws || b.throws) && (_BEFORE[](); throw(OutOfMemoryError()))
     return true
 end
 
@@ -104,6 +107,20 @@ end
         # after an error raised at this point, the engine takes the next query
         @test _mrc(p, quiet, quiet) == LK.PL_S_LAST
     end
+end
+
+@testset "a query that cannot be closed: the host gets the step's error, not that of the closing (S13FIXD3B)" begin
+    # the step leaves a trail entry that names no cell, as a collection cut in the middle does: closing the query cannot undo it
+    db, _, oc, _ = _mdb()
+    ld = db.ld
+    _BEFORE[] = () -> push!(ld.trail, LK._trail_addr(0, LK.TRAIL_GLOBAL))
+    got, _, _ = try
+        _mfirst(oc, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, _mg(_HostEq(true)), _mg(_HostEq(true)))
+    finally
+        _BEFORE[] = Returns(nothing)
+    end
+    @test got isa OutOfMemoryError
+    @test ld.query != 0                 # it was not closed: the injection did reach the closing
 end
 
 @testset "the query's goal is watched: its cleanup runs, the host gets the step's own error" begin

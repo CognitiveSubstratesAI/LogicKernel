@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -12,9 +12,13 @@
 #     `check_lib/1`, without its context.
 # (2) the options are a vector, without the limit MAX_JVM_OPTIONS; `ignoreUnrecognized` is false.
 # (3) `jvm_dia == NULL` (the JVM has been started) is read as `jvm_aia !== nothing`: jni_create_jvm_c sets both.
-# (4) the Windows `GetEnvironmentVariable` branch has no counterpart: `CLASSPATH` is read from `ENV`.
+# (4) `CLASSPATH` is read from `ENV`; on Windows with the ANSI function, as upstream does (jpl_classpath).
 # (5) `jni_ensure_jvm` answers the `JNIEnv *` it sets upstream, `C_NULL` where it is false.
 # (6) NOT RUN: no test of this library has been run.
+# (7) on Linux the VM cuts the stack of the first thread to `-Xss` and puts pages without access below it, and its handler of the
+#     memory fault needs that same stack: an overflow there ends the process without a word. A level of the engine takes some 6 times the C
+#     stack upstream's takes, so 1280 kB is too little: the VM is given the size the stack has (`jpl_stack_option`), and the end it leaves is noted
+#     for `stack_avail` (`_note_c_stack_floor!`, src/os/pl-cstack.jl), also where the program chose a smaller `-Xss`.
 
 # ORIGINAL (S13JPL4): <jni.h> `JavaVMOption`.
 struct JavaVMOption
@@ -119,10 +123,22 @@ function jni_get_created_jvm_count()::Int
 end
 
 # PORT: jpl.c fix_thread_stack
-"Add `-Xss1280k` unless a stack size is given."
-function fix_thread_stack(opt::Vector{String})::Vector{String}
-    any(o -> startswith(o, "-Xss"), opt) || push!(opt, "-Xss1280k")
+"Add `-Xss1280k` (or the size `xss`) unless a stack size is given."
+function fix_thread_stack(opt::Vector{String}, xss::String="-Xss1280k")::Vector{String}
+    any(o -> startswith(o, "-Xss"), opt) || push!(opt, xss)
     return opt
+end
+
+# ORIGINAL (S13R1110E): difference (7). A limit above 8 MiB, or none, is read as 8 MiB, the stack Julia gives a task: the VM touches the
+# whole of it.
+"The `-Xss` option that leaves the first thread the C stack the process gave it, at most 8 MiB."
+function jpl_stack_option()::String
+    size = UInt64(8 * 1024 * 1024)
+    rlim = UInt64[0, 0]                                 # struct rlimit {rlim_cur, rlim_max}
+    if ccall(:getrlimit, Cint, (Cint, Ptr{UInt64}), _RLIMIT_STACK, rlim) == 0
+        size = min(size, max(rlim[1], UInt64(1280 * 1024)))
+    end
+    return string("-Xss", size ÷ 1024, "k")
 end
 
 # PORT: jpl.c jni_create_jvm_c
@@ -139,7 +155,7 @@ function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::
         jpl.jvm_dia = String[]
     end
     @static if Sys.islinux()
-        fix_thread_stack(opt)
+        fix_thread_stack(opt, jpl_stack_option())       # (7)
     end
 
     jvm = Ref{Ptr{Cvoid}}(C_NULL)
@@ -162,13 +178,14 @@ function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::
                     JNI_VERSION_1_2, jint(length(options)), pointer(options), jboolean(0)
                 )
             )
-            ccall(
+            @jni_waits ccall(
                 PL_dlsym(lib, "JNI_CreateJavaVM"), jint,
                 (Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}, Ref{JavaVMInitArgs}),
                 jvm, env, args
             )
         end
     end
+    _note_c_stack_floor!()                              # (7)
     jpl.jvm = r == 0 ? jvm[] : C_NULL                   # -ve, i.e. some create error
     return r
 end
@@ -194,11 +211,31 @@ function jni_create_jvm(jpl::jpl_statics, cp::Union{Nothing, String})::Int
     return Int(r1)
 end
 
+# ORIGINAL (S13PLAT5): how `jni_create_default_jvm` reads `CLASSPATH`. On Windows `GetEnvironmentVariable` is the ANSI function
+# there (jpl.c is built without UNICODE), and its bytes are what the JVM takes: an option is text in the platform's encoding.
+"The value of `CLASSPATH`, or `nothing` without one."
+function jpl_classpath()::Union{Nothing, String}
+    @static if Sys.iswindows()
+        len = ccall(
+            (:GetEnvironmentVariableA, "kernel32"), stdcall, UInt32,
+            (Cstring, Ptr{UInt8}, UInt32), "CLASSPATH", C_NULL, 0
+        )
+        len > 0 || return nothing
+        cp = zeros(UInt8, Int(len) + 1)
+        ccall(
+            (:GetEnvironmentVariableA, "kernel32"), stdcall, UInt32,
+            (Cstring, Ptr{UInt8}, UInt32), "CLASSPATH", cp, len + 1
+        )
+        return String(_zip_cstr(cp))                    # up to the first NUL
+    end
+    return get(ENV, "CLASSPATH", nothing)
+end
+
 # PORT: jpl.c jni_create_default_jvm
 # DIVERGES: (4)
 "Create or find the VM with the class path `CLASSPATH`; false (with a message) on error."
 function jni_create_default_jvm(jpl::jpl_statics, ld::PL_local_data{T})::Bool where {T}
-    r = jni_create_jvm(jpl, get(ENV, "CLASSPATH", nothing))
+    r = jni_create_jvm(jpl, jpl_classpath())
     r < 0 &&
         Sdprintf(Serror(ld)::IOSTREAM, "[JPL: failed to create Java VM (error %d)]\n", r)
     return r >= 0                                       # e.g. 2 -> "JVM already available"
@@ -209,7 +246,7 @@ end
 # already loaded, so that the initialiser loads that and succeeds; the natives are then registered.
 "Call `org.jpl7.JPL.setNativeLibraryPath(path)`; false when the class or the method is not there."
 function jpl_set_native_library(jpl::jpl_statics, env::Ptr{Cvoid}, path::String)::Bool
-    cls = ccall(
+    cls = @jni_waits ccall(
         jni_function(env, jni_env_slot.FindClass),
         jobject,
         (Ptr{Cvoid}, Cstring),
@@ -217,7 +254,7 @@ function jpl_set_native_library(jpl::jpl_statics, env::Ptr{Cvoid}, path::String)
         "org/jpl7/JPL"
     )
     cls == C_NULL && return false
-    mid = ccall(
+    mid = @jni_waits ccall(
         jni_function(env, jni_env_slot.GetStaticMethodID), Ptr{Cvoid},
         (Ptr{Cvoid}, jobject, Cstring, Cstring),
         env, cls, "setNativeLibraryPath", "(Ljava/lang/String;)Ljava/lang/String;"
@@ -232,7 +269,7 @@ function jpl_set_native_library(jpl::jpl_statics, env::Ptr{Cvoid}, path::String)
     )
     str == C_NULL && return false
     args = jvalue[reinterpret(UInt64, str)]
-    ccall(
+    @jni_waits ccall(
         jni_function(env, jni_env_slot.CallStaticObjectMethodA), jobject,
         (Ptr{Cvoid}, jobject, Ptr{Cvoid}, Ptr{jvalue}), env, cls, mid, args
     )

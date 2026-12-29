@@ -107,3 +107,15 @@ t(t95, L) :- r((atom_graphemes(abc, [a,b,c])), x, L).
 t(t96, L) :- r((atom_graphemes(abc, [a,bc])), x, L).
 
 rows(96).
+
+% t97 to t102: 10.1.21 (packages-utf8proc 8fca2af, 2e5d937), upstream's test_utf8proc.pl; the installed swipl is 10.1.20
+% and does not give these answers (but for t101 and t102).
+t(t97, L) :- r(findall(C, ( between(0x2066, 0x2069, U), unicode_property(U, bidi_class(C)) ), Cs), Cs, L).
+t(t98, L) :- r(unicode_map('\u00AD', X, [ignore]), X, L).
+t(t99, L) :-
+    r(( atom_codes(A, [0x958, 0x958]), read_term_from_atom(A, T, [unicode_atoms(nfc)]), atom_codes(T, Cs) ), Cs, L).
+t(t100, L) :-
+    r(( format(atom(A), '~*c', [200, 0x958]), read_term_from_atom(A, T, [unicode_atoms(nfc)]), atom_length(T, N) ), N, L).
+t(t101, L) :-
+    r(( atom_codes(A, [0'a, 0x2126]), read_term_from_atom(A, T, [unicode_atoms(nfc)]), atom_codes(T, Cs) ), Cs, L).
+t(t102, L) :- r(( atom_codes(A, [0x958]), read_term_from_atom(A, T, [unicode_atoms(error)]) ), T, L).

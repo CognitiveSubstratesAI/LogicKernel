@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/PDT/pdt_console.c @ 3a22d42614d7
+# UPSTREAM: swipl-devel packages/PDT/pdt_console.c @ b85e1811220c
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, VU University Amsterdam
 # AUTHOR: Jan Wielemaker

@@ -1,8 +1,8 @@
 # ORIGINAL: a differential of library(cgi)'s cgi_get_form/1 (packages/clib/cgi.c, form.c) against swipl at the pin
 # test/library/test_s13ccgi_swipl.jl — GET and multipart rows through ONE program (test_s13ccgi_swipl.pl: rows t(Name, Line)), the
-# kernel's lines compared with test_s13ccgi_swipl.out, written from swipl 10.1.20. The POST rows redirect the standard
-# input of this process (and of swipl) to a file. A bad `%XX` and a short POST input are pinned: swipl answers the first
-# from an unwritten buffer and does not return from the second.
+# kernel's lines compared with test_s13ccgi_swipl.out: rows t01..t33 written from swipl 10.1.20, rows t34..t47 by the cgi.c
+# and form.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20. The POST rows redirect the standard input of
+# this process (and of swipl) to a file.
 # NOT RUN when written (edit-only, S13CCGI): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -14,7 +14,8 @@ const _CG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _CG_PL = joinpath(@__DIR__, "test_s13ccgi_swipl.pl")
 const _CG_OUT = joinpath(@__DIR__, "test_s13ccgi_swipl.out")
-const _CG_NROWS = 33
+const _CG_NROWS = 47
+const _CG_NPIN = 33                              # the rows 10.1.20 answers in the same way
 const _CG_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
@@ -80,8 +81,8 @@ end
     want = readlines(_CG_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _CG_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" yes("), want) == 25 && count(endswith(" no"), want) == 1
-    @test count(contains(" ex("), want) == 7
+    @test count(contains(" yes("), want) == 34 && count(endswith(" no"), want) == 1
+    @test count(contains(" ex("), want) == 12
     withenv(_CG_CLEAN...) do
         _cg_same(_cg_kernel(_CG), want)
     end
@@ -89,7 +90,8 @@ end
 
 @testset "S13CCGI oracle: swipl prints the .out again" begin
     # the inert-testset guard (audit D-0411 item 8): an assertion without swipl too
-    @test length(readlines(_CG_OUT)) == _CG_NROWS
+    pinned = readlines(_CG_OUT)[1:_CG_NPIN]
+    @test length(pinned) == _CG_NPIN
     if _CG_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: test_s13ccgi_swipl.out)"
     else
@@ -103,7 +105,7 @@ end
                 )
             )
         end
-        _cg_same(live, readlines(_CG_OUT))
+        _cg_same(live, pinned)
     end
 end
 
@@ -172,8 +174,7 @@ _cg_post_env(len, ct) = (
     end
 end
 
-# KNOWN DIFFERENCE: swipl 10.1.20 does not return here (form.c reads again for ever at end of file); the kernel raises
-# (DIVERGES of packages/clib/form.jl `get_raw_form_data`).
+# the answer of form.c of 10.1.21
 @testset "S13CCGI: a POST input shorter than CONTENT_LENGTH raises" begin
     ld = _cg_load(_CG)
     f = joinpath(mktempdir(), "body")
@@ -183,11 +184,9 @@ end
             _cg_stdin(() -> _cg_line(_CG, ld, :post), io)
         end
     end
-    _cg_same(got, ["ex(system_error,context(A,'Success'))"])
+    _cg_same(got, ["ex(system_error,context(A,'Input/output error'))"])
 end
 
-# KNOWN DIFFERENCE: swipl 10.1.20 answers `a(Garbage)` from an unwritten buffer (form.c `break_form_argument`); the
-# kernel raises the `syntax_error(cgi_value)` that the C text names.
 @testset "S13CCGI: a bad %XX is a syntax error" begin
     ld = _cg_load(_CG)
     withenv(_CG_CLEAN...) do

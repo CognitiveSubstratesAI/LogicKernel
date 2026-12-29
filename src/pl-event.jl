@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-event.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-event.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-event.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-event.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2019-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -12,9 +12,9 @@
 # calling side (`callEventHook`, `PL_call_event_hook`, `predicate_update_event`, `table_answer_event`, `retractall_event`,
 # `delayEvents`/`sendDelayedEvents`). boot/tabling.pl runs `prolog_listen(untable, …)` when it loads.
 #
-# The sites that raise an event and have a function here (R2 EV1): assertDefinition, retractClauseDefinition, retractall/1,
-# erase/1 of a record, frameFinished. Each raise site whose function is not written yet is listed in
-# evidence/EV1/handoff.md with the step that owns it (breakpoints DBG1, threads TH1, tabling TAB1, source reload, transactions).
+# Every site of upstream that raises an event raises it here (compared at af9e2e7e): the clauses and records of a database (assert, retract,
+# retractall/1, erase/1, also at the end of a transaction), breakpoints, a reload, a finished frame, an `unwind(abort)`, an answer of a monotonic
+# table, untable/1, and the start and the end of a thread.
 #
 # DIVERGES (representation only, flagged to the audit): an event list is a vector in the order the handlers are called
 # (upstream's head/tail chain; `LOCK_LIST` is the list's `lock`); a closure is a `fastheap_term`;
@@ -174,7 +174,7 @@ function add_event_hook(
         end
     end
 
-    name === nothing || _registered_atom_word!(gd.atoms, gd.atom_symbols, name)   # free_event_callback unregisters
+    name === nothing || _registered_atom_word!(gd.atoms, gd.atom_symbols, name, ld)   # free_event_callback unregisters
     cb = event_callback{T, definition{T}}(name, m, nothing, 0, nothing, argc, UInt32(0))
     pname = PL_get_atom(ld, t)
     if pname !== nothing
@@ -580,18 +580,20 @@ end
 
 # PORT: pl-event.c delayEvent
 # DIVERGES: the arguments are the event's values (`clause`, `offset` for the break events, `clause` for an erase, the procedure
-# for `PLEV_UNTABLE`), `va_arg`'s; no `acquire_clause` (the reference keeps the clause); upstream's `assert(0)` is `@assert`.
+# for `PLEV_UNTABLE`), `va_arg`'s; upstream's `assert(0)` is `@assert`.
 "Keep the event `ev` until `sendDelayedEvents` (pl-event.c): only the break, erase and untable events are delayed."
 function delayEvent(ld::PL_local_data{T}, ev::Int, args...)::Bool where {T}
     buf = ld.event_buffered                     # a local: JET narrows it, not the field read twice
     if buf !== nothing
         if ev == PLEV_BREAK_EXISTS || ev == PLEV_BREAK || ev == PLEV_NOBREAK ||
             ev == PLEV_RETRACTNOBREAK
-            dev = delayed_event{T}(
-                ev, event_arg(Clause{T}, args, 1), event_arg(Int, args, 2), nothing
-            )
+            cl = event_arg(Clause{T}, args, 1)
+            dev = delayed_event{T}(ev, cl, event_arg(Int, args, 2), nothing)
+            acquire_clause(cl)
         elseif ev == PLEV_ERASED_CLAUSE
-            dev = delayed_event{T}(ev, event_arg(Clause{T}, args, 1), 0, nothing)
+            cl = event_arg(Clause{T}, args, 1)
+            dev = delayed_event{T}(ev, cl, 0, nothing)
+            acquire_clause(cl)
         elseif ev == PLEV_UNTABLE
             dev = delayed_event{T}(ev, nothing, 0, event_arg(Procedure{T}, args, 1))
         else
@@ -618,8 +620,26 @@ function delayEvents(ld::PL_local_data{T})::Bool where {T}
     return false
 end
 
+# ORIGINAL (S13HOLD5): the `callEventHook` of `sendDelayedEvents`. A Julia error of a listener leaves the loop, which the C has no exit for:
+# the events from `i` on give their clauses back, as nothing else would.
+"Send the delayed event `b[i]` with its values `args`; a Julia error releases the clauses of the events not sent."
+function _send_delayed_event(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, b::Vector{delayed_event{T}}, i::Int,
+    args::Vararg{Union{Clause{T}, Procedure{T}, Int}, N}
+)::Bool where {T, N}
+    try
+        return callEventHook(gd, ld, b[i].type, args...)
+    catch
+        for j in i:length(b)
+            cl = b[j].clause
+            cl === nothing || release_clause!(gd, cl, ld)
+        end
+        rethrow()
+    end
+end
+
 # PORT: pl-event.c sendDelayedEvents
-# DIVERGES: as upstream, the events after a failed one are dropped and not released (no `release_clause` here).
+# As upstream, nothing is done for the events after a failed one.
 """
     sendDelayedEvents(gd, ld, noerror) -> Int
 
@@ -636,18 +656,22 @@ function sendDelayedEvents(
         b = ld.event_buffered::Vector{delayed_event{T}}
         ld.event_buffered = nothing
 
-        for dev in b
+        for (i, dev) in enumerate(b)
             if noerror
                 ev = dev.type
                 if ev == PLEV_BREAK_EXISTS || ev == PLEV_BREAK || ev == PLEV_NOBREAK ||
                     ev == PLEV_RETRACTNOBREAK
-                    noerror = callEventHook(gd, ld, ev, dev.clause::Clause{T}, dev.offset)
+                    noerror = _send_delayed_event(
+                        gd, ld, b, i, dev.clause::Clause{T}, dev.offset
+                    )
                     sent += 1
+                    release_clause!(gd, dev.clause::Clause{T}, ld)
                 elseif ev == PLEV_ERASED_CLAUSE
-                    noerror = callEventHook(gd, ld, ev, dev.clause::Clause{T})
+                    noerror = _send_delayed_event(gd, ld, b, i, dev.clause::Clause{T})
                     sent += 1
+                    release_clause!(gd, dev.clause::Clause{T}, ld)
                 elseif ev == PLEV_UNTABLE
-                    noerror = callEventHook(gd, ld, ev, dev.proc::Procedure{T})
+                    noerror = _send_delayed_event(gd, ld, b, i, dev.proc::Procedure{T})
                     sent += 1
                 else
                     @assert false "sendDelayedEvents(): the event $ev was not delayed"
@@ -673,12 +697,18 @@ function callEventHook(
 end
 
 # PORT: pl-event.c PL_call_event_hook
-# DIVERGES: NOT STARTED: the `GD->halt.cleaning != CLN_DATA` test (`PL_cleanup` is a later step); the kernel's callers use `callEventHook`.
-"Raise the event `ev` as `callEventHook` does, for the C interface (pl-event.c)."
+# DIVERGES: the database and the local data are arguments; `args` are the event's values (`va_arg`'s). The kernel's callers use `callEventHook`.
+"Raise the event `ev` as `callEventHook` does, for the C interface: true when no listener or when the data is being cleaned up (pl-event.c)."
 function PL_call_event_hook(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ev::Int, args...
 )::Bool where {T}
-    return callEventHook(gd, ld, ev, args...)
+    # if ( *listp && GD->halt.cleaning != CLN_DATA )
+    if event_list_at(gd, ld, event_location{T}(ev, nothing)) !== nothing &&
+        gd.halt_cleaning != CLN_DATA
+        return PL_call_event_hook_va(gd, ld, ev, args...)
+    end
+
+    return true
 end
 
 # PORT: pl-event.c PL_call_event_hook_va
@@ -699,6 +729,10 @@ function PL_call_event_hook_va(
     wstate = saveWakeup(ld, true)
     wstate === nothing && return false
     av = PL_new_term_refs(ld, event_decl.argc + 1)
+    if av == 0                                                  # SYNC: 10.1.21
+        restoreWakeup(ld, wstate)
+        return false
+    end
 
     if ev == PLEV_ABORT
         # nothing to put

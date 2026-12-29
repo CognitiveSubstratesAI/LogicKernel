@@ -686,10 +686,7 @@ const _LD_CASES = [
         "d247",
         raw"wb(S), put_byte(S, 0'a), put_byte(S, 13), put_byte(S, 10), put_byte(S, 0'b), close(S), outfile(F), open(F, read, I, [newline(detect)]), '$stream_property'(I, newline(M0)), fill_buffer(I), read_pending_codes(I, L, []), '$stream_property'(I, newline(M1)), close(I), R = M0-M1-L"
     ),
-    (
-        "d248",
-        raw"wb(S), put_byte(S, 97), put_byte(S, 255), put_byte(S, 98), close(S), outfile(F), open(F, read, I, [encoding(utf8)]), fill_buffer(I), cerr(read_pending_codes(I, _, []), R0), close(I), R = R0"
-    ),
+    # d248 (a byte that starts no UTF-8 sequence): 10.1.21 answers otherwise, test/files/test_sync10121_stream.jl st06
     (
         "d249",
         raw"wb(S), put_byte(S, 0xD8), put_byte(S, 0), put_byte(S, 0), put_byte(S, 0x41), close(S), outfile(F), open(F, read, I, [type(binary)]), set_stream(I, encoding(utf16be)), fill_buffer(I), cerr(read_pending_codes(I, _, []), R0), close(I), R = R0"
@@ -1415,7 +1412,6 @@ const _LD_PINNED = [
     "t_d245 c[116,95,100,50,52,53]/1(i-1)",
     "t_d246 c[116,95,100,50,52,54]/1(c[45]/2(c[45]/2(i2048,i453),c[36,115,116,114,101,97,109,95,112,111,115,105,116,105,111,110]/4(i2501,i1,i2501,i5001)))",
     "t_d247 c[116,95,100,50,52,55]/1(c[45]/2(c[45]/2(a[112,111,115,105,120],a[100,111,115]),c[91,124,93]/2(i97,c[91,124,93]/2(i10,c[91,124,93]/2(i98,nil)))))",
-    "t_d248 c[116,95,100,50,52,56]/1(a[102,97,105,108,101,100])",
     "t_d249 c[116,95,100,50,52,57]/1(a[102,97,105,108,101,100])",
     "t_d250 c[116,95,100,50,53,48]/1(c[45]/2(c[45]/2(a[102,97,105,108,101,100],c[36,115,116,114,101,97,109,95,112,111,115,105,116,105,111,110]/4(i1,i1,i1,i1)),c[36,115,116,114,101,97,109,95,112,111,115,105,116,105,111,110]/4(i1,i1,i1,i1)))",
     "t_d251 c[116,95,100,50,53,49]/1(c[45]/2(c[91,124,93]/2(i174285409,c[91,124,93]/2(i175798648,c[91,124,93]/2(i1953718636,c[91,124,93]/2(i1852402720,nil)))),c[36,115,116,114,101,97,109,95,112,111,115,105,116,105,111,110]/4(i4,i1,i0,i16)))",
@@ -1657,7 +1653,7 @@ end
     end
     # not vacuous: the pins hold raised errors, `failed` rows, and answers, so the comparison can pass and can fail
     @test count(l -> occursin("c[114,97,105,115,101,100]", l), _LD_PINNED) == 130     # raised(…)
-    @test count(l -> endswith(l, "/1(a[102,97,105,108,101,100])"), _LD_PINNED) == 13   # failed
+    @test count(l -> endswith(l, "/1(a[102,97,105,108,101,100])"), _LD_PINNED) == 12   # failed (without d248, see its place in the table)
     @test count(l -> endswith(l, "/1(a[111,107])"), _LD_PINNED) == 15                 # ok
 end
 
@@ -1787,8 +1783,18 @@ const _LD_NFC_CASES = Tuple{String, String}[
     # pin: the expectation is the C's exact test on the text, whose NFC form is the text (no composition of U+1E0D with U+0307 exists).
     ("n12", "rua(error, [102,40,0x1E0D,0x307,41,46], T), R = T"),
     # the install sets the flag (pl-atom.c:1553)
-    ("n13", "current_prolog_flag(atom_normalize_hook, R)")
+    ("n13", "current_prolog_flag(atom_normalize_hook, R)"),
+    # texts without a combining mark that are not in NFC (f9fb44f91): U+0958 becomes U+0915 U+093C, longer than it was, U+212B becomes
+    # U+00C5. The text d385 raises for is refused with the hook as without it; U+4E2D (d388) is its own normal form
+    ("n14", "rua(nfc, [102,40,0x958,41,46], T), R = T"),
+    ("n15", "cerr(rua(error, [102,40,0x958,41,46], _), R0), R = R0"),
+    ("n16", "cerr(rua(error, [102,40,0x61,0x212B,41,46], _), R0), R = R0"),
+    ("n17", "rua(error, [102,40,0x4E2D,41,46], T), R = T")
 ]
+# the answer of row d387, which the pin gives without a hook
+const _LD_NON_NFC =
+    "c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[" *
+    "110,111,110,95,110,102,99,95,97,116,111,109]))"
 const _LD_NFC_EXPECT = Dict(
     "n00" => "a[102,97,108,115,101]",
     "n01" => "c[102]/1(a[102,233])",
@@ -1803,7 +1809,11 @@ const _LD_NFC_EXPECT = Dict(
     "n10" => "c[45]/2(c[102]/1(a[102,233]),a[101,110,100,95,111,102,95,102,105,108,101])",
     "n11" => "c[102]/1(a[102,2325,2369])",
     "n12" => "c[102]/1(a[7693,775])",
-    "n13" => "a[116,114,117,101]"
+    "n13" => "a[116,114,117,101]",
+    "n14" => "c[102]/1(a[2325,2364])",
+    "n15" => _LD_NON_NFC,
+    "n16" => _LD_NON_NFC,
+    "n17" => "c[102]/1(a[20013])"
 )
 
 @testset "unicode_atoms(nfc): the kernel's NFC rewrite (kernel-only rows, the pin has no library(unicode))" begin

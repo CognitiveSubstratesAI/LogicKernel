@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel packages/protobufs/protobufs.c @ 534af356789f
+# UPSTREAM: swipl-devel packages/protobufs/protobufs.c @ 7ac0bc3a1865
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2015, Jeffrey Rosenwald; 2021-2024, SWI-Prolog Solutions b.v.
 #
-# S13PROTO: the foreign half of library(protobufs), the eleven conversion predicates, all of protobufs.c in its order;
+# S13PROTO: the foreign half of library(protobufs), the eleven conversion predicates and `utf8_codes_strict/2`, all of protobufs.c in its order;
 # packages/protobufs/protobufs.pl is upstream's file. A C `union` of a number and its bytes is the two functions
 # `union_codes` (the bytes of a number, in the order of the host) and `union_value` (the number of such bytes).
 #
@@ -354,8 +354,112 @@ function pl_int32_float322_va(
     end
 end
 
+# PORT: protobufs.c utf8_valid
+# SYNC: 10.1.21 37f6ae2
+# (`s[i]`, `s[i + 1]`, ... are upstream's `s[0]`, `s[1]`, ...; `e - i` is its `e-s`)
+"Strict UTF-8 validation (Unicode Table 3-7) of the first `len` bytes of `s`: no overlong forms, surrogates or code points above 0x10FFFF (protobufs.c)."
+function utf8_valid(s::Vector{UInt8}, len::Int)::Bool
+    i = 1
+    e = len + 1
+
+    while i < e
+        c = s[i]
+
+        if c < 0x80
+            i += 1
+            continue
+        end
+        if c >= 0xC2 && c <= 0xDF
+            (e - i < 2 || (s[i + 1] & 0xC0) != 0x80) && return false
+            i += 2
+        elseif c >= 0xE0 && c <= 0xEF
+            lo = c == 0xE0 ? 0xA0 : 0x80
+            hi = c == 0xED ? 0x9F : 0xBF
+
+            (e - i < 3 || s[i + 1] < lo || s[i + 1] > hi || (s[i + 2] & 0xC0) != 0x80) &&
+                return false
+            i += 3
+        elseif c >= 0xF0 && c <= 0xF4
+            lo = c == 0xF0 ? 0x90 : 0x80
+            hi = c == 0xF4 ? 0x8F : 0xBF
+
+            (
+                e - i < 4 || s[i + 1] < lo || s[i + 1] > hi ||
+                (s[i + 2] & 0xC0) != 0x80 || (s[i + 3] & 0xC0) != 0x80
+            ) && return false
+            i += 4
+        else
+            return false
+        end
+    end
+
+    return true
+end
+
+# PORT: protobufs.c utf8_codes_strict as pl_utf8_codes_strict2_va
+# (PL_register_foreign("utf8_codes_strict", 2, utf8_codes_strict, 0))
+# SYNC: 10.1.21 37f6ae2
+# DIVERGES: the buffer grows, so there is no `resource_error(memory)`.
+"`utf8_codes_strict(?Codes, ?Bytes)`: the code list `Codes` and the list of its UTF-8 bytes; fails for bytes that are not valid UTF-8 (protobufs.c)."
+function pl_utf8_codes_strict2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    Codes = PL__t0
+    Bytes = PL__t0 + 1
+
+    if !PL_is_variable(ld, Bytes)
+        data = PL_get_list_nchars(ld, Bytes)
+
+        if data !== nothing && utf8_valid(data, length(data))
+            flags = Int(PL_CODE_LIST) | Int(REP_UTF8)
+            return PL_unify_chars(ld, Codes, flags, length(data), data) ? FTRUE : FFALSE
+        end
+
+        return FFALSE
+    end
+
+    tail = PL_copy_term_ref(ld, Codes)
+    head = PL_new_term_ref(ld)
+
+    type, len = PL_skip_list(ld, Codes)
+    if type == PL_PARTIAL_LIST
+        return PL_instantiation_error(ld, Codes) ? FTRUE : FFALSE
+    elseif type != PL_LIST
+        return PL_type_error(ld, "list", Codes) ? FTRUE : FFALSE
+    end
+    buf = sizehint!(UInt8[], len)
+    while PL_get_list(ld, tail, head, tail)
+        c = PL_get_char_ex(ld, head, false)
+        c === nothing && return FFALSE
+        if c < 0x80
+            push!(buf, c % UInt8)
+        elseif c < 0x800
+            push!(buf, (0xC0 | (c >> 6)) % UInt8)
+            push!(buf, (0x80 | (c & 0x3F)) % UInt8)
+        elseif c < 0x10000
+            if c >= 0xD800 && c <= 0xDFFF
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :code_point))
+                return FFALSE
+            end
+            push!(buf, (0xE0 | (c >> 12)) % UInt8)
+            push!(buf, (0x80 | ((c >> 6) & 0x3F)) % UInt8)
+            push!(buf, (0x80 | (c & 0x3F)) % UInt8)
+        elseif c <= 0x10FFFF
+            push!(buf, (0xF0 | (c >> 18)) % UInt8)
+            push!(buf, (0x80 | ((c >> 12) & 0x3F)) % UInt8)
+            push!(buf, (0x80 | ((c >> 6) & 0x3F)) % UInt8)
+            push!(buf, (0x80 | (c & 0x3F)) % UInt8)
+        else
+            PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :code_point))
+            return FFALSE
+        end
+    end
+    return PL_unify_chars(ld, Bytes, Int(PL_CODE_LIST), length(buf), buf) ? FTRUE : FFALSE
+end
+
 # PORT: protobufs.c install_protobufs as protobufs_extension
-# (PL_register_foreign of the eleven predicates below)
+# (PL_register_foreign of the twelve predicates below)
+# SYNC: 10.1.21 37f6ae2
 "protobufs.c's registration table (`install_protobufs`'s `PL_register_foreign` calls)."
 const protobufs_extension = (
     PL_extension("uint32_codes", 2, pl_uint32_codes2_va, PL_FA_VARARGS),
@@ -368,7 +472,8 @@ const protobufs_extension = (
     PL_extension("uint32_int32", 2, pl_uint32_int322_va, PL_FA_VARARGS),
     PL_extension("uint64_int64", 2, pl_uint64_int642_va, PL_FA_VARARGS),
     PL_extension("int64_float64", 2, pl_int64_float642_va, PL_FA_VARARGS),
-    PL_extension("int32_float32", 2, pl_int32_float322_va, PL_FA_VARARGS)
+    PL_extension("int32_float32", 2, pl_int32_float322_va, PL_FA_VARARGS),
+    PL_extension("utf8_codes_strict", 2, pl_utf8_codes_strict2_va, PL_FA_VARARGS)
 )
 
 # PORT: protobufs.c install_protobufs

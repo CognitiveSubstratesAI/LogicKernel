@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ f225c2a78bc6
+# UPSTREAM: swipl-devel packages/jpl/src/main/c/jpl.c @ 4acce94b5e80
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, Paul Singleton
 #
@@ -24,7 +24,7 @@ end
 # ORIGINAL (S13JPL7): one link of jpl_do_jpl_init's `||` chain: `FindClass`, `NewGlobalRef`, `DeleteLocalRef`.
 "A global reference to the Java class `name`; `C_NULL` if it is not found or cannot be referred to."
 function _jpl_find_class_global(env::Ptr{Cvoid}, name::String)::jobject
-    tc = ccall(
+    tc = @jni_waits ccall(
         jni_function(env, jni_env_slot.FindClass), jobject, (Ptr{Cvoid}, Cstring), env, name
     )
     tc == C_NULL && return C_NULL
@@ -148,7 +148,7 @@ function _jpl_do_jpl_init_body(jpl::jpl_statics, env::Ptr{Cvoid})::Union{Nothing
         (:jObjectHolderValue_f, :jObjectHolder_c, "Ljava/lang/Object;"),
         (:jBooleanHolderValue_f, :jBooleanHolder_c, "Z")
     )
-        id = ccall(
+        id = @jni_waits ccall(
             jni_function(env, jni_env_slot.GetFieldID), jobject,
             (Ptr{Cvoid}, jobject, Cstring, Cstring),
             env, getfield(jpl, class)::jobject, "value", sig

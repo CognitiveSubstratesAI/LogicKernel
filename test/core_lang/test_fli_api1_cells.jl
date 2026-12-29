@@ -81,13 +81,14 @@ end
     @test LK.PL_get_uintptr(ld, t + 1) === nothing           # val < 0
     @test LK.PL_get_uintptr(ld, t + 5) === nothing
     @test LK.PL_get_uintptr(ld, t + 3) === nothing
-    # PL_unify_pointer: a variable is bound to the integer, an integer must be equal
+    # PL_unify_pointer: a variable is bound to the pointer integer, a pointer integer must be equal, a plain integer never is
     @test LK.PL_unify_pointer(ld, t + 2, 4096)
     @test LK.PL_get_pointer(ld, t + 2) === 4096
-    @test LK.PL_unify_pointer(ld, t + 4, 4096)
-    @test !LK.PL_unify_pointer(ld, t + 4, 4097)
+    @test LK.PL_unify_pointer(ld, t + 2, 4096)
+    @test !LK.PL_unify_pointer(ld, t + 2, 4097)
+    @test !LK.PL_unify_pointer(ld, t + 4, 4096)
     @test !LK.PL_unify_pointer(ld, t + 3, 4096)        # an atom: no unification, no exception
-    @test LK.PL_unify_pointer(ld, t + 5, -5)
+    @test !LK.PL_unify_pointer(ld, t + 5, -5)
 end
 
 # LK-ONLY (pl-fli.c:3740-3744, unify_int64_ex at :3690-3735 with ex = true): a non-integer, bound, is a type error
@@ -671,12 +672,14 @@ function _fa_err(v::_R, f)
     if ar >= 1 && LK.PL_get_arg(ld, 1, fm, a) && LK.PL_is_atom(ld, a)
         return (r, (lk_name(n), _fa_atom(ld, a)))
     end
+    c = ar >= 1 ? lk_culprit_text(ld, a) : ""                       # int(I) of representation_error(int(I)), 10.1.21
+    isempty(c) || return (r, (lk_name(n), Symbol(c)))
     return (r, (lk_name(n), nothing))
 end
 
 # LK-ONLY (pl-fli.c:1166-1205): _PL_cvt_i_char reads an integer in the range (:1172) or a one-character ISO Latin-1 text — an
 # atom, a string, a code or a character list (:1178) — as the byte; PL_cvt_i_schar reads the byte signed, PL_cvt_i_uchar unsigned;
-# an integer out of range is representation_error(char) / (uchar) (:1191), anything else type_error(integer, X) (:1193).
+# an integer X out of range is representation_error(char(X)) / (uchar(X)), a negative one for uchar domain_error (10.1.21), anything else type_error(integer, X) (:1193).
 @testset "LK-ONLY: PL_cvt_i_schar and PL_cvt_i_uchar (pl-fli.c:1166, :1198, :1203)" begin
     ld, t = _fa_engine(
         _R[_fa_k(-5), _fa_k(200), _fa_k(-128), _fa_k(127), _fa_k(255), _fa_k(0)]
@@ -701,11 +704,15 @@ end
     @test ld.exception_term == 0
     schar(ld, t) = LK.PL_cvt_i_schar(ld, t)
     uchar(ld, t) = LK.PL_cvt_i_uchar(ld, t)
-    @test _fa_err(_fa_k(128), schar) == (nothing, (:representation_error, :char))
-    @test _fa_err(_fa_k(-129), schar) == (nothing, (:representation_error, :char))
-    @test _fa_err(_fa_k(256), uchar) == (nothing, (:representation_error, :uchar))
-    @test _fa_err(_fa_k(-1), uchar) == (nothing, (:representation_error, :uchar))
-    @test _fa_err(_fa_k(1 << 40), schar) == (nothing, (:representation_error, :char))   # not a C int: still an integer
+    @test _fa_err(_fa_k(128), schar) ==
+        (nothing, (:representation_error, Symbol("char(128)")))
+    @test _fa_err(_fa_k(-129), schar) ==
+        (nothing, (:representation_error, Symbol("char(-129)")))
+    @test _fa_err(_fa_k(256), uchar) ==
+        (nothing, (:representation_error, Symbol("uchar(256)")))
+    @test _fa_err(_fa_k(-1), uchar) == (nothing, (:domain_error, :not_less_than_zero))
+    @test _fa_err(_fa_k(1 << 40), schar) ==
+        (nothing, (:representation_error, Symbol("char(1099511627776)")))   # not a C int: still an integer
     @test _fa_err(_rs("ab"), schar) == (nothing, (:type_error, :integer))                # two characters
     @test _fa_err(_rs("€"), uchar) == (nothing, (:type_error, :integer))                 # one character, not Latin-1
     @test _fa_err(_rg(1.5), uchar) == (nothing, (:type_error, :integer))
@@ -713,7 +720,7 @@ end
 end
 
 # LK-ONLY (pl-fli.c:1215-1230): _PL_cvt_i_short reads an integer in mn..mx (the C int range first: :1220), an integer out of it is
-# representation_error(short) (mn < 0) or (ushort), anything else type_error(integer, X).
+# representation_error(short(X)) (mn < 0) or (ushort(X)), a negative one for ushort domain_error (10.1.21), anything else type_error(integer, X).
 @testset "LK-ONLY: _PL_cvt_i_short (pl-fli.c:1215)" begin
     ld, t = _fa_engine(_R[_fa_k(7), _fa_k(-32768), _fa_k(32767), _fa_k(65535), _fa_k(0)])
     @test LK._PL_cvt_i_short(ld, t, -32768, 32767) === 7
@@ -724,11 +731,15 @@ end
     @test ld.exception_term == 0
     short(ld, t) = LK._PL_cvt_i_short(ld, t, -32768, 32767)
     ushort(ld, t) = LK._PL_cvt_i_short(ld, t, 0, 65535)
-    @test _fa_err(_fa_k(32768), short) == (nothing, (:representation_error, :short))
-    @test _fa_err(_fa_k(-32769), short) == (nothing, (:representation_error, :short))
-    @test _fa_err(_fa_k(65536), ushort) == (nothing, (:representation_error, :ushort))
-    @test _fa_err(_fa_k(-1), ushort) == (nothing, (:representation_error, :ushort))
-    @test _fa_err(_fa_k(1 << 40), short) == (nothing, (:representation_error, :short))
+    @test _fa_err(_fa_k(32768), short) ==
+        (nothing, (:representation_error, Symbol("short(32768)")))
+    @test _fa_err(_fa_k(-32769), short) ==
+        (nothing, (:representation_error, Symbol("short(-32769)")))
+    @test _fa_err(_fa_k(65536), ushort) ==
+        (nothing, (:representation_error, Symbol("ushort(65536)")))
+    @test _fa_err(_fa_k(-1), ushort) == (nothing, (:domain_error, :not_less_than_zero))
+    @test _fa_err(_fa_k(1 << 40), short) ==
+        (nothing, (:representation_error, Symbol("short(1099511627776)")))
     @test _fa_err(_rs("a"), short) == (nothing, (:type_error, :integer))               # no text conversion, unlike char
     @test _fa_err(_rg(2.0), ushort) == (nothing, (:type_error, :integer))
 end
@@ -750,7 +761,8 @@ end
     i64(ld, t) = LK.PL_cvt_i_int64(ld, t)
     u64(ld, t) = LK.PL_cvt_i_uint64(ld, t)
     @test _fa_err(_rs("a"), i64) == (nothing, (:type_error, :integer))
-    @test _fa_err(_rg(big(2)^64), i64) == (nothing, (:representation_error, :int64_t))
+    @test _fa_err(_rg(big(2)^64), i64) ==
+        (nothing, (:representation_error, Symbol("int64_t(18446744073709551616)")))
     @test _fa_err(_rs("a"), u64) == (nothing, (:type_error, :integer))
     @test _fa_err(_rg(1.5), u64) == (nothing, (:type_error, :integer))
     @test _fa_err(_rv(1), u64) == (nothing, (:instantiation_error, nothing))
@@ -758,7 +770,8 @@ end
     @test _fa_err(_fa_k(typemin(Int64)), u64) ==
         (nothing, (:domain_error, :not_less_than_zero))
     @test _fa_err(_rg(-big(2)^70), u64) == (nothing, (:domain_error, :not_less_than_zero))
-    @test _fa_err(_rg(big(2)^64), u64) == (nothing, (:representation_error, :uint64_t))
+    @test _fa_err(_rg(big(2)^64), u64) ==
+        (nothing, (:representation_error, Symbol("uint64_t(18446744073709551616)")))
     ld2, t2 = _fa_engine(_R[_rg(big(2)^64 - 1), _rg(big(2)^63)])
     @test LK.PL_cvt_i_uint64(ld2, t2) === typemax(UInt64)
     @test LK.PL_cvt_i_uint64(ld2, t2 + 1) === UInt64(2)^63
@@ -849,7 +862,10 @@ end
     ld, t = _fa_engine(_R[_rv(1), _rs("a"), _fa_k(4096)])
     @test LK.PL_cvt_o_address(ld, 4096, t)                 # a variable is bound to the integer
     @test LK.PL_get_pointer(ld, t) === 4096
-    @test LK.PL_cvt_o_address(ld, 4096, t + 2)             # an equal integer
+    @test LK.PL_cvt_o_address(ld, 4096, t)                 # an equal pointer integer
+    @test !LK.PL_cvt_o_address(ld, 4097, t)
+    # a plain integer is another term than the pointer integer of the same value (consPtrInt has VARIANT_BIT); swipl 11.1.0: false
+    @test !LK.PL_cvt_o_address(ld, 4096, t + 2)
     @test !LK.PL_cvt_o_address(ld, 4097, t + 2)            # an unequal one
     @test !LK.PL_cvt_o_address(ld, 4096, t + 1)            # an atom: no unification
 end
@@ -1658,10 +1674,10 @@ end
 # tables, here of the kernel's (other numbers); any other selector 0; C returns `unsigned int` (pl-fli.c:6166). swipl: flag version 100120, `--abi-version` swipl-abi-2-68-af434211-e5ee110c.
 @testset "LK-ONLY: PL_version_info (pl-fli.c:6167)" begin
     V = LK.PL_version_info
-    @test V(LK.PL_VERSION_SYSTEM) === UInt32(100120)
+    @test V(LK.PL_VERSION_SYSTEM) === UInt32(110100)
     @test V(LK.PL_VERSION_FLI) === UInt32(2)
     @test V(LK.PL_VERSION_REC) === UInt32(3)
-    @test V(LK.PL_VERSION_QLF) === UInt32(72)
+    @test V(LK.PL_VERSION_QLF) === UInt32(73)
     @test V(LK.PL_VERSION_QLF_LOAD) === UInt32(68)
     @test V(LK.PL_VERSION_VM) === LK.vm_signature()                  # the kernel's own numbers
     @test V(LK.PL_VERSION_BUILT_IN) === LK._foreign_signature()
@@ -1684,7 +1700,7 @@ end
     @test Q(LK.PL_QUERY_MIN_INTEGER) === 0
     @test Q(LK.PL_QUERY_MAX_TAGGED_INT) === 36028797018963967
     @test Q(LK.PL_QUERY_MIN_TAGGED_INT) === -36028797018963968
-    @test Q(LK.PL_QUERY_VERSION) === 100120
+    @test Q(LK.PL_QUERY_VERSION) === 110100
     @test Q(LK.PL_QUERY_ENCODING) === Int(LK.ENC_UTF8)
     ld.encoding = LK.ENC_ISO_LATIN_1                                # LD->encoding, what the flag `encoding` sets
     @test Q(LK.PL_QUERY_ENCODING) === Int(LK.ENC_ISO_LATIN_1)
@@ -1930,7 +1946,7 @@ end
         ("PL_FLI_VERSION", "E", "2"),
         ("PL_REC_VERSION", "E", "3"),
         ("PL_QLF_LOADVERSION", "E", "68"),
-        ("PL_QLF_VERSION", "E", "72")
+        ("PL_QLF_VERSION", "E", "73")         # by hand: 11.1.0 (af9e2e7e), line 82; the other rows are the same there
     ]
     # C integer expressions (+ - * / % << >> & | ^ ~ ( ), integer literals, names looked up in the module): parsed here from the C
     # text, independently of the python that wrote the table; results compare modulo the width of the Julia value.
@@ -2520,7 +2536,7 @@ end
     @test LK.PL_put_bool(ld, t + 3, true)
     @test LK.PL_put_pointer(ld, a, 4096) && LK.PL_get_pointer(ld, a) === 4096
     @test LK.PL_get_uintptr(ld, t + 4) === UInt(77)
-    @test LK.PL_unify_pointer(ld, t + 4, 77) && LK.PL_unify_int64_ex(ld, t + 4, 77)
+    @test LK.PL_unify_pointer(ld, a, 4096) && LK.PL_unify_int64_ex(ld, t + 4, 77)
     @test LK.PL_functor_arity(ld, fk) == 2 && lk_name(LK.PL_functor_name(ld, fk)) === :k
     @test _fa_counts(ld) == c0
 end

@@ -60,7 +60,8 @@ end
 @testset "THR-A23 r02 create_thread_handle and symbol_thread_handle (pl-thread.c:1470-1530)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
-    @test isempty(ts.handles) && ts.gced_threads === nothing && !ts.thread_gc_running
+    @test length(ts.handles) == 1 && ts.handles[1].info === ts.infos[1]     # thread 1's (aliasThread(1, thread, main))
+    @test ts.gced_threads === nothing && !ts.thread_gc_running
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
     @test i2.symbol == UInt64(0)
@@ -72,17 +73,17 @@ end
     @test h2.interactor_query == 0 && h2.interactor_argv == 0
     @test h2.interactor_package === nothing && h2.interactor_thread === nothing
     @test h2.interactor_mutex === nothing                       # a thread: no mutex (`info.is_engine` false)
-    @test h2.serial == 1 && length(ts.handles) == 1 && ts.handles[1] === h2
+    @test h2.serial == 2 && length(ts.handles) == 2 && ts.handles[2] === h2
     @test i2.symbol != UInt64(0)                                # info->symbol = ref->symbol
     @test h2.symbol !== nothing && LK.is_blob(h2.symbol)
     @test LK.blob_handle(h2.symbol) == i2.symbol
     # a record has ONE handle: the second call answers the first
     @test LK.create_thread_handle(gd, i2) === h2
-    @test length(ts.handles) == 1
+    @test length(ts.handles) == 2
     @test LK.symbol_thread_handle(gd, h2.symbol) === h2
     # a second record, a second handle with its own blob
     h3 = LK.create_thread_handle(gd, i3)
-    @test h3 !== h2 && h3.serial == 2 && ts.handles[2] === h3 && h3.engine_id == 3
+    @test h3 !== h2 && h3.serial == 3 && ts.handles[3] === h3 && h3.engine_id == 3
     @test LK.blob_handle(h3.symbol) != LK.blob_handle(h2.symbol)
     @test LK.symbol_thread_handle(gd, h3.symbol) === h3
     @test LK.symbol_thread_handle(gd, h2.symbol) === h2
@@ -91,11 +92,11 @@ end
     i4.is_engine = true
     h4 = LK.create_thread_handle(gd, i4)
     @test h4.interactor_mutex isa ReentrantLock && !islocked(h4.interactor_mutex)
-    @test h4.serial == 3
+    @test h4.serial == 4
     # a record whose symbol is cleared (`release_thread_handle`) makes a new handle, a new blob
     i3.symbol = UInt64(0)
     h3b = LK.create_thread_handle(gd, i3)
-    @test h3b !== h3 && h3b.serial == 4 && i3.symbol != UInt64(0)
+    @test h3b !== h3 && h3b.serial == 5 && i3.symbol != UInt64(0)
     @test LK.blob_handle(h3b.symbol) != LK.blob_handle(h3.symbol)
     # symbol_thread_handle: no thread blob, no handle
     @test LK.symbol_thread_handle(gd, _sym(:foo)) === nothing           # a text atom
@@ -113,42 +114,42 @@ end
     end
     # a freed handle reads as NULL, its blob stays
     LK._free_thread_handle!(gd, h2)
-    @test ts.handles[1] === nothing
+    @test ts.handles[2] === nothing
     @test LK.symbol_thread_handle(gd, h2.symbol) === nothing
     @test LK.symbol_thread_handle(gd, h3b.symbol) === h3b
     # freeing again, or freeing a handle that is not in its slot, changes nothing
     LK._free_thread_handle!(gd, h2)
-    @test ts.handles[2] === h3
+    @test ts.handles[3] === h3
     stray = LK.thread_handle{_P}(
-        nothing, nothing, nothing, 0, UInt32(0), 2, 0, 0, nothing, nothing, nothing, nothing
+        nothing, nothing, nothing, 0, UInt32(0), 3, 0, 0, nothing, nothing, nothing, nothing
     )
     LK._free_thread_handle!(gd, stray)
-    @test ts.handles[2] === h3
+    @test ts.handles[3] === h3
 end
 
 @testset "THR-A23 r03 write_thread_handle (pl-thread.c:1540-1555)" begin
     gd, ld = _gd_ld()
     i2 = LK.alloc_thread(gd)
     h2 = LK.create_thread_handle(gd, i2)
-    @test _text(gd, h2) == "<thread>(2,0x1)"                    # Sfprintf("<%s>(%d,%p)", "thread", engine_id, ref)
+    @test _text(gd, h2) == "<thread>(2,0x2)"                    # Sfprintf("<%s>(%d,%p)", "thread", engine_id, ref)
     h2.flags |= LK.TH_IS_INTERACTOR
-    @test _text(gd, h2) == "<engine>(2,0x1)"
+    @test _text(gd, h2) == "<engine>(2,0x2)"
     h2.flags = LK.TH_INTERACTOR_NOMORE | LK.TH_INTERACTOR_DONE      # the other flags do not make an engine
-    @test _text(gd, h2) == "<thread>(2,0x1)"
+    @test _text(gd, h2) == "<thread>(2,0x2)"
     h2.flags = LK.TH_IS_INTERACTOR | LK.TH_INTERACTOR_DONE
-    @test _text(gd, h2) == "<engine>(2,0x1)"
-    # the number is written in hex: the eleventh handle is 0xb, of the record of id 12
+    @test _text(gd, h2) == "<engine>(2,0x2)"
+    # the number is written in hex: the twelfth handle is 0xc, of the record of id 12
     hs = [h2]
     for _ in 1:10
         push!(hs, LK.create_thread_handle(gd, LK.alloc_thread(gd)))
     end
-    @test hs[end].serial == 11 && hs[end].engine_id == 12
-    @test _text(gd, hs[end]) == "<thread>(12,0xb)"
-    @test _text(gd, hs[10]) == "<thread>(11,0xa)"
+    @test hs[end].serial == 12 && hs[end].engine_id == 12
+    @test _text(gd, hs[end]) == "<thread>(12,0xc)"
+    @test _text(gd, hs[10]) == "<thread>(11,0xb)"
     # nothing else is written, and the answer is true whatever `flags` is
     io = IOBuffer()
     @test LK.write_thread_handle(gd, io, hs[3].symbol, 12345)
-    @test String(take!(io)) == "<thread>(4,0x3)"
+    @test String(take!(io)) == "<thread>(4,0x4)"
 end
 
 @testset "THR-A23 r04 save_thread and load_thread (pl-thread.c:1560-1580)" begin
@@ -165,11 +166,11 @@ end
     gd.bootsession = true
     @test !LK.save_thread(gd, ld, h.symbol, nothing)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(2,0x1)\n"
+    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(2,0x2)\n"
     h.flags |= LK.TH_IS_INTERACTOR
     @test !LK.save_thread(gd, ld, h.symbol, nothing)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <engine>(2,0x1)\n"
+    @test String(take!(err)) == "ERROR: Cannot save reference to <engine>(2,0x2)\n"
     @test LK.PL_exception(ld, 0) == 0
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-thread-handle>`, no blob, no handle
@@ -309,15 +310,18 @@ end
     LK.discard_thread(gd, LK.create_thread_handle(gd, iff))
     @test iff.joining_by == 0
     @test iff.status == LK.PL_THREAD_UNUSED && ts.infos[iff.pl_tid] === nothing
-    # someone joins already: the joiner is kept, the record is freed
+    # someone joins already: the joiner is kept, and it reclaims the record (11.1.0); the handle lets go of it
     ig = _dead_info!(gd)
     ig.joining_by = 5
     not_waited = Ref(false)
     ig.task = @async (sleep(0.05); not_waited[]=true)
-    LK.discard_thread(gd, LK.create_thread_handle(gd, ig))
+    hg = LK.create_thread_handle(gd, ig)
+    LK.discard_thread(gd, hg)
     @test ig.joining_by == 5
+    @test hg.info === nothing && ig.discarded === nothing
     @test !not_waited[]                                         # a thread someone else joins is not waited for here
-    @test ig.status == LK.PL_THREAD_UNUSED && ts.infos[ig.pl_tid] === nothing
+    @test ig.status != LK.PL_THREAD_UNUSED && ts.infos[ig.pl_tid] === ig
+    @test !LK.holdsLock(gd, LK.L_THREAD)
     # a task that ends later is waited for (pthread_join)
     ih = _dead_info!(gd)
     done = Ref(false)
@@ -430,21 +434,21 @@ end
     # pointer text is `%p` upstream, `0x` and the number in base 16 here: the eleventh handle is 0xb, the sixteenth 0x10.
     gd, ld = _gd_ld()
     hs = [LK.create_thread_handle(gd, LK.alloc_thread(gd)) for _ in 1:16]
-    @test hs[11].serial == 11 && hs[11].engine_id == 12
-    @test hs[16].serial == 16 && hs[16].engine_id == 17
+    @test hs[11].serial == 12 && hs[11].engine_id == 12
+    @test hs[16].serial == 17 && hs[16].engine_id == 17
     err = IOBuffer()
     LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, err)
     LK.setPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)
     gd.bootsession = true
     @test !LK.save_thread(gd, ld, hs[11].symbol, nothing)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(12,0xb)\n"
+    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(12,0xc)\n"
     @test !LK.save_thread(gd, ld, hs[16].symbol, nothing)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(17,0x10)\n"
+    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(17,0x11)\n"
     hs[16].flags |= LK.TH_IS_INTERACTOR
     @test !LK.save_thread(gd, ld, hs[16].symbol, nothing)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <engine>(17,0x10)\n"
+    @test String(take!(err)) == "ERROR: Cannot save reference to <engine>(17,0x11)\n"
     gd.bootsession = false
 end

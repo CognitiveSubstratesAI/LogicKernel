@@ -6,7 +6,7 @@
 # Measured: run 46728841108 (2af1d73b), Julia 1 - ubuntu-24.04, the three files K/3 job logs (142934270789, 142934270786, 142934270461)
 # Rows added 2026-12-22 (S13COST) for files without one, and rows off by more than 3x replaced, from the `[unit]` lines of jobs
 # 157921139220, 157921140242, 157921140787 (coverage on); a file none of them timed takes its row of the other table. The Pkg.test job sum; else reference + 2 * alt.
-# ESTIMATED (no log timed it: the median of its directory): compile/test_mkvmi.jl core_lang/test_alloc_leaf.jl core_lang/test_arith2_gmp_atom.jl core_lang/test_arith_gc_swipl.jl core_lang/test_arith_limits_swipl.jl core_lang/test_arith_vmi_swipl.jl core_lang/test_atomgc_swipl.jl core_lang/test_blobhooks_s13cq.jl core_lang/test_break_pc_swipl.jl core_lang/test_collation_key.jl core_lang/test_comp3_swipl.jl core_lang/test_coverage_run.jl core_lang/test_cstack1.jl core_lang/test_dict_index_class_a_swipl.jl core_lang/test_dict_resort_leftrows6.jl core_lang/test_dispatch_signal_swipl.jl core_lang/test_error_rows.jl core_lang/test_evid2.jl core_lang/test_file_leftrows11.jl core_lang/test_fli_api1_cells.jl core_lang/test_framewatch_swipl.jl core_lang/test_gmp.jl core_lang/test_gmp2.jl core_lang/test_gmplic1.jl core_lang/test_idg2.jl core_lang/test_indgap1.jl core_lang/test_init5_swipl.jl core_lang/test_lb14_shared_slots.jl core_lang/test_lb7_backtrace.jl core_lang/test_ld1.jl core_lang/test_left2_atoms_reachable.jl core_lang/test_leftrows18.jl core_lang/test_leftrows20.jl core_lang/test_misc4.jl core_lang/test_mutex3.jl core_lang/test_option_dict_small5.jl core_lang/test_os_dir_cache.jl core_lang/test_plat2.jl core_lang/test_plat8.jl core_lang/test_privitf.jl core_lang/test_prof1_tail.jl core_lang/test_qlf2_classa.jl core_lang/test_qlfb9_load.jl core_lang/test_remgap1.jl core_lang/test_rsort.jl core_lang/test_s13brk7_swipl.jl core_lang/test_s13divcomp_swipl.jl core_lang/test_s13psp_swipl.jl core_lang/test_s13trc1_swipl.jl core_lang/test_s13trc2_swipl.jl core_lang/test_s13ttyc_swipl.jl core_lang/test_set_max_len.jl core_lang/test_setup_signals.jl core_lang/test_stream1_swipl.jl core_lang/test_struct_d.jl core_lang/test_tabwait1.jl core_lang/test_tail4.jl core_lang/test_tail5b.jl core_lang/test_th1_dtoa.jl core_lang/test_th1_tabwait.jl core_lang/test_trace1d.jl core_lang/test_trace_leftrows17.jl core_lang/test_tty_swipl.jl core_lang/test_util_predicate_name.jl core_lang/test_wam2_swipl.jl core_lang/test_wam3_swipl.jl core_text/test_atom_nul_swipl.jl core_text/test_ctype1_swipl.jl core_text/test_dtoagap1.jl core_text/test_quasi_quotation_swipl.jl core_text/test_read_comments_swipl.jl core_text/test_s13enc1.jl db/test_copy_predicate_clauses_swipl.jl db/test_index_leftrows15.jl files/test_iri_hook_swipl.jl files/test_iri_open_swipl.jl files/test_next2.jl files/test_smallgap4.jl files/test_stream2f_functions.jl files/test_stream_filter_swipl.jl test_static_analysis.jl thread/test_queue_timeout_class_a_swipl.jl thread/test_thread_signal_main_swipl.jl
+# ESTIMATED (no log timed it: core_lang/test_s13hold3_functor_swipl.jl core_lang/test_s13hold_wb.jl the median of its directory): compile/test_mkvmi.jl core_lang/test_alloc_leaf.jl core_lang/test_arith2_gmp_atom.jl core_lang/test_arith_gc_swipl.jl core_lang/test_arith_limits_swipl.jl core_lang/test_arith_vmi_swipl.jl core_lang/test_atomgc_swipl.jl core_lang/test_blobhooks_s13cq.jl core_lang/test_break_pc_swipl.jl core_lang/test_collation_key.jl core_lang/test_comp3_swipl.jl core_lang/test_coverage_run.jl core_lang/test_cstack1.jl core_lang/test_dict_index_class_a_swipl.jl core_lang/test_dict_resort_leftrows6.jl core_lang/test_dispatch_signal_swipl.jl core_lang/test_error_rows.jl core_lang/test_evid2.jl core_lang/test_file_leftrows11.jl core_lang/test_fli_api1_cells.jl core_lang/test_framewatch_swipl.jl core_lang/test_gmp.jl core_lang/test_gmp2.jl core_lang/test_gmplic1.jl core_lang/test_idg2.jl core_lang/test_indgap1.jl core_lang/test_init5_swipl.jl core_lang/test_lb14_shared_slots.jl core_lang/test_lb7_backtrace.jl core_lang/test_ld1.jl core_lang/test_left2_atoms_reachable.jl core_lang/test_leftrows18.jl core_lang/test_leftrows20.jl core_lang/test_misc4.jl core_lang/test_mutex3.jl core_lang/test_option_dict_small5.jl core_lang/test_os_dir_cache.jl core_lang/test_plat2.jl core_lang/test_plat8.jl core_lang/test_privitf.jl core_lang/test_prof1_tail.jl core_lang/test_qlf2_classa.jl core_lang/test_qlfb9_load.jl core_lang/test_remgap1.jl core_lang/test_rsort.jl core_lang/test_s13brk7_swipl.jl core_lang/test_s13divcomp_swipl.jl core_lang/test_s13psp_swipl.jl core_lang/test_s13trc1_swipl.jl core_lang/test_s13trc2_swipl.jl core_lang/test_s13ttyc_swipl.jl core_lang/test_set_max_len.jl core_lang/test_setup_signals.jl core_lang/test_stream1_swipl.jl core_lang/test_struct_d.jl core_lang/test_tabwait1.jl core_lang/test_tail4.jl core_lang/test_tail5b.jl core_lang/test_th1_dtoa.jl core_lang/test_th1_tabwait.jl core_lang/test_trace1d.jl core_lang/test_trace_leftrows17.jl core_lang/test_tty_swipl.jl core_lang/test_util_predicate_name.jl core_lang/test_wam2_swipl.jl core_lang/test_wam3_swipl.jl core_text/test_atom_nul_swipl.jl core_text/test_ctype1_swipl.jl core_text/test_dtoagap1.jl core_text/test_quasi_quotation_swipl.jl core_text/test_read_comments_swipl.jl core_text/test_s13enc1.jl db/test_copy_predicate_clauses_swipl.jl db/test_index_leftrows15.jl files/test_iri_hook_swipl.jl files/test_iri_open_swipl.jl files/test_next2.jl files/test_smallgap4.jl files/test_stream2f_functions.jl files/test_stream_filter_swipl.jl test_static_analysis.jl thread/test_queue_timeout_class_a_swipl.jl thread/test_thread_signal_main_swipl.jl
 # S13CIBAL: 860 rows measured on every type and 1 on some (a missing type counts as the mean of the measured ones)
 # from the `[unit]` lines of the file jobs of CI run 51712622773 (the larger of Julia 1 and Julia min) (tree 6a7a87049); the other rows are the earlier ones.
 # 73 files with no row and no measurement there take this run's seconds from the other workflow's file jobs.
@@ -20,6 +20,10 @@
 # S13CIFIX35, ESTIMATED (no log timed the whole file): library/test_s13plt_clib.jl: 615 s, for each of three term types the 55 s it took
 # while test_desktop.pl failed at once, and ten starts of this kernel at 15 s (a child without coverage).
 # S13THRUP, ESTIMATED (no log timed them): thread/test_s13thrup_*.jl: the CPU seconds of their programs in swipl 10.1.20 at 15 times that for each of three term types.
+# S13R1110: six files that had a row in test/unit_costs.tsv only. core_lang/test_s13up_gengc.jl: 1001.0 s for alt in job 161983039268 (CI run 52369887710), its rows at 775 s
+# for each of the two types that were cut at 600 s there; the other five take the seconds of test/unit_costs.tsv.
+# S13R1110E, ESTIMATED from local runs of 2026-12-28: foreign/test_s13r1110e_jpl.jl: 200 s for each of three term types, a child process with a Java VM of its own in each.
+# S13THIN2: library/test_s13thin2_swipl.jl: 157 to 277 s a term type in the jobs of runs 52417190410 and 52417190411, a child process that boots; its own limit for it is 540 s.
 charset/test_umap_swipl.jl	1.2
 compile/test_analyse_variables_swipl.jl	49.0
 compile/test_body_code_swipl.jl	45.6
@@ -84,10 +88,10 @@ core_lang/test_blob.jl	11.9
 core_lang/test_blobhooks_leftrows17.jl	14.0
 core_lang/test_blobhooks_s13cq.jl	4.0
 core_lang/test_blobqlf_s13dg.jl	18.9
+core_lang/test_boot_child.jl	60.0
 core_lang/test_bootpred3_swipl.jl	6.0
 core_lang/test_bootpred_swipl.jl	5.1
 core_lang/test_break_pc_swipl.jl	5.2
-core_lang/test_btree_leftrows17.jl	1.8
 core_lang/test_buf1_swipl.jl	6.8
 core_lang/test_builtins_cells.jl	7.6
 core_lang/test_cand1.jl	1.9
@@ -352,6 +356,7 @@ core_lang/test_s13b1e_wb.jl	5.7
 core_lang/test_s13bagmark_wb.jl	18.5
 core_lang/test_s13blobrel_wb.jl	12.8
 core_lang/test_s13brk7_swipl.jl	3.8
+core_lang/test_s13brk_gc.jl	300.0
 core_lang/test_s13bufring.jl	3.8
 core_lang/test_s13clag_wb.jl	5.1
 core_lang/test_s13clean1_swipl.jl	5.7
@@ -400,6 +405,8 @@ core_lang/test_s13gct4_swipl.jl	90.1
 core_lang/test_s13gct6_swipl.jl	26.4
 core_lang/test_s13gct8_swipl.jl	88.8
 core_lang/test_s13gdmod_wb.jl	5.4
+core_lang/test_s13hold3_functor_swipl.jl	4.9
+core_lang/test_s13hold_wb.jl	4.9
 core_lang/test_s13leafm_bf.jl	0.5
 core_lang/test_s13leafm_sortr.jl	0.2
 core_lang/test_s13lockt.jl	18.4
@@ -423,6 +430,7 @@ core_lang/test_s13prof1_swipl.jl	11.7
 core_lang/test_s13psp_swipl.jl	3.0
 core_lang/test_s13ptab_swipl.jl	8.4
 core_lang/test_s13qrefs_wb.jl	1.9
+core_lang/test_s13r1110l_argp_wb.jl	650.0
 core_lang/test_s13read_swipl.jl	12.3
 core_lang/test_s13read_wb.jl	1.2
 core_lang/test_s13reclk_wb.jl	3.4
@@ -465,6 +473,7 @@ core_lang/test_s13trierows5_wb.jl	5.2
 core_lang/test_s13trierows_wb.jl	8.8
 core_lang/test_s13trstarts_swipl.jl	1.5
 core_lang/test_s13ttyc_swipl.jl	3.9
+core_lang/test_s13up_gengc.jl	2551.0
 core_lang/test_s13win_plregtry.jl	15.1
 core_lang/test_s13write3_swipl.jl	3.8
 core_lang/test_s13write4_wb.jl	1.0
@@ -507,6 +516,8 @@ core_lang/test_style_check_swipl.jl	2.3
 core_lang/test_supgap1.jl	6.4
 core_lang/test_surge_s22_class_a_swipl.jl	2.9
 core_lang/test_surge_s24_class_a_swipl.jl	3.5
+core_lang/test_sync1110_btree.jl	1.6
+core_lang/test_sync_target_path.jl	1.5
 core_lang/test_sys_swipl.jl	4.7
 core_lang/test_tab2c_swipl.jl	2.7
 core_lang/test_tab2e_swipl.jl	4.3
@@ -571,7 +582,6 @@ core_lang/test_tabling_wfs_upstream_swipl.jl	9.9
 core_lang/test_tabling_worklist_swipl.jl	4.6
 core_lang/test_tabwait1.jl	7.2
 core_lang/test_tagged_ints.jl	5.9
-core_lang/test_tagged_range_guard_count.jl	1.5
 core_lang/test_tail1.jl	7.0
 core_lang/test_tail3.jl	2.2
 core_lang/test_tail4.jl	6.3
@@ -715,6 +725,7 @@ core_text/test_s13gets3_release_check.jl	8.0
 core_text/test_s13gets5_lock.jl	1.9
 core_text/test_s13strlk_lock.jl	2.1
 core_text/test_smallgap1.jl	2.8
+core_text/test_sync10121_small.jl	480.0
 core_text/test_syntax.jl	2.4
 core_text/test_tai_format_swipl.jl	9.9
 core_text/test_tai_swipl.jl	3.4
@@ -754,6 +765,7 @@ db/test_retract_swipl.jl	2.0
 db/test_retractall_swipl.jl	0.3
 db/test_s13cz_swipl.jl	2.2
 db/test_source_file_swipl.jl	7.7
+db/test_sync1110_index.jl	1.6
 db/test_thread_local_off_swipl.jl	4.6
 db/test_update_view_gc.jl	2.2
 db/test_uptest2_swipl.jl	2.8
@@ -786,6 +798,7 @@ files/test_s13divstr_errno_swipl.jl	4.4
 files/test_s13divstr_fileno_swipl.jl	4.6
 files/test_s13divstr_redirect_swipl.jl	31.9
 files/test_s13divstr_signal_swipl.jl	63.8
+files/test_s13rows11_swipl.jl	450.0
 files/test_s13sexc_swipl.jl	4.2
 files/test_s13stdio_swipl.jl	3.5
 files/test_seek_swipl.jl	6.6
@@ -825,6 +838,7 @@ foreign/test_s13jpl10_wb.jl	3.4
 foreign/test_s13jplp12_jpl.jl	38.9
 foreign/test_s13jplx_jpl.jl	1.9
 foreign/test_s13mbtext_wb.jl	1.7
+foreign/test_s13r1110e_jpl.jl	600.0
 foreign/test_typetests_swipl.jl	2.9
 library/test_json_native_swipl.jl	32.2
 library/test_pcre_blob.jl	15.7
@@ -1006,10 +1020,12 @@ library/test_s13tex2a_swipl.jl	7.3
 library/test_s13tex2b_swipl.jl	4.6
 library/test_s13tex3_swipl.jl	4.7
 library/test_s13tex4_swipl.jl	6.4
+library/test_s13thin2_swipl.jl	900.0
 library/test_s13tipc_swipl.jl	8.3
 library/test_s13ttl2_wb.jl	9.4
 library/test_s13ttl3_wb.jl	40.7
 library/test_s13ttl_swipl.jl	12.2
+library/test_s13turtle5_swipl.jl	15.0
 library/test_s13uni_swipl.jl	6.1
 library/test_s13usec_swipl.jl	0.6
 library/test_s13utf8_swipl.jl	2.0

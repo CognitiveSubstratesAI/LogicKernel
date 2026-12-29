@@ -1,0 +1,15 @@
+cs_short ok
+cs_deep resource_error(c_stack)
+cs_again [resource_error(c_stack),resource_error(c_stack),ok]
+cs_thread resource_error(c_stack)
+cs_thread_short ok
+cs_small resource_error(c_stack)
+cs_large ok
+cs_no_query resource_error(stack)
+cs_no_query_again [resource_error(stack),ok]
+cs_size 102400
+cs_size_min 65536
+cs_size_page 69632
+cs_no_room resource_error(no_memory)
+cs_no_room_max resource_error(no_memory)
+cs_no_room_text 'Resource temporarily unavailable'

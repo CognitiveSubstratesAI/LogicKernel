@@ -69,8 +69,11 @@ end
     gd, ld = _m13_engine()
     proc, _ = _m13_fact(gd, ld, :s13m_live)
     live = proc.definition
+    # the entry of the dirty table is an argument since 11.1.0 (3992b97ba)
+    LK.registerDirtyDefinition!(gd, ld, live)
+    ddi = gd.procedures_dirty[live]
     done = try
-        LK.maybeUnregisterDirtyDefinition!(gd, live, ld)
+        LK.maybeUnregisterDirtyDefinition!(gd, live, ddi, ld)
         true
     catch e                                     # the assertion `def->module == NULL` of delayedDestroyDefinition
         e isa AssertionError || rethrow()
@@ -85,7 +88,7 @@ end
     gone.module_ = 0
     gone.flags |= LK.P_ERASED
     @test haskey(gd.procedures_dirty, gone)
-    LK.maybeUnregisterDirtyDefinition!(gd, gone, ld)
+    LK.maybeUnregisterDirtyDefinition!(gd, gone, gd.procedures_dirty[gone], ld)
     @test !haskey(gd.procedures_dirty, gone)
 end
 

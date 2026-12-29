@@ -30,7 +30,7 @@ MUTANTS = [
 """, new="""    _resize_local_entered!(ld, size)
 """),
     dict(id="GCT6-M5 an out-of-order pop leaves the entries above it (KILL the block row)", file=TH, targets=TARGETS,
-         old="                while i < top\n                    _set_def_ref!", new="                while false\n                    _set_def_ref!"),
+         old="                while top < last\n                    _set_def_ref!", new="                while false\n                    _set_def_ref!"),
     dict(id="GCT6-M6 a popped reference is not cleared (KILL the block row)", file=TH, targets=TARGETS,
          old="""    if def_ref(refs, top).predicate === def
         _set_def_ref!(refs, top, definition_ref{T}(nothing, gen_t(0)))

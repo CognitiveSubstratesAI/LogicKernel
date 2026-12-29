@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_lang/test_exception.pl @ 18168e629eab
+# UPSTREAM: swipl-devel tests/core_lang/test_exception.pl @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2011, University of Amsterdam
 #

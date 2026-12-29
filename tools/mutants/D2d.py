@@ -27,7 +27,7 @@ B = "src/pl-dbref.jl"
 MUTANTS = [
     # ---- the lists and their links: lookupRecordList, PL_record_az, remove_record, cleanRecordList
     dict(id="D2-1 a new record list is not entered in the enumeration order (KILL r53-r55, r63, wb)", file=R, targets=TR,
-         old='''    registry_add!(gd.record_lists_order, l)''',
+         old='''    addHTable(gd.record_names, key, UInt64(i))''',
          new='''    nothing'''),
     dict(id="D2-2 recorda appends like recordz (KILL r02, r03)", file=R, targets=TR,
          old='''    elseif az == RECORDA''',
@@ -65,10 +65,10 @@ MUTANTS = [
 
     # ---- erase/1's record branch (pl-rec.c:2464-2480)
     dict(id="D2-13 erase/1 does not mark a record a recorded/3 runs over (KILL r89, r90, wb: R_ERASED)", file=R, targets=TD,
-         old='''            rref.flags |= R_ERASED''',
+         old='''            set(rref, R_ERASED)''',
          new='''            nothing'''),
     dict(id="D2-14 erase/1 does not mark the list dirty (KILL wb: RL_DIRTY)", file=R, targets=TD,
-         old='''            l.flags |= RL_DIRTY''',
+         old='''            set(l, RL_DIRTY)''',
          new='''            nothing'''),
     dict(id="D2-15 erase/1 marks when no recorded/3 runs and unlinks when one does (KILL wb: the two erase cases, r87-r89)",
          file=R, targets=TD,
@@ -91,17 +91,17 @@ end
 
     # ---- recorded/2,3: the state and the references of the list (pl-rec.c:2125-2340)
     dict(id="D2-18 a recorded/3 cut does not give its list's reference back (free_state) (KILL wb: references == 0)", file=R, targets=TR,
-         old='        rl = r.list\n        rl.references -= 1\n        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n    end\n    state.r = nothing\n    state.e = 0',
-         new='        rl = r.list\n        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n    end\n    state.r = nothing\n    state.e = 0'),
+         old='        rl = r.list\n        rl.references -= 1\n        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n    end\n    state.r = nothing\n    freeTableEnum(state.e)',
+         new='        rl = r.list\n        (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n    end\n    state.r = nothing\n    freeTableEnum(state.e)'),
     dict(id="D2-19 a recorded/3 that leaves its list does not give the reference back (advance_state) (KILL wb: references == 0)",
          file=R, targets=TR,
          old='            rl = r.list\n            rl.references -= 1\n            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n            r = nothing',
          new='            rl = r.list\n            (rl.references == 0 && (rl.flags & RL_DIRTY) != 0) && cleanRecordList(ld, rl)\n            r = nothing'),
     dict(id="D2-20 recorded/2,3 with a bound key does not take a reference on the list (KILL wb: references == 0, r87-r89)",
          file=R, targets=TR,
-         old='''            rl.references += 1
-            state.r = rl.firstRecord''',
-         new='''            state.r = rl.firstRecord'''),
+         old='''                rl.references += 1
+                state.r = rl.firstRecord''',
+         new='''                state.r = rl.firstRecord'''),
     dict(id="D2-21 recorded/2,3 starts on an erased first record (KILL r94, r98)", file=R, targets=TR,
          old='''            ((state.r::RecordRef{T}).flags & R_ERASED) != 0 && advance_state(ld, state)''',
          new='''            nothing'''),
@@ -109,7 +109,7 @@ end
          old='''        (r.flags & R_ERASED) != 0 || break''',
          new='''        break'''),
     dict(id="D2-23 recorded/3 with an unbound key never unifies the key (KILL r47, r53, r54, r64)", file=R, targets=TR,
-         old='''if state.e != 0 && !unifyKey(ld, key, rec.list.key)''',
+         old='''if state.e !== nothing && !unifyKey(ld, key, rec.list.key)''',
          new='''if false && !unifyKey(ld, key, rec.list.key)'''),
     dict(id="D2-24 recorded/3 with a bound reference does not match the key (KILL r48)", file=R, targets=TR,
          old='''            if unifyKey(ld, key, rec.list.key)''',
@@ -179,7 +179,7 @@ end
 
     # ---- the blob and its readers (pl-dbref.jl)
     dict(id="D2-40 a record blob is not marked as having a database reference (KILL wb: R_DBREF)", file=B, targets=TD,
-         old='''    ref.flags |= R_DBREF ''',
+         old='''    set(ref, R_DBREF) ''',
          new='''    nothing '''),
     dict(id="D2-41 recref_record accepts a blob of another type (KILL r51, r85, r50, r83)", file=B, targets=TD,
          old='''    at.type === record_blob || return nothing ''',
@@ -200,7 +200,7 @@ end
         return nothing'''),
     dict(id="D2-45 release_record keeps the database-reference mark (KILL record: it goes with its blob, REC1 release_record's two branches)", file=B,
          targets=["test/core_lang/test_s13blobrel_wb.jl", "test/core_lang/test_rec1_swipl.jl"],
-         old='''        ref.flags &= ~R_DBREF ''',
+         old='''        clear(ref, R_DBREF) ''',
          new='''        nothing '''),
 ]
 

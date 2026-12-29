@@ -4,7 +4,7 @@
 # on an unbooted database — no swipl-devel counterpart.
 # test/core_lang/test_fli_cla_wb.jl — swipl cannot be asked for a C call of its foreign interface, so the expected values are
 # written from pl-fli.c / pl-error.c (a comment per row names the C line's logic). A `PL_cvt_i_*` row's error is the formal of the
-# `PL_get_*_ex` it wraps (pl-error.c): `type_error(integer, X)`, `representation_error(int)`, `domain_error(not_less_than_zero, X)`.
+# `PL_get_*_ex` it wraps (pl-error.c): `type_error(integer, X)`, `representation_error(int(X))`, `domain_error(not_less_than_zero, X)`.
 # The two rows `PL_warningX` and `PL_print_message` are NOT here: they print through the boot's print_message/2, so they wait for
 # a booted file (their bodies are `warning` and `printMessage`, which the booted files already run).
 using Test, LogicKernel
@@ -72,7 +72,7 @@ function _cf_formal(ld)
     a2 = nothing
     if na[2] >= 1 && LK._PL_get_arg(ld, 1, f, f + 1)
         a = LK.PL_get_atom(ld, f + 1)
-        a === nothing || (a1 = String(lk_name(a)))
+        a1 = a === nothing ? lk_culprit_text(ld, f + 1) : String(lk_name(a))
     end
     if na[2] == 2 && LK._PL_get_arg(ld, 2, f, f + 2)
         a2 = lk_answer(ld, f + 2)
@@ -92,26 +92,26 @@ end
     @test LK.PL_cvt_i_bool(ld, _cf_atom(ld, "foo")) === nothing
     @test _cf_formal(ld)[1:2] == ("type_error", "bool")
 
-    # PL_cvt_i_int / PL_cvt_i_int32 = PL_get_integer_ex: a C int; a bigger integer is representation_error(int)
+    # PL_cvt_i_int / PL_cvt_i_int32 = PL_get_integer_ex: a C int; a bigger integer X is representation_error(int(X))
     for f in (LK.PL_cvt_i_int, LK.PL_cvt_i_int32)
         @test f(ld, _cf_int(ld, 7)) == 7
         @test f(ld, _cf_int(ld, -7)) == -7
         @test f(ld, _cf_int(ld, Int(typemax(Int32)))) == typemax(Int32)
         @test f(ld, _cf_int(ld, Int(typemax(Int32)) + 1)) === nothing
-        @test _cf_formal(ld)[1:2] == ("representation_error", "int")
+        @test _cf_formal(ld)[1:2] == ("representation_error", "int(2147483648)")
         @test f(ld, _cf_atom(ld, "a")) === nothing
         name, a1, culprit = _cf_formal(ld)
         @test (name, a1) == ("type_error", "integer")
         @test lk_eq(culprit, _cfa("a"))
     end
 
-    # PL_cvt_i_uint32 = PL_cvt_i_uint (pl-fli.c:1252): 0..UINT_MAX; -1 and 2^32 are representation_error(uint)
+    # PL_cvt_i_uint32 = PL_cvt_i_uint (pl-fli.c:1252): 0..UINT_MAX; -1 is domain_error(not_less_than_zero, -1), 2^32 representation_error(uint(4294967296)) (10.1.21)
     @test LK.PL_cvt_i_uint32(ld, _cf_int(ld, 0)) == 0
     @test LK.PL_cvt_i_uint32(ld, _cf_int(ld, Int(typemax(UInt32)))) == typemax(UInt32)
     @test LK.PL_cvt_i_uint32(ld, _cf_int(ld, -1)) === nothing
-    @test _cf_formal(ld)[1:2] == ("representation_error", "uint")
+    @test _cf_formal(ld)[1:2] == ("domain_error", "not_less_than_zero")
     @test LK.PL_cvt_i_uint32(ld, _cf_int(ld, 1 << 32)) === nothing
-    @test _cf_formal(ld)[1:2] == ("representation_error", "uint")
+    @test _cf_formal(ld)[1:2] == ("representation_error", "uint(4294967296)")
     @test LK.PL_cvt_i_uint32(ld, _cf_atom(ld, "a")) === nothing
     @test _cf_formal(ld)[1:2] == ("type_error", "integer")
 
@@ -147,9 +147,14 @@ end
     @test LK.PL_cvt_i_atom(ld, _cf_int(ld, 1)) === nothing
     @test _cf_formal(ld)[1:2] == ("type_error", "atom")
 
-    # PL_cvt_i_address = PL_get_pointer_ex: an int64 is the address (also a negative one, pl-fli.c:2461-2477); else type_error(address, X)
-    @test LK.PL_cvt_i_address(ld, _cf_int(ld, 12345)) == 12345
-    @test LK.PL_cvt_i_address(ld, _cf_int(ld, -1)) == -1
+    # PL_cvt_i_address = PL_get_pointer_ex: a pointer integer is the address (also a negative one, pl-fli.c:2562 at af9e2e7e); else
+    # type_error(address, X), also for a plain integer
+    for i in (12345, -1)
+        c = _cf_var(ld)
+        @test LK.PL_put_pointer(ld, c, i) && LK.PL_cvt_i_address(ld, c) == i
+    end
+    @test LK.PL_cvt_i_address(ld, _cf_int(ld, 12345)) === nothing
+    @test _cf_formal(ld)[1:2] == ("type_error", "address")
     @test LK.PL_cvt_i_address(ld, _cf_atom(ld, "a")) === nothing
     @test _cf_formal(ld)[1:2] == ("type_error", "address")
 
@@ -909,11 +914,11 @@ end
     @test LK.PL_get_pointer(ld, t) == 123456
     @test LK.PL_get_int64(ld, t) == 123456
     @test LK.PL_term_type(ld, t) == LK.PL_INTEGER
-    # a negative int64 and the largest one are pointers too (64 bits: no mask)
+    # a negative int64 is a pointer too; one that does not fit the tagged word is representation_error(address)
     @test LK.PL_put_pointer(ld, t, -5)
     @test LK.PL_get_pointer(ld, t) == -5
-    @test LK.PL_put_pointer(ld, t, typemax(Int64))
-    @test LK.PL_get_pointer(ld, t) == typemax(Int64)
+    @test !LK.PL_put_pointer(ld, t, typemax(Int64))
+    @test _cf_formal(ld)[1:2] == ("representation_error", "address")
     # PL_get_pointer reads integers only (no atom, no float, no unbound variable)
     @test LK.PL_get_pointer(ld, _cf_atom(ld, "ptr6_a")) === nothing
     @test LK.PL_get_pointer(ld, _cf_float(ld, 1.5)) === nothing
@@ -925,13 +930,11 @@ end
     @test LK.PL_unify_pointer(ld, v, 4242)
     @test !LK.PL_unify_pointer(ld, v, 4243)
     @test !LK.PL_unify_pointer(ld, _cf_atom(ld, "ptr6_b"), 4242)
-    @test LK.PL_exception(ld, 0) == 0                     # unify_int64_ex(..., false): no type error
-    @test LK.PL_unify_pointer(ld, _cf_int(ld, 7), 7)
-    @test !LK.PL_unify_pointer(ld, _cf_int(ld, 7), 8)
-    # the word above the tagged range is a plain integer, as PL_unify_int64's
+    @test LK.PL_exception(ld, 0) == 0                     # PL_unify_atomic: no type error
+    @test !LK.PL_unify_pointer(ld, _cf_int(ld, 7), 7)     # a plain integer is not the pointer (0bf03c7fb)
     w = _cf_var(ld)
-    @test LK.PL_unify_pointer(ld, w, typemax(Int64))
-    @test LK.PL_get_pointer(ld, w) == typemax(Int64)
+    @test !LK.PL_unify_pointer(ld, w, typemax(Int64))     # past the tagged word
+    @test _cf_formal(ld)[1:2] == ("representation_error", "address")
     # PL_cvt_o_address(address, term): the address first, then the term
     p = _cf_var(ld)
     @test LK.PL_cvt_o_address(ld, 99, p)

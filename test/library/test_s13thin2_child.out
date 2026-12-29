@@ -1,0 +1,8 @@
+0
+after_default
+quick
+shell(signal(2),'kill -INT $$; echo no')
+0
+after_handler
+handled
+end

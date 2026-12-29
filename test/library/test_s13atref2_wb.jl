@@ -49,6 +49,48 @@ end
     @test _ar_count(ld, a) == c
 end
 
+@testset "ssl4pl.c ssl_switch_config holds the new configuration's atom ($LK_TERM_IMPL)" begin
+    gd, ld = _ar_db()
+    @test LK.ssl_lib_init(gd) == 0
+    new_ctx() = ccall(
+        (:SSL_CTX_new, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},),
+        ccall((:TLS_method, LK.libssl), Ptr{Cvoid}, ())
+    )
+    names = (:atref2_switch_a, :atref2_switch_b, :atref2_switch_c)
+    syms = map(n -> lk_sym(_AR, n), names)
+    confs = map(syms) do s
+        conf = LK.ssl_new(gd)
+        conf.atom = LK._atom_word!(ld, s)
+        conf.ctx = new_ctx()
+        conf
+    end
+    counts() = map(s -> _ar_count(ld, s), syms)
+    c = counts()
+    LK.PL_register_atom(ld, syms[1])                # what ssl_negotiate takes
+    instance = LK.ssl_instance_new(confs[1], nothing, nothing)
+    instance.fatal_alert = true                     # no SSL connection to shut down
+    ssl = ccall((:SSL_new, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},), confs[1].ctx)
+    instance.ssl = ssl
+    GC.@preserve confs begin
+        for idx in (LK.SSL_IDX, gd.ssl_orig_idx)    # what ssl_ssl_bio does
+            ccall(
+                (:SSL_set_ex_data, LK.libssl), Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}), ssl,
+                idx, pointer_from_objref(confs[1])
+            )
+        end
+        LK.ssl_switch_config(ssl, confs[1])                         # the same: nothing
+        @test counts() == (c[1] + 1, c[2], c[3])
+        LK.ssl_switch_config(ssl, confs[2])
+        @test counts() == (c[1] + 1, c[2] + 1, c[3])
+        LK.ssl_switch_config(ssl, confs[3])                         # switched twice
+        @test counts() == (c[1] + 1, c[2], c[3] + 1)
+        @test LK.ssl_ex_config(typeof(confs[1]), ssl, LK.SSL_IDX) === confs[3]
+        @test LK.ssl_ex_config(typeof(confs[1]), ssl, gd.ssl_orig_idx) === confs[1]
+        @test LK.ssl_close(instance) == 0
+        @test counts() == c
+    end
+end
+
 @testset "crypto4pl.c: a hash stream holds its context's atom ($LK_TERM_IMPL)" begin
     gd, ld = _ar_db()
     c = LK.new_crypto_hash_context()
@@ -65,6 +107,9 @@ end
     new = LK.PL_new_term_ref(ld)
     @test LK.pl_crypto_open_hash_stream(ld, org, new, tc) == LK.FTRUE
     @test LK.ATOM_REF_COUNT(@atomic p.references) == refs + 1
+    @test LK.Sclose(c.hash_stream) == 0                             # hash_close drops it
+    @test LK.ATOM_REF_COUNT(@atomic p.references) == refs
+    @test c.parent_stream === nothing && c.hash_stream === nothing
 end
 
 @testset "snowball.c: the cache holds the language atom ($LK_TERM_IMPL)" begin

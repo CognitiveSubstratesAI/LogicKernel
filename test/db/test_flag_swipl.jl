@@ -5,7 +5,7 @@
 #     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`, src/pl-flag.jl) has the rows fg21-fg26 and fg32-fg34 (S13AZ):
 #     swipl enumerates its hash table in its own order, so the rows that enumerate sort the answers (`msort`) or pick one by name.
 #   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^55, 8 mask bits): fg18/fg19, fg28-fg31 pin the pin's
-#     `representation_error(int64_t)` at the boundary.
+#     `representation_error(int64_t(Value))` at the boundary.
 #   * The LK-ONLY testset states what only the kernel can: the table (`gd.flags_table`) and the type each flag holds.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -152,7 +152,7 @@ const _FG_PINNED = [
     "t_fg05 c[116,95,102,103,48,53]/1(a[97])",
     "t_fg06 c[116,95,102,103,48,54]/1(i7)",
     "t_fg07 c[116,95,102,103,48,55]/1(i3)",
-    "t_fg08 c[116,95,102,103,48,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
+    "t_fg08 c[116,95,102,103,48,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116,54,52,95,116]/1(i100000000000000000000))))",
     "t_fg09 c[116,95,102,103,48,57]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,108,97,103,95,118,97,108,117,101],q1r3)))",
     "t_fg10 c[116,95,102,103,49,48]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,108,97,103,95,118,97,108,117,101],c[102]/1(a[120]))))",
     "t_fg11 c[116,95,102,103,49,49]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,108,97,103,95,118,97,108,117,101],s[115,116,114])))",
@@ -162,8 +162,8 @@ const _FG_PINNED = [
     "t_fg15 c[116,95,102,103,49,53]/1(c[45]/2(i0,i5))",
     "t_fg16 c[116,95,102,103,49,54]/1(c[45]/2(a[97],i0))",
     "t_fg17 c[116,95,102,103,49,55]/1(a[111,107])",
-    "t_fg18 c[116,95,102,103,49,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
-    "t_fg19 c[116,95,102,103,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
+    "t_fg18 c[116,95,102,103,49,56]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116,54,52,95,116]/1(i9223372036854775807))))",
+    "t_fg19 c[116,95,102,103,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116,54,52,95,116]/1(i-9223372036854775808))))",
     "t_fg20 c[116,95,102,103,50,48]/1(nil)",
     "t_fg21 c[116,95,102,103,50,49]/1(c[45]/2(a[102,103,101,95,97],a[102,103,101,95,98]))",
     "t_fg22 c[116,95,102,103,50,50]/1(nil)",
@@ -173,9 +173,9 @@ const _FG_PINNED = [
     "t_fg26 c[116,95,102,103,50,54]/1(i7)",
     "t_fg27 c[116,95,102,103,50,55]/1(a[98])",
     "t_fg28 c[116,95,102,103,50,56]/1(i36028797018963967)",
-    "t_fg29 c[116,95,102,103,50,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
+    "t_fg29 c[116,95,102,103,50,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116,54,52,95,116]/1(i36028797018963968))))",
     "t_fg30 c[116,95,102,103,51,48]/1(i-36028797018963968)",
-    "t_fg31 c[116,95,102,103,51,49]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
+    "t_fg31 c[116,95,102,103,51,49]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[105,110,116,54,52,95,116]/1(i-36028797018963969))))",
     "t_fg32 c[116,95,102,103,51,50]/1(a[111,107])",
     "t_fg33 c[116,95,102,103,51,51]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],s[115,116,114])))",
     "t_fg34 c[116,95,102,103,51,52]/1(a[111,107])",
@@ -260,7 +260,8 @@ end
     @test any(
         l ->
             startswith(l, "t_fg08 ") && occursin(
-                "c" * _fg_codes("representation_error") * "/1(a" * _fg_codes("int64_t"), l
+                "c" * _fg_codes("representation_error") * "/1(c" * _fg_codes("int64_t") *
+                "/1(i", l
             ),
         _FG_PINNED
     )
@@ -316,8 +317,8 @@ end
     @test length(setdiff(keys(gd.flags_table), keys0)) == 2
 end
 
-# LK-ONLY (S13AZ): swipl enumerates the flag table in its hash order, the kernel in the order the flags were made (`gd.flags_order`)
-@testset "LK-ONLY: current_flag/1 enumerates the flag table in the order the flags were made" begin
+# Since S13ORDER2 the order is that of upstream's table (rows with swipl's answer: test/library/test_s13order2_swipl.jl); here the set
+@testset "LK-ONLY: current_flag/1 enumerates the whole flag table" begin
     # UNVERIFIED on the kernel: gate decides
     path = joinpath(mktempdir(), "ce.pl")
     write(
@@ -325,9 +326,7 @@ end
         "w_all(R) :- findall(K, current_flag(K), L), length(L, R).\n" *
         "w_mk(R) :- set_flag(fgz_a, 1), set_flag(fgz_b, 2), set_flag(fgz_c(x), 3), set_flag(5, a), R = ok.\n" *
         "w_ord(o(A, B, C, D)) :- findall(K, (current_flag(K), ( atom(K), sub_atom(K, 0, _, _, fgz_) ;\n" *
-        "    integer(K), K == 5 ; compound(K), functor(K, fgz_c, 1) )), [A, B, C, D]).\n" *
-        "w_last(R) :- findall(K, current_flag(K), L), w_lst(L, R).\n" *
-        "w_lst([X], X) :- !.\nw_lst([_|T], X) :- w_lst(T, X).\n" *
+        "    integer(K), K == 5 ; compound(K), functor(K, fgz_c, 1) )), L), msort(L, [A, B, C, D]).\n" *
         "w_some(R) :- current_flag(fgz_b), current_flag(fgz_c(_)), current_flag(5), R = ok.\n" *
         "w_none(R) :- \\+ current_flag(fgz_z), \\+ current_flag(fgz_a(_)), \\+ current_flag(6), R = ok.\n"
     )
@@ -347,13 +346,12 @@ end
     @test Set(gd.flags_order) == Set(keys(gd.flags_table))
     @test length(gd.flags_order) == length(gd.flags_table)
     @test endswith(_fg_query(gd, ld, "w_all"), "(i$(n0 + 4))")
-    # the four, in the order they were made; the last answer is the last flag
+    # the four, sorted
     ord =
-        "c" * _fg_codes("o") * "/4(a" * _fg_codes("fgz_a") * ",a" * _fg_codes("fgz_b") *
+        "c" * _fg_codes("o") * "/4(i5,a" * _fg_codes("fgz_a") * ",a" * _fg_codes("fgz_b") *
         ",c" *
-        _fg_codes("fgz_c") * "/1(V0),i5))"
+        _fg_codes("fgz_c") * "/1(V0)))"
     @test endswith(_fg_query(gd, ld, "w_ord"), ord)
-    @test endswith(_fg_query(gd, ld, "w_last"), "(i5)")
     @test endswith(_fg_query(gd, ld, "w_some"), ok)
 end
 
@@ -410,16 +408,6 @@ end
     else
         f, names = _fg_file()
         live = _fg_swipl_lines(f, names)
-        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): fg29 sets a flag to 2^55 (36028797018963968) and fg31 to -2^55-1
-        # (-36028797018963969). The branch expects af9e2e7e's tagged range (+-2^55): both pins are
-        # raised(representation_error(int64_t)); swipl 10.1.20 (+-2^56) stores both and the row's answer is an unbound R
-        # (`V0`, measured in the TAG1-GATE log). The two rows are left out of both sides while the live range is not the branch's;
-        # every other row is compared.
-        if lk_range_edge_skip(@__FILE__, "fg29 and fg31: flag values 2^55 and -2^55-1")
-            @test lk_range_edge_drop_rows(live, ("t_fg29", "t_fg31")) ==
-                lk_range_edge_drop_rows(_FG_PINNED, ("t_fg29", "t_fg31"))
-        else
-            @test live == _FG_PINNED
-        end
+        @test live == _FG_PINNED
     end
 end

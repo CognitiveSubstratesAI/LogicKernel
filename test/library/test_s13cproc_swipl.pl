@@ -105,7 +105,7 @@ t(t55, L) :- r(( process_create('/bin/cat', [], [stdin(pipe(I)), stdout(pipe(O))
 e(G, F) :- catch(( G, F0 = yes ), error(F0, _), true), !, nz(F0, F).
 e(_, no).
 % the length of a text with a zero code, not the text: the .out stays a text file
-nz(domain_error(D, A), F) :- D == text_non_zero_code, !, atom_length(A, N), F = D-N.
+nz(representation_error(R), F) :- compound(R), R = nul_terminated_string(A), !, atom_length(A, N), F = nul_terminated_string-N.
 nz(F, F).
 es(Gs, Fs) :- findall(F, ( member(G, Gs), e(process:G, F) ), Fs).
 pe(Os, Fs) :- findall(process_create(foo, O), member(O, Os), Gs), es(Gs, Fs).
@@ -115,7 +115,18 @@ t(t57, L) :- r(findall(S, ( member(O, [[env(['A'=1, 'B'="x=y"])], [environment([
 t(t58, L) :- r(pe([[stdin(pipe(_, [a]))], [stdin(pipe(_, [type(1)]))], [stdin(pipe(_, [encoding(a)]))], [stdin(pipe(_, [encoding(_)]))], [stdin(pipe(_, a))], [stdin(_)], [stdin(stream(_))], [stdin(stream(a))]], Fs), Fs, L).
 t(t59, L) :- r(es([process_create(1, []), process_create(_, []), process_create("foo", []), process_create(foo(f(x)), []), process_create(foo(_), [])], Fs), Fs, L).
 t(t60, L) :- r(pe([[priority(20)], [priority(-21)], [priority(a)], [priority(99999999999)], [cwd(1)], [cwd(_)], [detached(7)], [bar(x)], [_], foo], Fs), Fs, L).
-% a text with a zero code ends there, as the C string it becomes
-t(t61, L) :- r(( process:process_create('/bin/pwd', [cwd('/usr\000\x'), stdout(pipe(O))]), read_string(O, _, S), close(O), process:process_create('/bin/echo\000\x'('a\000\b', c), [stdout(pipe(O2))]), read_string(O2, _, S2), close(O2) ), S-S2, L).
+% a text with a zero code is no C string (10.1.21; before, it ended there); since 11.1.0 it is the kernel's error
+t(t61, L) :- r(es([process_create('/bin/pwd', [cwd('/usr\000\x')]), process_create('/bin/echo\000\x'(a), []), process_create('/bin/echo'('a\000\b', c), []), process_create('/bin/echo'(a, "b\000\"), [])], Fs), Fs, L).
 t(t62, L) :- r(es([process_wait(999999, _, [timeout(0)]), process_wait(999999, _, [timeout(infinite)]), process_wait(999999, _, [timeout(_)]), process_wait(999999, _, [release(a)]), process_wait(999999, _, [release(true), timeout(0.0)]), process_wait(999999, _, [foo(true)]), process_wait(999999, _, foo), process_wait(99999999999, _, [])], Fs), Fs, L).
 t(t63, L) :- r(es([process_kill(3.0, term), process_kill(99999999999, term), process_kill(-3, term), process_kill(_, term), process_kill(999999, _), process_kill(999999, 99), process_group_kill(999999, 99), process_group_kill(-1, term), process_set_method(_), process_set_method("fork")], Fs), Fs, L).
+% process.c of 10.1.21. A pid of 0 is a process group (NOT for 10.1.20: process_kill(0, term) ends the caller)
+t(t64, L) :- r(es([process_kill(0, term), process_group_kill(0, term), process_wait(0, _, []), process_wait(-1, _, [timeout(0)])], Fs), Fs, L).
+% a detached child that is waited for is started by posix_spawn(), which tells that there is no such program; with a
+% directory it is a child of fork()
+t(t65, L) :- r(( bad(F), catch(process_create(F, [], [stderr(null), detached(true), process(_)]), error(E, _), true), E =.. [N|As], length(As, Len) ), N/Len, L).
+t(t66, L) :- r(( bad(F), process_create(F, [], [stderr(null), detached(true), cwd('/usr'), process(P)]), process_wait(P, W) ), W, L).
+t(t67, L) :- r(( bad(F), process_set_method(fork), call_cleanup(process_create(F, [], [stderr(null), detached(true), process(P)]), process_set_method(spawn)), process_wait(P, W) ), W, L).
+% two streams of the child are one user stream
+t(t68, L) :- r(( pipe(R, W), process_create('/bin/sh', ['-c', 'echo a; echo b >&2'], [stdout(stream(W)), stderr(stream(W))]), close(W), read_string(R, _, S), close(R) ), S, L).
+% the child of a process pipe is waited for by another call: closing its last pipe is an error
+t(t69, L) :- r(( process_create('/bin/true', [], [stdout(pipe(O))]), read_string(O, _, _), wait(P, _), integer(P), catch(close(O), error(E, context(_, M)), true) ), E-M, L).

@@ -80,7 +80,8 @@ end
         @test ldnew.thread_info === info && ldnew.GD === gd && LK.GET_LD(gd) === ldnew
         @test info.status == LK.PL_THREAD_RUNNING && info.open_count == 1
         @test info.has_tid && info.debug && info.detached             # no PL_THREAD_NOT_DETACHED: detached
-        @test info.class === :user && info.alias === nothing
+        @test info.goal === nothing && info.module_ == LK.MODULE_user(gd).index != 0      # pl-thread.c:7357-7358 (af9e2e7e)
+        @test LK.sym_text(info.class) == "user" && LK.info_alias(gd, info) === nothing
         @test info.stack_limit == gd.options.stackLimit != 0          # initialise_thread: no limit given, the option's (pl-thread.c:647)
         @test LK.PL_thread_self() == 2 && gd.thread.highest_id == 2
         @test gd.statistics_threads_created == 2
@@ -112,7 +113,7 @@ end
         @test LK.PL_thread_attach_engine(ld, attr) == 2
         info = gd.thread.infos[2]
         ldnew = info.thread_data
-        @test info.stack_limit == 12345 && info.class === :system
+        @test info.stack_limit == 12345 && LK.sym_text(info.class) == "system"
         @test ldnew.stacks_limit == 12345 ÷ 8                       # initialise_thread: initPrologStacks(info->stack_limit), in words
         # the limit is below the stacks a thread starts with, and only a growth looks at it: goals run (a C thread attached to swipl
         # with this limit ran `$thread_init` without an exception; `thread_create(true,Id,[stack_limit(12345)])` ends with `true`)
@@ -122,13 +123,14 @@ end
         )
         @test !info.detached                                        # PL_THREAD_NOT_DETACHED: Prolog may join
         @test !info.debug && !ldnew.debugstatus_tracing && !ldnew.debugstatus_debugging
-        @test info.alias !== nothing && LK.sym_key(info.alias) == _key(:worker)
-        @test gd.thread.thread_table[_key(:worker)] == 2
+        @test LK.sym_key(LK.info_alias(gd, info)) == _key(:worker)
+        @test gd.thread.thread_table[_key(:worker)] == info.symbol != 0
         @test LK.sym_key(LK.PL_get_thread_alias(ld, 2)) == _key(:worker)
         @test LK.PL_thread_destroy_engine()
         # not detached: the record and its alias stay for the thread that joins it (freePrologThread, pl-thread.c:846). A C thread of
         # swipl 10.1.20 attached with these flags is `thread_property(worker, status(exited(_)))` after it let its engine go
-        @test gd.thread.thread_table[_key(:worker)] == 2 && gd.thread.infos[2] === info
+        @test gd.thread.thread_table[_key(:worker)] == info.symbol != 0 &&
+            gd.thread.infos[2] === info
         @test info.status == LK.PL_THREAD_EXITED && info.thread_data === nothing
         # the flags are three distinct bits (SWI-Prolog.h:1402-1404)
         @test (
@@ -144,20 +146,27 @@ end
 @testset "THR-T3 r05: attach is refused (pl-thread.c:6942-6960, 6990-6997)" begin
     _clean() do
         gd, ld = _gd_ld()
+        # -1 and the errno the C sets (S13RULE1J)
+        refused(args...) = begin
+            Libc.errno(0)
+            tid = LK.PL_thread_attach_engine(ld, args...)
+            (tid, Libc.errno())
+        end
         # a taken alias: -1, the slot is cleared, the record is freed
-        @test LK.PL_thread_attach_engine(ld, LK.PL_thread_attr(alias="main")) == -1
+        @test refused(LK.PL_thread_attr(alias="main")) == (-1, Libc.EPERM)
         @test LK.GLOBAL_LD() === nothing && LK.PL_thread_self() == -1
         @test length(gd.thread.infos) == 2 && gd.thread.infos[2] === nothing &&
             gd.thread.highest_id == 1
-        @test gd.thread.thread_table == Dict{UInt64, Int}(_key(:main) => 1)
+        @test gd.thread.thread_table ==
+            Dict{UInt64, UInt64}(_key(:main) => gd.thread.infos[1].symbol)
         # threads disabled
         gd.thread_enabled = false
-        @test LK.PL_thread_attach_engine(ld) == -1
+        @test refused() == (-1, Libc.EPERM)
         gd.thread_enabled = true
         @test length(gd.thread.infos) == 2 && LK.GLOBAL_LD() === nothing
         # the halt in progress
         gd.halt_cleaning = LK.CLN_IO
-        @test LK.PL_thread_attach_engine(ld) == -1
+        @test refused() == (-1, Libc.EPERM)
         gd.halt_cleaning = LK.CLN_NORMAL
         @test length(gd.thread.infos) == 2 && LK.GLOBAL_LD() === nothing
         @test LK.PL_thread_attach_engine(ld) == 2                   # the slot freed last is taken first (alloc_thread)

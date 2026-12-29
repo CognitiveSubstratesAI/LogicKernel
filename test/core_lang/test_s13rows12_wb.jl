@@ -65,7 +65,7 @@ end
     @test LK.PL_get_nil(ld, tail)
 end
 
-@testset "use_foreign_library/2 answers as use_foreign_library/1 (S13CIFIX20-1)" begin
+@testset "use_foreign_library/2 answers as use_foreign_library/1" begin
     _, ld = _r12_new("""
     u1 :- use_foreign_library(foreign(double_metaphone)).
     u2 :- use_foreign_library(foreign(porter_stem), []).
@@ -292,19 +292,17 @@ end
 end
 
 # pl-thread.c get_thread: the alias of an engine that has ended stays in the table while another thread may have its id
-@testset "an alias in the table names no thread of another alias (S13DIVTHR-9)" begin
+@testset "the alias of an ended engine names no thread (S13DIVTHR-9)" begin
     gd, ld = _r12_new()
-    ts = gd.thread
-    self = ts.infos[1]
-    @test self.alias !== nothing                            # `main`
-    ghost = lk_sym(_R12, :rows12_ghost)
-    ts.thread_table[LK.sym_key(ghost)] = 1
+    self = gd.thread.infos[1]
+    h = LK.create_thread_handle(gd, self)
+    @test h.alias !== nothing && h.engine_id == 1           # `main`
     t = LK.PL_new_term_ref(ld)
-    @test LK.PL_put_atom(ld, t, self.alias) !== false &&
+    @test LK.PL_put_atom(ld, t, h.alias) !== false &&
         LK.get_thread(ld, t, false) === self
-    LK.PL_put_atom(ld, t, ghost)
+    h.info = nothing                                        # as free_thread_info leaves the handle of an ended engine
     @test LK.get_thread(ld, t, false) === nothing
-    delete!(ts.thread_table, LK.sym_key(ghost))
+    h.info = self
 end
 
 "The kind of the pending `error(existence_error(Kind, _), _)`, which is then cleared."
@@ -431,8 +429,9 @@ end
     @test messages() == (0, 0)
     @test LK.debugmode(other, false, nothing, UInt32(0))    # the control: its own call does send it
     @test messages() == (0, 1)
-    gd.thread.debug_classes[:rows12_class] = true
-    @test LK.set_thread_class(ld, info, :rows12_class) && other.debugstatus_debugging
+    class = lk_sym(_R12, :rows12_class)
+    gd.thread.debug_classes[LK.sym_key(class)] = true
+    @test LK.set_thread_class(ld, info, other, class) && other.debugstatus_debugging
     @test messages() == (0, 1)
 end
 
@@ -492,7 +491,7 @@ end
     @test e.exception_term == 0
 end
 
-# swipl 10.1.20: `stream_pair(user_input, A, B)` binds A only, `stream_pair(Alias, A, B)` of an output stream B only.
+# swipl 11.1.0: `stream_pair(user_input, A, B)` binds A only, `stream_pair(Alias, A, B)` of an output stream B only.
 @testset "stream_pair/3 of an alias gives its stream the right side (LANED4 LD4-11)" begin
     file = joinpath(mktempdir(), "sp.txt")
     gd, ld = _r12_new(
@@ -505,18 +504,21 @@ sp_out :- open('$file', write, S, [alias(sp_o)]), stream_pair(sp_o, A, B), close
     @test _r12_count(ld, lk_sym(_R12, :sp_in)) == 1
 end
 
-# pl-proc.c maybeUnregisterDirtyDefinition: `if ( true(def, P_DIRTYREG) && def->impl.clauses.erased_clauses == 0 )`
+# pl-proc.c maybeUnregisterDirtyDefinition: `if ( ison(def, P_DIRTYREG) && def->impl.clauses.erased_clauses == 0 && ( ison(def, P_DYNAMIC) ||
+# no_older_goal(def, ddi) ) )`: the predicate is dynamic, so no goal is asked for.
 @testset "a predicate with an erased clause stays registered as dirty (MISC4-G3)" begin
     gd, ld = _r12_new(":- dynamic r12d/1.\nr12d(1).\nr12d(2).\n")
     def = _r12_def(gd, :r12d, 1)
     LK.registerDirtyDefinition!(gd, def)
     @test (def.flags & LK.P_DIRTYREG) != 0
+    ddi = LK.ddi_new(def)
+    LK.ddi_reset!(ddi)
     old = def.impl_clauses.erased_clauses
     def.impl_clauses.erased_clauses = 1
-    LK.maybeUnregisterDirtyDefinition!(gd, def, ld)
+    LK.maybeUnregisterDirtyDefinition!(gd, def, ddi, ld)
     @test (def.flags & LK.P_DIRTYREG) != 0
     def.impl_clauses.erased_clauses = 0
-    LK.maybeUnregisterDirtyDefinition!(gd, def, ld)
+    LK.maybeUnregisterDirtyDefinition!(gd, def, ddi, ld)
     @test (def.flags & LK.P_DIRTYREG) == 0
     @test old == 0
 end
@@ -532,7 +534,7 @@ end
 end
 
 # pl-vmi.c B_UNIFY_FIRSTVAR: setVar(*ARGP). Under occurs_check(true) the two sides go through unify(), which reads the slot: the frame of
-# r12fill/6 left numbers in the place of r12uf/1's variables. swipl 10.1.20: true, X = f(1).
+# r12fill/6 left numbers in the place of r12uf/1's variables. swipl 11.1.0: true, X = f(1).
 @testset "a first variable is empty before its unification with a compound (S13LV6-A5)" begin
     gd, ld = _r12_new(
         """

@@ -99,6 +99,18 @@ const LINT_GROUPS = (
     _lint_rows(
         "SNAPSHOT_ANONYMOUS",
         "the sentinel of an anonymous snapshot: compared by identity, never written."
+    ),
+    # S13TGTLINT: the statics the sync to 11.1.0 and library(graphviz) brought; the lines are those of af9e2e7e and its submodules
+    _lint_rows(
+        "ctty_children openlog_old_ident random_salt_seeded gv_statics _LOCAL_TEST_SERIAL",
+        "upstream's own process-wide `static`, about a thing the process has once: the children that have its terminal " *
+        "(clib process.c:1697), the string openlog(3) keeps (syslog.c:147), whether rand(3) is seeded (crypt.c:111), the " *
+        "context, plugins and message buffer of the Graphviz library (graphviz4pl.c:104, 123-124, 146-148), and the serial " *
+        "number of the test blobs, a counter (pl-atom.c:3660)."
+    ),
+    _lint_rows(
+        "ctty_mutex",
+        "clib process.c:1699: the C's static mutex over `ctty_children`; it holds no state."
     )
 )
 
@@ -133,6 +145,11 @@ const LINT_ALLOWLIST = (
         "none; so the list cannot live in a `PL_global_data` without a parameter upstream does not have. " *
         "Read in the one place (`run_close_hooks`), written only by `Sclosehook`; the tests that register " *
         "a hook `empty!` the list afterwards (test/files/test_stream2d_functions.jl).",
+    "LogicKernel.idg_readers" =>
+        "upstream's own `static struct {...} idg_readers` of pl-idgset.c:504 at af9e2e7e (src/pl-idgset.jl): `idg_free_or_defer(func, ptr, ctx)`, " *
+        "`idg_reader_enter()` and `idg_reader_exit()` take no database, and their callers in the edge sets and the registry have " *
+        "none. A reader of one database only delays what another frees; the list is empty while no thread inspects an IDG. " *
+        "Written by those three functions only (audit D-1704 item 3).",
     "LogicKernel.Slinesize" =>
         "upstream's own process-global `int Slinesize = SIO_LINESIZE` of pl-stream.c (src/os/pl-stream.jl): the " *
         "buffer size `Sgets` reads a line with, a public variable of the stream library that no thread owns. " *
@@ -167,6 +184,16 @@ const LINT_ALLOWLIST = (
         "address of the read data on the C stack, unique among live reads by construction; an integer id must be made " *
         "unique across the read data of every engine, since the table `_QQ_LIVE` is shared; same kind as " *
         "`_KERNEL_VAR_COUNTER`. A counter carries no behaviour between callers.",
+    "LogicKernel.SETLOCALE_LOCK" =>
+        "held while `_fill_locale_setlocale!` (src/os/pl-locale.jl) changes the process's LC_NUMERIC and sets it back " *
+        "(pl-locale.c, the branch without `newlocale`): the locale is the process's, so is the lock. It carries no state.",
+    "LogicKernel.win_processes" =>
+        "process.c's process-wide list `processes` of the Windows arm (packages/clib/process-win.jl): the children " *
+        "that have a handle, whichever engine started them; empty on another system.",
+    "LogicKernel._WIN_PROCESSES_LOCK" => "guards `win_processes`, upstream's `process_lock` critical section. It carries no state.",
+    "LogicKernel.rootJob" =>
+        "process.c's static `rootJob` (packages/clib/process-win.jl): the job object the children of this process " *
+        "join, made once by `win_init`; NULL on another system.",
     "LogicKernel._sp_encoding" =>
         "pl-fli.c's process-wide `sp_encoding` (src/pl-fli.jl), in neither `LD` nor `GD` upstream: the encoding of " *
         "the SICStus-compatible `PL_cvt_*` functions, written by `PL_cvt_set_encoding` alone; the test that " *
@@ -186,8 +213,9 @@ const LINT_TABLE_DIRS = (
 """Directories, relative to the repository, searched for a write of such a table."""
 const LINT_WRITER_DIRS = ("src", "packages", "ext")
 
-# A binding at the start of a line: `const name =`, `global name =`, `name::T =`.
-const _LINT_BINDING = r"^(?:(?:const|global)[ \t]+)*([A-Za-z_]\w*)[ \t]*(?:::[^=\n]+)?=(?!=)"m
+# A binding at the start of a line: `const name =`, `global name =`, `name::T =`; one with `const` or `global` may be indented
+# (in an `@static if`).
+const _LINT_BINDING = r"^(?:[ \t]*(?:const|global)[ \t]+(?:(?:const|global)[ \t]+)?)?([A-Za-z_]\w*)[ \t]*(?:::[^=\n]+)?=(?!=)"m
 
 const _LINT_DECLARED = r"^const[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*(?:UInt8|SN_among)\["m
 

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/sgml/model.c @ 8161f403ecdb
-# UPSTREAM: swipl-devel packages/sgml/model.h @ 8161f403ecdb
+# UPSTREAM: swipl-devel packages/sgml/model.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/model.h @ 13697a6fbd5b
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2011, University of Amsterdam
 #
@@ -7,7 +7,8 @@
 # records are in model_h.jl. A content model `a&b&...` is expanded lazily, one level when a state is first read.
 #
 # DIVERGES (named once here):
-#   (1) memory is the garbage collector's: `free_state_engine` frees nothing;
+#   (1) memory is the garbage collector's: `free_state_engine` frees nothing, so the functions it walks the states with,
+#       `do_free_state_engine`, `free_expander` and `free_model_list`, have nothing to do;
 #   (2) `dtd_element **` result arrays are vectors, whose length is the C's count;
 #   (3) the C's `visited` set is `sgml_visited` (src/pl-prims.jl holds `visited`).
 
@@ -94,15 +95,16 @@ end
 
 # PORT: model.c do_state_allows_for
 function do_state_allows_for(
-    here::dtd_state, allow::Vector{dtd_element_ref}, visited::sgml_visited
+    here::dtd_state, allow::Vector{dtd_element_ref}, max::Int, visited::sgml_visited
 )::Nothing
     t = state_transitions(here)
     while t !== nothing
         e = t.element
         if e === nothing
             to = t.state::dtd_state
-            visit(to, visited) && do_state_allows_for(to, allow, visited)
+            visit(to, visited) && do_state_allows_for(to, allow, max, visited)
         elseif !any(a -> a === e, allow)
+            length(allow) >= max && return nothing
             push!(allow, e)
         end
         t = t.next
@@ -111,13 +113,13 @@ function do_state_allows_for(
 end
 
 # PORT: model.c state_allows_for
-"Fill `allow` with the elements allowed in `state` and return their number (model.c)."
+"Fill `allow` with the elements allowed in `state`, at most `max`, and return their number (model.c)."
 function state_allows_for(
-    state::Union{Nothing, dtd_state}, allow::Vector{dtd_element_ref}
+    state::Union{Nothing, dtd_state}, allow::Vector{dtd_element_ref}, max::Int
 )::Int
     visited = sgml_visited()
     empty!(allow)
-    state === nothing || do_state_allows_for(state, allow, visited)
+    state === nothing || do_state_allows_for(state, allow, max, visited)
     return length(allow)
 end
 
@@ -133,7 +135,8 @@ function do_find_omitted_path(state::Union{Nothing, dtd_state}, e::dtd_element_r
         via === e && return true
         if via isa dtd_element                  # t->element && t->element != CDATA_ELEMENT
             def = via.structure
-            if def !== nothing && def.omit_open && visit(t.state::dtd_state, visited)
+            if def !== nothing && def.omit_open && pathlen < MAXOMITTED &&
+                visit(t.state::dtd_state, visited)
                 initial = make_state_engine(via)
                 push!(path, via)
                 do_find_omitted_path(initial, e, path, visited) && return true

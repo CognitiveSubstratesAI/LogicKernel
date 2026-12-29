@@ -28,7 +28,7 @@ M = [
     ("16 the issuer is the subject", "name == \"issuer\" && return fetch_issuer(",
      "name == \"issuer\" && return fetch_subject("),
     ("17 a file with no certificate succeeds", "return count > 0 ? FTRUE : FFALSE", "return FTRUE"),
-    ("18 DER is read as PEM", "Speekcode(stream) == 0x30", "Speekcode(stream) == 0x31"),
+    ("18 DER is read as PEM", "return c == 0x30", "return c == 0x31"),
 ]
 MUTANTS = [
     dict(id="SSLT-" + i, file=R, targets=T, old=old, new=new) for (i, old, new) in M

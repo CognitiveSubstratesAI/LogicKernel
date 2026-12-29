@@ -179,7 +179,7 @@ end
         @test LK.Sclose(a) == LK.S__close(b, 0) == 0
         @test (a.magic, a.flags, a.message, a.erased) ==
             (b.magic, b.flags, b.message, b.erased)
-        @test !a.erased && !b.erased                       # no reference held: erased stays false
+        @test a.erased && b.erased                         # 10.1.21: `s->erased = true` whether a reference is held or not
         @test hooked[] == 3
         # a reference held: the stream is `erased` as it closes (`s->erased = true`)
         k = _s2d_buf()

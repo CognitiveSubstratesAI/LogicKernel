@@ -1,9 +1,10 @@
 # ORIGINAL: S13INCL, a differential of packages/inclpr/inclpr.c @ 3c7a2c7064a7 against swipl.
 #
-# S13INCL: the interval arithmetic predicates of library(inclpr) (packages/inclpr/inclpr.jl) against swipl 10.1.20.
+# S13INCL: the interval arithmetic predicates of library(inclpr) (packages/inclpr/inclpr.jl) against swipl 11.1.0.
 # One program (test_s13incl_swipl.pl: rows t(Name, Line)), the kernel's lines compared with test_s13incl_swipl.out, which
 # that swipl wrote with the package's inclpr.so loaded by its path. library(inclpr) itself needs CHR, which is not here,
 # so the predicates are called directly.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones

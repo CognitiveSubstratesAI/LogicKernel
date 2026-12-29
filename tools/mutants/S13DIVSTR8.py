@@ -29,7 +29,7 @@ MUTANTS = [
     m("G1 a text's list asks for no room (KILL codes_big .. codes_bound, g43 to g46)", C,
       "    ensureGlobalSpace(ld, n * 3, ALLOW_GC, :INIT_SEQ_STRING) || return 0   # G1-GC safe point: INIT_SEQ_STRING\n",
       ""),
-    m("G2 the room is asked without a collection (KILL codes_loop, chars_loop, g43 to g46)", C,
+    m("G2 the room is asked without a collection (KILL codes_major, chars_major, g43 to g46)", C,
       "ensureGlobalSpace(ld, n * 3, ALLOW_GC, :INIT_SEQ_STRING)",
       "ensureGlobalSpace(ld, n * 3, 0, :INIT_SEQ_STRING)"),
     m("G3 the room is one word a character (KILL codes_big: 2 MB fit)", C,

@@ -37,7 +37,7 @@ MUTANTS = [
     m('B1D-F2 an open stream takes no reference (KILL its open stream holds it)', M,
       '        PL_register_atom(ld.atoms, m.symbol)\n', '', TM),
     m('B1D-F3 a closed stream keeps its reference (KILL its open stream holds it)', M,
-      '    counted && atoms !== nothing && PL_unregister_atom(atoms, m.symbol) ', '    ', TM),
+      '    counted && atoms !== nothing && PL_unregister_atom(atoms, m.symbol)\n', '    \n', TM),
 ]
 
 # Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).

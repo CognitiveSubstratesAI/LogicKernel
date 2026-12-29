@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-option.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/os/pl-option.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-option.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-option.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -28,10 +28,9 @@ HAS_OPT_MODE(f::Int, m::Int)::Bool = (f & OPT_UNKNOWN_MASK) == m
 
 # PORT: pl-option.c get_optval
 # DIVERGES: returns `(ok, value)` — a `Bool`, an `Int`, an atom or a term reference — where upstream
-# writes through the specification's pointer (`optvalue`); the types listed in the file's header
-# are left out (see there). An `OPT_DOUBLE` is a `Float64` (a rational or an integer is converted by `PL_get_float_ex`). An `OPT_SIZE`
-# is an `Int` (the `size_t` of upstream; `PL_get_size_ex` gives `representation_error(size_t)` past `typemax(Int)`), and `OPT_INF`
-# with `inf` is `typemax(Int)` where upstream has `(size_t)-1`. An `OPT_STRING` is the text's UTF-8 bytes as a `Vector{UInt8}` without the
+# writes through the specification's pointer (`optvalue`); `OPT_UINT64`, which no
+# option table of the C names, is left out. An `OPT_DOUBLE` is a `Float64` (a rational or an integer is converted by `PL_get_float_ex`). An `OPT_SIZE`
+# is the `Int` of the same 64 bits as upstream's `size_t` (`_get_size_bits`), so `OPT_INF` with `inf` is -1, `(size_t)-1`. An `OPT_STRING` is the text's UTF-8 bytes as a `Vector{UInt8}` without the
 # terminating NUL (upstream's `char *` on the term stack, `PL_get_chars` with `CVT_ALL|REP_UTF8|BUF_STACK|CVT_EXCEPTION`).
 "The value of option `spec` in term reference `val`: `(true, value)`, or `(false, nothing)` with the error raised (pl-option.c)."
 function get_optval(
@@ -52,9 +51,9 @@ function get_optval(
         return (true, i)
     elseif type == OPT_SIZE
         if (spec.type & OPT_INF) != 0 && PL_is_inf(ld, val)
-            return (true, typemax(Int))                    # *valp.sz = (size_t)-1
+            return (true, -1)                              # *valp.sz = (size_t)-1
         end
-        sz = PL_get_size_ex(ld, val)
+        sz = _get_size_bits(ld, val)
         sz === nothing && return (false, nothing)
         return (true, sz)
     elseif type == OPT_DOUBLE
@@ -65,6 +64,8 @@ function get_optval(
         txt = PL_get_text(ld, val, CVT_ALL | CVT_EXCEPTION)     # PL_get_chars(val, &str, CVT_ALL|REP_UTF8|BUF_STACK|CVT_EXCEPTION)
         txt === nothing && return (false, nothing)
         PL_mb_text(ld, txt, REP_UTF8) || return (false, nothing)
+        nul_terminated_text(ld, val, txt, CVT_ALL | CVT_EXCEPTION) ||
+            return (false, nothing)
         return (true, txt.text)                                 # *valp.s = str
     elseif type == OPT_ATOM
         a = PL_get_atom_ex(ld, val)

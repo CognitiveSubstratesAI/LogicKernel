@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sweep/sweep.c @ 4e1c7c975f4d
+# UPSTREAM: swipl-devel packages/sweep/sweep.c @ e537066dca39
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2024, SWI-Prolog Solutions b.v.
 #

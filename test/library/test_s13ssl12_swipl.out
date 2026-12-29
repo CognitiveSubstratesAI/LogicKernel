@@ -16,3 +16,32 @@ t15 ex(ssl_error('0A000086','SSL routines','','certificate verify failed'))-ex(s
 t16 ex(ssl_error('0A000086','SSL routines','','certificate verify failed'))-ex(ssl_error('0A000412','SSL routines','','sslv3 alert bad certificate'))
 t17 yes
 t18 yes
+t19 pong(ping)-got(ping,end_of_file)-[]
+t20 pong(ping)-got(ping,end_of_file)-[localhost]
+t21 ex(ssl_error('0A000086','SSL routines','','certificate verify failed'))
+t22 ex(ssl_error('0A000086','SSL routines','','certificate verify failed'))
+t23 pong(ping)-got(ping,end_of_file)-[verified,hostname_mismatch]
+t24 pong(ping)-got(ping,end_of_file)-[verified,verified]
+t25 pong(ping)-got(ping,end_of_file)
+t26 ex(ssl_error('0A000438','SSL routines','','tlsv1 alert internal error'))-ex(ssl_error('0A0000EA','SSL routines','','callback failed'))-[printed(hook_ball(sni))]
+t27 serial('12')-got(ping,end_of_file)-[localhost]
+t28 protocols(["bc"])-got(ping,end_of_file)-[partial]
+t29 '0A000460'-ex(ssl_error('0A0000EB','SSL routines','','no application protocol'))-[printed(hook_ball(alpn))]
+t30 serial('12')-got(ping,end_of_file)-[partial,other]
+t31 serial('12')-got(ping,end_of_file)-[localhost]
+t32 protocols(["bc"])-got(ping,end_of_file)
+t33 protocols(["bc"])-got(ping,end_of_file)
+t34 (serial('12')-got(ping,end_of_file))/(serial('13')-got(ping,end_of_file))
+t35 ex(domain_error(alpn_protocol,''))
+t36 288
+t37 yes
+t38 ex(syntax_error(crl))
+t39 yes
+t40 ex(type_error(list,x))
+t41 ex(existence_error(file,no_such_file))
+t42 yes
+t43 failed
+t44 uninstantiation_error(x)-got(end_of_file,end_of_file)
+t45 [97,0,98]/[]
+t46 serial('12')-got(ping,end_of_file)-[localhost,partial,other]
+t47 '0A000460'-ex(ssl_error('0A0000EB','SSL routines','','no application protocol'))-[partial]

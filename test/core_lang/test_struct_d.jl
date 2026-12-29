@@ -57,7 +57,11 @@ end
         @test names[i - 1] == :supers                  # pl-incl.h:2251-2253: `supers`, `lingering`, `code_size`
         @test names[i + 1] == :code_size
     end
-    @test fieldcount(LK.module_t{_SD}) == 22           # the 20 of before STRUCT-D (`wait` included), `lingering` and `mutex`
+    # pl-incl.h:2310-2337 (11.1.0): the five members at the end of the C's record, and 22 more here
+    @test all(
+        in(names), (:last_modified, :source_refs, :gc_flags, :gc_references, :definitions)
+    )
+    @test fieldcount(LK.module_t{_SD}) == 27
     @test fieldtype(LK.module_t{_SD}, :lingering) ==
         Union{Nothing, LK.list_cell{LK.definition{_SD}}}
     @test fieldnames(LK.list_cell{Int}) == (:value, :next)  # pl-incl.h:2234-2237
@@ -304,7 +308,7 @@ end
     @test c !== nothing
     if c !== nothing
         @test c.unalloc == LK.LINGER_VFREE_CLAUSE_LIST_REF
-        @test c.object == 0                                 # the number of index tables in the list it holds (S13DIVPRIMS7)
+        @test c.object === ref                              # held until it is freed (S13HOLD4)
         @test c.generation == 9
         @test c.next === nothing
     end

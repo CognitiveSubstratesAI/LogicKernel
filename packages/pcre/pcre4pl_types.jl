@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/pcre/pcre4pl.c @ 52a0e9486c47
+# UPSTREAM: swipl-devel packages/pcre/pcre4pl.c @ a5e4c885e372
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2023, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solution b.v.

@@ -134,7 +134,7 @@ function _q9_check_loaded(wdb, rdb, ref, wm)
         LK.lookupProcedure(_q9_atom("qi9"), 2, LK.lookupModule(gd2, _q9_atom("qimp9"))).definition
     key = (qi.functor_name, qi.arity)
     @test haskey(m2.procedures, key) && m2.procedures[key].definition === qi
-    @test m2.procedures[key].flags == Int(LK.PROC_WEAK)
+    @test (@atomic m2.procedures[key].flags) == LK.PROC_WEAK | LK.PROC_PINNED
     for g in _q9_goals()
         want = _q9_call(wdb, g)
         @test length(want) == 2                                # both sides non-empty: two facts, two rule answers
@@ -159,7 +159,7 @@ end
         ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
         @test LK.qlfLoad(rdb.ld, st, ref)
         @test st.wicFile === nothing                                 # GUESS: an unnamed stream (no `setFileNameStream`) leaves the name NULL
-        @test st.saved_version == 72                                 # the version of the header, read by qlfIsCompatible
+        @test st.saved_version == 73                                 # the version of the header, read by qlfIsCompatible
         @test st.XR === nothing && st.load_state === nothing         # popXrIdTable and popPathTranslation gave back the tables below (both start NULL)
         _q9_check_loaded(wdb, rdb, ref, wm)
     end
@@ -466,7 +466,7 @@ end
         st = _q9_reader(path)
         ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
         @test LK.qlfLoad(rdb.ld, st, ref)
-        @test st.saved_version == 72                           # the entry has the hash, as `loadInclude` reads it for saved_version >= 70/72
+        @test st.saved_version == 73                           # the entry has the hash, as `loadInclude` reads it for saved_version >= 70/72
         @test ref[] !== nothing
         after = _kill2_included(rdb)
         @test length(after) == length(before) + 1              # the mutant (skip) asserts nothing: no new answer

@@ -258,7 +258,7 @@ const _VA_SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
     q(xs...) = _ve("q", collect(_V, xs))
     r(xs...) = _ve("r", collect(_V, xs))
     s(xs...) = _ve("s", collect(_V, xs))
-    fx = "h_functor($(_hF("f", 1)))"
+    fx = "h_rfunctor($(_hF("f", 1)))"                      # the last head argument: no h_pop (10.1.21)
     # (head, body, framed, head code, body slots, frame size), each probed in swipl 10.1.16
     # (2026-10-04); a framed clause's body is `shift(k), Body, zz`, its slots the Body's
     pinned = [
@@ -269,7 +269,7 @@ const _VA_SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             _ve("p2", [_ve("f", [X])]),
             q(X),
             true,
-            [fx, "h_firstvar(1)", "h_pop", "i_enter"],
+            [fx, "h_firstvar(1)", "i_enter"],
             ["1"],
             2
         ),
@@ -296,10 +296,11 @@ const _VA_SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         (_vs("p8"), _ve(",", [_ve("\\+", [q(Y)]), r(Y)]), true, ["i_enter"], ["0", "0"], 1),
         # p9 :- q((W;W)): a `;` in a goal's ARGUMENT is data, not a branch
         (_vs("p9"), q(_ve(";", [W, W])), true, ["i_enter"], ["0", "0"], 1),
-        # p10 :- (q(X) *-> r(X) ; s(Y,Y)): `*->` is control too
+        # p10 :- (q(X) *-> r(X) ; s(Y,Y)): `*->` is control too; X and Y live in one branch each and
+        # share slot 0 (b9caf216b; swipl 11.1.0: slots 0,0,0,0, frame 2 with the choice variable)
         (
             _vs("p10"), _ve(";", [_ve("*->", [q(X), r(X)]), s(Y, Y)]), true, ["i_enter"],
-            ["0", "0", "1", "1"], 2
+            ["0", "0", "0", "0"], 1
         ),
         # p11(P) :- (q(P) -> \+ r(Q) ; s(Q)): a `\+` INSIDE a branch takes its variables out of it
         (
@@ -314,7 +315,7 @@ const _VA_SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         # p13(f(X)) :- (q(X) ; r): a head variable met in one branch is not a void
         (
             _ve("p13", [_ve("f", [X])]), _ve(";", [q(X), _vs("r")]), true,
-            [fx, "h_firstvar(1)", "h_pop", "i_enter"], ["1"], 2
+            [fx, "h_firstvar(1)", "i_enter"], ["1"], 2
         ),
         # BARE — b1(X) :- q(Y, X, Y): a body goal's direct argument is numbered ABOVE the arity
         (_ve("b1", [X]), q(Y, X, Y), false, ["i_enter"], ["1", "0", "1"], 2),
@@ -386,7 +387,7 @@ const _VA_SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             @test all(k -> (theirs[k].frame == -2) == !clauses[k][3], eachindex(theirs))
             bad = [
                 k for k in eachindex(clauses) if
-                k > length(theirs) || !_va_agrees(ours[k], theirs[k], clauses[k][3])
+                (k > length(theirs) || !_va_agrees(ours[k], theirs[k], clauses[k][3]))
             ]
             for k in bad[1:min(end, 5)]
                 println(stderr, "  ", cases[k][1], "\n    ours  ", ours[k], "\n    swipl ",

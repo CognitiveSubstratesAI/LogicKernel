@@ -37,6 +37,7 @@ function _gq_ci(gd, ld)
     ci = LK.compileInfo{_GQ}(gd, 0, LK.MODULE_user(gd), gd.procedures_dcall1)
     ci.islocal = true
     ci.ld = ld
+    ci.local_ld = ld                    # as `_compileGoalClause!` sets it: the functors of a goal are volatile, looked up in this engine
     return ci
 end
 

@@ -219,8 +219,8 @@ end
     @test LK.writeAtomText(s, UInt8[0x61, 0x62, 0x00, 0x63], -1, LK.ENC_UTF8) == 2
     @test _s2f_text(s) == "ab"
     s = _s2f_buf()
-    @test LK.writeAtomText(s, UInt8[0x61, 0x62, 0x00, 0x63], 4, LK.ENC_ISO_LATIN_1) == 6   # writeq('ab\0\c') = 'ab<NUL>c': quoted, the NUL as it is
-    @test _s2f_text(s) == "'ab\0c'"
+    @test LK.writeAtomText(s, UInt8[0x61, 0x62, 0x00, 0x63], 4, LK.ENC_ISO_LATIN_1) == 8   # writeq('ab\0\c'): quoted, the NUL as `\0\` (10.1.21)
+    @test _s2f_text(s) == "'ab\\0\\c'"
     s = _s2f_buf()
     @test LK.writeAtomText(s, UInt8[0x61, 0x62], 9, LK.ENC_UTF8) == 2                     # a `len` past the vector is cut to its end
     @test _s2f_text(s) == "ab"

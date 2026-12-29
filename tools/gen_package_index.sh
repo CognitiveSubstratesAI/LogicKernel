@@ -25,6 +25,7 @@ rows=(
     "bdb bdb.pl"
     "clib cgi.pl crypt.pl desktop.pl filesex.pl hash_stream.pl mallocinfo.pl md5.pl memfile.pl process.pl prolog_server.pl prolog_stream.pl rlimit.pl sched.pl sha.pl socket.pl streaminfo.pl streampool.pl syslog.pl time.pl udp_broadcast.pl uid.pl unix.pl uri.pl uuid.pl"
     "cql cql.pl cql_autoschema.pl cql_database.pl cql_hooks.pl sql_keywords.pl sql_parser.pl sql_tokenizer.pl sql_write.pl"
+    "graphviz graphviz.pl"
     "http ax.pl dcg_basics.pl graphql.pl html_decl.pl html_head.pl html_quasiquotations.pl html_write.pl htmx.pl http_authenticate.pl http_client.pl http_cookie.pl http_cors.pl http_digest.pl http_dirindex.pl http_dispatch.pl http_dyn_workers.pl http_error.pl http_exception.pl http_files.pl http_header.pl http_hook.pl http_host.pl http_load.pl http_log.pl http_multipart_plugin.pl http_open.pl http_openid.pl http_parameters.pl http_path.pl http_proxy.pl http_pwp.pl http_redis_plugin.pl http_server.pl http_server_files.pl http_server_health.pl http_session.pl http_sgml_plugin.pl http_stream.pl http_unix_daemon.pl http_wrapper.pl hub.pl js_write.pl mimepack.pl mimetype.pl sse.pl term_html.pl thread_httpd.pl websocket.pl yadis.pl"
     "jpl jpl.pl"
     "json json.pl json_convert.pl json_grammar.pl json_rpc_client.pl json_rpc_common.pl json_rpc_server.pl json_schema.pl"

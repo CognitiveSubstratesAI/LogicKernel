@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/nlp/porter_stem.c @ 7e3802e5d8ae
+# UPSTREAM: swipl-devel packages/nlp/porter_stem.c @ b8570e776407
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/nlp/porter_stem.c (licence: the package's)
 # porter_stem.c: "This is the Porter stemming algorithm, coded up in ANSI C by the author", M.F. Porter; the package is part
@@ -22,52 +22,68 @@ mutable struct vars
 end
 
 # PORT: porter_stem.c cons
+# SYNC: 10.1.21 3554226
 "Is `b[i]` a consonant (porter_stem.c)."
 function cons(i::Int, vs::vars)::Bool
+    neg = false                                                    # y: cons(i) = !cons(i-1)
+
+    while true
+        c = vs.b[i + 1]
+        if c == UInt8('a') || c == UInt8('e') || c == UInt8('i') || c == UInt8('o') ||
+            c == UInt8('u')
+            return neg
+        elseif c == UInt8('y')
+            i == vs.k0 && return !neg
+            neg = !neg
+            i -= 1
+        else
+            return !neg
+        end
+    end
+end
+
+# PORT: porter_stem.c cons_next
+# SYNC: 10.1.21 3554226
+"`cons(i)`, given that `prev` is `cons(i - 1)`: `cons` for a sequence in linear time (porter_stem.c)."
+function cons_next(i::Int, prev::Bool, vs::vars)::Bool
     c = vs.b[i + 1]
     if c == UInt8('a') || c == UInt8('e') || c == UInt8('i') || c == UInt8('o') ||
         c == UInt8('u')
         return false
     elseif c == UInt8('y')
-        return i == vs.k0 ? true : !cons(i - 1, vs)
+        return i == vs.k0 ? true : !prev
     end
     return true
 end
 
 # PORT: porter_stem.c m
+# SYNC: 10.1.21 3554226
 "The number of consonant sequences between `k0` and `j` (porter_stem.c)."
 function m(vs::vars)::Int
     n = 0
-    i = vs.k0
-    while true
-        i > vs.j && return n
-        !cons(i, vs) && break
-        i += 1
+    prev = true
+
+    for i in (vs.k0):(vs.j)
+        c = cons_next(i, prev, vs)
+
+        c && !prev && (n += 1)                                     # vowel followed by consonant
+        prev = c
     end
-    i += 1
-    while true
-        while true
-            i > vs.j && return n
-            cons(i, vs) && break
-            i += 1
-        end
-        i += 1
-        n += 1
-        while true
-            i > vs.j && return n
-            !cons(i, vs) && break
-            i += 1
-        end
-        i += 1
-    end
+
+    return n
 end
 
 # PORT: porter_stem.c vowelinstem
+# SYNC: 10.1.21 3554226
 "Does `k0`..`j` contain a vowel (porter_stem.c)."
 function vowelinstem(vs::vars)::Bool
+    prev = true
+
     for i in (vs.k0):(vs.j)
-        !cons(i, vs) && return true
+        prev = cons_next(i, prev, vs)
+        !prev && return true
     end
+
     return false
 end
 
@@ -333,8 +349,36 @@ function stem(p::Vector{UInt8}, i::Int, j::Int)::Int
     return vs.k
 end
 
+# PORT: porter_stem.c unaccent_lower
+# SYNC: 10.1.21 3554226
+"The first `len` bytes of `in_` without accents and in lower case, with their number (porter_stem.c)."
+function unaccent_lower(in_::Vector{UInt8}, len::Int)::Tuple{Vector{UInt8}, Int}
+    s = Vector{UInt8}(undef, 1024)
+    l, _ = unaccent(in_, len, s, length(s))
+
+    if l > length(s)
+        s = Vector{UInt8}(undef, l)
+        unaccent(in_, len, s, l)
+    end
+    for i in 1:l
+        s[i] = ccall(:tolower, Cint, (Cint,), s[i]) % UInt8
+    end
+
+    return s, l
+end
+
+# PORT: porter_stem.c stem_chars
+# SYNC: 10.1.21 3554226
+"Stem the first `len` bytes of `s` in place: the new length. Words that do not fit a C `int` are not stemmed (porter_stem.c)."
+function stem_chars(s::Vector{UInt8}, len::Int)::Int
+    (len == 0 || len > typemax(Int32)) && return len
+
+    return stem(s, 0, len - 1) + 1
+end
+
 # PORT: porter_stem.c pl_stem as pl_stem2_va
 # (PL_register_foreign("porter_stem", 2, pl_stem, 0))
+# SYNC: 10.1.21 3554226
 # DIVERGES: varargs.
 "`porter_stem(+In, -Stem)` (porter_stem.c)."
 function pl_stem2_va(
@@ -349,29 +393,9 @@ function pl_stem2_va(
         return FFALSE
     end
     len, f = word
-    s = zeros(UInt8, len + 1)
-    for i in 1:len                                                 # *t++ = tolower(*f++)
-        s[i] = ccall(:tolower, Cint, (Cint,), reinterpret(Int8, f[i])) % UInt8
-    end
 
-    plain = Vector{UInt8}(undef, 1024)
-    l = unaccent(s, len, plain, length(plain))
-    if l < length(plain)
-        if l >= 0
-            s = plain
-        end
-    else
-        s2 = Vector{UInt8}(undef, l + 1)
-        unaccent(s, len, s2, l + 1)
-        s = s2
-    end
-
-    # (upstream stems the first `len` characters, whatever `unaccent` wrote)
-    end_ = stem(s, 0, len - 1)
-    s[end_ + 2] = 0
-
-    n = findfirst(iszero, s)::Int - 1                              # PL_unify_atom_chars() takes strlen(s)
-    return PL_unify_atom_chars(ld, t_stem, s[1:n]) ? FTRUE : FFALSE
+    s, l = unaccent_lower(f, len)
+    return PL_unify_atom_nchars(ld, t_stem, stem_chars(s, l), s) ? FTRUE : FFALSE
 end
 
 # PORT: porter_stem.c unaccent_def
@@ -388,11 +412,12 @@ const unaccent_def = (
 )
 
 # PORT: porter_stem.c unaccent
-# DIVERGES: `in` is a Julia keyword: `in_`.
-"Copy `in_` without accents into `out` of `size_`; the length written, negated when nothing changed (porter_stem.c)."
+# SYNC: 10.1.21 3554226
+# DIVERGES: `in` is a Julia keyword: `in_`. The number of replaced characters is returned, not written to `*changes`.
+"Copy `in_` without accents into `out`, at most `size_` bytes: the length of the result, which does not fit if it is more than `size_`, and the number of replaced characters (porter_stem.c)."
 function unaccent(
     in_::Vector{UInt8}, len::Int, out::Vector{UInt8}, size_::Int
-)::Int
+)::Tuple{Int, Int}
     to = 0
     changes = 0
 
@@ -415,17 +440,12 @@ function unaccent(
         end
     end
 
-    if to < size_
-        out[to + 1] = 0
-    end
-
-    changes == 0 && return -to                                     # no change: negative
-
-    return to
+    return to, changes
 end
 
 # PORT: porter_stem.c pl_unaccent as pl_unaccent2_va
 # (PL_register_foreign("unaccent_atom", 2, pl_unaccent, 0))
+# SYNC: 10.1.21 3554226
 # DIVERGES: varargs.
 "`unaccent_atom(+From, -To)` (porter_stem.c)."
 function pl_unaccent2_va(
@@ -439,13 +459,14 @@ function pl_unaccent2_va(
     fl, f = r_
 
     buf = Vector{UInt8}(undef, 1024)
-    len = unaccent(f, fl, buf, length(buf))
-    if len <= length(buf)
-        len < 0 && return PL_unify(ld, to, from) ? FTRUE : FFALSE  # no change
+    len, changes = unaccent(f, fl, buf, length(buf))
+    if changes == 0
+        return PL_unify(ld, to, from) ? FTRUE : FFALSE
+    elseif len <= length(buf)
         return PL_unify_atom_nchars(ld, to, len, buf) ? FTRUE : FFALSE
     end
-    t = Vector{UInt8}(undef, len + 1)
-    unaccent(f, fl, t, len + 1)
+    t = Vector{UInt8}(undef, len)
+    unaccent(f, fl, t, len)
     return PL_unify_atom_nchars(ld, to, len, t) ? FTRUE : FFALSE
 end
 
@@ -681,6 +702,7 @@ function pl_tokenize2_va(
 end
 
 # PORT: porter_stem.c unify_stem
+# SYNC: 10.1.21 3554226
 "Add the stem of the token `s` to the list `l`; punctuation is skipped (porter_stem.c)."
 function unify_stem(
     ld::PL_local_data{T}, s::Vector{UInt8}, len::Int, type::Int, l_::list
@@ -689,21 +711,8 @@ function unify_stem(
     (type == TOK_INT || type == TOK_FLOAT) && return unify_tokenA(ld, s, len, type, l_)
 
     if PL_unify_list(ld, l_.tail, l_.head, l_.tail)
-        buf = Vector{UInt8}(undef, 1024)
-
-        l = abs(unaccent(s, len, buf, length(buf)))                # unaccent
-        if l > length(buf)
-            buf = Vector{UInt8}(undef, l + 1)
-            unaccent(s, len, buf, l + 1)
-        end
-
-        for i in 1:l                                               # downcase
-            buf[i] = ccall(:tolower, Cint, (Cint,), reinterpret(Int8, buf[i])) % UInt8
-        end
-
-        end_ = stem(buf, 0, l - 1) + 1
-        # DIVERGES: no terminating NUL is written; the atom takes `end_` characters.
-        return PL_unify_atom_nchars(ld, l_.head, end_, buf)
+        buf, l = unaccent_lower(s, len)
+        return PL_unify_atom_nchars(ld, l_.head, stem_chars(buf, l), buf)
     end
 
     return false

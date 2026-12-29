@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -40,7 +40,8 @@ const SAFE_PATH_MAX = 260
 # DIVERGES: the `#ifdef O_XOS` block only (pl-os.c:747-774), which makes the name; the rest of the function is src/os/pl-os.jl's.
 # `_wtempnam(dir, prefix)` is `w.wtempnam(dir, prefix)`, answering the wide name or `nothing` (it frees upstream's `wtmp`);
 # `temp` is the answer, `nothing` where upstream returns NULL_ATOM.
-"The name of a new temporary file in `tmpdir`: `_wtempnam`'s, else `<tmpdir>/swipl_<id>_<tmpid>.<ext>` (pl-os.c)."
+# SYNC: 11.1.0 (`_wtempnam` has no extension: it is added)
+"The name of a new temporary file in `tmpdir`: `_wtempnam`'s with `.<ext>` after it, else `<tmpdir>/swipl_<id>_<tmpid>.<ext>` (pl-os.c)."
 function TemporaryFile_xos_name(
     xs::XosState, w::NamedTuple, tmpdir::String, id::String, ext::String, tmpid::Int
 )::Union{Nothing, String}
@@ -57,7 +58,13 @@ function TemporaryFile_xos_name(
     end
 
     if tmp !== nothing
-        return PrologPath_xos(xs, String(tmp))
+        temp = PrologPath_xos(xs, String(tmp))
+        (temp === nothing || isempty(ext)) && return temp
+        if ncodeunits(temp) + 1 + ncodeunits(ext) >= XOS_PATH_MAX
+            xs.errno = XOS_ENAMETOOLONG
+            return nothing
+        end
+        return string(temp, ".", ext)
     else
         sep = isempty(id) ? "" : "_"
         esep = isempty(ext) ? "" : "."
@@ -119,6 +126,37 @@ isDriveRelativePath_drives(p::String)::Bool =
 "The letter of the current drive, lower case (pl-os.c)."
 GetCurrentDriveLetter(getdrive::F) where {F} = Char(getdrive() + Int('a') - 1)::Char
 
+# ORIGINAL (S13PLAT7): the `O_HASDRIVES`, `__MINGW32__` and `O_HASSHARES` blocks at the start of pl-os.c's canonicaliseFileName: `d:name` becomes
+# `d:/name`, `/d/` is `d:/`, and `//host/` is kept. `buf` is the name with NULs after it; the answer is `(in, out, start)`, 0-based.
+# `O_NETBIOS` is defined by src/config/wincfg.h alone, which the CMake build does not read.
+"Where the part of `buf` starts that canonicaliseFileName cleans, after a drive or a host; `(0, 0, 0)` without one (pl-os.c)."
+function _cfn_drive!(buf::Vector{UInt8})::NTuple{3, Int}
+    slash = UInt8('/')
+    if _cfn_at(buf, 1) == UInt8(':') && _drv_letter(_cfn_at(buf, 0))
+        _cfn_at(buf, 2) == slash || insert!(buf, 3, slash)      # memmove(in+1, in, len+1); in[0] = '/'
+        return (2, 2, 2)
+    elseif _cfn_at(buf, 0) == slash && _cfn_at(buf, 2) == slash &&
+        _drv_letter(_cfn_at(buf, 1))
+        buf[1] = buf[2]                                         # /c/ in MINGW is the same as c:
+        buf[2] = UInt8(':')
+        return (3, 3, 3)
+    end
+    return (0, 0, 0)
+end
+
+"The offset after `//host/` at `inp` of `buf`, or `inp` where there is no host (pl-os.c, `O_HASSHARES`)."
+function _cfn_host(buf::Vector{UInt8}, inp::Int)::Int
+    slash = UInt8('/')
+    alpha = (c::UInt8) -> c < 0x80 && isAlpha(Int(c))
+    (_cfn_at(buf, inp) == slash && _cfn_at(buf, inp + 1) == slash) || return inp
+    alpha(_cfn_at(buf, inp + 2)) || return inp
+    s = inp + 3
+    while alpha(_cfn_at(buf, s)) || _cfn_at(buf, s) in (UInt8('-'), UInt8('.'))
+        s += 1
+    end
+    return _cfn_at(buf, s) == slash ? s + 1 : inp
+end
+
 @static if Sys.iswindows()
     # ORIGINAL (S13WIN1): the wide name is copied and freed (`free(wtmp)` upstream).
     "`_wtempnam(dir, prefix)`: the name, or `nothing`."
@@ -138,6 +176,14 @@ GetCurrentDriveLetter(getdrive::F) where {F} = Char(getdrive() + Int('a') - 1)::
 
     "The Prolog form of the Windows file name `p` (pl-os.c)."
     PrologPath_xos(p::String)::Union{Nothing, String} = PrologPath_xos(XOS, p)
+
+    "The Prolog file name `p` with the case of each component as on disk; `nothing` when the disk has no such file (uxnt.c)."
+    function xos_case_canonical_filename(p::String)::Union{Nothing, String}
+        b = _xos_case_canonical_filename(
+            XOS, xos_win32(), Vector{UInt8}(codeunits(p)), XOS_PATH_MAX
+        )
+        return b === nothing ? nothing : String(b)
+    end
 
     "The name of a new temporary file in `tmpdir` (pl-os.c)."
     TemporaryFile_xos_name(

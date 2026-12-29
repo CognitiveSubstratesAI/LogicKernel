@@ -48,7 +48,9 @@
 
 :- autoload(library(base64),[base64//1]).
 :- autoload(library(error),
-	    [permission_error/3,must_be/2,type_error/2,domain_error/2]).
+	    [ permission_error/3, must_be/2, type_error/2, domain_error/2,
+	      syntax_error/1
+	    ]).
 :- autoload(library(lists),[member/2]).
 :- autoload(library(option),[select_option/3,option/2,option/3]).
 :- autoload(library(sha),[sha_hash/3]).
@@ -60,11 +62,13 @@
 
 :- predicate_options(http_open_websocket/3, 3,
                      [ subprotocols(list(atom)),
+                       max_message_size(any),
                        pass_to(http_open:http_open/3, 3)
                      ]).
 :- predicate_options(http_upgrade_to_websocket/3, 2,
                      [ guarded(boolean),
-                       subprotocols(list(atom))
+                       subprotocols(list(atom)),
+                       max_message_size(any)
                      ]).
 
 :- use_foreign_library(foreign(websocket)).
@@ -110,6 +114,8 @@ objects.
 %     List of subprotocols that are acceptable. The selected
 %     protocol is available as ws_property(WebSocket,
 %     subprotocol(Protocol).
+%     - max_message_size(+Bytes)
+%     Passed to ws_open/3.
 %
 %   Note that clients often provide an  `Origin` header and some servers
 %   require this field. See  RFC  6455   for  details.  By  default this
@@ -152,7 +158,8 @@ http_open_websocket(URL, WebSocket, Options) :-
               ]),
     (   Status == 101,
         sec_websocket_accept(_{key:Key}, AcceptedKey)
-    ->  ws_client_options(Selected, WsOptions),
+    ->  ws_client_options(Selected, WsOptions0),
+        ws_size_options(Options, WsOptions0, WsOptions),
         stream_pair(In,  Read, Write),      % Old API: In and Out
         stream_pair(Out, Read, Write),      % New API: In == Out (= pair)
         ws_open(Read,  WsIn,  WsOptions),
@@ -166,6 +173,12 @@ http_open_websocket(URL, WebSocket, Options) :-
 ws_client_options('',          [mode(client)]) :- !.
 ws_client_options(null,        [mode(client)]) :- !.
 ws_client_options(Subprotocol, [mode(client), subprotocol(Subprotocol)]).
+
+ws_size_options(Options, WsOptions0, WsOptions) :-
+    option(max_message_size(Max), Options),
+    !,
+    WsOptions = [max_message_size(Max)|WsOptions0].
+ws_size_options(_, WsOptions, WsOptions).
 
 add_subprotocols(OptionsIn, OptionsOut) :-
     select_option(subprotocols(Subprotocols), OptionsIn, Options1),
@@ -194,6 +207,9 @@ add_subprotocols(Options, Options).
 %
 %     * subprotocols(+List)
 %     List of acceptable subprotocols.
+%
+%     * max_message_size(+Bytes)
+%     Passed to ws_open/3.
 %
 %     * timeout(+TimeOut)
 %     Timeout to apply to the input stream.  Default is =infinite=.
@@ -254,7 +270,8 @@ choose_subprotocol(_, _, null, []).
 open_websocket(Goal, SubProtocol, Options, HTTPIn, HTTPOut) :-
     option(timeout(TimeOut), Options, infinite),
     set_stream(HTTPIn, timeout(TimeOut)),
-    WsOptions = [mode(server), subprotocol(SubProtocol)],
+    ws_size_options(Options, [mode(server), subprotocol(SubProtocol)],
+                    WsOptions),
     ws_open(HTTPIn, WsIn, WsOptions),
     ws_open(HTTPOut, WsOut, WsOptions),
     stream_pair(WebSocket, WsIn, WsOut),
@@ -268,7 +285,7 @@ guard_websocket_server(Goal, WebSocket, Options) :-
             ;   Msg = bye, Code = 1000
             )
         ;   message_to_string(E, Msg),
-            Code = 1011
+            close_code(E, Code)
         )
     ;   Msg = "goal failed", Code = 1011
     ),
@@ -278,6 +295,16 @@ guard_websocket_server(Goal, WebSocket, Options) :-
               print_message(error, Error))
     ).
 
+
+%   RFC 6455, 7.4.1: 1007 is for a message whose data does not match
+%   its type, e.g., a text message that is not valid UTF-8, and 1002
+%   for a protocol error.
+
+close_code(error(syntax_error(encoding(_)), _), 1007) :-
+    !.
+close_code(error(syntax_error(websocket(_)), _), 1002) :-
+    !.
+close_code(_, 1011).
 
 request_websocket_info(Request, Info) :-
     option(upgrade(Websocket), Request),
@@ -466,6 +493,10 @@ write_text_message(_, Stream, Data) :-
 %       Data is parsed using read_term/3, which also receives
 %       Options.
 %
+%   @error  syntax_error(encoding(Message)) if a text message is not
+%           valid UTF-8.  RFC 6455 requires failing the connection.
+%           A server started by http_upgrade_to_websocket/3 closes it
+%           with code 1007.
 %   @tbd    Add a hook to allow for more data formats?
 
 ws_receive(WsStream, Message) :-
@@ -501,6 +532,10 @@ read_data(close, WsStream,
     ->  Code = 1000,
         Data = ""
     ;   get_byte(WsStream, Low),
+        (   Low == -1                   % RFC 6455, 5.5.1: a close payload
+        ->  syntax_error(websocket(close_payload)) % starts with a 2-byte code
+        ;   true
+        ),
         Code is High<<8 \/ Low,
         stream_pair(WsStream, In, _),
         set_stream(In, encoding(utf8)),
@@ -599,6 +634,11 @@ ws_close_(WebSocket, Code, Data) :-
 %
 %     * close_parent(+Boolean)
 %     If =true= (default), closing WSStream also closes Stream.
+%
+%     * max_message_size(+Bytes)
+%     Raise an I/O error when reading a message whose (total) payload
+%     is larger than Bytes.  Bytes is a positive integer or `infinite`.
+%     The default is 16Mb (16,777,216 bytes).
 %
 %     * subprotocol(+Protocol)
 %     Set the subprotocol property of WsStream.  This value can be

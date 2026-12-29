@@ -178,9 +178,9 @@ MUTANTS = [
     dict(id="TB0-G9 table_compile_threshold goes on after the representation_error, no `return false` (KILL TT:133 row t_thresh_after, TT:62 `32`, row R8: the stored -1 is read back whatever the VM does with the true answer and its pending exception, else 'exception' and also not 32)",
          file=PF, targets=TCORE,
          old='        elseif name == "table_compile_threshold"\n            if i < 0\n'
-             '                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))\n                return false\n            end\n',
+             '                int_range_error(ld, value, mk_sym(T, :size_t), true)    # SYNC: 10.1.21\n                return false\n            end\n',
          new='        elseif name == "table_compile_threshold"\n            if i < 0\n'
-             '                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))\n            end\n'),
+             '                int_range_error(ld, value, mk_sym(T, :size_t), true)    # SYNC: 10.1.21\n            end\n'),
     dict(id="TB0-G10 table_compile_threshold is stored in the drop_intermediate field (KILL TT:136 `table_flags_compile_threshold == 5` and TT:137)",
          file=PF, targets=TCORE,
          old="            ld.table_flags_compile_threshold = Int(i)\n",

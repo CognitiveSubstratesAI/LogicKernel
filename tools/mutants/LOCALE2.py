@@ -25,11 +25,11 @@ S = "src/os/pl-stream.jl"
 MUTANTS = [
     dict(id="LS-1 `~:f` ignores the stream's locale (KILL t1, t2, t7 of test_locale_stream_swipl.pl; test_locale_swipl default_decimal_point)",
          file=F, targets=TS,
-         old='                    fd.locale === nothing ? prolog_locale : fd.locale\n                else',
+         old='                    _stream_locale(ld, fd)\n                else',
          new='                    prolog_locale\n                else'),
     dict(id="LS-2 `~:d` ignores the stream's locale (KILL t0, t2, t3, t8; the `group` rows of the pin's test_locale.pl)",
          file=F, targets=TS,
-         old='l = fd.locale === nothing ? prolog_locale : fd.locale   # pl-fmt.c:741-742',
+         old='l = _stream_locale(ld, fd)   # pl-fmt.c:741-742',
          new='l = prolog_locale   # pl-fmt.c:741-742'),
     dict(id="LS-3 `~:e`/`~:g` take the stream's locale too (KILL t1: `~2:e` and `~2:g` stay C)",
          file=F, targets=TS,

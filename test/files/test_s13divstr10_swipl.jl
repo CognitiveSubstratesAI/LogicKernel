@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of the process's own standard streams — test/files/test_s13divstr10_swipl.jl — (os/pl-file.c restoreStandardStream,
 # freeStream, popOutputContext, pop_input_context: Sinput, Soutput, Serror), of set_stream/2's file_name and of the stream arguments of
 # set_prolog_IO/3, set_system_IO/3 and set_end_of_stream/1 (PL_get_stream) with swipl. The rows are test_s13divstr10_swipl.pl, run by its
-# all/1 in a fresh directory; the .out holds swipl 10.1.20's lines (18168e62).
+# all/1 in a fresh directory; the .out holds swipl 11.1.0's lines (af9e2e7e).
 # NOT RUN: written edit-only
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 using Test, LogicKernel
 const LK = LogicKernel
 

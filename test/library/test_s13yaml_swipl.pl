@@ -43,6 +43,32 @@ doc(Ev, R) :- em([stream_start, document_start, Ev], R).
 % Ev inside a whole document
 full(Ev, R) :- em([stream_start, document_start, Ev, document_end, stream_end], R).
 
+% 10.1.21 (packages-yaml 9e2dd73, 1ce2eb4): an overflow is an infinity, a stream in another encoding, the emitter's stream
+
+% parse the YAML of a file with the bytes of Text in Enc, read as Enc
+parse_file(Text, Enc, D) :-
+    tmp_file(yaml, F),
+    setup_call_cleanup(
+        open(F, write, Out, [encoding(Enc)]), format(Out, '~s', [Text]), close(Out)),
+    setup_call_cleanup(
+        open(F, read, In, [encoding(Enc)]), yaml:yaml_parse_stream(In, D), close(In)),
+    delete_file(F).
+
+% N times the character a, then Tail: a plain scalar that crosses libyaml's input buffer
+long(N, Tail, Codes) :-
+    length(As, N),
+    maplist(=(0'a), As),
+    append(As, Tail, Codes).
+
+% emit to an emitter whose stream is closed
+closed(R) :-
+    open_null_stream(Out),
+    yaml:yaml_emitter_create(E, Out, []),
+    close(Out),
+    catch(yaml:yaml_emit_event(E, stream_start), error(F, _), true),
+    F = existence_error(What, _),
+    R = What.
+
 t(t01, L) :- r(parse('a: 1', D), D, L).
 t(t02, L) :- r(parse('[1, 2.5, x, \'y\', "z", null, true, false, ~, .inf, -.inf]', D), D, L).
 t(t03, L) :- r(parse('1.0e400', D), D, L).
@@ -125,6 +151,18 @@ t(t79, L) :- r(yaml:yaml_emitter_create(_, user_output, [canonical(maybe)]), tru
 t(t80, L) :- r(yaml:yaml_emitter_create(_, user_output, [unicode(1)]), true, L).
 t(t81, L) :- r(yaml:yaml_emitter_create(_, foo, []), true, L).
 t(t82, L) :- r(( yaml:yaml_emitter_create(E, user_output, []), blob(E, BT) ), BT, L).
+
+% 10.1.21
+t(t83, L) :- r(parse('[-2.5e999, 1e400, -1.0e400]', D), D, L).
+t(t84, L) :- r(parse('{1e400: x}', D), D, L).
+t(t85, L) :- r(parse_file(`k\xE9\: \xE9\\xFF\`, iso_latin_1, D), D, L).
+t(t86, L) :- r(parse_file(`k\xE9\: \x20AC\\x1F600\`, utf16le, D), D, L).
+t(t87, L) :- r(parse_file(`k\xE9\: \x20AC\\x1F600\`, utf16be, D), D, L).
+t(t88, L) :- r(parse_file(`k\xE9\: \x20AC\\x1F600\`, utf8, D), D, L).
+t(t89, L) :- long(16383, `\xE9\\xE8\z`, Cs), r(( parse_file(Cs, iso_latin_1, S), string_length(S, N), sub_string(S, 16382, 4, _, E) ), N-E, L).
+t(t90, L) :- long(16382, `\x20AC\\x1F600\z`, Cs), r(( parse_file(Cs, utf16le, S), string_length(S, N), sub_string(S, 16381, 4, _, E) ), N-E, L).
+t(t91, L) :- r(closed(R), R, L).
+t(t92, L) :- r(( open_null_stream(Out), yaml:yaml_emitter_create(_, Out, []), yaml:yaml_emitter_create(_, Out, []), close(Out) ), true, L).
 
 % NOT a row: the oracle does not run it (yaml4pl.c hands libyaml a NULL anchor, which libyaml asserts on)
 alias_unbound(L) :- r(doc(alias(_), R), R, L).

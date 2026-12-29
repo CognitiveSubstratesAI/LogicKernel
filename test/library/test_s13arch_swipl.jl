@@ -2,6 +2,7 @@
 # /usr/local/bin/swipl: the 10.1.20 of ~/.local/bin was built without library(archive). test_s13arch_swipl.jl runs one
 # program (test_s13arch_swipl.pl: rows t(Name, Line), each row printing its own answer) and compares the kernel's lines
 # with test_s13arch_swipl.out. Needs the system's libarchive.so.13.
+# The answers in the .out are swipl 11.1.0's (af9e2e7e), asked on 2026-12-26: the same as the older swipl's they were first written from.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -15,7 +16,7 @@ const _S13AR_OUT = joinpath(@__DIR__, "test_s13arch_swipl.out")
 const _S13AR_LIBRARY = normpath(
     joinpath(@__DIR__, "..", "..", "packages", "archive", "archive.pl")
 )
-const _S13AR_NROWS = 31
+const _S13AR_NROWS = 37
 
 "Load the program into a fresh database: its engine."
 function _s13ar_load(::Type{T}) where {T}
@@ -72,11 +73,32 @@ end
     want = readlines(_S13AR_OUT)
     # non-vacuity: every row answered, successes and errors among them
     @test length(want) == _S13AR_NROWS
-    @test count(contains(" yes("), want) == 13 && count(contains(" ex("), want) == 18
+    @test count(contains(" yes("), want) == 18 && count(contains(" ex("), want) == 19
     ld = _s13ar_load(_S13AR)
     # the library under test is this tree's
     @test map(realpath, _s13ar_library_files(_S13AR, ld)) == [realpath(_S13AR_LIBRARY)]
     cd(mktempdir()) do
         _s13ar_same(_s13ar_kernel(_S13AR, ld), want)
     end
+end
+
+# 10.1.21 (packages-archive eb12b2e): `SIO_GETSIZE` of an entry stream, no predicate shows it.
+@testset "S13SYNCP: the size of an entry stream is known only when the entry has one" begin
+    gd = LK.PL_global_data{_S13AR}()
+    ld = LK.PL_local_data{_S13AR}(gd)
+    LK.PL_open_foreign_frame(ld)
+    @test LK.archive_library(ld) != C_NULL
+    ar = LK.archive_wrapper_init_value(ld)
+    size = Ref{Int64}(77)
+    @test ar.entry == C_NULL
+    @test LK.Sfilter_control(ar, LK.SIO_GETSIZE, size) == -1 && size[] == 77
+    ar.entry = ccall((:archive_entry_new, LK.LIBARCHIVE), Ptr{Cvoid}, ())
+    @test ar.entry != C_NULL
+    @test LK.Sfilter_control(ar, LK.SIO_GETSIZE, size) == -1 && size[] == 77
+    ccall(
+        (:archive_entry_set_size, LK.LIBARCHIVE), Cvoid, (Ptr{Cvoid}, Int64), ar.entry, 5
+    )
+    @test LK.Sfilter_control(ar, LK.SIO_GETSIZE, size) == 0 && size[] == 5
+    ccall((:archive_entry_free, LK.LIBARCHIVE), Cvoid, (Ptr{Cvoid},), ar.entry)
+    ar.entry = C_NULL
 end

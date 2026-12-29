@@ -92,7 +92,7 @@ end
     # the acquire hook of a tipc blob takes the socket's record, as tipc_unify_socket gives it
     sock = if type === LK.tipc_blob
         LK.plsocket(
-            0x1234, Cint(-1), 0, Cint(0), nothing, nothing, LK.word(0), ld.atoms
+            0x1234, Cint(-1), 0, Cint(0), nothing, nothing, LK.word(0), ld.atoms, C_NULL
         )
     else
         nothing

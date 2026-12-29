@@ -53,3 +53,4 @@ prefix_no_space	0-[rdf('http://x/a','http://x/b','http://x/c')]
 base_colon	raised(syntax_error('Illegal IRIREF'))
 pn_local_dots	['a.b','a.b.','.','','%41b','%4']
 iri_prefix	[abc-'',(/)-(/),'http://a/%41'-'http://a/','http://a#b'-'http://a#']
+uchar_too_large	raised(syntax_error('Illegal UCHAR'))

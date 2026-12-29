@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ltx2htm/tex.c @ b98007b75290
+# UPSTREAM: swipl-devel packages/ltx2htm/tex.c @ 77513ddd5e38
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2023, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -7,6 +7,7 @@
 # Port of swipl-devel packages/ltx2htm/tex.c (package pin b98007b7), its end: `install_tex`, which registers the thirteen predicates
 # of the foreign library `tex`, sets the output context and calls `install_ps` (psfile.jl). The library is the static extension
 # `tex` (src/pl-load.jl).
+# NOT PORTED: `main` of tex.c, a test program under `#ifdef TEST`, which the package's build does not define.
 
 # ORIGINAL (S13TEX4): the `PL_register_foreign` calls of `install_tex`, in their order, as the table src/pl-ext.jl binds.
 "The predicates `install_tex` registers."

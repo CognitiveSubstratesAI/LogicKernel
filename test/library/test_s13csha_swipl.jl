@@ -1,7 +1,7 @@
 # ORIGINAL: a differential of library(sha) (packages/clib/sha4pl.c, sha.pl, sha1/) against swipl at the pin
 # test/library/test_s13csha_swipl.jl — sha_hash/3, sha_new_ctx/2, sha_hash_ctx/4, hmac_sha/4, hash_atom/2, through
 # ONE program (test_s13csha_swipl.pl: rows t(Name, Line)); the kernel's lines compared with test_s13csha_swipl.out,
-# written from swipl 10.1.20.
+# written from swipl 10.1.20; rows t57, t58 and t61..t72 by the sha4pl.c of 10.1.21 (packages-clib 5ff56f1), loaded in it.
 # NOT RUN on the kernel when written (edit-only, S13CSHA): every expectation on it is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -13,7 +13,8 @@ const _SH = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _SH_PL = joinpath(@__DIR__, "test_s13csha_swipl.pl")
 const _SH_OUT = joinpath(@__DIR__, "test_s13csha_swipl.out")
-const _SH_NROWS = 60
+const _SH_NROWS = 72
+const _SH_PINNED = setdiff(1:60, (57, 58))       # the rows 10.1.20 answers in the same way
 const _SH_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
@@ -75,8 +76,7 @@ end
     _sh_same(_sh_kernel(_SH), want)
 end
 
-# White box: the C returns bytes of its stack for these two, so swipl has no answer to compare with (sha.jl DIVERGES (4)).
-@testset "S13DIVCLIB2: a context whose digest is longer than its algorithm fills is none" begin
+@testset "S13DIVCLIB2: a context whose digest size is not its algorithm's is none" begin
     b = LK.sha_context_bytes(
         LK.sha4pl_context(
             LK.optval(LK.ALGORITHM_SHA1, 20, 0, UInt32(LK.REP_UTF8)), LK.clib_sha1_ctx(),
@@ -88,11 +88,15 @@ end
     @test LK.sha_context_of(b) isa LK.sha4pl_context
     b[17] = 21                                              # digest_size
     @test LK.sha_context_of(b) === nothing
-    b[17] = 20
+    b[17] = 19
+    @test LK.sha_context_of(b) === nothing
+    b[17] = 32
     b[9] = LK.ALGORITHM_SHA256                              # sha2_len is 0
     @test LK.sha_context_of(b) === nothing
     b[249] = 32
     @test LK.sha_context_of(b) isa LK.sha4pl_context
+    b[36] = 0x80                                            # encoding
+    @test LK.sha_context_of(b) === nothing
 end
 
 # sha2.c's one-shot digests: the hexadecimal digits are swipl 10.1.20's (library(sha), `sha_hash(abc, H, [algorithm(A)])`).
@@ -159,6 +163,6 @@ end
         live = String.(
             split(chomp(read(pipeline(cmd; stdin=devnull, stderr=devnull), String)), '\n')
         )
-        _sh_same(live, readlines(_SH_OUT))
+        _sh_same(live[_SH_PINNED], readlines(_SH_OUT)[_SH_PINNED])
     end
 end

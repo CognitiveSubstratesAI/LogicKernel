@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-term.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-term.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -8,10 +8,12 @@
 # `tty_put/2` and `tty_size/2`. The pinned build has HAVE_TGETENT (with <curses.h> and
 # <term.h>), so the termcap branch is the one ported; its library is the one libswipl links,
 # libtinfo, reached by `ccall` as libc is (a system library, no package dependency).
+# The `#else` of HAVE_TGETENT has an empty `resetTerm` and an empty `cleanupTerm`: no code.
 #
 # DIVERGES (the design changes, all of them):
-#   * The other branch (Windows, or no `tgetent`: `resetTerm`, the console `tty_size`) is
-#     not this build and has no twin here.
+#   * A Windows build has no `tgetent`: its one predicate is the console `tty_size`. It does
+#     not look for plterm.dll (`getModuleFunction`), the window of an older swipl-win.exe:
+#     the port has no such program, so the C finds no module there.
 #   * `tputs` calls its character function from C: the function only collects the bytes of
 #     the call, and `tputc` writes them to `user_output` once `tputs` has returned (no Julia
 #     IO runs below a C frame, and no engine passes through C).
@@ -20,7 +22,7 @@
 
 # No upstream twin: the library the pinned libswipl links for the termcap calls (`ldd`).
 "The terminal library: termcap's `tgetent` and friends."
-const LIBTINFO = "libtinfo.so.6"
+const LIBTINFO = os_library("libtinfo.so.6", "ncurses")
 
 # PORT: pl-term.c MAX_TERMBUF
 "The size of the termcap buffers (pl-term.c `MAX_TERMBUF`)."
@@ -36,9 +38,9 @@ const STAT_OK = 1
 "`GD->terminal.initialised`: loading it failed (pl-term.c `STAT_ERROR`)."
 const STAT_ERROR = 2
 
-# ORIGINAL: <sys/ioctl.h>'s request number on Linux (asm-generic/ioctls.h).
+# ORIGINAL: <sys/ioctl.h>'s request number (src/os/pl-osnum.jl).
 "`ioctl` request: the window size of a terminal."
-const TIOCGWINSZ = 0x5413
+const TIOCGWINSZ = os_number_ex(:TIOCGWINSZ)
 
 # ORIGINAL: the key of the byte vector of one `tputs` call in the task's local storage.
 const _TPUTS_BYTES = :logickernel_tputs
@@ -267,10 +269,24 @@ function pl_tty_put2_va(
     s === nothing && return FFALSE
     n = PL_get_integer_ex(ld, PL__t0 + 1)
     n === nothing && return FFALSE
-    z = findfirst(==(0x00), s)                          # a C string
-    bytes = s[1:(z === nothing ? length(s) : z - 1)]
-    _term_tputs(ld, push!(bytes, 0x00), n)
+    _term_tputs(ld, push!(copy(s), 0x00), n)
     return FTRUE
+end
+
+@static if Sys.iswindows()
+    # the `__WINDOWS__` arm of pl-term.c `tty_size` (:344-379)
+    "The size of the console or the one recorded in `user_output` (pl-term.c)."
+    function _tty_size_nt(ld::PL_local_data, r::term_t, c::term_t)::Bool
+        s = Suser_output(ld)
+        size = win32_console_size(s)                    # First, try console app
+        if size === nothing
+            s === nothing && return notImplemented(ld, "tty_size", 2)
+            rc, scols, srows = Sgetttysize(s)
+            rc == 0 && srows > 0 && scols > 0 || return notImplemented(ld, "tty_size", 2)
+            size = (Int(scols), Int(srows))
+        end
+        return PL_unify_integer(ld, r, size[2]) && PL_unify_integer(ld, c, size[1])
+    end
 end
 
 # PORT: pl-term.c tty_size as pl_tty_size2_va
@@ -280,6 +296,9 @@ end
 function pl_tty_size2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    @static if Sys.iswindows()
+        return _tty_size_nt(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+    end
     sin = Suser_input(ld)
     fd = sin === nothing ? -1 : Sfileno(sin)
     fd < 0 && (fd = 0)
@@ -297,9 +316,13 @@ end
 
 # PORT: pl-term.c BeginPredDefs as PL_predicates_from_term
 "pl-term.c's registration table (`BeginPredDefs(term)`), in upstream's order."
-const PL_predicates_from_term = (
-    PL_extension("tty_get_capability", 3, pl_tty_get_capability3_va, PL_FA_VARARGS),
-    PL_extension("tty_goto", 2, pl_tty_goto2_va, PL_FA_VARARGS),
-    PL_extension("tty_put", 2, pl_tty_put2_va, PL_FA_VARARGS),
-    PL_extension("tty_size", 2, pl_tty_size2_va, PL_FA_VARARGS)
-)
+const PL_predicates_from_term = @static if Sys.iswindows()    # no HAVE_TGETENT
+    (PL_extension("tty_size", 2, pl_tty_size2_va, PL_FA_VARARGS),)
+else
+    (
+        PL_extension("tty_get_capability", 3, pl_tty_get_capability3_va, PL_FA_VARARGS),
+        PL_extension("tty_goto", 2, pl_tty_goto2_va, PL_FA_VARARGS),
+        PL_extension("tty_put", 2, pl_tty_put2_va, PL_FA_VARARGS),
+        PL_extension("tty_size", 2, pl_tty_size2_va, PL_FA_VARARGS)
+    )
+end

@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-gc.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-fli.h @ 18168e629eab
-# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -61,7 +61,11 @@ function _membarrier()::Bool
     end
 end
 
+# NOT PORTED: `checkGCWalk` and its `gc_walk_ignored` (11.1.0), a check at the start of an `O_DEBUG` build that `walk_and_mark` knows every VM
+# instruction with a variable argument: a release build, which the oracle is, has neither.
+
 # PORT: pl-gc.c markPredicatesInEnvironments
+# SYNC: 11.1.0 1c5374679 (a thread that is exiting), 69964b897 (the frame at `lTop`)
 # DIVERGES: walks the live FRAME RECORDS where upstream scans every word of the local stack below
 # `lTop` for a frame (`isFrame`) — the records are the frames. The one record above `lTop` (the frame a call is filling, src/pl-wam.jl
 # `pushFrame!`) is marked too: its generation may be set before `lTop` is raised over it. `ld` may be another, RUNNING engine, read in
@@ -76,12 +80,14 @@ function markPredicatesInEnvironments!(
     ld::PL_local_data{T}, gd::PL_global_data{T},
     tr_starts::Union{Nothing, Vector{gen_t}}=nothing
 )::Nothing where {T}
+    (@atomic ld.magic) == 0 && return nothing       # thread is exiting; see freePrologThread()
+
     gen_start = ld.transaction.gen_start
     if gen_start != 0                               # if ( ld->transaction.gen_start )
         PL_LOCK(gd, L_TABLE)
         try
             for ddi in values(gd.procedures_dirty)
-                ddi_add_access_gen!(ddi, gen_start)
+                ddi_add_access_gen!(gd, ddi, gen_start)
             end
         finally
             PL_UNLOCK(gd, L_TABLE)
@@ -94,15 +100,18 @@ function markPredicatesInEnvironments!(
         if isFrame(fr)
             def = fr.predicate
             PL_LOCK(gd, L_TABLE)                        # the dirty table is a Dict (`unregisterDirtyDefinition!`)
-            ddi = if is_pointer_like(def)
-                get(gd.procedures_dirty, def::Definition{T}, nothing)
-            else
-                nothing
+            ddi = try
+                if is_pointer_like(def)
+                    get(gd.procedures_dirty, def::Definition{T}, nothing)
+                else
+                    nothing
+                end
+            finally
+                PL_UNLOCK(gd, L_TABLE)
             end
-            PL_UNLOCK(gd, L_TABLE)
             if ddi !== nothing
                 gen = generationFrame(fr)
-                ddi_add_access_gen!(ddi, gen)
+                ddi_add_access_gen!(gd, ddi, gen)
             end
         end
     end
@@ -438,7 +447,7 @@ end
 
 # ORIGINAL: the part of upstream's `grow_stacks` between `PL_clearsig(SIG_GC)` and `restore_vmi_state` (pl-gc.c:5434-5558), a function so that what
 # follows it is a `finally`. DIVERGES: a new size is the model's plus the slack of `stack_nrealloc` (`STACK_NALLOC_SLACK`), except the local stack's.
-# The newline after `...` goes to the standard output, as upstream's `Sputchar`.
+# V10.1.21: `trace_gc` queues a `shift(done(...))` message (`queue_gc_trace`); the lines printed at once are those of the debug topic `MSG_SHIFT`.
 "Give the local, the global and the trail stack their new sizes, -1 for one that keeps its own; the engine's `scan_lock` is held. `BOOLEX_TRUE` or the overflow code of the stack Julia had no memory for."
 function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::boolex_t
     fatal = BOOLEX_TRUE                             # Stack fatal = NULL;
@@ -450,27 +459,6 @@ function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::
     twords = t ? tsize + STACK_NALLOC_SLACK : _sizeStackP(ld, :trail)
 
     time0 = ThreadCPUTime(CPU_USER)
-    verbose = truePrologFlag(ld, PLFLAG_TRACE_GC)
-
-    if verbose
-        serror = Serror(ld)::IOSTREAM
-        tid = PL_thread_self(ld)
-        pos = serror.position
-
-        prefix = pos !== nothing && pos.linepos > 0 ? "\n% " : "% "
-
-        if tid != 1
-            Sdprintf(
-                serror, "%s[%d] SHIFT: l:g:t = %zd:%zd:%zd ...", prefix, tid, Int(l),
-                Int(g), Int(t)
-            )
-        else
-            Sdprintf(
-                serror, "%sSHIFT: l:g:t = %zd:%zd:%zd ...", prefix, Int(l), Int(g), Int(t)
-            )
-        end
-    end
-
     if t                                            # tsize = stack_nrealloc(tb, tsize)
         ld.shift_status.trail_shifts += 1
     end
@@ -487,14 +475,6 @@ function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::
         end
     end
 
-    if verbose
-        gb = _stackBase(ld, :global)
-        Sputc(Int('\n'), Soutput(ld)::IOSTREAM)     # Sputchar('\n')
-        PrintStackParms(ld, :global, gb, 8 * gwords)
-        PrintStackParms(ld, :local, gb + UInt64(8 * gwords), 8 * lwords)
-        PrintStackParms(ld, :trail, _stackBase(ld, :trail), 8 * twords)
-    end
-
     if l
         ld.lMax = lsize - ld.local_spare            # LD->stacks.local.max (the spare is `growStacks`' business: 0 here)
     end
@@ -507,10 +487,13 @@ function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::
 
     time = ThreadCPUTime(CPU_USER) - time0
     ld.shift_status.time += time
-    if verbose
-        Sdprintf(
-            Serror(ld)::IOSTREAM, "l+g+t = %zd+%zd+%zd (%.3f sec)\n",
-            8 * lwords, 8 * gwords, 8 * twords, time
+    # SYNC: 10.1.21: the shift is reported by a queued message; the `SHIFT:` lines are printed under the debug topic `MSG_SHIFT` only
+    if truePrologFlag(ld, PLFLAG_TRACE_GC) && ld.in_print_message == 0
+        queue_gc_trace(
+            ld,
+            gc_trace_event(
+                GC_TRACE_SHIFT, (8 * lwords, 8 * gwords, 8 * twords, 0, 0, 0), time
+            )
         )
     end
 
@@ -854,8 +837,7 @@ end
 # operand is one word (`code_get_indirect`'s block is the table's `arguments`), and `case D_BREAK`
 # (`replacedBreak`) is `fetchop`. Left to the stack collector: `mark_argp`,
 # `adepth`, `GCM_ALTCLAUSE` (so the control constructs are always walked) and `I_FREDO`'s
-# `mark_arguments`. A variable operand of `I_RATIONAL` is not marked, as upstream's list of the type
-# tests has no `I_RATIONAL` (10.1.19).
+# `mark_arguments`.
 """
     walk_and_mark(gd, state, codes, pc, end_op) -> Int
 
@@ -920,6 +902,9 @@ function walk_and_mark(
         elseif op == A_ADD_FC || op == B_UNIFY_FV || op == B_UNIFY_VF
             clear_frame_var(state, codes[pc + 1])
             mark_frame_var(state, codes[pc + 2])
+        elseif op == A_CMP_VV || op == A_CMP_VI
+            op == A_CMP_VV && mark_frame_var(state, codes[pc + 3])      # <cmp> Var1 Var2
+            mark_frame_var(state, codes[pc + 2])                        # <cmp> Var Int
         elseif op == B_UNIFY_VV || op == B_EQ_VV || op == B_NEQ_VV
             mark_frame_var(state, codes[pc + 1])
             mark_frame_var(state, codes[pc + 2])
@@ -927,11 +912,12 @@ function walk_and_mark(
             op == B_ARG_VF && mark_frame_var(state, codes[pc + 1])
             mark_frame_var(state, codes[pc + 2])
             clear_frame_var(state, codes[pc + 3])
-        elseif op == I_VAR || op == I_NONVAR || op == I_INTEGER || op == I_FLOAT ||
-            op == I_NUMBER || op == I_ATOMIC || op == I_ATOM || op == I_STRING ||
-            op == I_COMPOUND || op == I_CALLABLE || op == I_CALLCONT || op == I_SHIFT ||
-            op == I_SHIFTCP || op == H_VAR || op == B_UNIFY_VC || op == B_EQ_VC ||
-            op == B_NEQ_VC || op == B_ARGVAR || op == B_VAR || op == A_VAR
+        elseif op == I_VAR || op == I_NONVAR || op == I_INTEGER || op == I_RATIONAL ||
+            op == I_FLOAT || op == I_NUMBER || op == I_ATOMIC || op == I_ATOM ||
+            op == I_STRING || op == I_COMPOUND || op == I_CALLABLE || op == I_CALLCONT ||
+            op == I_SHIFT || op == I_SHIFTCP || op == A_ROUNDTOWARDS_V ||
+            op == H_VAR || op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC ||
+            op == B_ARGVAR || op == B_VAR || op == A_VAR
             mark_frame_var(state, codes[pc + 1])
         elseif op == B_VAR0 || op == A_VAR0
             mark_frame_var(state, VAROFFSET(0))
@@ -1852,8 +1838,9 @@ end
 # PORT: pl-gc.c gc_stat_end as gc_stat_end!
 # DIVERGES: `LD->stacks.global.gced_size` and `.trail.gced_size` are `ld.gc.global_policy.gced_size` and `ld.gc.trail_policy.gced_size`; `PL_raise(SIG_TUNE_GC)`
 # is `raiseSignal` (a pending bit: the handler, `gc_tune_handler` pl-setup.c:838, is src/pl-setup.jl's, run by `handleSignals`).
+# SYNC: 10.1.21 25ebf765d (the argument `minor`)
 "End the statistics of a collection: the sizes after, the time it took, the totals; asks for `prolog:tune_gc/3` above 20% (pl-gc.c `gc_stat_end`)."
-function gc_stat_end!(ld::PL_local_data, stats::gc_stats)::gc_stat
+function gc_stat_end!(ld::PL_local_data, stats::gc_stats, minor::Bool)::gc_stat
     this = stats.last[stats.last_index + 1]
     cpu = ThreadCPUTime(CPU_USER)
 
@@ -1870,6 +1857,7 @@ function gc_stat_end!(ld::PL_local_data, stats::gc_stats)::gc_stat
     stats.totals.trail_gained += this.trail_before - this.trail_after
     stats.totals.time += this.gc_time
     stats.totals.collections += 1
+    minor && (stats.totals.minor_collections += 1)
 
     if gc_percentage(this) > 0.2
         raiseSignal(ld, SIG_TUNE_GC)
@@ -1982,7 +1970,8 @@ const COMBINED_STACK_SIZE = 0
 # PORT: pl-gc.c considerGarbageCollect
 # DIVERGES: `Stack s` is `:global`, `:trail`, `:local` or `:combined` (`nothing` = NULL: the global and the trail, as `&GD->combined_stack`); the stacks are not
 # structs: sizes are `_used_stack` (bytes), the combined stack's size is `COMBINED_STACK_SIZE`, and `gc`, `small`, `factor`,
-# `gced_size` are `ld.gc.global_policy` etc. `PL_raise(SIG_GC)` is `raiseSignal` (a pending bit). The `DEBUG(MSG_GC_SCHEDULE, ...)` output is left out.
+# `gced_size` are `ld.gc.global_policy` etc. `PL_raise(SIG_GC)` is `raiseSignal` (a pending bit). The `DEBUG(MSG_GC_SCHEDULE, ...)` output is left out,
+# and so is the arm of the topic `MSG_GC_STRESS` (10.1.21 25ebf765d), which upstream has in a debug build (`O_DEBUG`) only.
 # The (*) of upstream: while no inference ran since the last collection (`LD->gc.inferences`) nothing is requested, and the stack's `gced_size` follows its use.
 "Is a stack collection due (pl-gc.c `considerGarbageCollect`)? If so the request is recorded and `SIG_GC` raised; true when `SIG_GC` is pending."
 function considerGarbageCollect(ld::PL_local_data, s::Union{Nothing, Symbol}=nothing)::Bool
@@ -2005,7 +1994,7 @@ function considerGarbageCollect(ld::PL_local_data, s::Union{Nothing, Symbol}=not
                 used = UInt(_used_stack(ld, s))                 # size_t: amount in actual use
                 limit = UInt(COMBINED_STACK_SIZE) - UInt(_used_stack(ld, :local))
                 space = limit > used ? limit - used : UInt(0)
-                low = UInt(_used_stack(ld, :local) + pol.small)
+                low = (_used_stack(ld, :local) + pol.small) % UInt
 
                 if s === :global
                     low += UInt(_used_stack(ld, :trail))

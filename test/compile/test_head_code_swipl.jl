@@ -217,8 +217,7 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
     # pinned with swipl 10.1.16's vm_list: p(f(_A,B,B)) puts B in slot 1, not 2 ...
     vA, vB = mk_var(_H, UInt64(1)), mk_var(_H, UInt64(2))
     @test _hcode(_he(:p, [_he(:f, [vA, vB, vB])])) == [
-        "h_functor($(_hF("f", 3)))", "h_void", "h_firstvar(1)", "h_var(1)", "h_pop",
-        "i_exitfact"
+        "h_rfunctor($(_hF("f", 3)))", "h_void", "h_firstvar(1)", "h_var(1)", "i_exitfact"
     ]
     # ... and q(X,g(_,Y,_,Y),X) puts Y in slot 3: of the variables numbered above the arity
     # (_ 3, Y 4, _ 5), the void before Y is not a slot
@@ -237,8 +236,8 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         _he(:p, [mk_var(_H, UInt64(8)), _he(:f, [mk_var(_H, UInt64(9)), vY2, vY2])])
     ) ==
         [
-        "h_void", "h_functor($(_hF("f", 3)))", "h_void", "h_firstvar(2)", "h_var(2)",
-        "h_pop", "i_exitfact"
+        "h_void", "h_rfunctor($(_hF("f", 3)))", "h_void", "h_firstvar(2)", "h_var(2)",
+        "i_exitfact"
     ]
     # the frame is sized by the SAME count (pl-comp.c: prolog_vars = variables =
     # nvars + arity + argvars - body_voids): the arguments, then the compacted variables. The
@@ -266,13 +265,14 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             _he(:lp7, [lk_gnd(_H, -2^55), lk_gnd(_H, -2^55 - 1)])
         )
     ]
-    a, b, f2 = "h_atom($(_ha("a")))", "h_atom($(_ha("b")))", "h_functor($(_hF("f", 2)))"
+    # (10.1.21: the compound of the last argument is H_RFUNCTOR or H_RLIST, no H_POP: the C text of compileClause)
+    a, b, f2 = "h_atom($(_ha("a")))", "h_atom($(_ha("b")))", "h_rfunctor($(_hF("f", 2)))"
     want = [
-        ["h_list", a, "h_pop", "i_exitfact"],
-        ["h_list", a, "h_pop", "i_exitfact"],
-        ["h_list", a, "h_rlist", b, "h_nil", "h_pop", "i_exitfact"],
-        ["h_list_ff(2,3)", f2, "h_var(2)", "h_var(3)", "h_pop", "i_exitfact"],
-        [f2, a, "h_rlist", b, "h_nil", "h_pop", "i_exitfact"],
+        ["h_rlist", a, "i_exitfact"],
+        ["h_rlist", a, "i_exitfact"],
+        ["h_rlist", a, "h_rlist", b, "h_nil", "i_exitfact"],
+        ["h_list_ff(2,3)", f2, "h_var(2)", "h_var(3)", "i_exitfact"],
+        [f2, a, "h_rlist", b, "h_nil", "i_exitfact"],
         ["h_smallint(i:36028797018963967)", "h_mpz(i:36028797018963968)", "i_exitfact"],
         ["h_smallint(i:-36028797018963968)", "h_mpz(i:-36028797018963969)", "i_exitfact"]
     ]
@@ -292,21 +292,9 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             theirs = _hswipl(texts, names)
             @test length(theirs) == length(heads)
             bad = [
-                k for k in eachindex(heads) if k > length(theirs) || ours[k] != theirs[k]
+                k for k in eachindex(heads) if
+                      k > length(theirs) || ours[k] != theirs[k]
             ]
-            # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): the heads whose text holds an integer in the band
-            # between the two tagged ranges are the only ones swipl 10.1.20 (+-2^56) and this branch (+-2^55, af9e2e7e) compile
-            # differently: swipl h_smallint(i:36028797018963968) where ours h_mpz(i:36028797018963968) (2^55), the same for 2^56-1
-            # (72057594037927935), -2^55-1 and -2^56. Those heads are skipped, the rest of the sample is compared as before.
-            edge_rows = [
-                k for k in bad if k <= length(theirs) && lk_range_edge_in_band(texts[k])
-            ]
-            if lk_range_edge_skip(
-                @__FILE__, "random heads with an edge integer: $(length(edge_rows))";
-                edge=(!isempty(edge_rows))
-            )
-                bad = setdiff(bad, edge_rows)
-            end
             for k in bad[1:min(end, 5)]
                 println(stderr, "  ", texts[k], "\n    ours  ", ours[k], "\n    swipl ",
                     k <= length(theirs) ? theirs[k] : "<missing>")
@@ -317,15 +305,7 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
                 first.(lists),
                 ["$(lk_name(child(h, 1)))/$(nchildren(h) - 1)" for (_, h) in lists]
             )
-            # TAG1G: the pinned heads 6 and 7 are the range edges. The branch expects h_smallint(i:36028797018963967) then
-            # h_mpz(i:36028797018963968), and h_smallint(i:-36028797018963968) then h_mpz(i:-36028797018963969); swipl 10.1.20 answers
-            # ["h_smallint(i:36028797018963967)", "h_smallint(i:36028797018963968)", "i_exitfact"] and
-            # ["h_smallint(i:-36028797018963968)", "h_smallint(i:-36028797018963969)", "i_exitfact"].
-            if lk_range_edge_skip(@__FILE__, "pinned heads 6 and 7 (2^55 and -2^55-1)")
-                @test theirs_l[1:5] == want[1:5]
-            else
-                @test theirs_l == want
-            end
+            @test theirs_l == want
         end
     elseif _HSWIPL_REQUIRED
         error(

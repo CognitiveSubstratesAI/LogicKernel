@@ -123,7 +123,10 @@ const _MX_CASES = [
     ("e05", raw"export(ma:brandnew/0), '$module_property'(ma, exports(L)), msort(L, R)"),
     ("e06", raw"'$undefined_export'(ma, R0), msort(R0, R)"),
     ("e07", raw"assertz(ma:brandnew), '$undefined_export'(ma, R)"),
-    ("e08", raw"export(ma:undefp/3), export(ma:undefp/3), '$undefined_export'(ma, R)"),
+    (
+        "e08",
+        raw"export(ma:undefp/3), export(ma:undefp/3), '$undefined_export'(ma, R0), msort(R0, R)"
+    ),
     ("e09", raw"export(ma:dcgp//2), '$module_property'(ma, exports(L)), msort(L, R)"),
     (
         "e10",
@@ -463,8 +466,8 @@ end
     @test proc("mfx", "qq", 1).definition === d
     @test proc("mfz", "qq", 1).definition === d
     # w09: '$import'(ma:pa/1, weak) makes a weak link in mw3; i01 made a strong one in mi (pl-modul.c import: nproc->flags = pflags)
-    @test (proc("mw3", "pa", 1).flags & LK.PROC_WEAK) != 0
-    @test (proc("mi", "pa", 1).flags & LK.PROC_WEAK) == 0
+    @test ((@atomic proc("mw3", "pa", 1).flags) & LK.PROC_WEAK) != 0
+    @test ((@atomic proc("mi", "pa", 1).flags) & LK.PROC_WEAK) == 0
     @test proc("mw3", "pa", 1).definition === proc("ma", "pa", 1).definition
 end
 

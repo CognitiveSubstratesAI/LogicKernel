@@ -9,9 +9,14 @@
 #   tools/vendor_swipl.sh app           vendor/swipl-devel/app/*
 #   tools/vendor_swipl.sh tests PATH…   vendor/swipl-devel/tests/…: the given files of upstream's tests/ (not the whole tree; `manifest`
 #                                       lists those that are there)
+#   tools/vendor_swipl.sh scan-list PATH…  print tools/swipl_test_blobs.txt for the given files of tests/: one row a file, blob id, upstream's
+#                                       path and the path here (a PATH that is not one file of the pinned tree is an error)
+#   tools/vendor_swipl.sh scan-sum      the SHA-256 line of tools/githooks/dterm.sh for the list as it is (printed, not written)
+#   tools/vendor_swipl.sh scan-check    the committed list, line for line, is what upstream's tree gives for its own rows
 #   tools/vendor_swipl.sh verify [PATH…]  every vendored file's (or those under the PATHs) `git hash-object --no-filters` against `git ls-tree`
 #
-# THE PIN is `commit:` of tools/SWIPL_VERSION; the upstream checkout is ~/dev-zone/swipl-devel or
+# THE PIN is `commit:` of tools/SWIPL_VERSION for boot, library and app; every other command reads the commit those files were copied
+# from, vendor/swipl-devel/PIN (`boot` writes it), so that what stands beside them is of the same commit. The upstream checkout is ~/dev-zone/swipl-devel or
 # LOGICKERNEL_UPSTREAM_SWIPL_DEVEL (its HEAD is NOT the pin: every file is read with `git show <pin>:<path>`, never from the working tree).
 # A vendored file is NEVER edited (test/test_vendored_swipl.jl holds each to the manifest): a fix goes in the port, or in a D-entry naming the
 # upstream change. A BUMP of the pin re-runs this script, then tools/gen_library_index.sh, in the sync's own commit.
@@ -20,12 +25,16 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 up="${LOGICKERNEL_UPSTREAM_SWIPL_DEVEL:-$HOME/dev-zone/swipl-devel}"
 pin="$(sed -n 's/^commit:[[:space:]]*//p' "$root/tools/SWIPL_VERSION" | tr -d '[:space:]')"
+case "${1:-}" in
+boot | library | app) ;;
+*) if [[ -f "$root/vendor/swipl-devel/PIN" ]]; then pin="$(sed -n 's/^commit:[[:space:]]*//p' "$root/vendor/swipl-devel/PIN" | tr -d '[:space:]')"; fi ;;
+esac
 version="$(sed -n 's/^version:[[:space:]]*//p' "$root/tools/SWIPL_VERSION" | tr -d '[:space:]')"
 dest="$root/vendor/swipl-devel"
 manifest="$root/tools/swipl_vendor_blobs.txt"
 marker='# GENERATED'
 
-[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { echo "vendor_swipl: no commit: in tools/SWIPL_VERSION" >&2; exit 2; }
+[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { echo "vendor_swipl: no commit: in the pin file" >&2; exit 2; }
 git -C "$up" cat-file -e "$pin^{commit}" || { echo "vendor_swipl: $up has no commit $pin" >&2; exit 2; }
 
 # upstream's test files that are vendored: those under vendor/swipl-devel/tests
@@ -41,7 +50,35 @@ put() {
     git -C "$up" show "$pin:$path" > "$dest/$path"
 }
 
+# tools/swipl_test_blobs.txt for the given files of upstream's tests/, never a directory or a pattern
+scanlist="$root/tools/swipl_test_blobs.txt"
+scan_list() {
+    (( $# )) || { echo "vendor_swipl: scan-list needs the upstream paths (tests/…)" >&2; return 2; }
+    echo "# SWI-Prolog/swipl-devel $pin — upstream's own test files at the pinned commit, unchanged, that lie under vendor/swipl-devel/tests and"
+    echo "# whose text the term scan (tools/githooks/dterm.sh) does not read, one row a file: mode, type, blob id, upstream's path, the path here."
+    echo "# A file whose blob id is another one is read again. Written by tools/vendor_swipl.sh scan-list; dterm.sh pins this file's SHA-256."
+    local p row
+    while read -r p; do
+        row="$(git -C "$up" ls-tree "$pin" -- ":(literal)$p")"
+        [[ "$row" =~ ^100(644|755)\ blob\ [0-9a-f]{40}$'\t'tests/ && "${row#*$'\t'}" == "$p" ]] || {
+            echo "vendor_swipl: not one file of tests/ in the pinned tree: $p" >&2
+            return 2
+        }
+        printf '%s\tvendor/swipl-devel/%s\n' "$row" "$p"
+    done < <(printf '%s\n' "$@" | LC_ALL=C sort -u)
+}
+
 case "${1:-}" in
+scan-list) shift; scan_list "$@" ;;
+scan-sum) echo "D0164_TESTS_LIST_SHA256='$(sha256sum < "$scanlist" | cut -d' ' -f1)'" ;;
+scan-check)
+    mapfile -t rows < <(grep -v '^#' "$scanlist" | cut -f2)
+    want="$(scan_list "${rows[@]}")" && [[ "$want" == "$(cat "$scanlist")" ]] || {
+        echo "vendor_swipl: tools/swipl_test_blobs.txt is not upstream's tree at $pin"
+        exit 1
+    }
+    echo "vendor_swipl: ${#rows[@]} rows of tools/swipl_test_blobs.txt, each one upstream's at $pin"
+    ;;
 manifest)
     keep=""
     if [[ -f "$manifest" ]] && grep -qF "$marker" "$manifest"; then
@@ -91,7 +128,7 @@ verify)
     exit $bad
     ;;
 *)
-    sed -n '2,15p' "${BASH_SOURCE[0]}" >&2
+    sed -n '2,22p' "${BASH_SOURCE[0]}" >&2
     exit 2
     ;;
 esac

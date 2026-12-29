@@ -55,9 +55,9 @@ const _TS_ROWS = [
     ("t_mono", "f(lazy,eager)"),
     ("t_mono_bad", "f(domain_error(table_monotonic,foo),eager)"),
     ("t_mono_type", "type_error(atom,1)"),
-    ("t_space_neg", "representation_error(size_t)"),
-    ("t_thresh_neg", "representation_error(size_t)"),
-    ("t_drop_neg", "representation_error(size_t)"),
+    ("t_space_neg", "domain_error(not_less_than_zero,-1)"),
+    ("t_thresh_neg", "domain_error(not_less_than_zero,-1)"),
+    ("t_drop_neg", "domain_error(not_less_than_zero,-1)"),
     ("t_space_type", "type_error(integer,a)"),
     # a failed set changes nothing (R8, TB0-G9: the setter returns false before it stores) and 0 is no size_t error (R7, TB0-G4, G8)
     ("t_thresh_after", "32"),

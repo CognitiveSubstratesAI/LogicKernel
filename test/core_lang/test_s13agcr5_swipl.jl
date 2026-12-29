@@ -52,10 +52,10 @@ _sn(gd, info) = _n(LK.atomValue(gd.atoms, info.symbol))
         @test _n(r) == before + 1
         @test i2.symbol != 0
         sym = LK.atomValue(gd.atoms, i2.symbol)
-        @test _n(sym) == 2                              # lookupBlob's and the alias's
+        @test _n(sym) == 1                              # lookupBlob's, which the alias keeps
         LK.free_thread_info(gd, i2)
         @test _n(r) == before
-        @test _n(sym) == 1                              # not detached: the creator's reference stays
+        @test _n(sym) == 0                              # unalias_thread dropped the alias's
     end
 end
 
@@ -64,9 +64,10 @@ end
         r = _rec(ld, "zz_dt")
         before = _n(r)
         i2 = LK.alloc_thread(gd)
+        i2.detached = true                              # as pl_thread_create sets it, before the handle is made
         @test LK.aliasThread!(ld, i2.pl_tid, _rs("thread"), _rs("zz_dt"))
         sym = LK.atomValue(gd.atoms, i2.symbol)
-        i2.detached = true
+        @test _n(sym) == 2                              # the alias's and that of a detached thread (create_thread_handle_)
         i2.thread_data = nothing                        # as free_prolog_thread leaves it (with data `detached` is dropped first, pl-thread.c:2797)
         LK.free_thread_info(gd, i2)
         @test _n(r) == before
@@ -94,11 +95,11 @@ end
         r2 = _rec(ld, "zz_c2")
         a, b = _n(r1), _n(r2)
         i2 = LK.alloc_thread(gd)
-        LK.set_thread_class(ld, i2, :zz_c1)
+        LK.set_thread_class(ld, i2, i2.thread_data, _rs("zz_c1"))
         @test _n(r1) == a + 1
-        LK.set_thread_class(ld, i2, :zz_c1)             # the same class: nothing
+        LK.set_thread_class(ld, i2, i2.thread_data, _rs("zz_c1"))             # the same class: nothing
         @test _n(r1) == a + 1
-        LK.set_thread_class(ld, i2, :zz_c2)
+        LK.set_thread_class(ld, i2, i2.thread_data, _rs("zz_c2"))
         @test _n(r1) == a
         @test _n(r2) == b + 1
         LK.free_thread_info(gd, i2)
@@ -116,8 +117,7 @@ end
         @test ok
         @test _n(ra) == a + 1
         @test _n(rc) == c + 1
-        i = gd.thread.thread_table[LK.sym_key(_rs("zz_th"))]
-        sym = LK.atomValue(gd.atoms, gd.thread.infos[i].symbol)
+        sym = LK.atomValue(gd.atoms, gd.thread.thread_table[LK.sym_key(_rs("zz_th"))])
         @test _n(sym) == 1                              # lookupBlob's and the alias's, the creator's dropped
         ok, _ = _call(ld, LK.pl_thread_join2_va, _rs("zz_th"), _rv(2))
         @test ok
