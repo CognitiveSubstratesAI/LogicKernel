@@ -12,6 +12,7 @@ AGC = "test/library/test_s13agcpkg_wb.jl"
 CRYPTO = "packages/ssl/crypto4pl.jl"
 MEMF = "test/library/test_s13cmemf_swipl.jl"
 DH = "test/library/test_s13divhttp_swipl.jl"
+FW = "test/core_lang/test_framewatch_swipl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -56,6 +57,9 @@ MUTANTS = [
       "            chcount += e - start\n", "            chcount += e - s\n", [MEMF]),
     m(15, "SYNCR-W8 the timeout of the websocket stream is not used", "packages/http/websocket.jl",
       "    ws.timeout >= 0 && (ctx.stream.timeout = ws.timeout)\n", "", [DH]),
+    m(16, "FW-H4 tcall_watched: the HIDE_CHILDS line is dropped", 'src/pl-wam.jl',
+      '        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET',
+      '        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET', [FW]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))

@@ -9,8 +9,7 @@
 # Julia); RE-FIT any `old` that `tools/warm.sh fmt` rewrapped.
 # The rows by watched path: I_LCALL = fw01-fw03, fw13 (p1, p3, p16: the watched frame ends in a call), I_DEPART = fw04-fw05 (p2, s_depart: the call has
 # arguments built in the clause), I_TCALL = fw07-fw08 (p4, the recursion), exit_watched = fw19-fw25, the top frame = fw32-fw33, `hide_childs` = fw35-fw36.
-# DEFERRED KILL (audit D-0374 item 2): FW-H4 has no killing row yet (a WATCHED frame whose last call goes to a hide_childs predicate through I_TCALL:
-# fw35/fw36 run with no listener); it carries `equivalent="DEFERRED KILL: ..."` and must SURVIVE until the row is added, then the declaration goes.
+# FW-H4 is killed by fw41: a watched frame whose last call goes, through I_TCALL, to a predicate that carries hide_childs by then.
 # NOT LISTED: the kernel's own `get_vmi_state` use of next_environment (G1GC2B.py P6/P7 and test_gc_vmi_state.jl d2/d3 own it).
 # TARGETS (audit D-0238): the engine mutants list every test file that runs the mutated instructions and can see a missed or a misplaced frame event:
 # the new file, test_cleanup_swipl.jl (cleanup frames end in exit_watched / FR_CLEANUP), test_event_swipl.jl (frameFinished and the hook),
@@ -94,10 +93,9 @@ MUTANTS = [
     e("FW-T4 I_TCALL: the HIDE_CHILDS line is dropped (KILL fw36: s_tcall's recursion through I_TCALL, y17 reads its parent's hidden)",
       "        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c tcall_watched",
       "        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c tcall_watched"),
-    e("FW-H4 tcall_watched: the HIDE_CHILDS line is dropped (DEFERRED KILL: no row watches a frame that makes a last call into a hide_childs predicate)",
+    e("FW-H4 tcall_watched: the HIDE_CHILDS line is dropped (KILL fw41)",
       "        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET",
-      "        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET",
-      eq="DEFERRED KILL: owner FRAMEWATCH-test (a row `fw_run(read, ...)` over a clause that ends in a call to a predicate carrying hide_childs, reading the hidden key of the parent from inside a watched I_TCALL frame; fw35/fw36 run with no listener, so the frame is never watched)"),
+      "        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET"),
     # ---- exit_watched (pl-vmi.c:3023) and the assert of 0c5db819
     e("FW-X1 exit_watched: the assert is again `FR_CAUGHT` for every frame, a watched catch/3 frame (no FR_CLEANUP) trips it (KILL fw19, fw20, fw21)",
       "@assert (ew_f.flags & FR_CLEANUP) == 0 ||\n        (ew_f.flags & FR_CAUGHT) != 0 \"exit_watched:",
