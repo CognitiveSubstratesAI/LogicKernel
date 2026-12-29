@@ -1,0 +1,19 @@
+# SWI-Prolog/bench d7109d7704c1e1b0831ae06bcafff16e22add696 (the submodule bench/ of swipl-devel af9e2e7ed0be4e80d2b60b70bb09e91fa087d116): every file vendored at vendor/swipl-bench, as
+# `git ls-tree -r` lists it. Written by tools/vendor_swipl.sh bench; test/core_lang/test_s13fold2_bench_swipl.jl holds the files to it.
+100644 blob 145cec857084ba53791a73435569051d56838fc4	port/swi.pl
+100644 blob 533540df2c36fedc0d8518e96576a472a5493e87	programs/derive.pl
+100644 blob 57d598945b746c57fa68f0450207d107202db786	programs/det.pl
+100644 blob 55b086bf41e5fed2eb5aa15dd80b6c5fbef4baf7	programs/divide10.pl
+100644 blob e0350bcc8ea18c9962088b6463169f5f60aea2a1	programs/eval.pl
+100644 blob 779904e6d9ac86664aaa0203147f74ec5945f3b7	programs/fib.pl
+100644 blob de62e6b7b4c20327898482a43ccaf3372703d98e	programs/log10.pl
+100644 blob d8e217582ebcd7cb9ff8e727cdb33dc09d6f93cd	programs/moded_path.pl
+100644 blob d9b1f27f341f11af13e927e7c66d472db6c5c08a	programs/nreverse.pl
+100644 blob c5ca5b23a125a3f191706bdb547bbeb28071e4a2	programs/ops8.pl
+100644 blob 3f8212e612cbfd323f69a29a823d504b8f9aa8d8	programs/qsort.pl
+100644 blob 776d3be1931f80f03e4ee6b26d5eef23d0179bf4	programs/queens_clpfd.pl
+100644 blob 8d06cc680db55cdd4a14ec8a6cebfff13fc6b6cb	programs/query.pl
+100644 blob 0c0b7c79457463040f98f1a89650de4adbdf4367	programs/serialise.pl
+100644 blob e86ce81204ab686f57495aad5bda46e33e236949	programs/sieve.pl
+100644 blob 6c09428058130b6a4b04902dc3a38147805da119	programs/times10.pl
+100644 blob fc1ceedf32aaf70e7c49d767060dfafa659bfd77	run.pl

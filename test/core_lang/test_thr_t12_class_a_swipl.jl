@@ -440,37 +440,41 @@ end
     @test m1.owner == tid && m1.count == 2
     ok, _ = _call(ld, _SEND2, _rs("t12w6"), _rs("t12_go"))
     @test ok && _ended(info)
-    @test m1.owner == 0 && m1.count == 0 && !m1.mutex.locked
-    # a mutex another live thread holds
-    info1 = _spawn(gd, ld, _rs("t12_wait"), "t12w8")
-    tld1 = LK._thread_ld(ld, info1)
-    tid = info1.pl_tid
-    @test LK.PL_mutex_lock(tld1, m1) && LK.PL_mutex_lock(tld1, m1)
-    @test !LK.PL_mutex_trylock(ld, m1) && m1.owner == tid
-    ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12u1"))
-    @test !ok && _exc(ld)[2] == "not owner"
-    # mutex_unlock_all of main: its own mutexes, whatever the count; those of other threads stay
-    ok, _ = _mc(ld, LK.mutex_lock, _rs("t12u2"))
-    ok2, _ = _mc(ld, LK.mutex_lock, _rs("t12u2"))
-    @test ok && ok2 && m2.count == 2 && m2.owner == me
-    @test LK.mutex_unlock_all(ld)
-    @test m2.owner == 0 && m2.count == 0 && !m2.mutex.locked
-    @test m1.owner == tid && m1.count == 2 && m1.mutex.locked
-    # mutex_unlock_all run with a thread's engine releases that thread's mutexes (mutex_unlock_all of a live thread)
-    info2 = _spawn(gd, ld, _rs("t12_wait"), "t12w7")
-    tld2 = LK._thread_ld(ld, info2)
-    @test tld2 !== nothing
-    @test LK.PL_mutex_lock(tld2, m2) && LK.PL_mutex_lock(tld2, m2)
-    @test m2.owner == info2.pl_tid && m2.count == 2
-    @test LK.mutex_unlock_all(tld2)
-    @test m2.owner == 0 && m2.count == 0 && !m2.mutex.locked
-    ok, _ = _mc(ld, LK.mutex_trylock, _rs("t12u2"))
-    @test ok && m2.owner == me
-    ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12u2"))
-    @test ok
-    @test m1.owner == tid                                            # another thread's unlock_all leaves it alone
-    ok, _ = _call(ld, _SEND2, _rs("t12w7"), _rs("t12_go"))
-    @test ok && _ended(info2)
-    ok, _ = _call(ld, _SEND2, _rs("t12w8"), _rs("t12_go"))
-    @test ok && _ended(info1)
+    released = m1.owner == 0 && m1.count == 0 && !m1.mutex.locked
+    @test released
+    # the rest only after that: it locks m1 from another thread, which waits for ever on a mutex the ended thread still holds
+    if released
+        # a mutex another live thread holds
+        info1 = _spawn(gd, ld, _rs("t12_wait"), "t12w8")
+        tld1 = LK._thread_ld(ld, info1)
+        tid = info1.pl_tid
+        @test LK.PL_mutex_lock(tld1, m1) && LK.PL_mutex_lock(tld1, m1)
+        @test !LK.PL_mutex_trylock(ld, m1) && m1.owner == tid
+        ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12u1"))
+        @test !ok && _exc(ld)[2] == "not owner"
+        # mutex_unlock_all of main: its own mutexes, whatever the count; those of other threads stay
+        ok, _ = _mc(ld, LK.mutex_lock, _rs("t12u2"))
+        ok2, _ = _mc(ld, LK.mutex_lock, _rs("t12u2"))
+        @test ok && ok2 && m2.count == 2 && m2.owner == me
+        @test LK.mutex_unlock_all(ld)
+        @test m2.owner == 0 && m2.count == 0 && !m2.mutex.locked
+        @test m1.owner == tid && m1.count == 2 && m1.mutex.locked
+        # mutex_unlock_all run with a thread's engine releases that thread's mutexes (mutex_unlock_all of a live thread)
+        info2 = _spawn(gd, ld, _rs("t12_wait"), "t12w7")
+        tld2 = LK._thread_ld(ld, info2)
+        @test tld2 !== nothing
+        @test LK.PL_mutex_lock(tld2, m2) && LK.PL_mutex_lock(tld2, m2)
+        @test m2.owner == info2.pl_tid && m2.count == 2
+        @test LK.mutex_unlock_all(tld2)
+        @test m2.owner == 0 && m2.count == 0 && !m2.mutex.locked
+        ok, _ = _mc(ld, LK.mutex_trylock, _rs("t12u2"))
+        @test ok && m2.owner == me
+        ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12u2"))
+        @test ok
+        @test m1.owner == tid                                            # another thread's unlock_all leaves it alone
+        ok, _ = _call(ld, _SEND2, _rs("t12w7"), _rs("t12_go"))
+        @test ok && _ended(info2)
+        ok, _ = _call(ld, _SEND2, _rs("t12w8"), _rs("t12_go"))
+        @test ok && _ended(info1)
+    end
 end

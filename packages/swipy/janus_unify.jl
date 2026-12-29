@@ -44,7 +44,7 @@ end
 # ORIGINAL: C's `Py_DECREF`/`Py_CLEAR` with the GIL held; NULL-safe.
 "Drop a reference to `o`."
 function _unify_decref(py::py_api_t, o::PyObjectPtr)::Nothing
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), o)
+    @ccall gc_safe = true $(py.Py_DecRef)(o::PyObjectPtr)::Cvoid
     return nothing
 end
 
@@ -60,16 +60,18 @@ function _unify_import_attr(
     )
     if mod_name != C_NULL
         mod = check_error(
-            py, ld, ccall(py.PyImport_Import, PyObjectPtr, (PyObjectPtr,), mod_name)
+            py, ld,
+            (@ccall gc_safe = true $(py.PyImport_Import)(
+                mod_name::PyObjectPtr
+            )::PyObjectPtr)
         )
         if mod != C_NULL
             result = check_error(
                 py,
                 ld,
-                ccall(
-                    py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), mod,
-                    attribute
-                )
+                @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+                    mod::PyObjectPtr, attribute::Cstring
+                )::PyObjectPtr
             )
         end
     end
@@ -87,9 +89,9 @@ function PyEnum_Check(py::py_api_t, ld::PL_local_data{T}, obj::PyObjectPtr)::Cin
     if enum_constructor[] == C_NULL
         enum_constructor[] = _unify_import_attr(py, ld, "enum", "Enum")
     end
-    return ccall(
-        py.PyObject_IsInstance, Cint, (PyObjectPtr, PyObjectPtr), obj, enum_constructor[]
-    )
+    return (@ccall gc_safe = true $(py.PyObject_IsInstance)(
+        obj::PyObjectPtr, enum_constructor[]::PyObjectPtr
+    )::Cint)
 end
 
 # PORT: janus.c py_unify_enum
@@ -97,9 +99,9 @@ end
 function py_unify_enum(
     py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::PyObjectPtr
 )::Bool where {T}
-    name = ccall(
-        py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "name"
-    )
+    name = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+        obj::PyObjectPtr, "name"::Cstring
+    )::PyObjectPtr
     return py_unify_unicode(py, ld, t, name, UInt16(0))
 end
 
@@ -122,7 +124,7 @@ function py_unify_fraction(
     py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::PyObjectPtr
 )::Bool where {T}
     str = check_error(
-        py, ld, ccall(py.PyObject_Str, PyObjectPtr, (PyObjectPtr,), obj)
+        py, ld, (@ccall gc_safe = true $(py.PyObject_Str)(obj::PyObjectPtr)::PyObjectPtr)
     )
     str == C_NULL && return false
 
@@ -174,9 +176,9 @@ function py_unify_long(
     rc = false
     if _py_hex_cache[] == C_NULL
         builtins = ccall(py.PyEval_GetBuiltins, PyObjectPtr, ())    # borrowed
-        _py_hex_cache[] = ccall(
-            py.PyDict_GetItemString, PyObjectPtr, (PyObjectPtr, Cstring), builtins, "hex"
-        )
+        _py_hex_cache[] = @ccall gc_safe = true $(py.PyDict_GetItemString)(
+            builtins::PyObjectPtr, "hex"::Cstring
+        )::PyObjectPtr
         if _py_hex_cache[] == C_NULL
             ex = PL_new_term_ref(ld)
             return ex != 0 &&
@@ -185,17 +187,16 @@ function py_unify_long(
         end
     end
 
-    av = ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), 1)
+    av = @ccall gc_safe = true $(py.PyTuple_New)(1::Cssize_t)::PyObjectPtr
     if av != C_NULL
         ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), obj)
         ccall(py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr), av, 0, obj)
         hobj = check_error(
             py,
             ld,
-            ccall(
-                py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr),
-                _py_hex_cache[], av
-            )
+            @ccall gc_safe = true $(py.PyObject_CallObject)(
+                _py_hex_cache[]::PyObjectPtr, av::PyObjectPtr
+            )::PyObjectPtr
         )
         _unify_decref(py, av)
         if hobj != C_NULL
@@ -273,13 +274,15 @@ end
 function py_unify_sequence(
     py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::PyObjectPtr, flags::UInt16
 )::Bool where {T}
-    len = Int(ccall(py.PySequence_Size, Cssize_t, (PyObjectPtr,), obj))
+    len = Int((@ccall gc_safe = true $(py.PySequence_Size)(obj::PyObjectPtr)::Cssize_t))
     tail = PL_copy_term_ref(ld, t)
     head = PL_new_term_ref(ld)
 
     (tail == 0 || head == 0) && return false
     for i in 0:(len - 1)
-        el = ccall(py.PySequence_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), obj, i)
+        el = @ccall gc_safe = true $(py.PySequence_GetItem)(
+            obj::PyObjectPtr, i::Cssize_t
+        )::PyObjectPtr
         el == C_NULL && return false
         rc = PL_unify_list(ld, tail, head, tail) && py_unify(py, ld, head, el, flags)
         _unify_decref(py, el)
@@ -299,7 +302,7 @@ function py_unify_iter(
 
     (tail == 0 || head == 0) && return false
     while true
-        item = ccall(py.PyIter_Next, PyObjectPtr, (PyObjectPtr,), obj)
+        item = @ccall gc_safe = true $(py.PyIter_Next)(obj::PyObjectPtr)::PyObjectPtr
         item == C_NULL && break
         rc = PL_unify_list(ld, tail, head, tail) && py_unify(py, ld, head, item, flags)
         _unify_decref(py, item)
@@ -314,7 +317,7 @@ end
 function py_unify_set(
     py::py_api_t, ld::PL_local_data{T}, t::term_t, obj::PyObjectPtr, flags::UInt16
 )::Bool where {T}
-    iter = ccall(py.PyObject_GetIter, PyObjectPtr, (PyObjectPtr,), obj)
+    iter = @ccall gc_safe = true $(py.PyObject_GetIter)(obj::PyObjectPtr)::PyObjectPtr
     rc = false
 
     if iter != C_NULL
@@ -326,7 +329,9 @@ function py_unify_set(
             _PL_get_arg(ld, 1, t, tail)
 
             while rc
-                item = ccall(py.PyIter_Next, PyObjectPtr, (PyObjectPtr,), iter)
+                item = @ccall gc_safe = true $(py.PyIter_Next)(
+                    iter::PyObjectPtr
+                )::PyObjectPtr
                 item == C_NULL && break
                 rc =
                     PL_unify_list(ld, tail, head, tail) &&
@@ -472,7 +477,7 @@ function py_unify_dict(
             if overflow[] != 0 ||
                 (n == -1 && ccall(py.PyErr_Occurred, PyObjectPtr, ()) != C_NULL) ||
                 _PL_cons_small_int(n) == 0
-                ccall(py.PyErr_Clear, Cvoid, ())
+                @ccall gc_safe = true $(py.PyErr_Clear)()::Cvoid
                 invalid_keys = true
                 break
             end
@@ -548,7 +553,7 @@ function raise_recursion_error(py::py_api_t, ld::PL_local_data{T})::Bool where {
         PL_cons_functor_v(ld, ex, PL_new_functor(ld, mk_sym(T, :python_error), 2), av) &&
         PL_cons_functor(ld, ex, PL_new_functor(ld, mk_sym(T, :error), 2), ex, ctx)
     for o in (type[], value[], stack[])             # Py_XDECREF
-        o != C_NULL && ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), o)
+        o != C_NULL && (@ccall gc_safe = true $(py.Py_DecRef)(o::PyObjectPtr)::Cvoid)
     end
 
     rc && PL_raise_exception(ld, ex)
@@ -567,13 +572,12 @@ function _py_enter_recursive_call(
 )::Bool where {T}
     if stack_avail(ld) < C_STACK_MIN
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_RecursionError))
-        ccall(
-            py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "maximum recursion depth exceeded" * what
-        )
+        @ccall gc_safe = true $(py.PyErr_SetString)(
+            exc::PyObjectPtr, ("maximum recursion depth exceeded" * what)::Cstring
+        )::Cvoid
         return false
     end
-    return ccall(py.Py_EnterRecursiveCall, Cint, (Cstring,), what) == 0
+    return (@ccall gc_safe = true $(py.Py_EnterRecursiveCall)(what::Cstring)::Cint) == 0
 end
 
 # PORT: janus.c py_unify
@@ -643,10 +647,9 @@ function py_unify_guarded(
         elseif _unify_is_a(py, obj, py.PySet_Type)
             rc = Int(py_unify_set(py, ld, t, obj, flags))
         elseif (flags & PYU_ERROR) == 0             # cannot be called with an error around
-            if ccall(
-                py.PyObject_IsInstance, Cint, (PyObjectPtr, PyObjectPtr), obj,
-                func_Fraction(py, ld)
-            ) != 0
+            if (@ccall gc_safe = true $(py.PyObject_IsInstance)(
+                obj::PyObjectPtr, func_Fraction(py, ld)::PyObjectPtr
+            )::Cint) != 0
                 rc = Int(py_unify_fraction(py, ld, t, obj))
             elseif PyEnum_Check(py, ld, obj) != 0
                 rc = Int(py_unify_enum(py, ld, t, obj))
@@ -658,7 +661,7 @@ function py_unify_guarded(
 
     # conversion failed on a Python error: retry as reference
     if rc == 0 && PL_exception(ld, 0) == 0
-        ccall(py.PyErr_Clear, Cvoid, ())
+        @ccall gc_safe = true $(py.PyErr_Clear)()::Cvoid
         PL_rewind_foreign_frame(ld, fid)
         rc = -1
     end

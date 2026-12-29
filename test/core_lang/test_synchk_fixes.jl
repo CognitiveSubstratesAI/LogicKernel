@@ -78,6 +78,28 @@ end
     LK.trim_stack!(ld)
     @test ld.lMax == ld.lTop && ld.local_spare == 1
     ld.lMax, ld.lTop = max0, top0
+
+    # the global stack's and the trail's: the same two cases (pl-setup.c trim_stack: `if ( room < reduce )
+    # reduce = room > 0 ? room : 0`, one function for the three stacks)
+    gtop0 = ld.gTop
+    ld.global_spare = 0
+    ld.gTop = LK._globalMax(ld)                     # room 0
+    LK.trim_stack_global!(ld)
+    @test LK._globalMax(ld) == ld.gTop && ld.global_spare == 0
+    ld.gTop = LK._globalMax(ld) - 1                 # room 1
+    LK.trim_stack_global!(ld)
+    @test LK._globalMax(ld) == ld.gTop && ld.global_spare == 1
+    ld.gTop, ld.global_spare = gtop0, 0
+
+    size0 = ld.trail_size
+    ld.trail_spare = 0
+    ld.trail_size += length(ld.trail) - LK._trailMax(ld)   # room 0
+    LK.trim_stack_trail!(ld)
+    @test LK._trailMax(ld) == length(ld.trail) && ld.trail_spare == 0
+    ld.trail_size += 1                              # room 1
+    LK.trim_stack_trail!(ld)
+    @test LK._trailMax(ld) == length(ld.trail) && ld.trail_spare == 1
+    ld.trail_size, ld.trail_spare = size0, 0
 end
 
 @testset "sk4 an erased clause is released once, by its blob or by freeClause!" begin

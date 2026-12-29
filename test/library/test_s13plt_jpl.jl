@@ -18,7 +18,7 @@ const _PKJPL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 const _PKJPL_HALVES = joinpath(@__DIR__, "pk_jpl_threads.pl")
 
 """
-Whether the thread tests (`pk_jpl_threads`) pass in a Julia of its own on the same term type, started with JULIA_COPY_STACKS=1; JAVA_HOME and
+Whether the thread tests (`pk_jpl_threads`) pass in a Julia of its own on the reference term type, started with JULIA_COPY_STACKS=1; JAVA_HOME and
 CLASSPATH are this process's. The child is ended after `seconds`.
 """
 function _pkjpl_threads_child(; seconds::Float64=800.0)::Bool
@@ -26,7 +26,7 @@ function _pkjpl_threads_child(; seconds::Float64=800.0)::Bool
         `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --threads=$(Threads.nthreads()) --project=$(Base.active_project()) $(@__FILE__)`,
         "LK_JPL_THREADS_CHILD" => "1",
         "JULIA_COPY_STACKS" => "1",
-        "LOGICKERNEL_TERM" => LK_TERM_IMPL,
+        "LOGICKERNEL_TERM" => "reference",       # no second kernel is compiled (test/child_run.jl)
         "JULIA_LOAD_PATH" => join(LOAD_PATH, Sys.iswindows() ? ';' : ':')
     )
     p = run(ignorestatus(cmd), devnull, RawFD(1), RawFD(2); wait=false)

@@ -30,7 +30,7 @@ end
 
 """
 Whether this process has the `n` Julia threads the test file `file` needs. When it has not, a Julia of its own with `n`
-threads runs the whole file on the same term type, its success is a test of this process, and the answer is false: the rows
+threads runs the whole file on the reference term type, its success is a test of this process, and the answer is false: the rows
 have run. For a file that needs more threads than a CI job has (test/ci_reach.jl counts `pk_enough_threads` as a demand on the
 job, this not). The child has the flags of this process but for the coverage, which it does not count, and is ended after
 `seconds`.
@@ -43,7 +43,7 @@ function pk_own_threads(n::Int, file::String; seconds::Float64=800.0)::Bool
     cmd = addenv(
         `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --threads=$n --project=$(Base.active_project()) $file`,
         "LK_PK_THREADS" => string(n),
-        "LOGICKERNEL_TERM" => LK_TERM_IMPL,
+        "LOGICKERNEL_TERM" => "reference",       # no second kernel is compiled (test/child_run.jl)
         "JULIA_LOAD_PATH" => join(LOAD_PATH, Sys.iswindows() ? ';' : ':')
     )
     p = run(ignorestatus(cmd), devnull, RawFD(1), RawFD(2); wait=false)

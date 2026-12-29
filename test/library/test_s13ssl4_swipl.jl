@@ -12,7 +12,7 @@ const _SSL4 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt
 
 const _SSL4_PL = joinpath(@__DIR__, "test_s13ssl4_swipl.pl")
 const _SSL4_OUT = joinpath(@__DIR__, "test_s13ssl4_swipl.out")
-const _SSL4_NROWS = 54
+const _SSL4_NROWS = 56
 
 "Load the program into a fresh database: its engine."
 function _ssl4_load(::Type{T}) where {T}
@@ -77,4 +77,29 @@ end
         want[j] = "t35 ex(ssl_error('1C800067','Provider routines','','failed to get parameter'))"
     end
     _ssl4_same(got, want)
+end
+
+# swipl 11.1.0 under an OPENSSL_CONF that activates the default and the legacy provider answers this row; without the legacy
+# provider it answers ssl_error('0308010C', ...). Julia ships no legacy.so: the system's is loaded (`openssl version -m` names
+# its directory), beside the default provider, and unloaded again.
+@testset "crypto4pl sets the key length of a variable-length cipher (the legacy provider)" begin
+    modules = match(r"MODULESDIR: \"(.*)\"", readchomp(`openssl version -m`))[1]
+    @test ccall(
+        (:OSSL_PROVIDER_set_default_search_path, "libcrypto.so.3"), Cint,
+        (Ptr{Cvoid}, Cstring),
+        C_NULL, modules
+    ) == 1
+    legacy = ccall(
+        (:OSSL_PROVIDER_try_load, "libcrypto.so.3"), Ptr{Cvoid},
+        (Ptr{Cvoid}, Cstring, Cint),
+        C_NULL, "legacy", 1                                     # 1: the default provider stays
+    )
+    @test legacy != C_NULL
+    try
+        ccall((:ERR_clear_error, "libcrypto.so.3"), Cvoid, ())
+        @test _ssl4_kernel(_SSL4, :v, 1) == ["v01 yes([3,220,239,180,103,98,149,62])"]
+    finally
+        legacy == C_NULL ||
+            ccall((:OSSL_PROVIDER_unload, "libcrypto.so.3"), Cint, (Ptr{Cvoid},), legacy)
+    end
 end

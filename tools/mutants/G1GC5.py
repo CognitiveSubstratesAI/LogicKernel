@@ -30,10 +30,14 @@ GV = "test/core_lang/test_gc_vmi_state.jl"          # D-0238: G1-2b's rows run w
 # D-0238 (chunk 10): the upstream GC programs run whole collections of the mutated code, so UP is a target; it only adds a test that can kill.
 GF = "test/core_lang/test_gc_sweep_filler.jl"      # the scan of one height (G1GC5-G3)
 UP = "test/core_lang/test_gc_upstream_swipl.jl"
-TARGETS = [GF, GS, GM, GC, GD, GV, UP]
+BASE = [GF, GS, GM, GC, GD, GV, UP]
+# the collector's own check ends the process: the sweep file in a child process gives the failing test (S13R1110T)
+GSC = "test/core_lang/test_gc_sweep_child.jl"
+E2_TARGETS = [GSC, *BASE]
+TARGETS = [*BASE, GSC]                               # every target used (the plan reads this)
 S = "src/pl-gcsweep.jl"
 
-def m(id, old, new, file=S, eq=None, targets=TARGETS):
+def m(id, old, new, file=S, eq=None, targets=BASE):
     d = dict(id=id, file=file, old=old, new=new, targets=targets)
     if eq:
         d["equivalent"] = eq
@@ -130,7 +134,7 @@ MUTANTS = [
     m("G1GC5-E1c sweep_frame: every unmarked atom is replaced (KILL LQ: an unmarked atom is kept)",
       "        elseif _gc_is_global_ref(ld, w) || (isAtomW(w) && is_volatile_atom(ld.atoms, w))\n", "        elseif _gc_is_global_ref(ld, w) || isAtomW(w)\n"),
     m("G1GC5-E2 sweep_environments: the frame keeps its FR_MARKED flag (KILL LQ: every flag cleared; the frame is swept twice and its chain is overwritten)",
-      "        f.flags &= ~FR_MARKED\n", "        f.flags &= ~UInt32(0)\n"),
+      "        f.flags &= ~FR_MARKED\n", "        f.flags &= ~UInt32(0)\n", targets=E2_TARGETS),
     m("G1GC5-E3 sweep_choicepoints: the mark of a choicepoint is not swept (KILL LQ: marks_swept, the chains of the choice marks)",
       "        sweep_mark(ld, st, sw, false, ch)", "        nothing"),
 ]

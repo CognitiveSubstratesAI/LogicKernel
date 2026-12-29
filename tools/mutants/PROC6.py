@@ -22,7 +22,9 @@ WIDE = UNALLOC + [
     "test/db/test_update_view_gc.jl",
 ]
 NEW = ["test/core_lang/test_s13mut13.jl"]              # unbooted: under these two faults no database boots
-TARGETS = WIDE + NEW                      # the union of the mutants' targets (mutchk)
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + WIDE + NEW                      # the union of the mutants' targets (mutchk)
 P = "src/pl-proc.jl"
 I = "src/pl-incl.jl"
 
@@ -106,7 +108,7 @@ MUTANTS = [
       "            def.module_ = 0                                # def->module = NULL\n"),
     m("PROC6-destroy-module-kept (KILL destroyDefinition!: module NULL)", P,
       "            def.module_ = 0                                # def->module = NULL\n            set(def, P_ERASED)\n",
-      "            set(def, P_ERASED)\n"),
+      "            set(def, P_ERASED)\n", BOOT + T),
     m("PROC6-destroy-not-erased (KILL destroyDefinition!: P_ERASED)", P,
       "            set(def, P_ERASED)\n            return nothing\n",
       "            return nothing\n"),

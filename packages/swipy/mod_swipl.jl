@@ -85,11 +85,11 @@ function mod_janus(py::mod_swipl_api_t)::PyObjectPtr
             py.base.PyUnicode_FromString, PyObjectPtr, (Cstring,), "janus_swi"
         )
         if janus_name != C_NULL
-            mod_janus_cache[] = ccall(
-                py.PyImport_Import, PyObjectPtr, (PyObjectPtr,), janus_name
-            )
+            mod_janus_cache[] = @ccall gc_safe = true $(py.PyImport_Import)(
+                janus_name::PyObjectPtr
+            )::PyObjectPtr
         end
-        ccall(py.base.Py_DecRef, Cvoid, (PyObjectPtr,), janus_name)
+        @ccall gc_safe = true $(py.base.Py_DecRef)(janus_name::PyObjectPtr)::Cvoid
     end
     return mod_janus_cache[]
 end
@@ -101,12 +101,11 @@ function Py_SetPrologErrorFromObject(py::mod_swipl_api_t, obj::PyObjectPtr)::Not
     argv = PyObjectPtr(C_NULL)
     janus = mod_janus(py)
     if janus != C_NULL
-        constructor = ccall(
-            py.base.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), janus,
-            "PrologError"
-        )
+        constructor = @ccall gc_safe = true $(py.base.PyObject_GetAttrString)(
+            janus::PyObjectPtr, "PrologError"::Cstring
+        )::PyObjectPtr
         if constructor != C_NULL
-            argv = ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), 1)
+            argv = @ccall gc_safe = true $(py.PyTuple_New)(1::Cssize_t)::PyObjectPtr
         end
     end
     if argv != C_NULL
@@ -114,19 +113,18 @@ function Py_SetPrologErrorFromObject(py::mod_swipl_api_t, obj::PyObjectPtr)::Not
         ccall(
             py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr), argv, 0, obj
         )
-        ex = ccall(
-            py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr), constructor,
-            argv
-        )
+        ex = @ccall gc_safe = true $(py.PyObject_CallObject)(
+            constructor::PyObjectPtr, argv::PyObjectPtr
+        )::PyObjectPtr
         if ex != C_NULL
-            ccall(
-                py.PyErr_SetObject, Cvoid, (PyObjectPtr, PyObjectPtr), constructor, ex
-            )
-            ccall(py.base.Py_DecRef, Cvoid, (PyObjectPtr,), ex)
+            @ccall gc_safe = true $(py.PyErr_SetObject)(
+                constructor::PyObjectPtr, ex::PyObjectPtr
+            )::Cvoid
+            @ccall gc_safe = true $(py.base.Py_DecRef)(ex::PyObjectPtr)::Cvoid
         end
     end
-    ccall(py.base.Py_DecRef, Cvoid, (PyObjectPtr,), constructor)
-    ccall(py.base.Py_DecRef, Cvoid, (PyObjectPtr,), argv)
+    @ccall gc_safe = true $(py.base.Py_DecRef)(constructor::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(py.base.Py_DecRef)(argv::PyObjectPtr)::Cvoid
     return nothing
 end
 
@@ -162,7 +160,9 @@ function Py_SetPrologError(
         a = PL_get_atom(ld, exa)
         if a !== nothing && _sym_is(a, :keyboard_interrupt)
             exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_KeyboardInterrupt))
-            ccall(py.PyErr_SetObject, Cvoid, (PyObjectPtr, PyObjectPtr), exc, C_NULL)
+            @ccall gc_safe = true $(py.PyErr_SetObject)(
+                exc::PyObjectPtr, C_NULL::PyObjectPtr
+            )::Cvoid
             return nothing
         end
         code = is_halt_exception(ld, exa)
@@ -170,11 +170,13 @@ function Py_SetPrologError(
     if code !== nothing
         exit_code = ccall(py.PyLong_FromLongLong, PyObjectPtr, (Clonglong,), code)
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_SystemExit))
-        ccall(py.PyErr_SetObject, Cvoid, (PyObjectPtr, PyObjectPtr), exc, exit_code)
+        @ccall gc_safe = true $(py.PyErr_SetObject)(
+            exc::PyObjectPtr, exit_code::PyObjectPtr
+        )::Cvoid
     else
         obj = py_record(py.base, ld, ex)
         Py_SetPrologErrorFromObject(py, obj)
-        ccall(py.base.Py_DecRef, Cvoid, (PyObjectPtr,), obj)
+        @ccall gc_safe = true $(py.base.Py_DecRef)(obj::PyObjectPtr)::Cvoid
     end
     return nothing
 end
@@ -183,7 +185,7 @@ end
 function Py_SetPrologErrorFromChars(py::mod_swipl_api_t, s::String)::Nothing
     msg = ccall(py.base.PyUnicode_FromString, PyObjectPtr, (Cstring,), s)
     Py_SetPrologErrorFromObject(py, msg)
-    ccall(py.base.Py_DecRef, Cvoid, (PyObjectPtr,), msg)
+    @ccall gc_safe = true $(py.base.Py_DecRef)(msg::PyObjectPtr)::Cvoid
     return nothing
 end
 
@@ -226,10 +228,10 @@ function swipl_call(
 
     if arity == 0 || arity > 3
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
-        ccall(
-            py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.call(query,bindings,keep) takes 1..3 arguments"
-        )
+        @ccall gc_safe = true $(py.PyErr_SetString)(
+            exc::PyObjectPtr,
+            "swipl.call(query,bindings,keep) takes 1..3 arguments"::Cstring
+        )::Cvoid
         return PyObjectPtr(C_NULL)
     end
 
@@ -257,7 +259,7 @@ function swipl_call(
             )
             save = ccall(py.PyEval_SaveThread, Ptr{Cvoid}, ())      # Py_BEGIN_ALLOW_THREADS
             rc = PL_next_solution(gd, ld, qid)
-            ccall(py.PyEval_RestoreThread, Cvoid, (Ptr{Cvoid},), save)
+            @ccall gc_safe = true $(py.PyEval_RestoreThread)(save::Ptr{Cvoid})::Cvoid
             if rc == PL_S_TRUE || rc == PL_S_LAST
                 result = Ref{PyObjectPtr}(C_NULL)
                 if !py_from_prolog(py.base, ld, av + 2, result)
@@ -311,7 +313,7 @@ function py_obj_to_atom(
     end
 
     exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
-    ccall(py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc, ex)
+    @ccall gc_safe = true $(py.PyErr_SetString)(exc::PyObjectPtr, ex::Cstring)::Cvoid
     return nothing
 end
 
@@ -334,21 +336,20 @@ function swipl_apply_once(
         if kwargs != C_NULL
             keyword = UInt8[0x66, 0x61, 0x69, 0x6c, 0x00]           # "fail"
             if swipl_apply_once_empty[] == C_NULL
-                swipl_apply_once_empty[] = ccall(
-                    py.PyTuple_New, PyObjectPtr, (Cssize_t,), 0
-                )
+                swipl_apply_once_empty[] = @ccall gc_safe = true $(py.PyTuple_New)(
+                    0::Cssize_t
+                )::PyObjectPtr
                 swipl_apply_once_empty[] == C_NULL && return PyObjectPtr(C_NULL)
             end
             parsed = GC.@preserve keyword begin
                 kwds = Ptr{UInt8}[pointer(keyword), Ptr{UInt8}(C_NULL)]
-                ccall(
-                    py.PyArg_ParseTupleAndKeywords, Cint,
-                    (
-                        PyObjectPtr, PyObjectPtr, Cstring, Ptr{Ptr{UInt8}},
-                        Ref{PyObjectPtr}...
-                    ),
-                    swipl_apply_once_empty[], kwargs, "|\$O", kwds, on_fail
-                )
+                @ccall gc_safe = true $(py.PyArg_ParseTupleAndKeywords)(
+                    swipl_apply_once_empty[]::PyObjectPtr,
+                    kwargs::PyObjectPtr,
+                    "|\$O"::Cstring,
+                    kwds::Ptr{Ptr{UInt8}};
+                    on_fail::Ref{PyObjectPtr}       # the variadic part
+                )::Cint
             end
             parsed == 0 && return PyObjectPtr(C_NULL)
         end
@@ -382,7 +383,7 @@ function swipl_apply_once(
             if qid != 0
                 save = ccall(py.PyEval_SaveThread, Ptr{Cvoid}, ())  # Py_BEGIN_ALLOW_THREADS
                 r = PL_next_solution(gd, ld, qid)
-                ccall(py.PyEval_RestoreThread, Cvoid, (Ptr{Cvoid},), save)
+                @ccall gc_safe = true $(py.PyEval_RestoreThread)(save::Ptr{Cvoid})::Cvoid
                 if r == PL_S_TRUE || r == PL_S_LAST
                     PL_cut_query(ld, qid)
                     result = Ref{PyObjectPtr}(C_NULL)
@@ -410,10 +411,10 @@ function swipl_apply_once(
         end
     else
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
-        ccall(
-            py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.apply_once(module, predicate, [input ...]) expected"
-        )
+        @ccall gc_safe = true $(py.PyErr_SetString)(
+            exc::PyObjectPtr,
+            "swipl.apply_once(module, predicate, [input ...]) expected"::Cstring
+        )::Cvoid
     end
 
     @label error
@@ -465,14 +466,13 @@ function swipl_cmd(
             if qid != 0
                 save = ccall(py.PyEval_SaveThread, Ptr{Cvoid}, ())  # Py_BEGIN_ALLOW_THREADS
                 r = PL_next_solution(gd, ld, qid)
-                ccall(py.PyEval_RestoreThread, Cvoid, (Ptr{Cvoid},), save)
+                @ccall gc_safe = true $(py.PyEval_RestoreThread)(save::Ptr{Cvoid})::Cvoid
                 if r == PL_S_TRUE || r == PL_S_LAST
                     PL_cut_query(ld, qid)
                     if PL_get_delay_list(ld, 0)
-                        rc = ccall(
-                            py.base.PyObject_GetAttrString, PyObjectPtr,
-                            (PyObjectPtr, Cstring), mod_janus(py), "undefined"
-                        )
+                        rc = @ccall gc_safe = true $(py.base.PyObject_GetAttrString)(
+                            mod_janus(py)::PyObjectPtr, "undefined"::Cstring
+                        )::PyObjectPtr
                     else
                         rc = py._Py_TrueStruct
                     end
@@ -493,10 +493,9 @@ function swipl_cmd(
         end
     else
         exc = unsafe_load(Ptr{PyObjectPtr}(py.PyExc_TypeError))
-        ccall(
-            py.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.cmd(module, predicate, [arg ...]) expected"
-        )
+        @ccall gc_safe = true $(py.PyErr_SetString)(
+            exc::PyObjectPtr, "swipl.cmd(module, predicate, [arg ...]) expected"::Cstring
+        )::Cvoid
     end
 
     @label error

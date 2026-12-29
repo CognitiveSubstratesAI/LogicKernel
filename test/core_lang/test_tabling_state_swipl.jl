@@ -14,6 +14,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — the state and the flag side (src/pl-global.jl, src/pl-tabling.jl, src/os/pl-prologflag.jl); every type in CI
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 const _TS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tss(x) = lk_sym(_TS, Symbol(x))
 
@@ -375,7 +376,7 @@ _ts_overrun(ld, p) = LK.alloc_from_pool(ld, p, 1)
     @test @allocated(LK.tbl_free(ld, Val(LK.TBL_FREE_CLUSTER), c)) > 0
     LK.tbl_alloc(ld, Val(LK.TBL_FREE_CLUSTER))                          # back to an empty list with its capacity kept
     _ts_recycle!(ld, c)                                                 # warm
-    @test @allocated(_ts_recycle!(ld, c)) == 0                          # free then reuse: push! and pop! within the kept capacity
+    @test @lk_least_allocated(_ts_recycle!(ld, c)) == 0                          # free then reuse: push! and pop! within the kept capacity
     @test isempty(ld.tabling.free_objects.cluster)
     _ts_overrun(ld, full)                                               # warm
     LK.PL_clear_exception(ld)

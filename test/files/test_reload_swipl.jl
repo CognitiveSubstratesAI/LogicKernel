@@ -4,9 +4,10 @@
 # test/files/test_reload_swipl.jl — through a PROGRAM: test_reload_swipl.pl holds the rows, each a predicate `tN(R)` that loads a
 # source twice under one file name (the versions of tests/unprotected/reload/*.pl at the pin) and answers what is true after it;
 # the kernel consults the program and enumerates every solution of every tN/1, and its lines are compared with test_reload_swipl.out,
-# swipl 10.1.20's own, printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
+# swipl's own, printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
 # Rows t0-t4 clause add/delete/replace, t5 the same text twice, t6-t7 predicates added and deleted, t8-t11 attributes (public,
-# dynamic remains, det), t12-t13 meta predicates, t14 exports, t15 a long dynamic predicate, t16 the file stays one file.
+# dynamic remains, det), t12-t13 meta predicates, t14 exports, t15 a long dynamic predicate, t16 the file stays one file, t17 a deleted predicate's meta
+# declaration, t18 a clause added at run time stays, t19 the file's clause count (t17-t19 asked of swipl 11.1.0 af9e2e7e).
 # UNTESTED when written: nothing was run (edit-only step PORT-D1).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -155,7 +156,7 @@ _rl_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = _rl_names()
     expected = String.(readlines(_RL_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 17 && names == ["t$i" for i in 0:16]
+    @test length(names) == 20 && names == ["t$i" for i in 0:19]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
@@ -177,5 +178,28 @@ _rl_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
         @info "RELOAD DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         @test swipl_lines(_RL_PL, names) == expected                          # the .out is swipl's, still
+    end
+end
+
+# pl-srcfile.c:1718-1719 (af9e2e7e) endReconsult: `if ( --LD->reload.nesting == 0 ) LD->reload.generation = GEN_INVALID;`
+# White box: the two loads of `again.pl` run in a directive of a loaded program; after it the thread reloads nothing.
+@testset "RELOAD: after the outermost reload the thread's reload generation is GEN_INVALID (pl-srcfile.c)" begin
+    mktempdir() do d
+        f = joinpath(d, "outer.pl")
+        write(
+            f,
+            """
+            again(S) :- setup_call_cleanup(open_string(S, In), load_files('again.pl', [stream(In)]), close(In)).
+            :- again("p(1).\\n"), again("p(2).\\n"), findall(X, p(X), [2]), assertz(reloaded).
+            """
+        )
+        gd = LK.PL_global_data{_TL}()
+        ld = LK.PL_local_data{_TL}(gd)
+        st, _ = LK.load_file!(gd, ld, f)
+        @test st === :ok
+        proc = LK.isCurrentProcedure(sym_key(_tls(_TL, "reloaded")), 0, LK.MODULE_user(gd))
+        @test proc !== nothing && LK.isDefinedProcedure(gd, proc)    # the reload ran and answered [2]
+        @test ld.reload_nesting == 0
+        @test ld.reload_generation == LK.GEN_INVALID
     end
 end

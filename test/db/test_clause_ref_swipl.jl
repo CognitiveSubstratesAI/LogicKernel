@@ -629,6 +629,13 @@ end
         @test LK.PL_get_dbref(gd, ld, t) === nothing && LK.PL_exception(ld, 0) != 0
         LK.PL_clear_exception(ld)
         @test LK.PL_get_clref(gd, ld, t) == (0, nothing) && LK.PL_exception(ld, 0) != 0
+        # the procedure is gone from its module: the clause is foreign too (pl-dbref.c foreignLocalClause, `!proc`)
+        let procs = gd.modules[d.module_].procedures, key = (sym_key(d.name), d.arity)
+            proc = procs[key]
+            delete!(procs, key)
+            @test LK.foreignLocalClause(gd, ld, c1)
+            procs[key] = proc
+        end
         # swipl 11.1.0, clause/3, instance/2, erase/1 and nth_clause/3 of another thread's clause: permission_error(access, thread_local_clause, Ref)
         formal = child(lk_answer(ld, LK.PL_exception(ld, 0)), 2)
         @test [sym_text(child(formal, i)) for i in 1:3] ==

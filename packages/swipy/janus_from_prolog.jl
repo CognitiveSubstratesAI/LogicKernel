@@ -33,17 +33,15 @@ function py_add_to_dict(
         if s !== nothing
             text = push!(copy(s), 0x00)
             rc = Int(
-                ccall(
-                    py.PyDict_SetItemString, Cint, (PyObjectPtr, Ptr{UInt8}, PyObjectPtr),
-                    py_dict, text, py_value[]
-                )
+                @ccall gc_safe = true $(py.PyDict_SetItemString)(
+                    py_dict::PyObjectPtr, text::Ptr{UInt8}, py_value[]::PyObjectPtr
+                )::Cint
             )
         elseif py_from_prolog(py, ld, key, py_key)
             rc = Int(
-                ccall(
-                    py.PyDict_SetItem, Cint, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
-                    py_dict, py_key[], py_value[]
-                )
+                @ccall gc_safe = true $(py.PyDict_SetItem)(
+                    py_dict::PyObjectPtr, py_key[]::PyObjectPtr, py_value[]::PyObjectPtr
+                )::Cint
             )
         else
             converted = false                       # not a Python error
@@ -51,8 +49,8 @@ function py_add_to_dict(
         converted && rc != 0 && check_error(py, ld, py_value[])
     end
 
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_value[])
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_key[])
+    @ccall gc_safe = true $(py.Py_DecRef)(py_value[]::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(py.Py_DecRef)(py_key[]::PyObjectPtr)::Cvoid
 
     return rc
 end
@@ -74,21 +72,20 @@ function add_prolog_key_value_to_dict(
         ok = py_from_prolog(py, ld, key, py_key) &&
              py_from_prolog(py, ld, value, py_value)
         if ok
-            rc = ccall(
-                py.PyDict_SetItem, Cint, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
-                py_dict, py_key[], py_value[]
-            )
+            rc = @ccall gc_safe = true $(py.PyDict_SetItem)(
+                py_dict::PyObjectPtr, py_key[]::PyObjectPtr, py_value[]::PyObjectPtr
+            )::Cint
         end
         if !ok || rc != 0
             rc == -1 && check_error(py, ld, C_NULL)
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_dict)
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_key[])
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_value[])
+            @ccall gc_safe = true $(py.Py_DecRef)(py_dict::PyObjectPtr)::Cvoid
+            @ccall gc_safe = true $(py.Py_DecRef)(py_key[]::PyObjectPtr)::Cvoid
+            @ccall gc_safe = true $(py.Py_DecRef)(py_value[]::PyObjectPtr)::Cvoid
             return false
         end
         return true
     else
-        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_dict)
+        @ccall gc_safe = true $(py.Py_DecRef)(py_dict::PyObjectPtr)::Cvoid
         return PL_type_error(ld, "py_key_value", tuple)
     end
 end
@@ -98,7 +95,7 @@ end
 function py_empty_dict(
     py::py_api_t, ld::PL_local_data, obj::Ref{PyObjectPtr}
 )::Bool
-    py_dict = check_error(py, ld, ccall(py.PyDict_New, PyObjectPtr, ()))
+    py_dict = check_error(py, ld, (@ccall gc_safe = true $(py.PyDict_New)()::PyObjectPtr))
 
     py_dict == C_NULL && return false
     obj[] = py_dict
@@ -115,7 +112,7 @@ function py_from_prolog_curl(
     key = PL_new_term_ref(ld)
     value = head
     (iter == 0 || head == 0 || key == 0) && return false
-    py_dict = check_error(py, ld, ccall(py.PyDict_New, PyObjectPtr, ()))
+    py_dict = check_error(py, ld, (@ccall gc_safe = true $(py.PyDict_New)()::PyObjectPtr))
     py_dict == C_NULL && return false
 
     _PL_get_arg(ld, 1, t, iter)
@@ -191,7 +188,11 @@ function py_fraction_from_rational(
     s = constructor == C_NULL ? nothing :
         PL_get_chars(ld, t, CVT_RATIONAL | CVT_EXCEPTION)
     if s !== nothing && fix_ration_sep(s)
-        argv = check_error(py, ld, ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), 1))
+        argv = check_error(
+            py, ld, (@ccall gc_safe = true $(py.PyTuple_New)(
+                1::Cssize_t
+            )::PyObjectPtr)
+        )
         if argv != C_NULL
             text = push!(copy(s), 0x00)
             str = check_error(
@@ -210,10 +211,9 @@ function py_fraction_from_rational(
                 )
                 f = check_error(
                     py, ld,
-                    ccall(
-                        py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr),
-                        constructor, argv
-                    )
+                    @ccall gc_safe = true $(py.PyObject_CallObject)(
+                        constructor::PyObjectPtr, argv::PyObjectPtr
+                    )::PyObjectPtr
                 )
                 if f != C_NULL
                     obj[] = f
@@ -222,7 +222,7 @@ function py_fraction_from_rational(
             end
         end
     end
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), argv)
+    @ccall gc_safe = true $(py.Py_DecRef)(argv::PyObjectPtr)::Cvoid
 
     return rc
 end
@@ -313,7 +313,11 @@ function py_from_prolog_guarded(
         tail = PL_copy_term_ref(ld, t)
         head = PL_new_term_ref(ld)
         (tail == 0 || head == 0) && return false
-        list = check_error(py, ld, ccall(py.PyList_New, PyObjectPtr, (Cssize_t,), len))
+        list = check_error(
+            py, ld, (@ccall gc_safe = true $(py.PyList_New)(
+                len::Cssize_t
+            )::PyObjectPtr)
+        )
         list == C_NULL && return false
         rc = true
 
@@ -332,7 +336,7 @@ function py_from_prolog_guarded(
         if rc
             obj[] = list
         else
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), list)
+            @ccall gc_safe = true $(py.Py_DecRef)(list::PyObjectPtr)::Cvoid
         end
         return rc
     end
@@ -368,7 +372,10 @@ function py_from_prolog_guarded(
                 head = PL_new_term_ref(ld)
                 head == 0 && return false
                 set = check_error(
-                    py, ld, ccall(py.PySet_New, PyObjectPtr, (PyObjectPtr,), C_NULL)
+                    py, ld,
+                    (@ccall gc_safe = true $(py.PySet_New)(
+                        C_NULL::PyObjectPtr
+                    )::PyObjectPtr)
                 )
                 rc = true
 
@@ -379,10 +386,10 @@ function py_from_prolog_guarded(
 
                     rc = py_from_prolog(py, ld, head, el)
                     rc || break
-                    r_add = ccall(
-                        py.PySet_Add, Cint, (PyObjectPtr, PyObjectPtr), set, el[]
-                    )
-                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), el[])
+                    r_add = @ccall gc_safe = true $(py.PySet_Add)(
+                        set::PyObjectPtr, el[]::PyObjectPtr
+                    )::Cint
+                    @ccall gc_safe = true $(py.Py_DecRef)(el[]::PyObjectPtr)::Cvoid
                     if r_add != 0
                         check_error(py, ld, C_NULL)
                         rc = false
@@ -392,7 +399,7 @@ function py_from_prolog_guarded(
                 if rc
                     obj[] = set
                 else
-                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), set)
+                    @ccall gc_safe = true $(py.Py_DecRef)(set::PyObjectPtr)::Cvoid
                 end
 
                 return rc
@@ -402,11 +409,14 @@ function py_from_prolog_guarded(
         end
 
         if PL_is_dict(ld, t)
-            py_dict = check_error(py, ld, ccall(py.PyDict_New, PyObjectPtr, ()))
+            py_dict = check_error(
+                py, ld, (@ccall gc_safe = true $(py.PyDict_New)(
+                )::PyObjectPtr)
+            )
 
             py_dict == C_NULL && return false
             if PL_for_dict(ld, t, py_add_to_dict, (py, py_dict), 0) != 0
-                ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_dict)
+                @ccall gc_safe = true $(py.Py_DecRef)(py_dict::PyObjectPtr)::Cvoid
                 return false
             end
             obj[] = py_dict
@@ -454,14 +464,19 @@ function py_from_prolog_guarded(
         # -(a,b,...) --> Python tuple
         if sym_key(name) == sym_key(mk_sym(T, :-))
             tp = check_error(
-                py, ld, ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), arity)
+                py, ld,
+                (@ccall gc_safe = true $(py.PyTuple_New)(
+                    arity::Cssize_t
+                )::PyObjectPtr)
             )
 
             if tp != C_NULL
                 arg = PL_new_term_ref(ld)
 
                 if arg == 0
-                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), tp)      # Py_CLEAR(tp)
+                    @ccall gc_safe = true $(py.Py_DecRef)(
+                        tp::PyObjectPtr
+                    )::Cvoid      # Py_CLEAR(tp)
                     return false
                 end
                 for i in 0:(arity - 1)
@@ -469,7 +484,7 @@ function py_from_prolog_guarded(
 
                     _PL_get_arg(ld, i + 1, t, arg)
                     if !py_from_prolog(py, ld, arg, py_arg)
-                        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), tp)
+                        @ccall gc_safe = true $(py.Py_DecRef)(tp::PyObjectPtr)::Cvoid
                         return false
                     end
                     ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), py_arg[])
@@ -495,13 +510,13 @@ function py_from_prolog_guarded(
                 py_res = py_eval(py, ld, py_target[], call)
                 PL_reset_term_refs(ld, call)
                 if py_res != C_NULL
-                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+                    @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
                     obj[] = py_res
                     return true
                 end
             end
 
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+            @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
             return false
         end
     end

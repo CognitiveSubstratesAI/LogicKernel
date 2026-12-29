@@ -49,7 +49,8 @@ _r11_blocks(fd::Integer) =
     ) == 0
 
 # Run `f` with the shell program `script` beside it, which ends a wait that would never end: it acts only after the sleep it starts
-# with, well above what `f` takes on a slow runner, and is killed when `f` returns. The testset then fails on the time.
+# with, well above what `f` takes on a slow runner, and is killed when `f` returns. The testset then fails on the time. The kill
+# reaches the shell alone, so the script ends the sleep it started (`_r11_sleep`).
 function _r11_bounded(f, script::String, secs::Int; stdin=devnull, label::String)::Nothing
     p = run(
         pipeline(`sh -c $script`; stdin=stdin, stdout=devnull, stderr=devnull); wait=false
@@ -66,9 +67,12 @@ function _r11_bounded(f, script::String, secs::Int; stdin=devnull, label::String
     return nothing
 end
 
+# a sleep of `secs` seconds that ends with its shell when the shell is killed
+_r11_sleep(secs::Int)::String = "s=; trap '[ -n \"\$s\" ] && kill \$s; exit 0' TERM; sleep $secs </dev/null & s=\$!; wait \$s"
+
 # after `secs` seconds, give each FIFO of `glob` its other end for a moment, again and again
 _r11_release(glob::String, secs::Int)::String = """
-    sleep $secs; i=0
+    $(_r11_sleep(secs)); i=0
     while [ \$i -lt 200 ]; do
         for f in $glob; do [ -p "\$f" ] && : <>"\$f"; done
         sleep 1; i=\$((i+1))
@@ -142,25 +146,28 @@ if Sys.islinux()
         # should the write hold the Julia thread, another process empties the pipe after 60 s (its sleep does not hold the pipe)
         drain = run(
             pipeline(
-                `sh -c 'sleep 60 </dev/null; exec cat >/dev/null'`;
+                `sh -c $(_r11_sleep(60) * "; trap - TERM; exec cat >/dev/null")`;
                 stdin=Base.fdio(ends[1]), stdout=devnull, stderr=devnull
             ); wait=false
         )
         writer = @async LK.Swrite_julia_io(h, data, 1, length(data))
         got = UInt8[]
-        buf = zeros(UInt8, 1 << 16)
-        fds = [LK._PollFd(ends[1], LK._POLLIN, Cshort(0))]
-        t0 = time()
-        while length(got) < length(data) && time() - t0 < 30
-            yield()
-            ccall(:poll, Cint, (Ptr{Cvoid}, Culong, Cint), fds, 1, 0) == 1 || continue
-            n = ccall(
-                :read, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], buf, length(buf)
-            )
-            append!(got, view(buf, 1:Int(n)))
+        try
+            buf = zeros(UInt8, 1 << 16)
+            fds = [LK._PollFd(ends[1], LK._POLLIN, Cshort(0))]
+            t0 = time()
+            while length(got) < length(data) && time() - t0 < 30
+                yield()
+                ccall(:poll, Cint, (Ptr{Cvoid}, Culong, Cint), fds, 1, 0) == 1 || continue
+                n = ccall(
+                    :read, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], buf, length(buf)
+                )
+                append!(got, view(buf, 1:Int(n)))
+            end
+        finally
+            kill(drain)                                             # it holds the reading end
+            wait(drain)
         end
-        kill(drain)                                                 # it holds the reading end
-        wait(drain)
         same = got == data                                          # (not printed: 300 000 bytes)
         @test same
         @test timedwait(() -> istaskdone(writer), 30.0) === :ok

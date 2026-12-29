@@ -1,0 +1,86 @@
+#!/bin/bash
+# UPSTREAM: swipl-devel scripts/swipl-bt @ af9e2e7ed0be
+#
+# This script dumps the Prolog stacks of a running LogicKernel process (started by bin/swipl or LogicKernel.main).
+#
+# Upstream's author: Jan Wielemaker. Upstream's script is in the public domain.
+#
+# DIVERGES (audit D-1757): upstream attaches gdb and lets the process call PL_backtrace_string. Here the process gets a signal and prints
+# its stacks itself, to ITS stderr, not to this script's stdout; a thread prints when it next looks for signals, so one that is
+# inside a long built-in prints after it. The options go in a file, /tmp/swipl-bt.PID, which the process removes; the plain signal
+# (kill -64 PID on Linux, kill -INFO PID on macOS) prints ten goals of every thread. -C is refused: the C stack is Julia's.
+
+btflags=0
+btdepth=10
+thread=0
+stack=prolog
+out=
+
+usage()
+{ echo "Dump stacks of a running SWI-Prolog process, on its stderr"
+  echo
+  echo "Usage: $(basename "$0") [options] pid"
+  echo "Options"
+  echo "    --depth=N     Print max N goals (default 10)"
+  echo "    --thread=N    Only print Prolog thread N (default all)"
+  echo "    --safe        Do not try to print predicate arguments"
+  echo "    --user        Only print user predicates"
+  echo "    --info        Print the numbers and names of the threads"
+  echo "    -C            Print the C stack (not available)"
+  echo "    --out=file    Also write result to file"
+}
+
+while true; do
+  case "$1" in
+    --depth=*)  btdepth=${1#--depth=}; shift ;;
+    --thread=*) thread=${1#--thread=}; shift ;;
+    --out=*)    out=${1#--out=}; out=${out/#\~\//$HOME/}; shift ;;
+    --safe)     btflags=$((btflags|1)); shift ;;
+    --user)     btflags=$((btflags|2)); shift ;;
+    --info)     stack=info; shift ;;
+    -C)         stack=C; shift ;;
+    --*)        usage; exit 1 ;;
+    *)          break ;;
+  esac
+done
+
+if ! [[ "$1" =~ ^[0-9]+$ && "$btdepth" =~ ^-?[0-9]+$ && "$thread" =~ ^[0-9]+$ ]]; then
+  usage
+  exit 1
+fi
+pid=$1
+
+if [ "$stack" = C ]; then
+  echo "$(basename "$0"): the C stack is not available" >&2
+  exit 1
+fi
+
+# A process that does not catch the signal would end by it: ask the kernel of the OS first.
+if [ -r "/proc/$pid/status" ]; then
+  signal=RTMAX
+  caught=$(sed -n 's/^SigCgt:[[:space:]]*//p' "/proc/$pid/status")
+  if ! [[ "$caught" =~ ^[89a-f][0-9a-f]{15}$ ]]; then    # bit 63: signal 64
+    echo "$(basename "$0"): process $pid does not print its stacks" >&2
+    exit 1
+  fi
+elif [ "$(uname)" != Linux ]; then
+  signal=INFO                                           # ignored where nothing catches it
+else
+  echo "$(basename "$0"): no process $pid" >&2
+  exit 1
+fi
+
+if [ -n "$out" ]; then
+  : > "$out" || exit 1
+  out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
+fi
+
+request=/tmp/swipl-bt.$pid
+tmp=$(mktemp "$request.XXXXXX") || exit 1
+{ echo "depth $btdepth"
+  echo "flags $btflags"
+  echo "thread $thread"
+  [ "$stack" = info ] && echo "info"
+  [ -n "$out" ] && echo "out $out"
+} > "$tmp"
+mv -f "$tmp" "$request" && kill -s "$signal" "$pid"

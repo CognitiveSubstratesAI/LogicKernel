@@ -837,6 +837,10 @@ end
     owner = a("/clause_from_source/owner")
     @test LK.lookupSourceFile(gd, owner, true) !== nothing
     n = length(gd.files_table)
+    # the source files' index (registerSourceFile!) has no hole, so a file a call made and released again would have grown it: its
+    # place stays (WR1-152, WR1-161)
+    @test gd.files_no_hole_before == length(gd.files_array) + 1
+    ni = length(gd.files_array)
     for (o, f) in (
         (a("/no/such_owner"), owner),           # ipcf17: the owner is unknown
         (owner, a("/no/such_file")),            # ipcf16: the file is unknown
@@ -849,6 +853,7 @@ end
         @test LK.pl_clause_from_source4_va(ld, t0, 4, ctx) == LK.FFALSE
         @test LK.PL_exception(ld, 0) == 0
         @test length(gd.files_table) == n
+        @test length(gd.files_array) == ni
         for x in (o, f)
             @test LK.sym_key(x) == LK.sym_key(owner) ||
                 !haskey(gd.files_table, LK.sym_key(x))

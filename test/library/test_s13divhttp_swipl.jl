@@ -15,7 +15,7 @@ const _DH = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _DH_PL = joinpath(@__DIR__, "test_s13divhttp_swipl.pl")
 const _DH_OUT = joinpath(@__DIR__, "test_s13divhttp_swipl.out")
-const _DH_NROWS = 91
+const _DH_NROWS = 92
 
 "Load the program into a fresh database: its engine."
 function _dh_load(::Type{T}) where {T}

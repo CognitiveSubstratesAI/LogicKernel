@@ -1585,12 +1585,24 @@ function _tr_blob_rows(::Type{T}) where {T}
     @test tr.symbol == w && tr.serial == n0 + 1 && gd.tries[tr.serial] === tr &&
         length(gd.tries) == n0 + 1
     @test LK.trie_symbol(gd, tr) == w && length(gd.tries) == n0 + 1                  # created once
+    natoms = @atomic gd.atoms.statistics_atoms                                      # a second call makes no atom
+    @test LK.trie_symbol(gd, tr) == w && (@atomic gd.atoms.statistics_atoms) == natoms
     tr2 = LK.trie_create(T)
     w2 = LK.trie_symbol(gd, tr2)
     @test w2 != w && tr2.serial == n0 + 2
     @test LK.symbol_trie(gd, w) === tr && LK.symbol_trie(gd, w2) === tr2
     @test LK.symbol_trie(gd, _trw(ld, T, :foo)) === nothing &&
         LK.trie_of_word(gd, _trw(ld, T, :foo)) === nothing
+
+    # release_trie_value (pl-trie.c:2454-2464) of a trie that is not TRIE_LOCAL, as a shared table's: with a symbol the reference is
+    # dropped and the trie stays (it is the atom collector's), without a symbol it is destroyed
+    shared_named, shared_plain = LK.trie_create(T), LK.trie_create(T)
+    LK.trie_symbol(gd, shared_named)
+    @test shared_named.flags & LK.TRIE_LOCAL == 0 && shared_plain.flags & LK.TRIE_LOCAL == 0
+    @test LK.release_trie_value(gd, shared_named) === nothing &&
+        shared_named.magic == LK.TRIE_MAGIC
+    @test LK.release_trie_value(gd, shared_plain) === nothing &&
+        shared_plain.magic == LK.TRIE_CMAGIC
 
     # unify_trie / get_trie / get_trie_noex on a term reference
     ref = LK.PL_new_term_ref(ld)

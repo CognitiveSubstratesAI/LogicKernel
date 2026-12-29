@@ -2,7 +2,8 @@
 % pl-proc.c's reconsultFinalizePredicate; the versions of tests/unprotected/reload/*.pl at the pin, tests/unprotected/test_reload.pl).
 % test/files/test_reload_swipl.pl - the rows of the reload differential. Each `tN(R)` loads a source twice under the same file
 % name from a string (as test_reload.pl does: `load_files(File.pl, [stream(In)])`) and answers what is true after it;
-% test_reload_swipl.out holds swipl 10.1.20's answers (`ok`, then a line per row), printed by the driver of the .jl.
+% test_reload_swipl.out holds swipl's answers (`ok`, then a line per row), printed by the driver of the .jl (t0-t16 first
+% from 10.1.20, the whole file the same from 11.1.0 af9e2e7e, which answered t17-t19).
 
 reload(Name, Src) :-
     atomic_list_concat([Name, '.pl'], Id),
@@ -102,3 +103,20 @@ t16(R) :- reload(count_file, ":- module(count_file, []).\np(1).\np(2).\n"),
     source_file_property(Id, module(N)), source_file(count_file:p(_), F),
     ( F == Id -> Same = yes ; Same = no ),
     findall(X, count_file:p(X), Xs), R = r(N, Same, Xs).
+
+% swipl 11.1.0 (af9e2e7e): the predicate the second version no longer has loses its meta declaration and its file
+t17(R) :- reload(gone_meta, ":- module(gone_meta, []).\n:- meta_predicate p(0).\np(G) :- call(G).\n"),
+    reload(gone_meta, ":- module(gone_meta, []).\nq.\n"),
+    yn(predicate_property(gone_meta:p(_), meta_predicate(_)), A),
+    yn(predicate_property(gone_meta:p(_), defined), B),
+    yn(predicate_property(gone_meta:p(_), file(_)), C), R = r(A,B,C).
+% a dynamic predicate keeps the clause added at run time (its owner is not the reloaded file)
+t18(R) :- reload(run_dyn, ":- module(run_dyn, []).\n:- dynamic d/1.\nd(1).\nd(2).\n"),
+    assertz(run_dyn:d(run)),
+    reload(run_dyn, ":- module(run_dyn, []).\n:- dynamic d/1.\nd(3).\n"),
+    findall(X, run_dyn:d(X), R).
+% the file's clause count is the one of the last load
+t19(R) :- reload(n_count, ":- module(n_count, []).\np(1).\np(2).\np(3).\n"),
+    '$source_file_property'('n_count.pl', number_of_clauses, A),
+    reload(n_count, ":- module(n_count, []).\np(1).\n"),
+    '$source_file_property'('n_count.pl', number_of_clauses, B), R = r(A,B).

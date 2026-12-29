@@ -281,11 +281,14 @@ function enc(t::T, seen::Vector{UInt64}=UInt64[])::String where {T}  # any term 
            join([enc(child(t, i), seen) for i in 2:nchildren(t)], ",") * ")"
 end
 
-function kernel_lines(path::String, names::Vector{String})::Vector{String}
+function kernel_lines(
+    path::String, names::Vector{String}; loaded=Returns(nothing)
+)::Vector{String}
     gd = LK.PL_global_data{_R}()
     ld = LK.PL_local_data{_R}(gd)
     st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * enc(ball::_R)]
+    loaded(ld)
     for name in names
         proc = LK.isCurrentProcedure(sym_key(_rs(name)), 1, LK.MODULE_user(gd))
         if proc === nothing || !LK.isDefinedProcedure(gd, proc)
@@ -2052,4 +2055,20 @@ const _FZ_KD = [
         @test swipl_lines(f, names) ==
             vcat(["ok"], [_wk_line(n, r) for (n, (_, _, r)) in zip(names, _FZ_KD)])
     end
+end
+
+# AV3-W2 (AV3's battery, run 52330776044: its line was never reached): the CHECK_WAKEUP after B_UNIFY_VV's slow path (pl-vmi.c
+# B_UNIFY_VV, after `unify_ptrs`). The path is reached when `do_unify` cannot finish (a stack overflow) and, white box, when the
+# flag field says occurs_check without `updateAlerted`: then `slow_unify` stays false and `unify_ptrs` runs. The goal after the
+# unification is an inline `var/1`, which is no check point, so it sees the hook's binding only if the check is made there.
+# swipl 11.1.0 answers `ran`, with the flag occurs_check false and true.
+@testset "B_UNIFY_VV's slow path runs a pending wakeup before the next goal (pl-vmi.c CHECK_WAKEUP)" begin
+    f, names = _wk_program(
+        [
+            "put_attr(X,user,bind(V)), put_attr(Y,user,bind(V)), X = Y, (var(V) -> R = late ; R = ran)"
+        ];
+        extra="attr_unify_hook(bind(V), _) :- V = bound.\n"
+    )
+    slow(ld) = (ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_TRUE)
+    @test kernel_lines(f, names; loaded=slow) == ["ok", _wk_line(names[1], _ea("ran"))]
 end

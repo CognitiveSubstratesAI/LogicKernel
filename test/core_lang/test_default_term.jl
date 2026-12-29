@@ -3,6 +3,7 @@
 # constructors, DefaultTerm, `==`/`hash` following identity, printing, and that comparing deep terms
 # does not recurse (the ported `do_compare` walks an explicit agenda).
 using Test, LogicKernel
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 
 const _TT = DefaultTerm
 _s(x) = sym_term(_TT, x)
@@ -52,9 +53,9 @@ _e(xs::_TT...) = mk_expr(_TT, _TT[xs...])
         code =
             "using LogicKernel; for n in $(repr(names)) " *
             "println(sym_hash(sym_term(DefaultTerm, Symbol(n)))) end"
-        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(pkgdir(LogicKernel)) -e $code`
+        cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$(pkgdir(LogicKernel)) -e $code`
         there = parse.(
-            UInt64, split(strip(read(pipeline(cmd; stdin=devnull), String)), '\n')
+            UInt64, split(strip(lk_read_child("sym_hash in another process", cmd)), '\n')
         )
         @test length(there) == length(names)        # the other process answered for every name
         @test there == here

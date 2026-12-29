@@ -9,6 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-gcdriver.jl, src/pl-gc.jl, src/pl-alloc.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 const _DG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 function _dg_engine()
@@ -116,7 +117,7 @@ function _dg_mask_bytes(ld)::Int
     pair() =
         (LK.blockSignals(ld, ld.gc.saved_sigmask); LK.unblockSignals(ld.gc.saved_sigmask))
     pair()
-    return @allocated pair()
+    return @lk_least_allocated pair()
 end
 
 @testset "the masks of a collection are the engine's (LD->gc.saved_sigmask): no bytes, and the fatal error report restores them" begin

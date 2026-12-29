@@ -9,6 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-incl.jl, src/pl-thread.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _GT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _GT_PROGRAM = raw"""
@@ -206,6 +207,6 @@ if LK_TERM_IMPL == "reference"
         print((Threads.nthreads(), ok, LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC), ts.gc_id, ts.gc_starting, ts.gc_initialized))
         """
         cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --threads=1 --project=$(pkgdir(LogicKernel)) -e $code`
-        @test read(cmd, String) == "(1, true, true, 0, false, true)"
+        @test lk_read_child("S13GCT7 r06", cmd) == "(1, true, true, 0, false, true)"
     end
 end

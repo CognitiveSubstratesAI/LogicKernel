@@ -76,9 +76,9 @@ function py_eval(
     attr = obj != C_NULL ? PL_get_chars(ld, func, CVT_ATOM) : nothing
     if attr !== nothing
         text = push!(copy(attr), 0x00)
-        value = ccall(
-            py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Ptr{UInt8}), obj, text
-        )
+        value = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+            obj::PyObjectPtr, text::Ptr{UInt8}
+        )::PyObjectPtr
         return check_error(py, ld, value)
     end
 
@@ -99,10 +99,9 @@ function py_eval(
         fn = PL_atom_mbchars(ld, fname, UInt32(REP_UTF8) | CVT_EXCEPTION)
         if fn !== nothing
             text = push!(copy(fn[2]), 0x00)
-            value = ccall(
-                py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Ptr{UInt8}), obj,
-                text
-            )
+            value = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+                obj::PyObjectPtr, text::Ptr{UInt8}
+            )::PyObjectPtr
             py_func = check_error(py, ld, value)
         end
     else
@@ -119,7 +118,7 @@ function py_eval(
     while i < arity
         _PL_get_arg(ld, i + 1, func, arg)
         if PL_is_functor(ld, arg, mk_sym(T, :(=)), 2)
-            py_kws = ccall(api.PyDict_New, PyObjectPtr, ())
+            py_kws = @ccall gc_safe = true $(api.PyDict_New)()::PyObjectPtr
             k = PL_new_term_ref(ld)
             v = PL_new_term_ref(ld)
 
@@ -132,7 +131,10 @@ function py_eval(
                 end
             else
                 py_argv[] = check_error(
-                    py, ld, ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), 0)
+                    py, ld,
+                    (@ccall gc_safe = true $(py.PyTuple_New)(
+                        0::Cssize_t
+                    )::PyObjectPtr)
                 )
                 py_argv[] == C_NULL && @goto out
             end
@@ -152,7 +154,10 @@ function py_eval(
         else
             if py_argv[] == C_NULL
                 py_argv[] = check_error(
-                    py, ld, ccall(py.PyTuple_New, PyObjectPtr, (Cssize_t,), arity)
+                    py, ld,
+                    (@ccall gc_safe = true $(py.PyTuple_New)(
+                        arity::Cssize_t
+                    )::PyObjectPtr)
                 )
                 py_argv[] == C_NULL && @goto out
             end
@@ -169,22 +174,20 @@ function py_eval(
     PL_reset_term_refs(ld, arg)
 
     value = if py_argv[] == C_NULL && py_kws == C_NULL
-        ccall(
-            py.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr), py_func,
-            py_argv[]
-        )
+        @ccall gc_safe = true $(py.PyObject_CallObject)(
+            py_func::PyObjectPtr, py_argv[]::PyObjectPtr
+        )::PyObjectPtr
     else
-        ccall(
-            api.PyObject_Call, PyObjectPtr, (PyObjectPtr, PyObjectPtr, PyObjectPtr),
-            py_func, py_argv[], py_kws
-        )
+        @ccall gc_safe = true $(api.PyObject_Call)(
+            py_func::PyObjectPtr, py_argv[]::PyObjectPtr, py_kws::PyObjectPtr
+        )::PyObjectPtr
     end
     py_res = check_error(py, ld, value)
 
     @label out
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_argv[])
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_kws)
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_func)
+    @ccall gc_safe = true $(py.Py_DecRef)(py_argv[]::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(py.Py_DecRef)(py_kws::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(py.Py_DecRef)(py_func::PyObjectPtr)::Cvoid
 
     return py_res
 end
@@ -204,7 +207,7 @@ function unchain(
 
         next = py_eval(py, ld, py_target[], on)
 
-        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+        @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
         py_target[] = next
         if next == C_NULL
             rc = false
@@ -332,18 +335,18 @@ function _py_call3_held(
                     rc = api !== nothing && py_from_prolog(py, ld, val, py_val)
                     if api !== nothing && rc
                         text = push!(copy(attr), 0x00)
-                        if ccall(
-                            api.PyObject_SetAttrString, Cint,
-                            (PyObjectPtr, Ptr{UInt8}, PyObjectPtr), py_target[], text,
-                            py_val[]
-                        ) == -1
+                        if (@ccall gc_safe = true $(api.PyObject_SetAttrString)(
+                            py_target[]::PyObjectPtr,
+                            text::Ptr{UInt8},
+                            py_val[]::PyObjectPtr
+                        )::Cint) == -1
                             rc = check_error(py, ld, PyObjectPtr(C_NULL)) != C_NULL
                         end
                         if rc && result != 0
                             rc = py_unify_constant(ld, result, mk_sym(T, :none))
                         end
                     end
-                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_val[])
+                    @ccall gc_safe = true $(py.Py_DecRef)(py_val[]::PyObjectPtr)::Cvoid
                 end
             else
                 rc = PL_domain_error(ld, "py_attribute", call)
@@ -351,7 +354,7 @@ function _py_call3_held(
         else
             py_res = py_eval(py, ld, py_target[], call)
 
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+            @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
             py_target[] = py_res
             rc = py_target[] != C_NULL
             if rc && result != 0
@@ -360,7 +363,7 @@ function _py_call3_held(
         end
     end
 
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+    @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
     py_gil_release(state)
 
     return rc
@@ -402,7 +405,7 @@ function _py_setattr_held(
 
     unchain(py, ld, on, py_target)
     next = py_eval(py, ld, py_target[], on)
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+    @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
     py_target[] = next
     rc = py_target[] != C_NULL
 
@@ -415,18 +418,17 @@ function _py_setattr_held(
             rc = api !== nothing && py_from_prolog(py, ld, value, py_val)
             if api !== nothing && rc
                 text = push!(copy(attr), 0x00)
-                if ccall(
-                    api.PyObject_SetAttrString, Cint,
-                    (PyObjectPtr, Ptr{UInt8}, PyObjectPtr), py_target[], text, py_val[]
-                ) == -1
+                if (@ccall gc_safe = true $(api.PyObject_SetAttrString)(
+                    py_target[]::PyObjectPtr, text::Ptr{UInt8}, py_val[]::PyObjectPtr
+                )::Cint) == -1
                     rc = check_error(py, ld, PyObjectPtr(C_NULL)) != C_NULL
                 end
             end
-            ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_val[])
+            @ccall gc_safe = true $(py.Py_DecRef)(py_val[]::PyObjectPtr)::Cvoid
         end
     end
 
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), py_target[])
+    @ccall gc_safe = true $(py.Py_DecRef)(py_target[]::PyObjectPtr)::Cvoid
     py_gil_release(state)
 
     return rc

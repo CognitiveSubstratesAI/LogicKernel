@@ -271,7 +271,7 @@ jobs:
     # first run after a pin move builds. Before, the job ran inside the official image of a
     # RELEASE, some commits away from the ported source (and before that swipl came from the devel
     # PPA, which moved under a port: 10.1.17, 2026-10-04, run 37218978326).
-    timeout-minutes: 120
+    timeout-minutes: 180    # the owner, 2026-12-29: 120 -> 180: alt and alt_interned were cut at 120 min in run 52491282455, about 156 files each never ran
     permissions:
       contents: read
       actions: write

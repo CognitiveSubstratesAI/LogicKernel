@@ -1,4 +1,4 @@
-# ORIGINAL: the vendored boot/, library/ (R2 LB4 chunk a, audit D-0286 item 1) and app/ (S13APPS) — vendor/swipl-devel holds SWI-Prolog/swipl-devel's app/, boot/ and library/ at the pin's `commit:`, UNCHANGED; no swipl-devel counterpart.
+# ORIGINAL: the vendored boot/, library/ (R2 LB4 chunk a, audit D-0286 item 1), app/ (S13APPS), customize/, demo/ (S13FOLD1), libtai's vectors and scripts/upload-pack (S13FOLD2) — vendor/swipl-devel holds SWI-Prolog/swipl-devel's at the pin's `commit:`, UNCHANGED; no swipl-devel counterpart.
 # test/test_vendored_swipl.jl — every vendored file is upstream's blob, none is added or missing,
 # and the pinned commit is the one tools/SWIPL_VERSION records. Same shape as test/test_vendored_plunit.jl.
 #
@@ -40,7 +40,7 @@ function _vs_manifest()::Tuple{String, Dict{String, String}, Dict{String, String
             startswith(l, "# GENERATED") && (in_generated = true)
             continue
         end
-        m = match(r"^100644 blob ([0-9a-f]{40})\t(.+)$", l)
+        m = match(r"^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$", l)
         m === nothing && error("tools/swipl_vendor_blobs.txt: an unexpected line: $l")
         (in_generated ? generated : upstream)[m[2]] = m[1]
     end
@@ -56,6 +56,16 @@ function _vs_blobs(paths::Vector{String})::Vector{String}
     return String[get(byfile, p, "") for p in paths]
 end
 
+"The files vendored one by one (tools/vendor_swipl.sh `single`), sorted."
+const _VS_SINGLE = [
+    "scripts/upload-pack",
+    "src/libtai/check.in",
+    "src/libtai/check.out",
+    "src/libtai/leapsecs.txt"
+]
+"The files of mode 100755; every other one is 100644."
+const _VS_MODE755 = ["customize/edit", "scripts/upload-pack"]
+
 "Every file under vendor/swipl-devel, relative to it."
 function _vs_present()::Vector{String}
     present = String[]
@@ -65,7 +75,7 @@ function _vs_present()::Vector{String}
     return sort!(present)
 end
 
-@testset "vendor/swipl-devel is swipl-devel's app/, boot/, library/ and chosen tests/ at the pinned commit, unchanged" begin
+@testset "vendor/swipl-devel is swipl-devel's app/, boot/, customize/, demo/, library/, libtai vectors, upload-pack and chosen tests/ at the pinned commit, unchanged" begin
     commit, upstream, generated = _vs_manifest()
     @test occursin(r"^[0-9a-f]{40}$", _vs_pin("commit"))
     @test commit == _vs_pin("commit")
@@ -77,6 +87,11 @@ end
     @test haskey(upstream, "boot/init.pl") && haskey(upstream, "boot/load.pl") &&
         haskey(upstream, "library/lists.pl")
     @test haskey(upstream, "LICENSE")
+    @test count(startswith("customize/"), keys(upstream)) == 3
+    @test count(startswith("demo/"), keys(upstream)) == 5
+    @test sort!(filter(startswith("src/"), collect(keys(upstream)))) == _VS_SINGLE[2:end]
+    @test filter(startswith("scripts/"), collect(keys(upstream))) == _VS_SINGLE[1:1]
+    @test Sys.iswindows() || all(f -> isexecutable(joinpath(_VS_DIR, f)), _VS_MODE755)
     # tests/ is a choice of upstream's test files (tools/vendor_swipl.sh tests), not the whole tree
     @test count(startswith("tests/"), keys(upstream)) == 130
     @test haskey(upstream, "tests/GC/test_gc_generational.pl")
@@ -123,7 +138,7 @@ const _VS_UP = get(
 )
 const _VS_CI = get(ENV, "CI", "") == "true"
 if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
-    @testset "the manifest is upstream's tree of app/, boot/, library/, LICENSE and the chosen tests/ at the pinned commit" begin
+    @testset "the manifest is upstream's tree of app/, boot/, customize/, demo/, library/, the single files, LICENSE and the chosen tests/ at the pinned commit" begin
         have_up = isdir(joinpath(_VS_UP, ".git"))
         have_up ||
             @error "test_vendored_swipl: CI must check out swipl-devel at the pinned " *
@@ -135,11 +150,14 @@ if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
             _, upstream, generated = _vs_manifest()
             chosen = sort!(filter(startswith("tests/"), collect(keys(upstream))))
             listed = readlines(
-                `git -C $_VS_UP ls-tree -r $pin app boot library LICENSE $chosen`
+                `git -C $_VS_UP ls-tree -r $pin app boot customize demo library LICENSE $_VS_SINGLE $chosen`
             )
             @test !isempty(listed)
             @test sort!(listed) ==
-                sort!(["100644 blob $id\t$rel" for (rel, id) in upstream])
+                sort!([
+                string(rel in _VS_MODE755 ? "100755" : "100644", " blob $id\t$rel")
+                for (rel, id) in upstream
+            ])
             # the generated indexes are NOT upstream's files
             for rel in keys(generated)
                 @test isempty(readlines(`git -C $_VS_UP ls-tree $pin $rel`))

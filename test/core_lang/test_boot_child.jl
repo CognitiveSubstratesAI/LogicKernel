@@ -5,6 +5,7 @@ using Test, LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 
 # The child boots on the REFERENCE term type whatever type this file runs on (the reason: pk_prolog_executable in
 # library/pk_tests_runner.jl: LogicKernel's precompiled code is that type's). The other types boot in the process of every test file.
@@ -19,9 +20,9 @@ const _BOOT_CHILD = """
     proj = dirname(Base.active_project())
     out, err = IOBuffer(), IOBuffer()
     cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$proj -e $_BOOT_CHILD`
-    p = run(
-        pipeline(ignorestatus(addenv(cmd, "LOGICKERNEL_TERM" => "reference"));
-            stdout=out, stderr=err)
+    p, _ = lk_run_child(
+        "a new database boots", addenv(cmd, "LOGICKERNEL_TERM" => "reference");
+        stdout=out, stderr=err
     )
     p.exitcode == 0 || println(last(String(take!(err)), 4000))      # the child's report of what ended it
     @test p.exitcode == 0

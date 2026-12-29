@@ -11,6 +11,7 @@
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 const LK = LogicKernel
 const _I17 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -325,9 +326,13 @@ end
 function _i17_child(script::String, stdin_fd::Integer)
     out = tempname()
     proj = dirname(Base.active_project())
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$proj -e $script`
+    cmd = addenv(
+        `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$proj -e $script`,
+        "LOGICKERNEL_TERM" => "reference"
+    )
     try
-        run(pipeline(cmd; stdin=RawFD(stdin_fd), stdout=out))
+        p, _ = lk_run_child("adopt_ctty", cmd; stdin=RawFD(stdin_fd), stdout=out)
+        success(p) || error("adopt_ctty: the child ended with $(p.exitcode)")
         return readlines(out)
     finally
         rm(out; force=true)

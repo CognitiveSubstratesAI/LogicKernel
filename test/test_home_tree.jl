@@ -35,7 +35,9 @@ end
 "The links the vendored tree calls for, found by this file's own extractor: boot/ and library/ files, and ext/plunit and ext/clib."
 function _ht_wanted()::Vector{String}
     want = String[]
-    for top in ("app", "boot", "library"), f in _ht_files(joinpath(_HT_VENDOR, top))
+    for top in ("app", "boot", "customize", "demo", "library"),
+        f in _ht_files(joinpath(_HT_VENDOR, top))
+
         push!(want, joinpath(top, f))
     end
     push!(want, joinpath("library", "ext", "plunit"))
@@ -88,15 +90,19 @@ function _ht_wanted()::Vector{String}
     return sort!(want)
 end
 
+# home/doc is there only where tools/build_doc.jl has built the manual: these testsets ask for a tree without it
+_ht_build(home::String; doc::String=joinpath(home, "..", "none"))::String =
+    build_home(home; doc)
+
 mktempdir() do tmp
     home = joinpath(tmp, "home")
     want = _ht_wanted()
 
     @testset "the home tree: relative links, one per vendored file, one per package" begin
-        @test build_home(home) == home
+        @test _ht_build(home) == home
         links = _ht_links(home)
-        # NON-VACUITY: 6 app files + 26 boot files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 210 + 5 + 47
+        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 210 library files + 5 INDEX.pl + the packages
+        @test length(want) == 6 + 26 + 3 + 5 + 210 + 5 + 47
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -252,6 +258,13 @@ mktempdir() do tmp
         end
         @test isfile(joinpath(home, "app", "README.md"))
         @test !islink(joinpath(home, "app"))
+        for (d, files) in (                             # src/CMakeLists.txt:242-243 SWIPL_DATA_demo, SWIPL_DATA_customize
+            ("demo", ["README.md", "colours.pl", "likes.pl", "trace.pl", "unicode.pl"]),
+            ("customize", ["README.md", "edit", "init.pl"])
+        )
+            @test !islink(joinpath(home, d))
+            @test readdir(joinpath(home, d)) == files
+        end
         @test isfile(joinpath(home, "library", "lists.pl"))
         @test isfile(joinpath(home, "library", "INDEX.pl"))
         @test isfile(joinpath(home, "library", "dcg", "basics.pl"))
@@ -320,15 +333,56 @@ mktempdir() do tmp
         @test isdir(joinpath(home, "app")) && !islink(joinpath(home, "app"))
         @test !ispath(joinpath(home, "tests"))                # tests/ is not linked
         vendored = String[
-            joinpath(top, f) for top in ("app", "boot", "library", "tests") for
+            joinpath(top, f) for
+            top in
+            ("app", "boot", "customize", "demo", "library", "scripts", "src", "tests") for
             f in _ht_files(joinpath(_HT_VENDOR, top))
         ]
         @test _ht_files(_HT_VENDOR) == sort!(vcat(vendored, ["LICENSE", "PIN"]))
     end
 
+    @testset "the manual page is upstream's, its variables filled" begin
+        page = joinpath(home, "man", "man1", "swipl.1")
+        upstream = get(ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", "")
+        if isempty(upstream)                # its source is not in this repository (tools/build_home.jl)
+            @info "test_home_tree: no upstream checkout: the manual page is not tested"
+            @test_skip false
+        else
+            @test isfile(page) && !islink(page)
+            lines = readlines(page)
+            pin = match(
+                r"^commit:\s*(\S+)"m,
+                read(joinpath(_HT_ROOT, "tools", "SWIPL_VERSION"), String)
+            )
+            given = split(
+                chomp(read(`git -C $upstream show $(pin[1]):src/swipl.1.in`, String)), '\n'
+            )
+            @test length(lines) == length(given) > 500
+            # the lines swipl 11.1.0 installs (share/man/man1/swipl.1), its own prefix aside
+            prefix = rstrip(normpath(_HT_ROOT), '/')
+            for (n, line) in (
+                2 => ".TH swipl 1 \"Oct 10, 2020\" \"SWI-Prolog 8\"",
+                4 => "swipl \\- SWI-Prolog 11.1.0",
+                76 => ".I eval `swipl --dump-runtime-variables`,",
+                410 => "Location for finding the startup file  and the libraries.",
+                456 => ".BI \\-\\-prefix= $prefix.",
+                468 => ".I $prefix/lib/swipl-11.1.0/bin//",
+                484 => "bin//swipl \\-O \\-o  \\-b boot/init.pl"
+            )
+                @test lines[n] == line
+            end
+            @test !any(contains(r"@[A-Za-z]+@"), lines)
+            # every line without a variable is upstream's
+            @test all(((l, g),) -> l == g || contains(g, '@'), zip(lines, given))
+            write(page, "old")                              # a stale page is written again
+            build_home(home)
+            @test readlines(page) == lines
+        end
+    end
+
     @testset "a second build changes nothing" begin
         before = _ht_links(home)
-        @test build_home(home) == home
+        @test _ht_build(home) == home
         @test _ht_links(home) == before
     end
 
@@ -354,20 +408,29 @@ mktempdir() do tmp
         @test !ispath(init) && !islink(init)
         @test readlink(plunit) != good[joinpath("library", "ext", "plunit")]
         @test _ht_links(home) != good
-        @test build_home(home) == home
+        @test _ht_build(home) == home
         @test _ht_links(home) == good
         @test !ispath(joinpath(home, "library", "stale"))      # the directory left empty is gone too
         @test isfile(init) && isfile(lists) && isdir(plunit)
         @test realpath(lists) == realpath(joinpath(_HT_VENDOR, "library", "lists.pl"))
     end
 
+    @testset "home/doc links the built manual, where there is one" begin
+        doc = mkpath(joinpath(tmp, "build", "doc"))
+        @test _ht_build(home; doc) == home
+        @test sort!(collect(keys(_ht_links(home)))) == sort!(vcat(want, "doc"))
+        @test readlink(joinpath(home, "doc")) == joinpath("..", "build", "doc")
+        @test _ht_build(home) == home                          # gone with the manual
+        @test !islink(joinpath(home, "doc"))
+    end
+
     @testset "a real file in the tree is an error and is kept" begin
         mine = joinpath(home, "library", "mine.pl")
         write(mine, "% not ours\n")
-        @test_throws ErrorException build_home(home)
+        @test_throws ErrorException _ht_build(home)
         @test isfile(mine) && !islink(mine)
         rm(mine)
-        @test build_home(home) == home
+        @test _ht_build(home) == home
     end
 
     @testset "the default place is home in the package directory" begin

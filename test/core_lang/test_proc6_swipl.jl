@@ -204,6 +204,9 @@ end
     @test (def.flags & LK.P_ERASED) != 0 && (def.flags & LK.P_DIRTYREG) != 0
     @test def.module_ == 0 && haskey(gd.procedures_dirty, def)
     @test def.tabling !== nothing                        # returned before unallocDefinition
+    # freeCodesDefinition(def, false) is destroyDefinition's own first step (pl-proc.c): with no clause to delete,
+    # removeClausesPredicate resets nothing, so only that step can have put the shared supervisor back (PROC6-destroy-codes-kept)
+    @test def.codes === def.code_data.virgin
     # `maybeUnregisterDirtyDefinition!` (clause GC's visit of every dirty definition) finishes it: erased, no clauses
     LK.maybeUnregisterDirtyDefinition!(gd, def, _p6_marked(def))
     @test !haskey(gd.procedures_dirty, def) && _p6_unalloced(def)

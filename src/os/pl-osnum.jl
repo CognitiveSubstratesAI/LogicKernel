@@ -36,7 +36,7 @@ const OS_NUMBERS = Tuple(
         # <signal.h>
         (:SIG_BLOCK, 0, 1), (:SIG_UNBLOCK, 1, 2), (:SIG_SETMASK, 2, 3), (:SIGBUS, 7, 10),
         (:SIGCONT, 18, 19), (:SIGSTOP, 19, 17), (:SIGTSTP, 20, 18), (:SIGCHLD, 17, 20),
-        (:SIGUSR2, 12, 31), (:SIGSYS, 31, 12),
+        (:SIGUSR1, 10, 30), (:SIGUSR2, 12, 31), (:SIGSYS, 31, 12),
         # <time.h>
         (:CLOCK_MONOTONIC, 1, 6), (:CLOCK_PROCESS_CPUTIME_ID, 2, 12),
         (:CLOCK_THREAD_CPUTIME_ID, 3, 16),

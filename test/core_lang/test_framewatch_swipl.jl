@@ -199,6 +199,12 @@ s_tcall(_) :- y17(via_i_tcall), true.
 r_tcall :- s_tcall(2), true.
 hid(Flag) :- forall(member(H, [x17(_), x17c(_, _), s_tcall(_)]), '$set_predicate_attribute'(H, hide_childs, Flag)).
 t17(Fl) :- hid(Fl), s_lcall, s_depart, s_call, r_tcall, hid(false).
+% a watched frame whose last call goes to a predicate that carries hide_childs since the frame was entered
+s_tw(N) :- N > 0, !, prolog_current_frame(F), att(F, level, _),
+    '$set_predicate_attribute'(s_tw(_), hide_childs, true), N1 is N-1, s_tw(N1).
+s_tw(_) :- y17(via_watched_tcall), true.
+t41 :- '$set_predicate_attribute'(s_tw(_), hide_childs, false), s_tw(1),
+    '$set_predicate_attribute'(s_tw(_), hide_childs, false).
 keys18(F) :- forall(member(K, [has_alternatives, goal, predicate_indicator, top, hidden, skipped, context_module,
         argument(1), argument(2), argument(9), argument(0), argument(-1), argument(a), _, nokey, f(x, y), 1]),
     ( att2(F, K, V), m(K-V) )),
@@ -260,7 +266,8 @@ const _FW_CASES = [
     ("fw37", raw"fw_run(none, t18, R)"),
     ("fw38", raw"fw_run(none, t18bad, R)"),
     ("fw39", raw"fw_run(none, t39, R)"),
-    ("fw40", raw"fw_run(none, t40, R)")
+    ("fw40", raw"fw_run(none, t40, R)"),
+    ("fw41", raw"fw_run(read, t41, R)")
 ]
 
 # the driver's whole output, one line per case after `ok`, from swipl 10.1.20 (evidence/FRAMEWATCH-3/gen.py)
@@ -305,7 +312,8 @@ const _FW_PINNED = [
     "t_fw37 c[116,95,102,119,51,55]/1(c[45]/2(a[116,114,117,101],c[91,124,93]/2(c[109]/1(c[45]/2(a[104,97,115,95,97,108,116,101,114,110,97,116,105,118,101,115],a[102,97,108,115,101])),c[91,124,93]/2(c[109]/1(c[45]/2(a[103,111,97,108],c[107,49,56]/2(a[97,114,103,95,111,110,101],c[103]/1(a[120])))),c[91,124,93]/2(c[109]/1(c[45]/2(a[112,114,101,100,105,99,97,116,101,95,105,110,100,105,99,97,116,111,114],c[47]/2(a[107,49,56],i2))),c[91,124,93]/2(c[109]/1(c[45]/2(a[116,111,112],a[102,97,108,115,101])),c[91,124,93]/2(c[109]/1(c[45]/2(a[104,105,100,100,101,110],a[102,97,108,115,101])),c[91,124,93]/2(c[109]/1(c[45]/2(a[115,107,105,112,112,101,100],a[102,97,108,115,101])),c[91,124,93]/2(c[109]/1(c[45]/2(a[99,111,110,116,101,120,116,95,109,111,100,117,108,101],a[117,115,101,114])),c[91,124,93]/2(c[109]/1(c[45]/2(c[97,114,103,117,109,101,110,116]/1(i1),a[97,114,103,95,111,110,101])),c[91,124,93]/2(c[109]/1(c[45]/2(c[97,114,103,117,109,101,110,116]/1(i2),c[103]/1(a[120]))),c[91,124,93]/2(c[109]/1(c[45]/2(c[97,114,103,117,109,101,110,116]/1(i9),a[102,97,105,108,101,100])),c[91,124,93]/2(c[109]/1(c[45]/2(c[97,114,103,117,109,101,110,116]/1(i0),c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[110,97,116,117,114,97,108],i0)))),c[91,124,93]/2(c[109]/1(c[45]/2(c[97,114,103,117,109,101,110,116]/1(i-1),c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[110,111,116,95,108,101,115,115,95,116,104,97,110,95,122,101,114,111],i-1)))),c[91,124,93]/2(c[109]/1(c[45]/2(c[97,114,103,117,109,101,110,116]/1(a[97]),c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],a[97])))),c[91,124,93]/2(c[109]/1(c[45]/2(V0,c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))),c[91,124,93]/2(c[109]/1(c[45]/2(a[110,111,107,101,121],c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,97,116,116,114,105,98,117,116,101],a[110,111,107,101,121])))),c[91,124,93]/2(c[109]/1(c[45]/2(c[102]/2(a[120],a[121]),c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,97,116,116,114,105,98,117,116,101],c[102]/2(a[120],a[121]))))),c[91,124,93]/2(c[109]/1(c[45]/2(i1,c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[99,97,108,108,97,98,108,101],i1)))),c[91,124,93]/2(c[109]/1(c[45]/2(a[112,97,114,101,110,116,95,103,111,97,108],c[107,49,56]/2(a[97,114,103,95,111,110,101],c[103]/1(a[120])))),c[91,124,93]/2(c[109]/1(c[45]/2(a[112,97,114,101,110,116,95,103,111,97,108],c[107,49,56]/2(a[97,114,103,95,111,110,101],c[103]/1(a[120])))),c[91,124,93]/2(c[109]/1(c[45]/2(a[112,97,114,101,110,116,95,103,111,97,108],a[102,97,105,108,101,100])),c[91,124,93]/2(c[109]/1(c[45]/2(a[112,97,114,101,110,116,95,103,111,97,108],a[102,97,105,108,101,100])),nil)))))))))))))))))))))))",
     "t_fw38 c[116,95,102,119,51,56]/1(c[45]/2(a[116,114,117,101],c[91,124,93]/2(c[109]/1(c[45]/2(a[102,111,111],c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,114,101,102,101,114,101,110,99,101],a[102,111,111])))),c[91,124,93]/2(c[109]/1(c[45]/2(i0,c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,114,101,102,101,114,101,110,99,101],i0)))),c[91,124,93]/2(c[109]/1(c[45]/2(i-1,c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,114,101,102,101,114,101,110,99,101],i-1)))),c[91,124,93]/2(c[109]/1(c[45]/2(f1.5,c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,114,101,102,101,114,101,110,99,101],f1.5)))),c[91,124,93]/2(c[109]/1(c[45]/2(s[120],c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,114,101,102,101,114,101,110,99,101],s[120])))),c[91,124,93]/2(c[109]/1(c[45]/2(c[102]/1(a[120]),c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[102,114,97,109,101,95,114,101,102,101,114,101,110,99,101],c[102]/1(a[120]))))),c[91,124,93]/2(c[109]/1(c[45]/2(V0,c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))),c[91,124,93]/2(c[109]/1(c[45]/2(a[110,111,110,101],a[102,97,105,108,101,100])),nil))))))))))",
     "t_fw39 c[116,95,102,119,51,57]/1(c[45]/2(a[116,114,117,101],c[91,124,93]/2(c[109]/1(c[45]/2(a[99,108,97,117,115,101,95,111,102,95,115,101,108,102],c[105,110,115,116]/1(c[58,45]/2(a[105,51,57],c[44]/2(c[112,114,111,108,111,103,95,99,117,114,114,101,110,116,95,102,114,97,109,101]/1(V0),c[44]/2(c[105,110,115]/2(V0,V1),c[44]/2(c[109]/1(c[45]/2(a[99,108,97,117,115,101,95,111,102,95,115,101,108,102],V1)),c[109]/1(a[100,111,110,101,51,57])))))))),c[91,124,93]/2(c[109]/1(a[100,111,110,101,51,57]),c[91,124,93]/2(c[109]/1(a[97,102,116,101,114,95,105,51,57]),nil)))))",
-    "t_fw40 c[116,95,102,119,52,48]/1(c[45]/2(a[116,114,117,101],c[91,124,93]/2(c[109]/1(c[45]/2(c[45]/2(c[58]/2(a[115,121,115,116,101,109],c[47]/2(a[60,109,101,116,97,45,99,97,108,108,62],i1)),a[110,111,99,108,97,117,115,101]),c[47]/2(a[60,109,101,116,97,45,99,97,108,108,62],i1))),c[91,124,93]/2(c[109]/1(a[100,111,110,101,52,48]),c[91,124,93]/2(c[109]/1(a[97,102,116,101,114,52,48]),nil)))))"
+    "t_fw40 c[116,95,102,119,52,48]/1(c[45]/2(a[116,114,117,101],c[91,124,93]/2(c[109]/1(c[45]/2(c[45]/2(c[58]/2(a[115,121,115,116,101,109],c[47]/2(a[60,109,101,116,97,45,99,97,108,108,62],i1)),a[110,111,99,108,97,117,115,101]),c[47]/2(a[60,109,101,116,97,45,99,97,108,108,62],i1))),c[91,124,93]/2(c[109]/1(a[100,111,110,101,52,48]),c[91,124,93]/2(c[109]/1(a[97,102,116,101,114,52,48]),nil)))))",
+    "t_fw41 c[116,95,102,119,52,49]/1(c[45]/2(a[116,114,117,101],c[91,124,93]/2(c[101,118,101,110,116]/3(c[47]/2(a[115,95,116,119],i1),a[99,108,97,117,115,101],i0),c[91,124,93]/2(c[101,118,101,110,116]/3(c[47]/2(a[121,49,55],i1),a[99,108,97,117,115,101],a[118,105,97,95,119,97,116,99,104,101,100,95,116,99,97,108,108]),c[91,124,93]/2(c[109]/1(c[45]/2(c[45]/2(a[118,105,97,95,119,97,116,99,104,101,100,95,116,99,97,108,108],c[115,101,108,102]/1(a[102,97,108,115,101])),c[112,97,114,101,110,116]/2(c[47]/2(a[115,95,116,119],i1),a[116,114,117,101]))),c[91,124,93]/2(c[101,118,101,110,116]/3(a[117,110,114,101,97,100,97,98,108,101],a[117,110,114,101,97,100,97,98,108,101],a[117,110,114,101,97,100,97,98,108,101]),nil))))))"     # swipl 11.1.0 (af9e2e7e), which answers the other lines the same
 ]
 
 
@@ -375,7 +383,7 @@ end
 _fw_nevents(line::AbstractString) = count(r"[ac]\[101,118,101,110,116\]", line)
 _fw_row(lines, id) = only(filter(l -> startswith(l, "t_$id "), lines))
 
-@testset "frame-finished events and prolog_frame_attribute/3 as swipl's (fw01-fw40)" begin
+@testset "frame-finished events and prolog_frame_attribute/3 as swipl's (fw01-fw41)" begin
     f, names = _fw_file()
     kl, _, _ = _fw_kernel(f, names)
     @test length(kl) == length(_FW_PINNED)
@@ -433,4 +441,97 @@ end
         f, names = _fw_file()
         @test _fw_swipl_lines(f, names) == _FW_PINNED
     end
+end
+
+# S13R1110R: five faults of a last call that no row above saw (battery of FRAMEWATCH: FW-D3, D5, D6, L4, T4). Our lines do what
+# pl-vmi.c does; what was not looked at is the state the line writes, so D5, D6, L4 and T4 read the kernel's records (white box).
+# FW-D3 (pl-vmi.c I_DEPART, `lTop = (LocalFrame)ARGP`): the exit hook of the watched frame runs a recursion, whose frames lie
+# where the arguments of the last call stand when lTop is not raised over them. swipl 11.1.0 answers `ok` to gd3(R).
+const _FW_GAP_N = 120
+const _FW_GAP_PROGRAM = """
+gh(_, X) :- (X = 1 ; X = 2).
+gl(X) :- (X = 1 ; X = 2).
+gd6(X) :- gh(f(a), X).
+gl4(X) :- gl(X).
+gt4(N, X) :- N > 0, !, M is N-1, gt4(M, X).
+gt4(_, X) :- (X = 1 ; X = 2).
+gd5(X) :- prolog_current_frame(F), prolog_frame_attribute(F, level, _), g5(f(a), X).
+g5(_, X) :- garbage_collect, X = 1.
+gw_hook(_) :- gw_deep(60).
+gw_deep(0) :- !.
+gw_deep(N) :- M is N-1, gw_deep(M), true.
+gd3(R) :- prolog_listen(frame_finished, gw_hook), gp3(R), prolog_unlisten(frame_finished, gw_hook).
+gp3(R) :- prolog_current_frame(F), prolog_frame_attribute(F, level, _), gwide(f(a), $(join(1:_FW_GAP_N, ", ")), R).
+gwide(A, $(join(("V$i" for i in 1:_FW_GAP_N), ", ")), R) :-
+    ( A == f(a), [$(join(("V$i" for i in 1:_FW_GAP_N), ", "))] == [$(join(1:_FW_GAP_N, ", "))] -> R = ok ; R = bad ).
+"""
+
+"Call `goal(…, X)`, the integers `ints` before the variable, to its first answer; `check(ld, qid)` reads the open query."
+function _fw_gap_first(check, gd, ld, goal::String, ints::Int...)
+    n = length(ints) + 1
+    proc = LK.isCurrentProcedure(sym_key(_fws(goal)), n, LK.MODULE_user(gd))
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, n)
+    for (i, v) in enumerate(ints)
+        LK.PL_put_integer_api(ld, a + i - 1, v)
+    end
+    LK.putSlotValue!(ld, a + n, mk_var(_FW, LK.fresh_var_keys!(1)), LK.PutVarMap())
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    rc = LK.PL_next_solution(gd, ld, qid)
+    @test rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
+    check(ld, qid)
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+    return nothing
+end
+
+function _fw_gap_load(hidden::Bool)
+    text = _FW_GAP_PROGRAM
+    if hidden
+        for head in ("gh(_,_)", "gl(_)", "gt4(_,_)")
+            text *= ":- '\$set_predicate_attribute'($head, hide_childs, true).\n"
+        end
+    end
+    f = joinpath(mktempdir(), "framewatch_gap.pl")
+    write(f, text)
+    gd, ld, st = _fw_load(f)
+    @test st == "ok"
+    return gd, ld
+end
+
+@testset "a last call: FR_HIDE_CHILDS by I_DEPART, I_LCALL, I_TCALL (pl-vmi.c:2135-2136, 2635-2636, 2649-2650 at af9e2e7e)" begin
+    for hidden in (true, false)
+        gd, ld = _fw_gap_load(hidden)
+        for (goal, ints, name, arity) in
+            (("gd6", (), "gh", 2), ("gl4", (), "gl", 1), ("gt4", (2,), "gt4", 2))
+            def =
+                LK.isCurrentProcedure(
+                    sym_key(_fws(name)), arity, LK.MODULE_user(gd)
+                ).definition
+            _fw_gap_first(gd, ld, goal, ints...) do ld, qid
+                frames = [
+                    ld.frames[i] for i in eachindex(ld.frames) if
+                    isassigned(ld.frames, i) && ld.frames[i].predicate === def
+                ]
+                @test !isempty(frames)
+                # gt4 keeps one frame for its recursion, so every frame of the predicate is a reused one
+                @test all(fr -> ((fr.flags & LK.FR_HIDE_CHILDS) != 0) == hidden, frames)
+            end
+        end
+    end
+end
+
+@testset "a last call of a watched frame leaves the query's next_environment at 0 (pl-vmi.c:2120 at af9e2e7e)" begin
+    gd, ld = _fw_gap_load(false)
+    _fw_gap_first(gd, ld, "gd5") do ld, qid
+        @test ld.queries[LK.QueryFromQid(ld, qid)].next_environment == 0
+    end
+end
+
+@testset "a last call of a watched frame keeps its arguments under the exit hook's frames (pl-vmi.c:2115 at af9e2e7e)" begin
+    gd, ld = _fw_gap_load(false)
+    @test _fw_ask(gd, ld, "gd3") ==
+        "gd3 $(_fw_enc(mk_expr(_FW, _FW[_fws("gd3"), _fws("ok")])))"
 end

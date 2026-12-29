@@ -1516,16 +1516,22 @@ graph LR
     pl_incl --> pl_wrap
     pl_incl --> pl_trie
     pl_incl --> pl_op
+    pl_incl --> pl_dde
     pl_incl --> pl_read
     pl_incl --> ___packages_clib_time
     pl_incl --> ___packages_sgml_sgmldefs
     pl_incl --> ___packages_sgml_model
+    pl_incl --> ___packages_sgml_sgml2pl
     pl_incl --> ___packages_sgml_prolog
+    pl_incl --> ___packages_swipy_janus_call
     pl_incl --> ___packages_swipy_mod_swipl
+    pl_incl --> ___packages_swipy_janus_run
+    pl_incl --> ___packages_ltx2htm_tex_build
     pl_incl --> ___packages_semweb_atom
     pl_incl --> ___packages_semweb_rdf_db_types
     pl_incl --> ___packages_semweb_rdf_db_save
     pl_incl --> ___packages_semweb_rdf_db_cursor
+    pl_incl --> ___packages_json_json
     pl_incl --> ___packages_nlp_porter_stem
     pl_incl --> ___packages_nlp_stemmer_modules_utf8
     pl_incl --> minizip_unzip
@@ -2922,13 +2928,17 @@ graph LR
     os_pl_cstack --> os_pl_stream
     os_pl_cstack --> pl_incl
     os_pl_cstack --> pl_global
+    os_pl_cstack --> pl_modul
     os_pl_cstack --> pl_prof
     os_pl_cstack --> pl_thread
+    os_pl_cstack --> pl_fli
     os_pl_cstack --> os_pl_file
     os_pl_cstack --> pl_setup
+    os_pl_cstack --> pl_trace
     os_pl_cstack --> pl_init
     os_pl_cstack --> pl_tabling
     os_pl_cstack --> pl_trie
+    os_pl_cstack --> pl_write
     os_pl_cstack --> pl_dde
     os_pl_cstack --> pl_read
     os_pl_cstack --> pl_qlf
@@ -2939,6 +2949,7 @@ graph LR
     os_pl_cstack --> ___packages_semweb_atom
     os_pl_cstack --> ___packages_semweb_rdf_db_types
     os_pl_cstack --> ___packages_json_json
+    os_pl_cstack --> ___packages_nlp_porter_stem
     pl_assert --> pl_global
     pl_assert --> os_pl_cstack
     pl_assert --> pl_qlf
@@ -3159,13 +3170,16 @@ graph LR
     pl_srcfile --> ___packages_nlp_porter_stem
     pl_srcfile --> ___packages_nlp_stemmer_modules_utf8
     pl_srcfile --> minizip_unzip
+    pl_main --> default_term
     pl_main --> pl_incl
     pl_main --> pl_global
     pl_main --> pl_fli
     pl_main --> os_pl_prologflag
+    pl_main --> pl_setup
     pl_main --> pl_pro
     pl_main --> pl_init
     pl_main --> ___packages_sgml_sgml2pl
+    pl_main --> gd_template
     pl_main_win --> default_term
     pl_main_win --> pl_global
     pl_main_win --> pl_fli
@@ -8627,6 +8641,7 @@ graph LR
     boot_image --> ___packages_nlp_stemmer_modules_utf8
     precompile_workload --> term_interface
     precompile_workload --> default_term
+    precompile_workload --> os_pl_stream
     precompile_workload --> pl_incl
     precompile_workload --> SWI_Prolog
     precompile_workload --> pl_global
@@ -8637,9 +8652,17 @@ graph LR
     precompile_workload --> pl_termhash
     precompile_workload --> pl_wam
     precompile_workload --> pl_fli
+    precompile_workload --> pl_arith
+    precompile_workload --> os_pl_text
+    precompile_workload --> os_pl_file
     precompile_workload --> pl_setup
     precompile_workload --> pl_proc
+    precompile_workload --> pl_main
+    precompile_workload --> pl_init
+    precompile_workload --> pl_read
+    precompile_workload --> ___packages_swipy_mod_swipl
     precompile_workload --> ___packages_nlp_porter_stem
+    precompile_workload --> gd_template
 ```
 <!-- END GENERATED code graph -->
 
@@ -12982,8 +13005,8 @@ No source of a manual and no built manual: nothing of swipl-devel's `man/`, no p
 this repository under BSD: ShareAlike binds every changed copy to its own licence, and two licences in one tree have to be explained to every user of the package. The kernel
 needs none of these files at run time: `help/1`, `apropos/1` and the PlDoc server read the BUILT manual from the home (`doc/Manual`, `doc/manindex.db`).
 
-The manual is built from upstream's own sources, on the user's machine: a git checkout of swipl-devel, the files of the pin, a package at the commit the pin names, with
-upstream's own programs (`doc2tex.pl`, `pldoc2tex.pl`, `select.pl`, `latex2html`).
+`tools/build_doc.jl` builds it on the user's machine, from a git checkout of swipl-devel (`--source=DIR` or `LOGICKERNEL_UPSTREAM_SWIPL_DEVEL`): the files of the pin, a package
+at the commit the pin names, with upstream's own programs (`doc2tex.pl`, `pldoc2tex.pl`, `select.pl`, `latex2html`); the result goes to `build/doc`, which is not committed.
 `test/test_vendored_packages.jl` fails on a tracked manual source. `packages/pldoc/pldoc.sty` stays: PlDoc's LaTeX back end and `latex2html` read it at run time. Seven rows of
 `tools/package_blobs.txt` still name manual sources that are not here (the list's SHA-256 is pinned in `tools/githooks/dterm.sh`); the test expects those files absent.
 
@@ -15273,3 +15296,16 @@ Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (v
 | Name | Why it stays out |
 |---|---|
 | `epilog_wcwidth` (libedit4pl.c, under `#ifdef EL_WCWIDTH`) | upstream's default build brings its own libedit, which has the operation; ours calls the system's, which has not. The six operations concerned: docs/divergence_audit.md |
+
+## A signal that prints the Prolog stacks (S13FOLD2, audit D-1757) — DIVERGES
+
+- **Upstream:** `scripts/swipl-bt` attaches gdb to a running process and lets it call `PL_backtrace_string`. There is no C process to attach to here.
+- **Here:** a signal makes every thread write `Thread: <number> (<alias>)` and the text of `PL_backtrace` (ten goals, with arguments) to stderr; the
+  process goes on. `scripts/swipl-bt` takes upstream's options, writes them to `/tmp/swipl-bt.<pid>` and sends the signal; `-C` is refused.
+- **Which signal** (`OS_SIGNAL_STACK`, src/pl-setup.jl): on Linux `SIGRTMAX` (64). swipl has a name for every signal from 1 to 31, and for `on_signal/3` a
+  larger number is a Prolog signal, so no program can ask for this one, and `on_signal/3` answers as swipl's for all 64 numbers. Julia
+  1.13.5 takes `SIGUSR2` (it stops its threads with it) and `SIGUSR1` (its profiler), and library(time) `SIGUSR1`. On macOS and the BSDs, `SIGINFO`, the signal a
+  terminal sends to ask for information; a program's own handler for `info` goes first. On Windows there is none.
+- **When:** a thread prints when it next looks for signals. Inside a long built-in, a sleep or a read, or while Julia compiles for it, it prints after that; a
+  thread that waits for a message is woken. The main thread in a wait prints at once, from another task and without the goals' arguments.
+- With `--signals=false`, and in a kernel that `main` did not start, the signal is not installed, as no other is.

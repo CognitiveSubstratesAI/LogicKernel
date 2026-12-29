@@ -28,6 +28,7 @@
 using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
@@ -527,14 +528,14 @@ LK_TERM_IMPL == "reference" &&
             nothing
         )
         push!(10)
-        @test @allocated(push!(10)) == 0
+        @test @lk_least_allocated(push!(10)) == 0
         qid, a, fid = _yopen(p[:f], _yv(1))
         save() = LK._save_registers!(
             ld, qid, 3, e.argp, ld.null_code.codes, ld.null_code.literals, 5
         )
         load() = (LK._load_registers!(ld, qid); nothing)
         save(), load()
-        @test @allocated(save()) == 0 && @allocated(load()) == 0
+        @test @lk_least_allocated(save()) == 0 && @lk_least_allocated(load()) == 0
         LK.PL_close_query(ld, qid)
         LK.PL_close_foreign_frame(ld, fid)
     end

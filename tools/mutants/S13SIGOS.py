@@ -17,7 +17,7 @@ MUTANTS = [
     dict(id="SO-4 kill/2 to the own process takes no turn", file="packages/clib/unix.jl", targets=T,
          old="    pid == Libc.getpid() && os_signals_turn!(ld, true)\n", new=""),
     dict(id="SO-5 main does not ask for the OS handlers", file="src/pl-main.jl", targets=T,
-         old="argv; os_signals=true)", new="argv; os_signals=false)"),
+         old="os_signals::Bool=true\n)::Int", new="os_signals::Bool=false\n)::Int"),
     dict(id="SO-6 the signals flag is not read", file=S, targets=T,
          old="    truePrologFlag(ld, PLFLAG_SIGNALS) || return false  #", new="    #"),
     dict(id="SO-7 a kernel that may not end its process installs", file=S, targets=T,

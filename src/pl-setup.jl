@@ -592,6 +592,9 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
     ld.signal_current = sig
     ld.signal_is_sync = sync
 
+    # DIVERGES (S13FOLD2): the thread also prints its stack here when the stack signal asked for it, whatever handler the signal has
+    sig == SIG_THREAD_SIGNAL && print_requested_backtrace(gd, ld, false)
+
     predicate = sh.predicate
     if predicate !== nothing
         sigterm = PL_new_term_ref(ld)
@@ -1148,6 +1151,24 @@ SIGMASK_MASK(sig::Int)::UInt64 =
 const OS_SIGNALS_LEFT = (
     4, 5, os_number_ex(:SIGBUS), 8, 11, os_number_ex(:SIGUSR2), os_number_ex(:SIGSYS)
 )
+# ORIGINAL (S13FOLD2, audit D-1757): the signal that prints the Prolog stacks (`request_backtraces!`, src/os/pl-cstack.jl). It takes no
+# signal from a Prolog program: on Linux it is the last real-time signal, SIGRTMAX, which has no name in `signames`, and a number above 31 is a
+# Prolog signal for `on_signal/3`; the C library keeps the first two real-time signals, Julia and libuv use none. On macOS and
+# the BSDs it is SIGINFO, "information request": Julia asks its own report with it, and a program's own handler for `info` goes first.
+"The OS signal that prints the Prolog stack of every thread; 0 where there is none (Windows)."
+const OS_SIGNAL_STACK = if Sys.islinux()
+    64
+elseif Sys.isbsd()
+    29
+else
+    0
+end
+
+"Whether the arrived OS signal `sig` asks for the Prolog stacks: it is `OS_SIGNAL_STACK` and no program has prepared it."
+_is_stack_signal(handlers::Vector{<:sig_handler}, sig::Int)::Bool =
+    sig == OS_SIGNAL_STACK &&
+    (IS_VSIG(sig) || (handlers[SIGNAL_INDEX(sig)].flags & PLSIG_STATEFLAGS) == 0)
+
 const OS_SIGNAL_TURN_NS = UInt64(10_000_000)            # a running engine's turns of the event loop: at most one per 10 ms
 
 # the actions `set_sighandler` takes: SIG_DFL, SIG_IGN, `pl_signal_handler`, and the action saved before ours
@@ -1193,7 +1214,7 @@ function _os_mask_sync!(os::os_signals_t)::Nothing
         return nothing
     end
     want = @atomic os.unblock
-    for sig in 1:31
+    for sig in 1:64                                     # (64: `OS_SIGNAL_STACK`)
         bit = UInt64(1) << (sig - 1)
         if (want & bit) != 0 && (os.unblocked & bit) == 0
             _os_sigmask(1, sig) && (os.unblocked |= bit)
@@ -1326,6 +1347,8 @@ function _os_signal_sync!(sh::sig_handler, sig::Int)::Nothing
         set_sighandler(os, sig, OSIG_IGN)
     elseif (sh.flags & PLSIG_PREPARED) != 0 && !(sig == 2 && sh.handler == SIGH_INTERRUPT)
         set_sighandler(os, sig, OSIG_PL)
+    elseif sig == OS_SIGNAL_STACK                       # SIGINFO, back from the program
+        set_sighandler(os, sig, OSIG_PL)
     else
         set_sighandler(os, sig, OSIG_SAVED)
     end
@@ -1338,6 +1361,10 @@ function _os_signals_raise!(
 )::Nothing where {T}
     (@atomic os.arrived) == 0 && return nothing
     bits = @atomicswap os.arrived = UInt64(0)
+    if OS_SIGNAL_STACK != 0 && (bits & (UInt64(1) << (OS_SIGNAL_STACK - 1))) != 0 &&
+        _is_stack_signal(gd.signals_handlers, OS_SIGNAL_STACK)
+        request_backtraces!(gd, ld, waiting)
+    end
     for sig in 1:31
         (bits & (UInt64(1) << (sig - 1))) == 0 && continue
         sh = gd.signals_handlers[SIGNAL_INDEX(sig)]
@@ -1398,6 +1425,22 @@ function _os_signals_wait(
     end
 end
 
+# ORIGINAL: upstream's `setupProlog` runs `initSignals` before the boot file is read; until then a signal has the OS's default action and
+# ends the program. Here the database is booted before the options are read, and that takes long where the kernel's code is not compiled
+# yet; Julia's listener thread takes these four signals meanwhile, and its orderly exit can wait for ever on a thread that is compiling
+# (seen on SIGTERM, 27 Dec 2026). So the start command gives them their default action, on thread 1, until `initOSSignals!` takes them.
+const OS_SIGNALS_LISTENED = (2, 3, 15, os_number_ex(:SIGUSR1))      # SIGINT, SIGQUIT, SIGTERM, SIGUSR1: `sigwait_sigs` of Julia
+
+"Let the OS end the process at a signal Julia's listener thread would take (`listener` false), or give those signals back to it."
+function _os_signals_listener!(listener::Bool)::Nothing
+    @static Sys.iswindows() && return nothing
+    Threads.threadid() == 1 || return nothing
+    for sig in OS_SIGNALS_LISTENED
+        _os_sigmask(listener ? 0 : 1, sig)
+    end
+    return nothing
+end
+
 # DIVERGES: the second half of `initSignals`: the table is made with the database, before the options are read, so the OS part runs
 # when the `signals` flag is known. Only `main` asks for it, for a kernel that may end its process (`gd.halt_exit`): a kernel that is
 # embedded or tested leaves every signal, Ctrl-C included, to Julia. Outside thread 1 nothing is installed.
@@ -1406,6 +1449,7 @@ function initOSSignals!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where
     truePrologFlag(ld, PLFLAG_SIGNALS) || return false  # if ( truePrologFlag(PLFLAG_SIGNALS) )
     (gd.halt_exit && Threads.threadid() == 1) || return false
     gd.signals_handlers[1].os === nothing || return true
+    _os_signals_listener!(true)                         # no change but for `start_swipl`: `os.unblocked` records a mask that was blocked
     os = os_signals_t()
     for sh in gd.signals_handlers
         sh.os = os
@@ -1414,6 +1458,7 @@ function initOSSignals!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where
         sh = gd.signals_handlers[SIGNAL_INDEX(sig)]
         (sh.flags & PLSIG_STATEFLAGS) != 0 && _os_signal_sync!(sh, sig)
     end
+    OS_SIGNAL_STACK != 0 && set_sighandler(os, OS_SIGNAL_STACK, OSIG_PL)
     @async _os_signals_wait(gd, ld, os)
     return true
 end
@@ -1425,6 +1470,7 @@ function closeOSSignals!(gd::PL_global_data)::Nothing
     for sig in 1:31
         set_sighandler(os, sig, OSIG_SAVED)
     end
+    OS_SIGNAL_STACK != 0 && set_sighandler(os, OS_SIGNAL_STACK, OSIG_SAVED)
     for sh in gd.signals_handlers
         sh.os = nothing
     end

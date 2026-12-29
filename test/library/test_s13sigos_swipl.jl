@@ -10,6 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _SO = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _SO_PL = joinpath(@__DIR__, "test_s13sigos_swipl.pl")
@@ -31,15 +32,18 @@ function _so_child(args::Vector{String})
     term = joinpath(@__DIR__, "..", "term_under_test.jl")
     project = dirname(Base.active_project())
     # (no coverage: with it each start took about 165 s in CI, see pk_prolog_executable in pk_tests_runner.jl)
-    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_SO_CHILD $term $args`
+    cmd = addenv(
+        `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_SO_CHILD $term $args`,
+        "LOGICKERNEL_TERM" => "reference"       # the signals are the same for each term type
+    )
     out = IOBuffer()
-    p = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=stderr))
+    p, _ = lk_run_child("S13SIGOS $args", cmd; stdout=out)
     return p, split(String(take!(out)), '\n'; keepempty=false)
 end
 
 @testset "S13SIGOS: a real signal reaches the kernel as it reaches swipl (the .out)" begin
     want = readlines(_SO_OUT)
-    @test length(want) == 10
+    @test length(want) == 11
     p, got = _so_child(["-g", "go,halt", _SO_PL])
     for i in 1:max(length(got), length(want))
         g, w = get(got, i, "(none)"), get(want, i, "(none)")

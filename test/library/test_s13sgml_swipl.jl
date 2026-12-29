@@ -17,7 +17,7 @@ const _SGT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
 const _SGT_PL = joinpath(@__DIR__, "test_s13sgml_swipl.pl")
 const _SGT_OUT = joinpath(@__DIR__, "test_s13sgml_swipl.out")
 const _SGT_LIBRARY = normpath(joinpath(@__DIR__, "..", "..", "packages", "sgml", "sgml.pl"))
-const _SGT_NROWS = 48
+const _SGT_NROWS = 50
 
 "Load the program into a fresh database: its engine."
 function _sgt_load(::Type{T}) where {T}
@@ -74,7 +74,7 @@ end
     want = readlines(_SGT_OUT)
     # non-vacuity: every row answered, successes, a failure and errors among them
     @test length(want) == _SGT_NROWS
-    @test count(contains(" yes("), want) == 41 && count(endswith(" no"), want) == 1
+    @test count(contains(" yes("), want) == 43 && count(endswith(" no"), want) == 1
     @test count(contains(" ex("), want) == 6
     ld = _sgt_load(_SGT)
     # the library under test is this tree's

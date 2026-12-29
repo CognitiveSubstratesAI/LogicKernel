@@ -130,9 +130,10 @@ subsystem grouping are in [`docs/architecture.md`](docs/architecture.md); every 
 
 | path | what |
 |---|---|
+| `bin/swipl` | the start command: `bin/swipl [option] file ... [-- arg ...]`, from any directory |
 | `src/` | ports at swipl-devel's paths, plus ORIGINAL code (the term interface, `Term{G}`) |
 | `boot/` | ports of swipl-devel `boot/*.pl` |
-| `vendor/swipl-devel/` | swipl-devel's `app/`, `boot/` and `library/` at the pinned commit, BYTE FOR BYTE (see below) |
+| `vendor/swipl-devel/` | swipl-devel's `app/`, `boot/`, `customize/`, `demo/` and `library/` at the pinned commit, BYTE FOR BYTE (see below) |
 | `bench/programs/` | the standalone consumer: swipl-devel's benchmark programs (its `bench` submodule) written on the public API, beside the verbatim `.pl` |
 | `test/<area>/` | tests in swipl-devel's `tests/` areas — ported upstream tests keep their names |
 | `test/` root | package infrastructure: lint, port check, type discipline, static analysis |
@@ -140,7 +141,8 @@ subsystem grouping are in [`docs/architecture.md`](docs/architecture.md); every 
 | `packages/<name>/` | the Julia ports of a package's C code, beside upstream's own library, test and data files at the pin, vendored read-only (`tools/package_blobs.txt`, `test/test_vendored_packages.jl`) |
 | `tools/` | `run_tests.sh`, `warm.sh` (the warm lane), `mutate.sh` (mutants in a separate worktree), `build_oracle.sh` (swipl at the pinned commit), `port_check.jl`, `upstream_drift.jl`, `lint_globals.jl`, `repl.jl`, `jet_report.jl`, `bench.jl` |
 
-**Vendored upstream files.** `vendor/swipl-devel/app/`, `vendor/swipl-devel/boot/`, `vendor/swipl-devel/library/` and the upstream `LICENSE` are swipl-devel's own
+**Vendored upstream files.** `vendor/swipl-devel/app/`, `vendor/swipl-devel/boot/`, `vendor/swipl-devel/customize/`, `vendor/swipl-devel/demo/`, `vendor/swipl-devel/library/`
+and the upstream `LICENSE` are swipl-devel's own
 files at the commit `tools/SWIPL_VERSION` pins (`vendor/swipl-devel/PIN` names it), copied unchanged and NEVER edited: a fix goes in the
 port, or in an audit entry naming the upstream change. `test/test_vendored_swipl.jl` holds every file to the blob id git gives it
 upstream (`tools/swipl_vendor_blobs.txt`), so a hand edit, an added file or a missing one fails it. `tools/vendor_swipl.sh` writes and
@@ -148,8 +150,8 @@ verifies the tree, `tools/gen_library_index.sh` generates the five `INDEX.pl` fi
 own: swipl's build writes them), and `tools/build_home.jl` builds the home tree of relative links over `vendor/` and `packages/plunit`
 (`home`, gitignored) that the `home` Prolog flag names. The formatter, Codecov and the port check leave `vendor/` alone.
 
-**The manual for `help/1`.** The repository holds no manual and none of its sources (`docs/architecture.md`, "What is not in this repository, and why"). It is built from upstream's
-own sources, a git checkout of swipl-devel.
+**The manual for `help/1`.** The repository holds no manual and none of its sources (`docs/architecture.md`, "What is not in this repository, and why"). Build it from a git
+checkout of swipl-devel: `julia tools/build_doc.jl --source=DIR` (no TeX program; a name such as `man` or a package's builds that part only).
 
 ## Testing
 

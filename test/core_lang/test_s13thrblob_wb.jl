@@ -125,6 +125,40 @@ end
     end
 end
 
+# pl-thread.c:2661 (af9e2e7e) symbol_thread_handle: `a && PL_blob_data(a, &len, &type) && type == &thread_blob`. The type is asked before
+# the payload is read: an atom of another blob type that holds the 8 bytes of a handle's number names no thread.
+const _TB_OTHER = LK.PL_blob_t(UInt32(0), "lk_tb_other")
+
+@testset "symbol_thread_handle of an atom of another blob type with a handle's bytes is NULL (pl-thread.c:2661)" begin
+    _with() do gd, ld
+        i1 = _dead_info!(gd)
+        h = LK.create_thread_handle(gd, i1)
+        @test LK.symbol_thread_handle(gd, i1.symbol) === h
+        bytes = LK._thread_handle_bytes(h.serial)
+        w, _ = LK.lookupBlob(gd.atoms, bytes, length(bytes), _TB_OTHER)
+        @test w != i1.symbol && length(_rec(ld, w).name) == 8
+        @test LK.symbol_thread_handle(gd, w) === nothing
+    end
+end
+
+# pl-thread.c:2998 (af9e2e7e) free_thread_info: `registered = !ATOM_IS_DESTROYED(atomValue(symbol)->references);`. White box: the
+# destroy bit is set on the handle's atom (atom-GC is destroying it), so the detached thread gives no reference back.
+@testset "free_thread_info unregisters no atom that is being destroyed (pl-thread.c:2998)" begin
+    _with() do gd, ld
+        i1 = _dead_info!(gd)
+        h = LK.create_thread_handle(gd, i1)
+        w = i1.symbol
+        i1.detached = true
+        rec = _rec(ld, w)
+        refs = @atomic rec.references
+        @atomic rec.references = refs | LK.ATOM_DESTROY_REFERENCE
+        LK.free_thread_info(gd, i1)
+        @test h.info === nothing && i1.status == LK.PL_THREAD_UNUSED
+        @test _refs(ld, w) == 1                         # the reference of `lookupBlob` stays
+        @atomic rec.references = refs                   # give the table its atom back
+    end
+end
+
 @testset "thread_create/3 makes the handle and gives its first reference back (pl-thread.c:2474, :2487)" begin
     _with() do gd, ld
         ok, t0 = _call(ld, LK.pl_thread_create3_va, _rs("true"), _rv(1), _rnil())

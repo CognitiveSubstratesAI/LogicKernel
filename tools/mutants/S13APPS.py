@@ -10,8 +10,8 @@ TARGETS = [_HT, _VS, _AP]
 MUTANTS = [
     dict(id="S13APPS-1 the home tree links no app/ (KILL test_home_tree.jl: the wanted set and the app file rows)",
          file="tools/build_home.jl", targets=[_HT],
-         old='const _BH_DIRS = ("app", "boot", "library")',
-         new='const _BH_DIRS = ("boot", "library")'),
+         old='const _BH_DIRS = ("app", "boot", "customize", "demo", "library")',
+         new='const _BH_DIRS = ("boot", "customize", "demo", "library")'),
     dict(id="S13APPS-2 `app list` prints a space after each name (KILL test_s13apps_swipl.jl `app list`; test_vendored_swipl.jl blob row)",
          file="vendor/swipl-devel/app/app.pl", targets=[_AP, _VS],
          old="format('~w~n', [App]).",

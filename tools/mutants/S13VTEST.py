@@ -25,7 +25,7 @@ MUTANTS = [
          old='tests="$(d0164_upstream_tests)" || tests=""', new='tests=""'),
     dict(id="VT2 the test files' list counts only when the packages' list does (KILL: row 'UT-b3')", file=D, targets=T,
          old='tests="$(d0164_upstream_tests)" || tests=""', new='tests=""; [ -z "$own" ] || tests="$(d0164_upstream_tests)" || tests=""'),
-    dict(id="VT3 the test files' list is read under the packages' pin (KILL: rows 'UT-g1', 'UT-a1')", file=D, targets=T,
+    dict(id="VT3 the test files' list is read under the packages' pin (KILL: row 'UT-b8')", file=D, targets=T,
          old=CALL, new=CALL.replace("$D0164_TESTS_PIN", "$D0164_PIN")),
     dict(id="VT4 the rows' path here is taken below tests/ (KILL: rows 'UT-g1', 'UT-a1')", file=D, targets=T,
          old=CALL, new=CALL.replace(" vendor/swipl-devel/tests/;", " tests/;")),

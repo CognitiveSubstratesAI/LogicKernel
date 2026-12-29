@@ -31,7 +31,8 @@ end
 
 "The programs a job's runner has: the image's (ubuntu-24.04), and `swipl` where the job builds the oracle."
 const LK_CI_PROGRAMS = (
-    "addr2line", "cc", "getconf", "java", "localedef", "openssl", "swipl"
+    "addr2line", "cc", "getconf", "git", "java", "localedef", "openssl", "sh", "ssh-keygen",
+    "swipl"
 )
 
 "The workflows every gate branch runs."

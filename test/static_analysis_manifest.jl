@@ -7296,10 +7296,17 @@ _manifest_cstack(T) = begin
         # CSTACK1: the saved-trace ring's printers (the keyword `addr2line` is not part of the entry signature)
         (LK.print_trace, Tuple{LD, LK.btrace, Int}, false),
         (LK.bstore_print_backtrace_named, Tuple{LD, LK.btrace, String}, false),
-        (LK.bstore_print_backtrace_named, Tuple{LD, Nothing, String}, false)
+        (LK.bstore_print_backtrace_named, Tuple{LD, Nothing, String}, false),
+        # S13FOLD2: the stack signal
+        (LK.request_backtraces!, Tuple{LK.PL_global_data{T}, LD, Bool}, false),
+        (LK.print_requested_backtrace, Tuple{LK.PL_global_data{T}, LD, Bool}, false),
+        (LK._backtrace_thread_line, Tuple{LD, Int}, false),
+        (LK._write_backtrace, Tuple{LK.PL_global_data{T}, LD, String, String}, false),
+        (LK._is_stack_signal, Tuple{Vector{LK.sig_handler{T}}, Int}, false)
     )
 end
 _manifest_cstack_plain() = (
+    (LK._read_backtrace_request, Tuple{String}, false),     # S13FOLD2
     (LK.save_backtrace, Tuple{String}, false),
     (LK.btrace_destroy, Tuple{Nothing}, false),
     (LK.print_c_backtrace, Tuple{String}, false),
@@ -14221,7 +14228,7 @@ const _MANIFEST_S13MROW_FREE = (
         Tuple{Cint, Base.RefValue{LK.SigSet}, Base.RefValue{LK.SigSet}},
         false
     ),
-    (LK._cstack_a2l_eof, Tuple{IOBuffer}, false),
+    (LK._cstack_a2l_eof, Tuple{Base.PipeEndpoint}, false),
     (LK._c_tcgetattr, Tuple{Int, Base.RefValue{LK.Termios}}, false),
     (LK._c_tcgetsid, Tuple{Int}, false),
     (LK._c_tcsetattr, Tuple{Int, Base.RefValue{LK.Termios}}, false),
@@ -14239,6 +14246,14 @@ const _MANIFEST_S13MROW_FREE = (
     (LK._os_handle_close!, Tuple{LK.os_signals_t, Int}, false),
     (LK._os_mask_sync!, Tuple{LK.os_signals_t}, false),
     (LK._os_sigmask, Tuple{Int, Int}, false),
+    (LK._os_signals_listener!, Tuple{Bool}, false),      # S13FOLD1
+    (LK.start_swipl, Tuple{Vector{String}, String}, false),
+    (LK._start_swipl, Tuple{Vector{String}, String}, false),
+    (LK._swipl_engine, Tuple{Vector{String}, String}, false),
+    (LK._precompile_start, Tuple{}, false),             # S13START: src/precompile_workload.jl
+    (LK._WorkloadState, Tuple{}, false),
+    (LK._restore!, Tuple{LK._WorkloadState}, false),
+    (LK.main, Tuple{Vector{String}}, false),
     (LK._os_signal_cb, Tuple{Ptr{Cvoid}, Cint}, false),
     (LK._os_signal_size, Tuple{}, false),
     (LK._uv_hrtime, Tuple{}, true),             # S13SPAN: the clock of `os_signals_due`

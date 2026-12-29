@@ -17,6 +17,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 const _ZT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # AltTerm's symbols are numbered in the order the process meets them, and Julia keeps ready boxes for the numbers up to 1023. A
@@ -65,11 +66,11 @@ function _zt_call(gd, ld, proc)::Int
     LK.PL_discard_foreign_frame(ld, fid)
     return rc
 end
-"The bytes one WARM call of `proc/0` allocates (two calls first: indexes, supervisors, pools)."
+"The bytes one WARM call of `proc/0` allocates (two calls first: indexes, supervisors, pools), as test/alloc_pin.jl reads them."
 function _zt_allocated(gd, ld, proc)::Int
     _zt_call(gd, ld, proc)
     _zt_call(gd, ld, proc)
-    return @allocated _zt_call(gd, ld, proc)
+    return @lk_least_allocated _zt_call(gd, ld, proc)
 end
 
 _zt_counts(ld) = ld.cold_imports        # (the export/variable/pair meters went with the keyed variables, f3)

@@ -7,6 +7,8 @@
 #     home/app/<f>              -> vendor/swipl-devel/app/<f>             (one link per file; `swipl <app>` finds them through
 #                                                                          file_search_path(app, swi(app)), boot/init.pl:1107; upstream
 #                                                                          installs them there, src/CMakeLists.txt:245-276 SWIPL_DATA_app)
+#     home/customize/<f>, home/demo/<f> -> vendor/swipl-devel/customize/<f>, demo/<f>   (one link per file; src/CMakeLists.txt:242-243
+#                                                                          SWIPL_DATA_demo, SWIPL_DATA_customize; file_search_path(demo, swi(demo)))
 #     home/library/ext/plunit   -> packages/plunit                        (the directory itself: library(plunit) resolves through boot/init.pl's
 #                                                                          '$ext_library_directory', no file_search_path/2 clause of ours)
 #     home/library/ext/clib     -> packages/clib                          (library(filesex), the same way; its foreign half is the Julia port in
@@ -55,17 +57,25 @@
 #     home/library/ext/sweep     -> packages/sweep
 #     home/library/ext/jpl      -> packages/jpl                           (library(jpl); its foreign half is the Julia port in
 #                                  packages/jpl/*.jl, its Java classes are compiled by the test)
+#     home/doc                   -> build/doc                              (the HTML manual and its index for library(help),
+#                                  only where tools/build_doc.jl has built it)
+#
+#     home/man/man1/swipl.1     the manual page of the command, src/swipl.1.in with its five @VARS@ filled (src/CMakeLists.txt:438
+#                                  configure_file, :914 install): the one file of the tree that is written, not linked. `man -M home/man swipl` shows it.
+#                                  Its source is no file of this repository (docs/architecture.md: no manual sources): it is read from
+#                                  the checkout of upstream that LOGICKERNEL_UPSTREAM_SWIPL_DEVEL names; without one no page is written.
+#                                  src/swipl-ld.1 is not there: the kernel has no swipl-ld
 #
 # Directories are real and files are links, because the `ext/<package>` links must sit INSIDE library/ without writing into vendor/.
 # The tree is gitignored (/home); `build_home(dest)` brings any state to the wanted one: a missing link is made, a link to another target
-# is replaced, a link nothing wants is removed, a directory left empty by that is removed. A REAL FILE in the tree is never deleted: it is
+# is replaced, a link nothing wants is removed, a directory left empty by that is removed. A REAL FILE in the tree that is not the manual page is never deleted: it is
 # an error (the destination is not ours). Julia 1.13, no packages; run it as `julia tools/build_home.jl [dest]`.
 
 const _BH_ROOT = normpath(joinpath(@__DIR__, ".."))
 const _BH_VENDOR = joinpath(_BH_ROOT, "vendor", "swipl-devel")
 const _BH_PLUNIT = joinpath(_BH_ROOT, "packages", "plunit")
 const _BH_CLIB = joinpath(_BH_ROOT, "packages", "clib")
-const _BH_DIRS = ("app", "boot", "library")
+const _BH_DIRS = ("app", "boot", "customize", "demo", "library")
 const _BH_SGML = joinpath(_BH_ROOT, "packages", "sgml")
 const _BH_HTTP = joinpath(_BH_ROOT, "packages", "http")
 const _BH_JSON = joinpath(_BH_ROOT, "packages", "json")
@@ -105,6 +115,7 @@ const _BH_SWEEP = joinpath(_BH_ROOT, "packages", "sweep")
 const _BH_PDT = joinpath(_BH_ROOT, "packages", "PDT")
 const _BH_WINDOWS = joinpath(_BH_ROOT, "packages", "windows")
 const _BH_JPL = joinpath(_BH_ROOT, "packages", "jpl")
+const _BH_DOC = joinpath(_BH_ROOT, "build", "doc")
 
 "The home tree's default place: `home` in the package directory (src/os/pl-prologflag.jl's `home` flag names the same path)."
 home_dir()::String = joinpath(_BH_ROOT, "home")
@@ -159,7 +170,8 @@ function home_links(
     ltx2htm::String=_BH_LTX2HTM,
     sweep::String=_BH_SWEEP,
     pdt::String=_BH_PDT,
-    jpl::String=_BH_JPL
+    jpl::String=_BH_JPL,
+    doc::String=_BH_DOC
 )::Dict{String, String}
     want = Dict{String, String}()
     for top in _BH_DIRS
@@ -260,7 +272,38 @@ function home_links(
     end
     extjpl = joinpath(home, "library", "ext", "jpl")
     want[extjpl] = relpath(jpl, dirname(extjpl))
+    if isdir(doc)                                       # built on this machine or not there (INSTALL_DOCUMENTATION)
+        homedoc = joinpath(home, "doc")
+        want[homedoc] = relpath(doc, dirname(homedoc))
+    end
     return want
+end
+
+# As upstream's build fills it: `PLARCH` and `BOOTFILE` are no CMake variables where swipl-devel configures the page (af9e2e7ed0be), so the
+# installed page has nothing in their place. The prefix is the package directory, whose bin/ holds the command.
+# DIVERGES: the page's source is not vendored (no source of a manual in this repository): it is read at the pinned commit from a checkout of
+# upstream, as tools/build_doc.jl reads man/. Without a checkout no page is made; one made before is kept as it is.
+"The files the tree holds as text, not as links: absolute path => content."
+function home_texts(
+    home::String; upstream::String=get(ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", "")
+)::Dict{String, String}
+    path = joinpath(home, "man", "man1", "swipl.1")
+    if isempty(upstream)
+        isfile(path) && !islink(path) && return Dict(path => read(path, String))
+        return Dict{String, String}()
+    end
+    stamp = read(joinpath(_BH_ROOT, "tools", "SWIPL_VERSION"), String)
+    version = match(r"^version:\s*(\S+)"m, stamp)
+    version === nothing && error("build_home: no version: in tools/SWIPL_VERSION")
+    pin = match(r"^commit:\s*(\S+)"m, stamp)
+    pin === nothing && error("build_home: no commit: in tools/SWIPL_VERSION")
+    page = read(`git -C $upstream show $(pin[1]):src/swipl.1.in`, String)
+    page = replace(
+        page, "@PL@" => "swipl", "@PLVERSION@" => version[1], "@PLARCH@" => "",
+        "@BOOTFILE@" => "",
+        "@prefix@" => String(rstrip(_BH_ROOT, '/'))
+    )
+    return Dict(path => page)
 end
 
 "Build or repair the home tree at `home`; returns `home`."
@@ -302,7 +345,8 @@ function build_home(
     ltx2htm::String=_BH_LTX2HTM,
     sweep::String=_BH_SWEEP,
     pdt::String=_BH_PDT,
-    jpl::String=_BH_JPL
+    jpl::String=_BH_JPL,
+    doc::String=_BH_DOC
 )::String
     isdir(joinpath(vendor, "boot")) ||
         error("build_home: no $vendor/boot (the vendored swipl-devel is not there)")
@@ -385,10 +429,12 @@ function build_home(
         ltx2htm,
         sweep,
         pdt,
-        jpl
+        jpl,
+        doc
     )
+    texts = home_texts(home)
     dirs = Set{String}([home])
-    for link in keys(want)
+    for link in Iterators.flatten((keys(want), keys(texts)))
         d = dirname(link)
         while d != home && !(d in dirs)
             push!(dirs, d)
@@ -400,6 +446,7 @@ function build_home(
         for (d, subdirs, files) in walkdir(home; topdown=false)
             for e in files
                 p = joinpath(d, e)
+                haskey(texts, p) && !islink(p) && continue
                 islink(p) ||
                     error("build_home: $p is a file, not a link: $home is not a home tree")
                 get(want, p, nothing) == readlink(p) || rm(p)
@@ -421,6 +468,11 @@ function build_home(
         ispath(link) && error("build_home: $link is in the way of a link")
         mkpath(dirname(link))
         symlink(text, link)
+    end
+    for (file, text) in texts
+        isfile(file) && read(file, String) == text && continue
+        mkpath(dirname(file))
+        write(file, text)
     end
     return home
 end

@@ -1,0 +1,53 @@
+#!/bin/sh -f
+# UPSTREAM: swipl-devel scripts/swipl.sh @ af9e2e7ed0be
+#
+# bin/swipl [option] file ... [-- arg ...]: start this kernel as the command `swipl`, from any directory.
+#
+# DIVERGES: upstream's script starts the executable of this machine, <arch>/swipl beside itself. Here there is none: the program is
+# Julia, and what it runs is `main` of src/pl-main.jl (`start_swipl`). So this script looks for Julia and for the project it stands in,
+# in place of <arch>. As there: the arguments go on unchanged, `$0` stays the program name (`os_argv`), and `exec` leaves no shell
+# behind, so the terminal, the signals and the exit status are the kernel's own. The flag `executable` is this file.
+#
+# WHICH JULIA: $LOGICKERNEL_JULIA where it is set (a program, no options). Else, where the `julia` of PATH is juliaup's, the version of
+# tools/WARM_JULIA_VERSION: the installed program itself, or juliaup's channel of that name, which says how to install it. Else the `julia` of PATH.
+# $LOGICKERNEL_JULIA_FLAGS holds more options for Julia (split at blanks), after the ones given here.
+# THREADS: --threads=4,1, as the test files are run. A Prolog thread is a Julia task: with one Julia thread, a Prolog thread that computes would
+# hold up every other one. The one interactive thread serves Julia's own event loop (timers, sockets, signals) while the four others compute.
+
+prog=`command -v "$0"`
+me=`readlink -f "${prog:-$0}"`
+root=`dirname "$me"`
+root=`dirname "$root"`
+
+fail() {
+  echo "ERROR: swipl: $1" >&2
+  exit 1
+}
+
+julia=$LOGICKERNEL_JULIA
+version=
+if [ -z "$julia" ]; then
+  julia=`command -v julia` ||
+    fail "Cannot find julia in PATH (see https://julialang.org/install)"
+  case `readlink -f "$julia"` in
+    *julialauncher*)
+      version=`sed -n 's/^\([0-9][0-9.]*\).*/\1/p' "$root/tools/WARM_JULIA_VERSION"`
+      set +f
+      for file in "${JULIAUP_DEPOT_PATH:-$HOME/.julia}/juliaup/julia-$version+"*/bin/julia; do
+        [ -x "$file" ] && julia=$file && version=
+      done
+      set -f
+      ;;
+  esac
+fi
+command -v "$julia" >/dev/null || fail "Cannot find the Julia program $julia"
+
+[ -f "$root/Manifest.toml" ] || [ -f "$root/Manifest-v1.13.toml" ] || [ -n "$LOGICKERNEL_JULIA_FLAGS" ] ||
+  fail "The packages this one needs are not installed.  Run
+    julia ${version:++$version }--project=\"$root\" -e 'using Pkg; Pkg.instantiate()'"
+[ -f "$root/home/boot/init.pl" ] ||
+  fail "The home directory $root/home is not built.  Run
+    julia ${version:++$version }\"$root/tools/build_home.jl\""
+
+exec "$julia" ${version:++$version} --project="$root" --startup-file=no --threads=4,1 $LOGICKERNEL_JULIA_FLAGS \
+  -e 'using LogicKernel; exit(LogicKernel.start_swipl(ARGS[2:end], ARGS[1]))' -- "$me" "$0" "$@"

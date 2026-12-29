@@ -113,6 +113,125 @@ end
 "The number `sigCrashHandler` prints and signals: the thread id on Linux, else the process id."
 _signal_pid()::Int = Sys.islinux() ? Int(gettid()) : Int(Base.Libc.getpid())
 
+# ----- S13FOLD2: a signal that prints the Prolog stacks (audit D-1757) -----
+# DIVERGES (the owner's answer): swipl-devel's scripts/swipl-bt attaches gdb to a running process and lets it call `PL_backtrace_string`. Here
+# the process prints itself: `OS_SIGNAL_STACK` (src/pl-setup.jl) makes every thread print its number, its name and the text of
+# `PL_backtrace` to stderr, and the process goes on. A thread prints when it next looks for signals (`handleSignals`), so one that is inside a long built-in
+# or that Julia compiles for prints after it. The main thread in a wait prints at once, from another task and so without the goals' arguments
+# (`PL_BT_SAFE`).
+# scripts/swipl-bt writes its options to `/tmp/swipl-bt.<pid>` before it sends the signal. The file is read only when its owner is the
+# user of this process; without it a thread prints ten goals with their arguments, the script's own defaults.
+
+"The options of scripts/swipl-bt in `path`, which is removed: the thread (0: all), whether the threads are only listed, and the request."
+function _read_backtrace_request(path::String)::Tuple{Int, Bool, backtrace_request}
+    depth, flags, thread, list, out = 10, 0, 0, false, ""
+    try
+        st = lstat(path)
+        if isfile(st) && st.uid == ccall(:geteuid, Cuint, ())
+            for line in eachline(path)
+                key, value = first(split(line, ' '; limit=2)),
+                last(split(line, ' '; limit=2))
+                key == "depth" && (depth = something(tryparse(Int, value), depth))
+                key == "flags" && (flags = something(tryparse(Int, value), flags))
+                key == "thread" && (thread = something(tryparse(Int, value), thread))
+                key == "info" && (list = true)
+                key == "out" && (out = String(value))
+            end
+            rm(path; force=true)
+        end
+    catch                                               # an unreadable file: the defaults
+    end
+    return thread, list, backtrace_request(depth, flags & (PL_BT_SAFE | PL_BT_USER), out)
+end
+
+# Upstream has one `Serror` for the process, and its lock keeps the text of one thread's `Sdprintf` whole. Here every engine has a
+# stream of its own over file descriptor 2, so the threads' stacks are kept apart by `L_MISC`; the stream's lock, as in `Svdprintf`,
+# collects the bytes of the unbuffered stream.
+"Write `text` to stderr as one piece among the threads, and to the end of the file `out` unless that is empty."
+function _write_backtrace(
+    gd::PL_global_data, ld::PL_local_data, text::String, out::String
+)::Nothing
+    PL_LOCK(gd, L_MISC)
+    try
+        s = Serror(ld)
+        if s !== nothing && Slock(s) == 0
+            PutString(text, s)
+            Sflush(s)
+            Sunlock(s)
+        end
+        if !isempty(out)
+            try
+                open(io -> write(io, text), out, "a")
+            catch                                       # no such directory: stderr has the text
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_MISC)
+    end
+    return nothing
+end
+
+"`Thread: 1 (main)`, as `printCrashContext` names a thread (pl-init.c)."
+function _backtrace_thread_line(ld::PL_local_data{T}, tid::Int)::String where {T}
+    alias = PL_get_thread_alias(ld, tid)
+    return string(
+        "Thread: ", tid, " (", alias === nothing ? "" : _message_text(alias::T), ")\n"
+    )
+end
+
+"Serve `OS_SIGNAL_STACK` in the engine `ld`: ask every thread for its stack; with `waiting` (`ld` is in a wait) print that of `ld` at once."
+function request_backtraces!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, waiting::Bool
+)::Nothing where {T}
+    thread, list, request = _read_backtrace_request(
+        string("/tmp/swipl-bt.", Base.Libc.getpid())
+    )
+    found = false
+    lines = ""
+    for tid in 1:gd.thread.highest_id
+        info = gd.thread.infos[tid]
+        (info === nothing || !info.has_tid || !is_alive(info.status)) && continue
+        (thread == 0 || thread == tid) || continue
+        found = true
+        if list
+            lines = string(lines, _backtrace_thread_line(ld, tid))
+            continue
+        end
+        @atomic info.backtrace = request
+        if waiting && info === ld.thread_info
+            # (inference barrier, docs/architecture.md "The recursive group")
+            Base.invokelatest(print_requested_backtrace, gd, ld, true)::Nothing
+        else
+            PL_thread_raise(ld, tid, SIG_THREAD_SIGNAL)
+        end
+    end
+    found || (lines = string("No thread ", thread, "\n"))
+    isempty(lines) || _write_backtrace(gd, ld, lines, request.out)
+    return nothing
+end
+
+"Print the stack of `ld`'s thread if it was asked for; `safe`: another task runs this, so no goal is written with its arguments."
+function print_requested_backtrace(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, safe::Bool
+)::Nothing where {T}
+    info = ld.thread_info::PL_thread_info{T}
+    request = @atomicswap info.backtrace = nothing
+    request === nothing && return nothing
+    flags = safe ? request.flags | PL_BT_SAFE : request.flags
+    raised = ld.exception_term != 0
+    olimit = ld.depth_info_limit
+    ld.depth_info_limit = DEPTH_NO_LIMIT
+    text = PL_backtrace_string(ld, request.depth, flags)
+    ld.depth_info_limit = olimit
+    !raised && ld.exception_term != 0 && PL_clear_exception(ld)
+    _write_backtrace(
+        gd, ld,
+        string(_backtrace_thread_line(ld, info.pl_tid), text === nothing ? "" : text),
+        request.out
+    )
+    return nothing
+end
+
 # PORT: pl-cstack.c addr2line
 # DIVERGES: upstream's `bool addr2line(void *addr, char *buf, size_t size)` fills `buf` with
 # the `addr2line(1)` or `dladdr` description of a C function's address and answers whether
@@ -774,16 +893,14 @@ end
 # ORIGINAL: the errors a write to, or a read from, a server whose process died can raise (upstream reads `errno`/`ferror`/`feof`).
 _cstack_a2l_io_error(e)::Bool = e isa Base.IOError || e isa EOFError || e isa ArgumentError
 
-# ORIGINAL: `ferror(s->in) || feof(s->in)`: `eof` of a socket reads, and a peer that died with the request unread resets the connection, which
-# raises (ECONNRESET) where the C stream has its error flag set.
-"True when the connection `inp` is at its end or broken."
-function _cstack_a2l_eof(inp::IO)::Bool
-    try
-        return eof(inp)
-    catch e
-        _cstack_a2l_io_error(e) || rethrow()
-        return true
-    end
+# ORIGINAL: `ferror(s->in) || feof(s->in)` (pl-cstack.c:1436): two flags the earlier reads left, no read. Here they are the pipe's read error
+# and its status after libuv saw the end of the stream (`eof` would wait for input on a live connection).
+"True when a read of the connection `inp` has met its end or an error; it does not read."
+function _cstack_a2l_eof(inp::Base.PipeEndpoint)::Bool
+    inp.readerror === nothing || return true                    # ferror
+    st = inp.status
+    ended = st == Base.StatusEOF || st == Base.StatusClosing || st == Base.StatusClosed
+    return ended && bytesavailable(inp) == 0                    # feof
 end
 
 # PORT: pl-cstack.c a2l_query

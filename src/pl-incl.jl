@@ -5476,6 +5476,13 @@ end
 "The supertype of `thread_handle{T}` (src/pl-thread.jl), here so that the thread table can hold the handles (THR-A23)."
 abstract type AbstractThreadHandle end
 
+"What the stack signal asks a thread to print (S13FOLD2, src/os/pl-cstack.jl): `PL_backtrace`'s depth and flags, and a file to add the text to."
+struct backtrace_request
+    depth::Int
+    flags::Int
+    out::String                                         # "": stderr alone
+end
+
 # PORT: pl-thread.h PL_thread_info_t as PL_thread_info
 # (pl-thread.h:105-154 at the pin; THR-T2)
 # DIVERGES (representation): the members of the thread's identity and its slot: `pl_tid`, `open_count`, `detached`, `debug`,
@@ -5538,10 +5545,11 @@ mutable struct PL_thread_info{T}
     cputime_base::Float64                               # ORIGINAL: the clock of the OS thread `cputime_tid` when the thread started (S13THRC: `_keep_cputime_base!`)
     cputime_tid::Int                                    # ORIGINAL: the OS thread `cputime_base` was read for (0: none; S13THRC)
     mach_port::UInt32                                   # macOS: `pthread_mach_thread_np(info->tid)` (0: none, S13PLAT3)
+    @atomic backtrace::Union{Nothing, backtrace_request}        # ORIGINAL: the stack signal's request, until the thread serves it (S13FOLD2)
 end
 
 # ORIGINAL: the twelve members of the record that exist since THR-A4, in order; the six of THR-A15, the five of THR-A17
-# the one of THR-A18, the two of THR-T8 (`goal`, `module_`) `cancel` (S13GCT7), the two of S13THRC and `mach_port` take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
+# the one of THR-A18, the two of THR-T8 (`goal`, `module_`) `cancel` (S13GCT7), the two of S13THRC, `mach_port` and `backtrace` take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
 # no task, an empty access block, the C stack not low, no cancel function. The call sites of
 # `initPrologThreads!` and `alloc_thread` keep their argument lists.
 function PL_thread_info{T}(
@@ -5554,7 +5562,7 @@ function PL_thread_info{T}(
         tid, thread_data, class, return_value, false, false, 0, UInt64(0), nothing,
         0, stats,
         nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,
-        nothing, 0.0, 0, UInt32(0)
+        nothing, 0.0, 0, UInt32(0), nothing
     )
 end
 

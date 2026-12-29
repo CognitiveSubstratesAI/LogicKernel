@@ -108,3 +108,104 @@ end
     @test ct.second == 60
     @test LK.caltime_tai(ct, tab) == x0
 end
+
+# ── upstream's own vectors: src/libtai/check.c on check.in gives check.out ───────────────────────
+
+const _TAI_DIR = joinpath(pkgdir(LogicKernel), "vendor", "swipl-devel", "src", "libtai")
+
+"The date and time of a line of check.in, `nothing` where C's `caltime_scan` answers 0 (libtai caldate_scan.c, caltime_scan.c)."
+function _tai_scan(line::AbstractString)::Union{Nothing, LK.caltime}
+    m = match(
+        r"^(-?)(\d*)-(\d*)-(\d*)[ \tT]*(\d*):(\d*)(?::(\d*))?[ \t]*([+-])(\d\d)([0-9])(\d)",
+        line
+    )
+    m === nothing && return nothing
+    int(s) = s === nothing || isempty(s) ? 0 : parse(Int, s)
+    y = int(m[2])
+    offset = (int(m[9]) * 6 + int(m[10])) * 10 + int(m[11])
+    return LK.caltime(
+        LK.caldate(m[1] == "-" ? -y : y, int(m[3]), int(m[4])),
+        int(m[5]), int(m[6]), int(m[7]), m[8] == "-" ? -offset : offset
+    )
+end
+
+"The text C's `caltime_fmt` writes for `ct` (libtai caldate_fmt.c, caltime_fmt.c)."
+function _tai_fmt(ct::LK.caltime)::String
+    two(n) = lpad(n % 100, 2, '0')
+    o = abs(ct.offset)
+    return string(
+        ct.date.year, '-', two(ct.date.month), '-', two(ct.date.day), ' ', two(ct.hour),
+        ':', two(ct.minute), ':', two(ct.second),
+        ct.offset < 0 ? " -" : " +", two(o ÷ 60), two(o % 60)
+    )
+end
+
+"What libtai's check.c prints for one line, with the leap-second table `leapsecs`."
+function _tai_check(line::AbstractString, leapsecs::Vector{UInt64})::String
+    ct = _tai_scan(line)
+    ct === nothing && return "unable to parse"
+    t = LK.caltime_tai(ct, leapsecs)
+    ct2 = LK.caltime()
+    weekday, yearday = LK.caltime_utc(ct2, t, leapsecs)
+    dayname = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[weekday + 1]
+    return string(
+        string(t; base=16, pad=16),
+        ' ',
+        lpad(yearday, 3, '0'),
+        "  ",
+        dayname,
+        ' ',
+        _tai_fmt(ct2)
+    )
+end
+
+"The leap-second table libtai's leapsecs.c makes of leapsecs.txt, of the first `n` leap seconds."
+function _tai_table(n::Int)::Vector{UInt64}
+    leapsecs = UInt64[]
+    for line in eachline(joinpath(_TAI_DIR, "leapsecs.txt"))
+        m = match(r"^\+(\d+)-(\d+)-(\d+)", line)
+        (m === nothing || length(leapsecs) == n) && continue
+        mjd = LK.caldate_mjd(
+            LK.caldate(parse(Int, m[1]), parse(Int, m[2]), parse(Int, m[3]))
+        )
+        push!(
+            leapsecs,
+            UInt64(mjd + 1) * UInt64(86400) + UInt64(4611686014920671114) +
+            UInt64(length(leapsecs))
+        )
+    end
+    return leapsecs
+end
+
+@testset "S13FOLD2 libtai: every vector of check.in gives its line of check.out" begin
+    # the table as leapsecs.c writes it (8 bytes a leap second, big endian), read back by leapsecs_read
+    table(n) = mktemp() do path, io
+        write(io, hton.(_tai_table(n)))
+        close(io)
+        LK.leapsecs_read(path)
+    end
+    given = readlines(joinpath(_TAI_DIR, "check.in"))
+    wanted = readlines(joinpath(_TAI_DIR, "check.out"))
+    @test length(given) == length(wanted) == 44
+    # check.out is of the table up to 1998-12-31, 22 leap seconds; INSTALL: "the results for future dates will change when more
+    # leap seconds are announced"
+    leapsecs = table(22)
+    @test length(leapsecs) == 22
+    for (i, w) in zip(given, wanted)
+        @test _tai_check(i, leapsecs) == w
+    end
+    # with the whole of leapsecs.txt (2005-12-31 is the 23rd) the C program, compiled, changes the last six dates
+    leapsecs = table(typemax(Int))
+    @test length(leapsecs) == 23
+    wanted[39:44] = [
+        "40000000f4875018 000  Fri 2100-01-01 17:42:15 +0000",
+        "40000001b09f1218 000  Wed 2200-01-01 17:42:15 +0000",
+        "40000007915fc518 000  Wed 3000-01-01 17:42:15 +0000",
+        "4000003afff53a98 000  Sat 10000-01-01 17:42:15 +0000",
+        "40001ca4f3758a20 364  Fri 999999-12-31 23:59:59 +0000",
+        "40001ca4f3758a21 000  Sat 1000000-01-01 00:00:00 +0000"
+    ]
+    for (i, w) in zip(given, wanted)
+        @test _tai_check(i, leapsecs) == w
+    end
+end

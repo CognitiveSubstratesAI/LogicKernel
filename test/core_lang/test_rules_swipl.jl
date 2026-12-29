@@ -1939,5 +1939,6 @@ LK_TERM_IMPL == "reference" &&
             onlynext(_rs("p6"))
             onlynext(_rs("p6det"))
         end
-        @test onlynext(_rs("p6")) == 0 && onlynext(_rs("p6det")) == 0
+        # the least of five fresh queries each (test/alloc_pin.jl: the counter is the process's)
+        @test all(g -> minimum(_ -> onlynext(_rs(g)), 1:5) == 0, ("p6", "p6det"))
     end

@@ -138,16 +138,19 @@ function py_register_module(
         key = _py_atom_text(ld, as)
         if key !== nothing
             m = check_error(
-                py, ld, ccall(api.PyImport_Import, PyObjectPtr, (PyObjectPtr,), idobj)
+                py, ld,
+                (@ccall gc_safe = true $(api.PyImport_Import)(
+                    idobj::PyObjectPtr
+                )::PyObjectPtr)
             )
             if m != C_NULL
                 old = py_add_hashmap(janus_statics.py_module_table, key, m)
-                ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), old)
+                @ccall gc_safe = true $(py.Py_DecRef)(old::PyObjectPtr)::Cvoid
                 result = (true, m)
             end
         end
     end
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), idobj)
+    @ccall gc_safe = true $(py.Py_DecRef)(idobj::PyObjectPtr)::Cvoid
     return result
 end
 
@@ -161,7 +164,9 @@ function get_py_module(
     id = PL_get_atom(ld, name)
     id === nothing && return PyObjectPtr(C_NULL)
     if sym_key(id) == sym_key(mk_sym(T, :builtins))
-        builtins = ccall(api.PyImport_ImportModule, PyObjectPtr, (Cstring,), "builtins")
+        builtins = @ccall gc_safe = true $(api.PyImport_ImportModule)(
+            "builtins"::Cstring
+        )::PyObjectPtr
         builtins == C_NULL && check_error(py, ld, PyObjectPtr(C_NULL))
         return builtins
     end
@@ -228,9 +233,9 @@ function builtin_function(
     py_func = PyObjectPtr(C_NULL)
     text = _py_atom_text(ld, fname)
     if text !== nothing
-        py_func = ccall(                                    # borrowed reference
-            api.PyDict_GetItemString, PyObjectPtr, (PyObjectPtr, Cstring), builtins, text
-        )
+        py_func = @ccall gc_safe = true $(api.PyDict_GetItemString)( # borrowed reference
+            builtins::PyObjectPtr, text::Cstring
+        )::PyObjectPtr
     end
     if py_func == C_NULL
         if PL_exception(ld, 0) == 0
@@ -255,13 +260,18 @@ function py_scope(py::py_api_t, ld::PL_local_data{T}, fname::T)::PyObjectPtr whe
         if py_res == C_NULL                                 # no frame
             m = check_error(
                 py, ld,
-                ccall(api.PyImport_AddModule, PyObjectPtr, (Cstring,), "__main__")
+                @ccall gc_safe = true $(api.PyImport_AddModule)(
+                    "__main__"::Cstring
+                )::PyObjectPtr
             )
             m == C_NULL && return PyObjectPtr(C_NULL)
             py_res = ccall(api.PyModule_GetDict, PyObjectPtr, (PyObjectPtr,), m)
         end
     else
-        py_res = check_error(py, ld, ccall(api.PyEval_GetLocals, PyObjectPtr, ()))
+        py_res = check_error(
+            py, ld, (@ccall gc_safe = true $(api.PyEval_GetLocals)(
+            )::PyObjectPtr)
+        )
     end
     py_res == C_NULL || ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), py_res)
     return py_res
@@ -286,10 +296,11 @@ function py_term_constructor(api::janus_init_api_t)::PyObjectPtr
     if py_term_constructor_cache[] == C_NULL
         janus = mod_janus(api.swipl)
         if janus != C_NULL
-            py_term_constructor_cache[] = ccall(
-                api.base.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), janus,
-                "Term"
-            )
+            py_term_constructor_cache[] = @ccall gc_safe = true $(
+                api.base.PyObject_GetAttrString
+            )(
+                janus::PyObjectPtr, "Term"::Cstring
+            )::PyObjectPtr
         end
     end
     return py_term_constructor_cache[]
@@ -313,19 +324,19 @@ function py_record(py::py_api_t, ld::PL_local_data{T}, t::term_t)::PyObjectPtr w
     term = PyObjectPtr(C_NULL)
     con = py_term_constructor(api)
     if con != C_NULL
-        argv = ccall(api.PyTuple_New, PyObjectPtr, (Cssize_t,), 1)
+        argv = @ccall gc_safe = true $(api.PyTuple_New)(1::Cssize_t)::PyObjectPtr
         if argv != C_NULL
             ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), r)
             ccall(
                 api.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr), argv, 0, r
             )
-            term = ccall(
-                api.PyObject_CallObject, PyObjectPtr, (PyObjectPtr, PyObjectPtr), con, argv
-            )
+            term = @ccall gc_safe = true $(api.PyObject_CallObject)(
+                con::PyObjectPtr, argv::PyObjectPtr
+            )::PyObjectPtr
         end
     end
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), r)
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), argv)
+    @ccall gc_safe = true $(py.Py_DecRef)(r::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(py.Py_DecRef)(argv::PyObjectPtr)::Cvoid
     return term
 end
 
@@ -336,13 +347,13 @@ function py_unify_record(
 )::Bool where {T}
     r = check_error(
         py, ld,
-        ccall(
-            py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "_record"
-        )
+        @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+            obj::PyObjectPtr, "_record"::Cstring
+        )::PyObjectPtr
     )
     r == C_NULL && return false
     rc = false
-    v = ccall(py.PyLong_AsLongLong, Clonglong, (PyObjectPtr,), r)
+    v = @ccall gc_safe = true $(py.PyLong_AsLongLong)(r::PyObjectPtr)::Clonglong
     if v != 0
         tmp = PL_new_term_ref(ld)
         gd = _query_gd(ld)
@@ -353,7 +364,7 @@ function py_unify_record(
             tmp != 0 && rec !== nothing && PL_recorded(ld, rec, tmp) &&
             PL_unify(ld, t, tmp)
     end
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), r)
+    @ccall gc_safe = true $(py.Py_DecRef)(r::PyObjectPtr)::Cvoid
     return rc
 end
 
@@ -384,11 +395,11 @@ end
 function py_is_record(py::py_api_t, ld::PL_local_data{T}, obj::PyObjectPtr)::Bool where {T}
     api = janus_init_api()
     api === nothing && return false
-    cls = ccall(
-        py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "__class__"
-    )
+    cls = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+        obj::PyObjectPtr, "__class__"::Cstring
+    )::PyObjectPtr
     rc = cls == py_term_constructor(api)
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), cls)
+    @ccall gc_safe = true $(py.Py_DecRef)(cls::PyObjectPtr)::Cvoid
     return rc
 end
 
@@ -488,11 +499,13 @@ function py_initialize_(
         py_program_name[] = pname
         janus_statics.api = api.base
         ccall(api.Py_SetProgramName, Cvoid, (Ptr{Cwchar_t},), py_program_name[])
-        ccall(api.Py_InitializeEx, Cvoid, (Cint,), 0)       # difference 6
+        @ccall gc_safe = true $(api.Py_InitializeEx)(0::Cint)::Cvoid       # difference 6
         GC.@preserve argv begin
             pointers = Ptr{Cwchar_t}[pointer(a) for a in argv]
             push!(pointers, C_NULL)
-            ccall(api.PySys_SetArgv, Cvoid, (Cint, Ptr{Ptr{Cwchar_t}}), argc, pointers)
+            @ccall gc_safe = true $(api.PySys_SetArgv)(
+                argc::Cint, pointers::Ptr{Ptr{Cwchar_t}}
+            )::Cvoid
         end
         py_yield_first(api.base)
         janus_statics.py_initialize_done = true
@@ -544,7 +557,7 @@ function py_gil_release(state::py_gil_state)::Nothing
     api === nothing && return nothing
     janus_statics.py_gil_thread = 0
     if state.use_gil
-        ccall(api.PyGILState_Release, Cvoid, (Cint,), state.gil)
+        @ccall gc_safe = true $(api.PyGILState_Release)(state.gil::Cint)::Cvoid
     else
         py_yield(api.base, state)
     end

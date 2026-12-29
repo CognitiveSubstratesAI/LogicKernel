@@ -376,6 +376,22 @@ end
     ok, _ = _call(ld, _CREATE3, _rs("true"), _rg(next_tid), _rnil())
     @test !ok && _formal(ld) == ["uninstantiation_error", "<other>"]
     @test ts.highest_id == 1 && ts.infos[next_tid] === nothing
+    # the whole error term, with its context (swipl 11.1.0, `thread_create(true, foo, [])`, with `alias(bar)`, and with the id 2): the
+    # refusal of unify_thread_id/3 further down has the same formal term and another context (T8-M15)
+    for (id, o) in (
+        (_rs("foo"), _rnil()),
+        (_rs("foo"), _opts(_rf("alias", _rs("bar")))),
+        (_rg(2), _rnil())
+    )
+        ok, _ = _call(ld, _CREATE3, _rs("true"), id, o)
+        want = _rf(
+            "error", _rf("uninstantiation_error", id),
+            _rf("context", _rf("/", _rs("thread_create"), _rg(3)), _rs("2-nd argument"))
+        )
+        ex = LK.PL_exception(ld, 0)
+        @test !ok && ex != 0 && lk_eq(lk_answer(ld, ex), want)
+        LK.PL_clear_exception(ld)
+    end
     @test lk_lock_free(gd, LK.L_THREAD)
 end
 

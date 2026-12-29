@@ -3,6 +3,7 @@
 # stays loaded in this one. swipl has no Graphviz on the hosts that run this: the expected answers are read from upstream's
 # packages/graphviz/graphviz4pl.c (@ c44e7eaba592) over the stand-in's fixed graph.
 using Test
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 
@@ -71,7 +72,7 @@ const _GVC_ROWS = [
             "LD_LIBRARY_PATH" => isempty(path) ? dir : string(dir, ":", path),
             "LOGICKERNEL_TERM" => "reference"       # the C is the same for each term type: no second kernel is compiled
         )
-        got = readlines(pipeline(ignorestatus(cmd); stdin=devnull))
+        got = split(chomp(lk_read_child("test_s13gviz_standin", cmd)), '\n')
         want = ["$n $a" for (n, a) in _GVC_ROWS]
         for i in 1:max(length(got), length(want))
             g, w = get(got, i, "(none)"), get(want, i, "(none)")

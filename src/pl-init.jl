@@ -1259,8 +1259,7 @@ end
 
 # PORT: pl-init.c giveVersionInfo
 # (swipl-devel 18168e62, src/pl-init.c:1834-1853)
-# DIVERGES: the caller is not wired: upstream's `PL_initialise` does `exit(0)` when it answers true (an exit the embedding host owns), so
-# `PL_initialise!` does not call it. `--abi_version` prints the key of `abi_version()`: the kernel's own two signatures.
+# DIVERGES: `--abi_version` prints the key of `abi_version()`: the kernel's own two signatures.
 "True when the word `a` is `--help`, `--arch`, `--version` or `--abi_version` (and the text was written to the stream those write to); false otherwise (pl-init.c `giveVersionInfo`)."
 function giveVersionInfo(ld::PL_local_data{T}, a::AbstractString)::Bool where {T}
     startswith(a, "--") || return false
@@ -2506,7 +2505,7 @@ end
 # (swipl-devel cbf4e189, src/pl-init.c:1483-1682; the tail :1599-1682)
 # DIVERGES: (1) the database is the booted template's copy: `setupProlog` and the loading of the boot state (`zip_open_archive`,
 # `SopenZIP`, `loadWicFromStream`) have been done by the build of the template, so this runs the command-line part (:1501-1597,
-# without `initOs`, `initDefaults`, `giveVersionInfo`, the saved-state options), then
+# without `initOs`, `initDefaults`, the saved-state options), then
 # `apply_options_to_flags!` where upstream's `initPrologFlags` read the options, then the tail. (2) `GD->initialised` is `gd.initialised`
 # (INIT2): `PL_initialise!` answers true at once when it is set (:1488), the tail sets it (:1668), `PL_is_initialised` reads it; the
 # database `PL_initialise!(T, argv)` makes is new, so its field is false at the start. (3) `-c` (`GD->options.compile`) and
@@ -2673,6 +2672,10 @@ function PL_initialise!(
     )
 
     args = String[String(a) for a in argv[(firstindex(argv) + 1):end]]   # argc--; argv++
+    if length(args) == 1 && giveVersionInfo(ld, args[1])            # :1541 (af9e2e7e) --help, --version, etc
+        _halt_exit!(gd, 0)                                          # exit(0)
+        return false
+    end
     argvleft = parseCommandLineOptions(gd, ld, o, cmd, args)
     if argvleft === nothing
         usage(ld)

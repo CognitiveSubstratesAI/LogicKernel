@@ -78,3 +78,10 @@ t(t51, L) :- r(crypto_n_random_bytes(2147483648, H), H, L).
 t(t52, L) :- r(crypto_n_random_bytes(0, H), H, L).
 t(t53, L) :- r((k32(K), k12(I), '_crypto_data_encrypt'(hello, 'aes-256-gcm', K, I, 16, T, C, []), T = [A|As], B is A xor 1, '_crypto_data_decrypt'(C, 'aes-256-gcm', K, I, [B|As], P, [])), P, L).
 t(t54, L) :- r((k16(K), enc('bf-cbc', abc, K, -1, R)), R, L).
+% the cost limit: 18 is let through to the setting (which has no salt here), 19 is not
+t(t55, L) :- r('_crypto_password_hash_bcrypt'("pw", "$2b$18$", H), H, L).
+t(t56, L) :- r('_crypto_password_hash_bcrypt'("pw", "$2b$19$", H), H, L).
+% a key longer than a variable-length cipher's own: needs OpenSSL's legacy provider (no such cipher in the default one)
+v(v01, L) :-
+    r(( numlist(1, 32, K), numlist(1, 8, I),
+        '_crypto_data_encrypt'(hello, 'bf-cbc', K, I, -1, _, C, []), string_codes(C, Cs) ), Cs, L).

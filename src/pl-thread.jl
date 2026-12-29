@@ -346,7 +346,7 @@ function free_thread_info(
                 end
                 # atom-GC destroys it: no references
                 ref = @atomic fetchAtomArray(gd.atoms, indexAtom(symbol)).references
-                registered = ref & ATOM_DESTROY_REFERENCE == 0 && ATOM_IS_VALID(ref)    # !ATOM_IS_DESTROYED(ref)
+                registered = ref & ATOM_DESTROY_REFERENCE == 0    # !ATOM_IS_DESTROYED(ref)
                 info.symbol = 0
             end
         finally
@@ -1675,11 +1675,11 @@ function init_message_queue!(queue::message_queue, max_size::Int)::Nothing
 end
 
 # PORT: pl-thread.h cv_signal as cv_signal
-# DIVERGES: the synchronisation fold (above): `notify` wakes one waiter; the queue's lock must be held (as the mutex of a pthread
-# condition is, by the callers).
+# DIVERGES: the synchronisation fold (above): `notify` with `all=false` wakes one waiter (Julia's default wakes every one); the queue's
+# lock must be held (as the mutex of a pthread condition is, by the callers).
 "Wake one thread waiting on `cv` (pl-thread.h `cv_signal`)."
 function cv_signal(cv::Threads.Condition)::Nothing
-    notify(cv)
+    notify(cv; all=false)
     return nothing
 end
 

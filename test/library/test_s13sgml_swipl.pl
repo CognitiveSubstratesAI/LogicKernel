@@ -72,6 +72,11 @@ with_catalogue(Format, Goal) :-
           with_file(Cat, CatFile,
               ( sgml_register_catalog_file(CatFile, start), call(Goal) )))).
 
+% sgml_parse/2 may be called again only from the begin call-back: the end call-back after one is refused
+on_b4(_, _, _).
+on_e4(Tag, P) :-
+    catch((sgml_parse(P, [parse(content)]), note(Tag)), error(F, context(_, M)), note(Tag-F-M)).
+
 t(t01, L) :- r(xml("<a><b x='1'>hi</b></a>", D), D, L).
 t(t02, L) :- r(xml("<a/>", D), D, L).
 t(t03, L) :- r(xml("<?xml version='1.0'?><!-- c --><a> <b/> </a>", D), D, L).
@@ -120,3 +125,6 @@ t(t45, L) :- r(new_dtd(_, D), D, L).
 t(t46, L) :- r(with_catalogue("DOCTYPE zq13 \"~w\"\n", sgm("<zq13>x</zq13>", D)), D, L).
 t(t47, L) :- r(with_catalogue("PUBLIC \"-//S13SGT//DTD Q//EN\" \"~w\"\n", sgm("<!DOCTYPE zq13 PUBLIC \"-//S13SGT//DTD Q//EN\"><zq13>y</zq13>", D)), D, L).
 t(t48, L) :- r(att_doc("<a n=' foo \t bar ' m=' 1   2 ' t=' 3x  y '>x</a>", D), D, L).
+t(t49, L) :- r(events(sp([dialect(xml)], "<a><b></b><c/></a>", [call(begin, on_b4), call(end, on_e4)]), Es), Es, L).
+% a CDATA section inside an ignored marked section
+t(t50, L) :- r(xml("<a>hello<![IGNORE[<![CDATA[y]]>]]></a>", D), D, L).

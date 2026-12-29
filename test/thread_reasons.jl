@@ -486,6 +486,12 @@ const THREAD_REASONS = NTuple{4, String}[
         "`LD->fli` upstream"
     ),
     (
+        "src/os/pl-cstack.jl",
+        "keeps the text of one thread's `Sdprintf` whole",
+        "other",
+        "what upstream's one stream lock does among several threads' writes; the kernel takes L_MISC for it"
+    ),
+    (
         "src/os/pl-prologflag.jl",
         "one thread takes an uncontended lock",
         "holds",

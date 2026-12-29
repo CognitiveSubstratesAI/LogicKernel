@@ -1,5 +1,5 @@
 # SWI-Prolog/swipl-devel af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 — every file vendored at vendor/swipl-devel, as `git ls-tree -r` lists it: mode, type, blob id,
-# path (upstream's own path: app/, boot/, library/, tests/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the
+# path (upstream's own path: app/, boot/, customize/, demo/, library/, scripts/, src/, tests/, LICENSE). Written by tools/vendor_swipl.sh; test/test_vendored_swipl.jl holds the
 # vendored files to these blob ids (git's SHA-1 of "blob <size>\0<content>").
 100644 blob ecacbe4f652812e34d9dd64d921f3f8ce7c4cb09	LICENSE
 100644 blob 13e55643ce8d68cff816386ac55174567bdd202e	app/README.md
@@ -34,6 +34,14 @@
 100644 blob a533900024ca9890d4e9fd6dea1caf6a09f788fb	boot/threads.pl
 100644 blob d14bb5c4ebc0b23a29e6ca7cd274be68689c5881	boot/toplevel.pl
 100644 blob 28b3d1b54d68466d4a4037a1ce29962311042ae8	boot/topvars.pl
+100644 blob 151cea3ba72bd4bbec0200c70063ed0d1320d322	customize/README.md
+100755 blob 9ef4ee453e7ebcb81e0a697c6e269d951a58b3ab	customize/edit
+100644 blob c984b514c09ff26fccc312fe9da149d5e811d54d	customize/init.pl
+100644 blob fb3850a4dae3c29faea7907d9b3cd48d940fcfaa	demo/README.md
+100644 blob 52391491930d72df055298b28a7d9487847de140	demo/colours.pl
+100644 blob 88f3d2edcb0fb68c99b559676e5982b3780715f6	demo/likes.pl
+100644 blob 5dd10ee3d9176c0792afbf874c50844679b93659	demo/trace.pl
+100644 blob c7132cc2cee914b6fc132cdd4f22e25010bd6e36	demo/unicode.pl
 100644 blob f9b703c1464610c1084563e76f546150f6123a12	library/aggregate.pl
 100644 blob 8732c92a6815867237ccb560983489af134fdd3f	library/ansi_term.pl
 100644 blob 64b9057427fbaad703a0943ceb594a18ea5c7d2d	library/apply.pl
@@ -244,6 +252,10 @@
 100644 blob a8d6d314f8fe5f06045b8e44a4f7d8255635b3c1	library/www_browser.pl
 100644 blob b320906935e234ae64c51ed8de0dff0063f29e66	library/yall.pl
 100644 blob 1d6b26bdb29c5ce06f576de94ff3b58a8ef60470	library/zip.pl
+100755 blob 2991255874c6f151dc00d9a6674a375b79061a78	scripts/upload-pack
+100644 blob f4e4df6911f1b4b243a63da0578c98a6155fe828	src/libtai/check.in
+100644 blob dadd88cda316f9bf73e1479885dffd8c3f300882	src/libtai/check.out
+100644 blob b7b7b720c96f7c84a7af04608f9327b05188acec	src/libtai/leapsecs.txt
 100644 blob a56f92435102a5594adb3edf8bb73670a9e7e871	tests/GC/test_abolish_module.pl
 100644 blob b3b72d3aa06ccad9448c1abbbfca63fe3a2bcec9	tests/GC/test_cgc_last.pl
 100644 blob bf325a74176679dec141b924d0bf664e68c8badd	tests/GC/test_functor_gc.pl

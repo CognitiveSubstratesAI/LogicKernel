@@ -23,6 +23,7 @@ using LogicKernel:
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-termhash.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _KT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _ka(x::Symbol) = lk_sym(_KT, x)
 _kg(x) = lk_gnd(_KT, x)
@@ -189,8 +190,11 @@ end
         println(pl_variant_sha1(t), " ", pl_variant_hash(t), " ", something(pl_term_hash(t), UInt32(0)))
     end
     """
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(pkgdir(LogicKernel)) -e $code`
-    there = split(strip(read(pipeline(cmd; stdin=devnull), String)), '\n')
+    # the child is on THIS file's term type, which is the subject: the digests of its terms
+    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$(pkgdir(LogicKernel)) -e $code`
+    there = split(
+        strip(lk_read_child("digests in another process", cmd; seconds=900.0)), '\n'
+    )
     @test length(there) == length(here)                         # the other process answered
     @test there == ["$s $h $t" for (s, h, t) in here]
     @test here[1][3] == 0 && here[3][3] != 0                    # f(a,X,Y,X) has none; aap has one

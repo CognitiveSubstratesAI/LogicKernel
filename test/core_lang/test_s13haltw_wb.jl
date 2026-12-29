@@ -10,6 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-thread.jl, src/pl-global.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _HW = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 "An unbooted database whose halts are recorded, and its main engine."
@@ -186,11 +187,9 @@ if LK_TERM_IMPL == "reference"
         LK.PL_halt(gd, ld, 3)
         """
         cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --threads=2 --project=$(pkgdir(LogicKernel)) -e $code`
-        out = Pipe()
-        p = run(pipeline(ignorestatus(cmd); stdout=out); wait=false)
-        close(out.in)
-        text = read(out, String)
-        wait(p)
+        out = IOBuffer()
+        p, _ = lk_run_child("S13HALTW halt/1 while a thread compiles", cmd; stdout=out)
+        text = String(take!(out))
         @test text == "compiled 60\n"
         @test p.exitcode == 3
     end
@@ -219,8 +218,17 @@ if LK_TERM_IMPL == "reference"
         out = Pipe()
         p = run(pipeline(ignorestatus(cmd); stdout=out); wait=false)
         close(out.in)
+        # the time limit of the child (test/child_run.jl): its line is read while it runs, so a timer ends it
+        limit = Timer(600.0) do _
+            println(
+                stderr,
+                "S13HALTW halt/1 while a thread is held: the child did not end in 600 s and was killed"
+            )
+            kill(p, Base.SIGKILL)
+        end
         @test readline(out) == "halt"
         _, s = _hw_seconds(() -> wait(p))
+        close(limit)
         @test LK.EXIT_TASK_WAIT == 10.0
         @test LK.EXIT_TASK_WAIT - 1 <= s < 3 * LK.EXIT_TASK_WAIT    # the end of the process itself takes a few seconds
         @test p.exitcode == 3

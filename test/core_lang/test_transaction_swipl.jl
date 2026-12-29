@@ -477,6 +477,14 @@ const _TX_CASES = [
         raw"assertz(tx_p(0)), predicate_property(tx_p(_), last_modified_generation(G0)), tx_yn(transaction((assertz(tx_p(1)), fail)), _), predicate_property(tx_p(_), last_modified_generation(G1)), ( G0 == G1 -> A = eq ; A = ne ), R = A"
     ),
     (
+        "txx05d",
+        raw"assertz(tx_p(0)), predicate_property(tx_p(_), last_modified_generation(G0)), tx_yn(transaction((assertz(tx_p(1)), retract(tx_p(1)), fail)), _), predicate_property(tx_p(_), last_modified_generation(G1)), compare(R, G0, G1)"
+    ),
+    (
+        "txx05e",
+        raw"transaction((assertz(tx_p(1)), predicate_property(tx_p(_), last_modified_generation(G0)), retract(tx_p(1)), predicate_property(tx_p(_), last_modified_generation(G1)))), compare(R, G0, G1)"
+    ),
+    (
         "txx06",
         raw"assertz(tx_p(1)), findall(X, (tx_p(X), (X == 1 -> transaction(assertz(tx_p(2))) ; true)), L), tx_all(tx_p, All), R = r(L, All)"
     ),
@@ -673,6 +681,8 @@ const _TX_PINNED = [
     "t_txx05 c[116,95,116,120,120,48,53]/1(c[114]/3(a[108,116],a[101,113],a[108,116]))",
     "t_txx05b c[116,95,116,120,120,48,53,98]/1(a[108,116])",
     "t_txx05c c[116,95,116,120,120,48,53,99]/1(a[101,113])",
+    "t_txx05d c[116,95,116,120,120,48,53,100]/1(a[61])",
+    "t_txx05e c[116,95,116,120,120,48,53,101]/1(a[60])",
     "t_txx06 c[116,95,116,120,120,48,54]/1(c[114]/2(c[91,124,93]/2(i1,nil),c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil))))",
     "t_txx07 c[116,95,116,120,120,48,55]/1(i1)",
     "t_txx08 c[116,95,116,120,120,48,56]/1(c[114]/2(a[110,111],c[91,124,93]/2(i1,nil)))",
@@ -789,6 +799,8 @@ end
     @test val("txx01") != val("txx02")          # ... and when that nested level is discarded the clause is back
     @test val("txx05") == "c[114]/3(a[108,116],a[101,113],a[108,116])"      # r(lt, eq, lt): a commit and a retract move the last-modified generation, a snapshot does not
     @test val("txx05c") == "a[101,113]"         # a discard leaves it as it was (eq)
+    @test val("txx05d") == "a[61]"              # so does the discard of an assert and its retract: the retract took a transaction generation
+    @test val("txx05e") == "a[60]"              # ... which is later than the assert's
     @test val("txx17b") == "c[114]/3(c[116,120,95,98,111,111,109]/1(i2),i2,nil)"   # a listener that raises AT the commit: the exception, two events, no clause
     @test val("txx17d") == "c[114]/2(i2,c[91,124,93]/2(i1,nil))"            # one that does not: the clause is kept
     @test val("txx12") != val("txx15")          # the log after a bulk nested level (assertz) is not the log of a discarded bulk level (nothing)

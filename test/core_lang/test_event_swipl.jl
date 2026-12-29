@@ -539,8 +539,11 @@ const _EV_PINNED = [
 
 function _ev_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _EV_CASES]
+    # no gc thread on our side either (the driver's first line turns swipl's off): while it collects, garbage_collect_clauses/0
+    # (rows ev1g..) collects nothing (pl-proc.c, `cgc_active`); the rows before them leave garbage enough to start it
     text =
-        _EV_PROGRAM * join([
+        ":- set_prolog_gc_thread(false).\n" * _EV_PROGRAM *
+        join([
             "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for
             (id, g) in _EV_CASES
         ])

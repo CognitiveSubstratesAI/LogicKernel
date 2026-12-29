@@ -410,3 +410,23 @@ end
     x = LK.loadXR(ld, _dg_rstate(_dg_head("zipper")))
     @test _dg_name(gd, x) == "<zipper>"
 end
+
+# swipl 11.1.0 (af9e2e7e): qcompile of `zzq_m10_p(zzq_m10_only_in_this_clause).`, then in a new process load_files of the .qlf,
+# garbage_collect_atoms and `zzq_m10_p(X)` answer `zzq_m10_p(zzq_m10_only_in_this_clause)`
+@testset "a loaded clause keeps an atom nothing else names across an atom collection (SYM-A10)" begin
+    mktempdir() do d
+        src = joinpath(d, "m10.pl")
+        write(src, "zzq_m10_p(zzq_m10_only_in_this_clause).\n")
+        wdb = _RDB()                                        # its own atom table: the loading database has not seen the atom
+        _dg_kcall(wdb, "qcompile", _R[_dg_atom(src)])
+        rm(src)
+        rdb = _RDB()
+        _dg_kcall(rdb, "load_files", _R[_dg_atom(joinpath(d, "m10.qlf")), _rnil()])
+        _dg_kcall(rdb, "garbage_collect_atoms", _R[])
+        for i in 1:2000                                     # a freed atom's place is taken again
+            LK._atom_word!(rdb.ld, _dg_atom("zzq_m10_new$i"))
+        end
+        @test _rcall(rdb, _rf("zzq_m10_p", _dg_var())) ==
+            [("zzq_m10_p(zzq_m10_only_in_this_clause)", true)]
+    end
+end

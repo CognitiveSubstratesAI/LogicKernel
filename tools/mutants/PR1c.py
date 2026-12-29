@@ -39,7 +39,9 @@ TATT = TS + [
     "test/db/test_source_file_swipl.jl",
 ]
 TCP = TS + ["test/files/test_load_swipl.jl", "test/db/test_assert_swipl.jl"]
-TARGETS = sorted(set(TAB + TIX + TATT + TCP + ["test/db/test_reload_blocks_swipl.jl"]))   # the baseline's (mutate_ci.py plan reads TARGETS)
+# a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + sorted(set(TAB + TIX + TATT + TCP + ["test/db/test_reload_blocks_swipl.jl"]))   # the baseline's (mutate_ci.py plan reads TARGETS)
 P = "src/pl-proc.jl"
 I = "src/pl-index.jl"
 E = "src/pl-ext.jl"
@@ -63,7 +65,7 @@ MUTANTS = [
          old="                if (cl.flags & UNIT_CLAUSE) == 0\n                    def.impl_clauses.number_of_rules -= 0x00000001",
          new="                if (cl.flags & UNIT_CLAUSE) != 0\n                    def.impl_clauses.number_of_rules -= 0x00000001"),
     dict(id="PR1-B3 removeClausesPredicate! leaves the global generation: the erased clauses stay visible (KILL pr06, pr106)",
-         file=P, targets=TAB,
+         file=P, targets=BOOT + TAB,
          old="        @atomic :release gd._generation = update        # MEM",
          new="        nothing        # MEM"),
     dict(id="PR1-B4 resetProcedure! keeps META (KILL pr108)", file=P, targets=TAB,
@@ -76,7 +78,7 @@ MUTANTS = [
          file=P, targets=TAB,
          old="            proc.definition = ndef\n            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n            resetProcedure!(gd, proc, true)",
          new="            resetProcedure!(gd, proc, true)"),
-    dict(id="PR1-B7 abolishProcedure! does not erase the clauses of a normal predicate (KILL pr06, pr106)", file=P, targets=TAB,
+    dict(id="PR1-B7 abolishProcedure! does not erase the clauses of a normal predicate (KILL pr06, pr106)", file=P, targets=BOOT + TAB,
          old='            removeClausesPredicate!(gd, ld, def, 0, false)\n            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n',
          new='            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n'),
     # ── get_arity, do_abolish, pl_abolish, pl_abolish1, registrations (6477290) ──
@@ -99,10 +101,10 @@ MUTANTS = [
              "    proc = isCurrentProcedureRef(ld, sym_key(name), a, m)"
          ),
          new="    proc = isCurrentProcedureRef(ld, sym_key(name), a, m)"),
-    dict(id="PR1-C6 abolish/1 takes anything but Name/Arity for a predicate indicator (KILL pr01, pr16)", file=P, targets=TAB,
+    dict(id="PR1-C6 abolish/1 takes anything but Name/Arity for a predicate indicator (KILL pr01, pr16)", file=P, targets=BOOT + TAB,
          old="    if !PL_is_functor(ld, plain, mk_sym(T, :/), 2)\n        PL_error(ld, ERR_TYPE, mk_sym(T, :predicate_indicator), plain)",
          new="    if PL_is_functor(ld, plain, mk_sym(T, :/), 2)\n        PL_error(ld, ERR_TYPE, mk_sym(T, :predicate_indicator), plain)"),
-    dict(id="PR1-C7 abolish/1 swaps the name and the arity (KILL pr01, pr21)", file=P, targets=TAB,
+    dict(id="PR1-C7 abolish/1 swaps the name and the arity (KILL pr01, pr21)", file=P, targets=BOOT + TAB,
          old=(
              "        _PL_get_arg(ld, 1, plain, name)\n"
              "        _PL_get_arg(ld, 2, plain, arity)\n"
@@ -127,7 +129,7 @@ MUTANTS = [
          old="                cm === nothing && return (false, rc, 0)         # return NULL",
          new="                cm === nothing && return (true, rc, MODULE_user(gd).index)"),
     dict(id="PR1-D2 `$c_current_predicate`/2 of a given functor succeeds when the procedure does NOT exist (KILL pr63, pr66)",
-         file=P, targets=TCP,
+         file=P, targets=BOOT + TCP,
          old=(
              "            (\n"
              "                proc !== nothing &&\n"

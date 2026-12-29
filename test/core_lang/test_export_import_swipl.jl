@@ -679,3 +679,22 @@ end
         @test _mx_swipl_lines(kf, kn) == ["ok", _MX_PS_SWIPL_FOREIGN]
     end
 end
+
+# LB2-75 (LB2c's battery, run 52338961316: never reached by its targets; the row's text had drifted to `imported`). The module
+# that an attribute answers is the predicate's or the clause body's own, not `user` (pl-proc.c '$get_predicate_attribute'
+# `imported`, pl_get_clause_attribute `module`). swipl 11.1.0 answers [m1] and [m9].
+const _MX_OWNER_PROGRAM = raw"""
+t_imported(R) :- assertz(m1:p(1)), export(m1:p/1), @(import(m1:p/1), m2),
+    findall(M, predicate_property(m2:p(_), imported_from(M)), Ms), ( Ms == [m1] -> R = ok ; R = Ms ).
+t_clause_module(R) :- assertz(m9:k(1), Ref),
+    findall(M, clause_property(Ref, module(M)), Ms), ( Ms == [m9] -> R = ok ; R = Ms ).
+"""
+
+@testset "the module of imported_from and of a clause's module property is its own (LB2-75, LB2-75b)" begin
+    f = joinpath(mktempdir(), "mx_owner.pl")
+    write(f, _MX_OWNER_PROGRAM)
+    names = ["t_imported", "t_clause_module"]
+    res = _mx_kernel(f, names)
+    ok(n) = _mx_enc(mk_expr(_MX, _MX[_mxs(n), _mxs("ok")]))
+    @test res[1] == ["ok"; [string(n, " ", ok(n)) for n in names]]
+end

@@ -151,3 +151,6 @@ text_size(N) :- w(H, abc), size_memory_file(H, N, text).
 
 % not a row: the kernel refuses it by name (see the .jl file)
 freed_size(N) :- w(H, abc), open_memory_file(H, read, S, [free_on_close(true)]), close(S), size_memory_file(H, N).
+% a one-byte memory file with a line end after the gap: the characters before the gap are counted
+t(t63, L) :- r(( new_memory_file(H), open_memory_file(H, write, S, [encoding(octet)]), write(S, 'abc\ndef\n'), close(S),
+                 insert_memory_file(H, 1, 'X'), memory_file_line_position(H, 2, 0, O) ), O, L).

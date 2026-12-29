@@ -190,7 +190,7 @@ MUTANTS = [
     mi("INIT12-L6 findHome prints the home without a newline (KILL 'findHome': home\\n)",
        'PutString(string(home, "\\n"), s)                # Sprintf("%s\\n", home)', 'PutString(string(home), s)                # Sprintf("%s\\n", home)'),
     mi("INIT12-L7 findHome exits 1 where it found the home (KILL 'findHome': halt_exited == [0])",
-       "_halt_exit!(gd, 0)", "_halt_exit!(gd, 1)"),
+       "Sflush(s)\n            _halt_exit!(gd, 0)", "Sflush(s)\n            _halt_exit!(gd, 1)"),
     mi("INIT12-L8 findHome exits 0 where it found none (KILL 'findHome': halt_exited == [1])",
        'directory\\n")\n            _halt_exit!(gd, 1)', 'directory\\n")\n            _halt_exit!(gd, 0)'),
     mi("INIT12-L9 findHome does not print the error (KILL 'findHome': ERROR: Could not find SWI-Prolog home directory)",

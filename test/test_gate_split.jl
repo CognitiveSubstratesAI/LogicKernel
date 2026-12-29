@@ -3614,6 +3614,8 @@ MUTANTS = [
         @test occursin(
             "timeout-minutes: 180    # Shivaji 2026-12-10 (WF-OK, audit D-1363)", ci
         )
+        # the live differential of one term type: alt and alt_interned were cut at 120 (run 52491282455)
+        @test occursin("timeout-minutes: 180    # the owner, 2026-12-29", ci)
         body = read(joinpath(_GS_ROOT, "test", "static_analysis_body.jl"), String)
         pm = match(r"const _SA_PARTS = \((.*?)\)\n"s, body)
         @test pm !== nothing

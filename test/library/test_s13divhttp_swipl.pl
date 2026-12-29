@@ -1,6 +1,7 @@
 % The rows of test_s13divhttp_swipl.jl: the callbacks of the streams of packages/http in another thread or engine than
 % the one that opened the stream, and the integer arguments beyond a C int. ONE program on both sides; the files are
 % written in the working directory.
+:- use_module(library(socket)).
 :- use_foreign_library(foreign(http_stream)).
 :- websocket:use_foreign_library(foreign(websocket)).
 :- discontiguous t/2.
@@ -270,3 +271,14 @@ d(d3, L) :- open_out(O), http_chunked_open(O, C, []), debug_lines(close(C), L), 
 d(d4, L) :-
     open_in('--XX\r\n\r\r--XX--', I), multipart_open(I, M, [boundary('XX')]), set_stream(M, buffer_size(1)),
     debug_lines(( get_char(M, _), get_char(M, _) ), L), catch(close(M), _, true), close(I).
+% a timeout set on the websocket stream is the parent stream's while it reads: the frame comes after two seconds
+tcp_pair(In, COut) :-
+    tcp_socket(M), tcp_bind(M, '127.0.0.1':P), tcp_listen(M, 5), tcp_socket(C), tcp_connect(C, '127.0.0.1':P),
+    tcp_accept(M, S, _), tcp_open_socket(C, _, COut), tcp_open_socket(S, In, _), tcp_close_socket(M),
+    set_stream(In, timeout(30)), set_stream(COut, type(binary)).
+late(COut) :- sleep(2), maplist(put_byte(COut), [129, 130, 0, 0, 0, 0, 97, 98]), flush_output(COut).
+t(t92, L) :-
+    r(( tcp_pair(In, COut), websocket:ws_open(In, W, [mode(server)]), set_stream(W, timeout(0.2)),
+        thread_create(late(COut), Id, []),
+        catch((websocket:ws_read_header(W, Op, _), X = read(Op)), error(timeout_error(Do, _), _), X = timeout(Do)),
+        thread_join(Id, _), catch(close(W, [force(true)]), _, true), catch(close(COut, [force(true)]), _, true) ), X, L).

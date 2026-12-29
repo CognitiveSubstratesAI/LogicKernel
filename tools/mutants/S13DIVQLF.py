@@ -39,6 +39,10 @@ TR = [
     "test/core_lang/test_srcfile_qlf_leftrows13.jl",
 ]
 TARGETS = TARGETS + [t for t in TR if t not in TARGETS]
+# S13R1110T: the white box of the reload generation first (the row of RELOAD-16 mutates the same lines)
+RL = "test/files/test_reload_swipl.jl"
+E3_TARGETS = [RL] + TR
+TARGETS = TARGETS + [t for t in [RL] if t not in TARGETS]
 TS = ["test/db/test_source_file_swipl.jl"]
 MUTANTS = [
     dict(id="S13DIVQLF-E1 every thread reloads at the same generation (KILL the testset of the reloading thread: GEN_RELOAD(other))",
@@ -50,7 +54,7 @@ MUTANTS = [
          old="    return ld === nothing ? GEN_INVALID : ld.reload_generation\n",
          new="    return GEN_INVALID\n"),
     dict(id="S13DIVQLF-E3 endReconsult leaves the thread's reload generation (KILL the rows after an end of a consult)",
-         file=R, targets=TR,
+         file=R, targets=E3_TARGETS,
          old="            ld.reload_generation = GEN_INVALID\n",
          new=""),
     dict(id="S13DIVQLF-E4 associateSource clears HIDE_CHILDS whatever the flag (KILL the generate_debug_info testset)",

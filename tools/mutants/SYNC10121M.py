@@ -10,7 +10,7 @@ SYMBOLS = [
     "test/compile/test_foratoms.jl",
 ]
 LASTHEAD = ["test/core_lang/test_sync10121_lasthead.jl"]
-TARGETS = [*SYMBOLS, *LASTHEAD, "test/core_lang/test_qlfb.jl", "test/core_lang/test_qlfb9_load.jl"]
+TARGETS = [*SYMBOLS, *LASTHEAD, "test/core_lang/test_qlfb.jl", "test/core_lang/test_qlfb9_load.jl", "test/core_lang/test_blobqlf_s13dg.jl"]
 C = 'src/pl-comp.jl'
 Q = 'src/pl-qlf.jl'
 
@@ -30,7 +30,7 @@ MUTANTS = [
     m("SYM-A8 '$vm_assert' registers nothing (KILL cs03)", '    register_clause_symbols(gd, cl, (def.flags & P_LOCALISED) != 0, ld)\n', ''),
     m("SYM-A9 a '$vm_assert' that fails keeps its atoms (KILL cs03)", '    if !vm_compile(gd, ld, A2, ci, pv)\n        _ci_release_symbols!(ci)\n', '    if !vm_compile(gd, ld, A2, ci, pv)\n'),
     # on the one file that reads the loader's references: with every symbol file the run was cut at the job limit
-    m('SYM-A10 a loaded clause has no reference (KILL test_s13agcr2_swipl, test_s13clit)', '                register_clause_symbols(gd, clause, false, ld)\n', '', Q, ["test/core_lang/test_s13agcr2_swipl.jl"]),
+    m('SYM-A10 a loaded clause has no reference (KILL test_s13agcr2_swipl, test_s13clit)', '                register_clause_symbols(gd, clause, false, ld)\n', '', Q, ["test/core_lang/test_blobqlf_s13dg.jl", "test/core_lang/test_s13agcr2_swipl.jl"]),
     m('SYM-A11 a goal clause names no functor on the stack (KILL cs05)', '        ld.slots[ctx.here + 1] = f\n', '        ld.slots[ctx.here + 1] = word(0)\n'),
     m('SYM-A12 a goal clause holds its functor (KILL cs05)', '        return lookupVolatileFunctor(ci.local_ld::PL_local_data{T}, name, arity)\n', '        return lookupFunctorRef(ci.gd.functors, name, arity)\n'),
     m('LH-1 the last head argument is no right term (KILL lh01)', 'n == ci.arity - 1 ? A_HEAD | A_RIGHT : A_HEAD', 'A_HEAD', C, LASTHEAD),

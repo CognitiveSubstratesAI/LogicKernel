@@ -29,7 +29,7 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,\n        nothing, 0.0, 0, UInt32(0), nothing\n    )"
 TS = "AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)"
 GCT = "        lock(ts.gc_mutex)\n        try\n            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT(&GC_starting, false, true)\n                ts.gc_starting = true\n                won = true\n            end\n        finally\n            unlock(ts.gc_mutex)\n        end\n"
 SYM = 'Symbol("abort")'   # the atom, spelled so that the D-0164 whole-token filter accepts it
@@ -52,7 +52,7 @@ MUTANTS = [
          old="const C_STACK_MIN = 32 * 1024", new="const C_STACK_MIN = 16 * 1024"),
     # ---- the members and their defaults (r01) ----
     dict(id="A18-M8 a made record starts with the C stack low (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0,\n        nothing, 0.0, 0, UInt32(0)\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0,\n        nothing, 0.0, 0, UInt32(0), nothing\n    )"),
     dict(id="A18-M9 the database starts with a collector thread id 1 (KILL r01)", file=IN, targets=TARGETS,
          old=TS, new="AbstractLocalData[], 1, false, false, 0, gc_lock, Threads.Condition(gc_lock)"),
     dict(id="A18-M10 the database starts with a start under way (KILL r01)", file=IN, targets=TARGETS,

@@ -113,3 +113,35 @@ end
     f, _ = csize(1, LK.c_stack_info(true, 7, 9))
     @test (f.base, f.size) == (7, 9)
 end
+
+# thread 1 asks `getrlimit` at the time of the question, not the size of the stack the asking OS thread was made with: a child process that
+# lowers its soft RLIMIT_STACK after its start (its threads keep the size they started with)
+const _CS_LOWERED = """
+    using LogicKernel
+    const LK = LogicKernel
+    const T = LK.DefaultTerm
+    new = UInt64(6) << 20 + UInt64(Sys.PAGESIZE)
+    rlim = UInt64[0, 0]
+    ccall(:getrlimit, Cint, (Cint, Ptr{UInt64}), LK._RLIMIT_STACK, rlim) == 0 || error("getrlimit")
+    rlim[1] = new
+    ccall(:setrlimit, Cint, (Cint, Ptr{UInt64}), LK._RLIMIT_STACK, rlim) == 0 || error("setrlimit")
+    gd = LK.setupProlog(T)
+    ld = LK.PL_local_data{T}(gd)
+    ld.thread_info.pl_tid = 1
+    a = fetch(Threads.@spawn LK.CStackSize(ld))     # a fresh task: no record yet
+    println("size ", a.size == new, " ", Int(a.size), " ", Int(new))
+    """
+
+if Sys.islinux()
+    @testset "pl-cstack.c: CStackSize of thread 1 is the soft RLIMIT_STACK of now (in a child process)" begin
+        cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --threads=2 --project=$(dirname(Base.active_project())) -e $_CS_LOWERED`
+        out, err = IOBuffer(), IOBuffer()
+        p = run(pipeline(ignorestatus(cmd); stdout=out, stderr=err); wait=false)
+        ended = timedwait(() -> process_exited(p), 600.0; pollint=0.5)
+        ended === :ok || kill(p, Base.SIGKILL)
+        wait(p)
+        p.exitcode == 0 || println(last(String(take!(err)), 4000))
+        @test ended === :ok && p.exitcode == 0
+        @test startswith(String(take!(out)), "size true ")
+    end
+end

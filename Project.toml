@@ -28,6 +28,11 @@ Test = "1"
 Zlib_jll = "1"
 julia = "1.13"
 
+# The start command as an app of Julia's Pkg: in the REPL's Pkg mode, `app develop <this directory>` puts a `swipl` into
+# ~/.julia/bin that runs `julia -m LogicKernel` (src/pl-main.jl). It needs the home tree (tools/build_home.jl) as bin/swipl does.
+[apps]
+swipl = { julia_flags = ["--threads=4,1"] }
+
 # Test-only deps must be declared here: `Pkg.test` (and CI's julia-runtest) builds an ISOLATED env
 # from [extras] + [targets] alone, stdlibs included — PathMap CI run #87 failed on an undeclared
 # `Random` that resolved fine locally, and so did this package's `8f0bead`. Now GATED:

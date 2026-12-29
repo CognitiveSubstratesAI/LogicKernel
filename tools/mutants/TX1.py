@@ -28,9 +28,9 @@
 #   list the two files that run `Undo!`/`updateAlerted`: test_trail_words.jl (TTR) and test_attvar_wakeup.jl (TAW). NOT listed: test_static_analysis.jl
 #   (the CI's static job, not a mutation target).
 # Every `old` was counted EXACTLY once in its file at wip/tx1 4d181afb by a python3 -I script (no Julia ran). RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
-# D-1221 (4): test/core_lang/test_transaction_swipl.jl is not in this tree; the files that run transaction/undo here are the three
-# test_tabling_transaction*.jl files (grepped 2026-12-03: `transaction(` and `undo(` in test/), so TX is that list.
-TXS = ["test/core_lang/test_tabling_transaction_swipl.jl", "test/core_lang/test_tabling_transaction_nested_swipl.jl",
+# test/core_lang/test_transaction_swipl.jl holds the KILL rows named below. It was not in the tree of 2026-12-03, so the list ran without it until
+# 2026-12-29 and five faults survived; the three test_tabling_transaction files stay.
+TXS = ["test/core_lang/test_transaction_swipl.jl", "test/core_lang/test_tabling_transaction_swipl.jl", "test/core_lang/test_tabling_transaction_nested_swipl.jl",
        "test/core_lang/test_tabling_transaction_wb_swipl.jl"]
 TA = "test/db/test_assert_swipl.jl"
 TR = "test/db/test_retract_swipl.jl"
@@ -442,7 +442,7 @@ MUTANTS = [
          file=PP, targets=TDB,
          old="    if def.events !== nothing && notify && (ld.transaction.flags & TR_BULK) == 0 &&\n",
          new="    if def.events !== nothing && notify &&\n"),
-    dict(id="TX1-H12 retract_clause!: the transaction branch is off, an own clause is erased at a global generation (KILL txc21: the global generation advances inside the transaction and the commit no longer matches the clause's erase generation, [1] or an error for [])",
+    dict(id="TX1-H12 retract_clause!: the transaction branch is off, an own clause is erased at a global generation (KILL txx05d, txx05e: the retract of an own clause moves the last modification to a global generation; txc21 answers the same)",
          file=PP, targets=TDB,
          old="    elseif ld !== nothing && ld.transaction.generation != 0 && (def.flags & P_TRANSACT) != 0\n        tr = ld.transaction\n        if tr.generation < tr.gen_max\n            if clause.generation_erased >= tr.generation\n",
          new="    elseif false\n        tr = ld.transaction\n        if tr.generation < tr.gen_max\n            if clause.generation_erased >= tr.generation\n"),

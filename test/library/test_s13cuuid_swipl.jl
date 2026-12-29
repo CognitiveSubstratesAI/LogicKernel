@@ -11,6 +11,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _UU = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _UU_PL = joinpath(@__DIR__, "test_s13cuuid_swipl.pl")
@@ -275,6 +276,6 @@ const _UU_STAND_IN_ROWS = (
         `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$(Base.active_project()) $child $rows`,
         "LD_PRELOAD" => so, "LOGICKERNEL_TERM" => "reference"       # uuid.c is the same for each: no second kernel is compiled
     )
-    got = readlines(pipeline(ignorestatus(cmd); stdin=devnull))
+    got = String.(split(chomp(lk_read_child("test_s13cuuid_swipl", cmd)), '\n'))
     _uu_same(got, ["$n $w" for (n, _, w) in _UU_STAND_IN_ROWS])
 end

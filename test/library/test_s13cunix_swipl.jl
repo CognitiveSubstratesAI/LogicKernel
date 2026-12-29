@@ -10,6 +10,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _UX = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _UX_PL = joinpath(@__DIR__, "test_s13cunix_swipl.pl")
@@ -111,9 +112,12 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
     term = joinpath(@__DIR__, "..", "term_under_test.jl")
     project = dirname(Base.active_project())
     # (no coverage: with it the start took about 155 s in CI, see pk_prolog_executable in pk_tests_runner.jl)
-    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_UX_CHILD $term -g $goal`
+    cmd = addenv(
+        `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_UX_CHILD $term -g $goal`,
+        "LOGICKERNEL_TERM" => "reference"       # the signal mask is the same for each term type
+    )
     out = IOBuffer()
-    p = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=stderr))
+    p, _ = lk_run_child("S13DIVCLIB2 exec/1", cmd; stdout=out)
     @test String(take!(out)) == want
     @test p.exitcode == 0
     if _UX_SWIPL !== nothing

@@ -20,6 +20,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
 include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
 const _L = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -679,8 +680,8 @@ LK_TERM_IMPL == "reference" &&
         LK.putSlotValue!(ld, LK.argFrameP(ld.lTop, 0) + 1, _ls("a"), pvm)
         LK.putSlotValue!(ld, LK.argFrameP(ld.lTop, 1) + 1, _ls("b"), pvm)
         cycle!(ld), deep!(ld, 1000)
-        @test @allocated(cycle!(ld)) == 0
-        @test @allocated(deep!(ld, 1000)) == 0                # 1000 frames and choice points deep
+        @test @lk_least_allocated(cycle!(ld)) == 0
+        @test @lk_least_allocated(deep!(ld, 1000)) == 0                # 1000 frames and choice points deep
         @test ld.nframes == 0 && ld.nchoices == 0 && ld.nfliframes == 1
         @test @allocated(LK.growStacks(ld, 2 * ld.lMax, 0, 0)) > 0  # growing does allocate
     end

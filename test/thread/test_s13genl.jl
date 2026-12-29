@@ -13,6 +13,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — src/pl-inline.jl, src/pl-proc.jl, src/pl-transaction.jl, src/pl-wam.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 
 const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -149,8 +150,8 @@ _ls_gget() = (LK.global_generation(LSGD); nothing)
     def = LK.lookupProcedure(lk_sym(_P, :ls16_p), 0, LK.MODULE_user(LSGD)).definition
     _ls_gen!(def)
     _ls_gget()                                        # warm: compile before measuring
-    @test @allocated(_ls_gen!(def)) == 0
-    @test @allocated(_ls_gget()) == 0
+    @test @lk_least_allocated(_ls_gen!(def)) == 0
+    @test @lk_least_allocated(_ls_gget()) == 0
     @test _ls_gm().lock_count == 0
 end
 
@@ -297,9 +298,9 @@ _ls_clear!(ld) = (LK.clearGcSignal!(ld, LK.SIG_TUNE_GC); nothing)
     _ls_upd!(ld)
     _ls_raise!(ld)
     _ls_clear!(ld)   # warm: compile before measuring
-    @test @allocated(_ls_alert_poll(ld)) == 0
-    @test @allocated(_ls_upd!(ld)) == 0
-    @test @allocated(_ls_raise!(ld)) == 0
-    @test @allocated(_ls_clear!(ld)) == 0
+    @test @lk_least_allocated(_ls_alert_poll(ld)) == 0
+    @test @lk_least_allocated(_ls_upd!(ld)) == 0
+    @test @lk_least_allocated(_ls_raise!(ld)) == 0
+    @test @lk_least_allocated(_ls_clear!(ld)) == 0
     @test !LK.is_signalled(ld)
 end

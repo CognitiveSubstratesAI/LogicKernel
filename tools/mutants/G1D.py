@@ -50,6 +50,9 @@ WAM_GROW = ["test/core_lang/test_s13mut13.jl"]      # one call over a full stack
 DRIVER = ["test/core_lang/test_gc_driver.jl"]       # "tight, shiftTightStacks!": the sizes and the trail shift count
 G1D4_ROWS = ["test/core_lang/test_g1d_swipl.jl"]    # "G1-D4: ... '$factorize_term' ... grow past the modelled global size"
 TARGETS = G1D4_TARGETS + WAM_GROW
+# a fault that ends the process while a database boots (exit 134) needs the booting child first (run 52358535157)
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = BOOT + TARGETS
 G = "src/pl-gc.jl"
 A = "src/pl-alloc.jl"
 D = "src/pl-gcdriver.jl"
@@ -175,7 +178,7 @@ MUTANTS = [
 """, DRIVER),
     m("G1D-grow-global-size-kept", G,
       "        ld.global_size = gsize                      # LD->stacks.global.max\n",
-      "        nothing                                     # LD->stacks.global.max\n", DRIVER),
+      "        nothing                                     # LD->stacks.global.max\n", BOOT + DRIVER),
     # growStacks: include_spare_stack, reenable_spare_stack
     m("G1D-growStacks-no-spare-request", G,
       "            request += _spare_gap(ld, which)        #   *request += s->def_spare - s->spare;\n",

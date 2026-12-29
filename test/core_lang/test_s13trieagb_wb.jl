@@ -119,3 +119,32 @@ end
         @test got == (with_ld ? w : 0)
     end
 end
+
+# release_node of a node of a variant table releases the table that hangs on it (pl-tabling.c release_variant_table_node,
+# reset_answer_table, trie_empty), with the engine that clears or deletes the node
+@testset "release_node of a variant table node releases the answer's atoms for the thread's LD" begin
+    ops = (
+        (gd, tr, id, l) -> LK.clear_node(gd, tr, id, LK.CN_ALL, nothing, l),
+        (gd, tr, id, l) -> LK.trie_delete(gd, tr, id, false, l)
+    )
+    for (i, op) in enumerate(ops), with_ld in (true, false)
+        gd, ld = _tb_new(_TT)
+        variants, answers = LK.trie_create(_TT), LK.trie_create(_TT)
+        for tr in (variants, answers)
+            LK.trie_serial!(gd, tr)
+            tr.registry = gd.tries
+        end
+        variants.flags |= LK.TRIE_ISVARIANT
+        key = _tb_atom(ld, "tb_variant_$(i)_$(with_ld)")        # keeps its own reference: never released to 0
+        nid = LK.insert_child(variants, 1, key, ld)
+        w = _tb_atom(ld, "tb_variant_answer_$(i)_$(with_ld)")
+        LK.insert_child(answers, 1, w, ld)
+        LK.PL_unregister_atom(ld.atoms, w)                      # the answer's node now holds the only reference
+        @test _tb_refs(ld, w) == 1
+        variants.nodes[nid].value = LK.triePtrValue(answers)
+        answers.variant = nid
+        got = _tb_run(l -> op(gd, variants, nid, l), ld, with_ld)
+        @test answers.variant == 0 && _tb_refs(ld, w) == 0
+        @test got == (with_ld ? w : 0)
+    end
+end

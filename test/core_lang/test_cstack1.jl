@@ -201,11 +201,56 @@ if _ABS !== nothing
         end
     end
 
+    # pl-cstack.c:1436 a2l_query: `return ferror(s->in) || feof(s->in) ? -1 : 0;`, no read. A live server's answer that does not fit
+    # the buffer gives 0 at once. The time limit ends the server, so that a query that waits fails and does not hang.
+    @testset "CSTACK1b: an answer that does not fit the buffer is 0 at once, the server stays" begin
+        st = LK.a2l_state()
+        s = LK.a2l_find(st, fname)
+        t = @async LK.a2l_query(s, off, 3)
+        done = timedwait(() -> istaskdone(t), 10.0; pollint=0.01) === :ok
+        @test done
+        done || kill(s.proc)
+        @test fetch(t) == (0, "")
+        @test process_running(s.proc)
+        LK.a2l_stop(s)
+    end
+
     @testset "CSTACK1b: a file addr2line cannot open gives no description" begin
         st = LK.a2l_state()
         rc, desc = LK.addr2line_server(st, "/nonexistent/lk-cstack1.so", UInt64(1), 1024)
         # the server starts (exec succeeds) and exits on the missing file: a read finds the end of the stream
         @test rc == -1 && desc == ""
         @test all(x -> x.fname === nothing, st.servers)         # stopped on the broken connection
+    end
+end
+
+if _ABS !== nothing
+    fname, off = _ABS
+
+    # pl-cstack.c:1260 (af9e2e7e) addr2line_popen: the command is run only when `len > 0 && len < sizeof(cmd)`
+    @testset "CSTACK1b: addr2line_popen runs no command of MAXCMD bytes or more, though it would succeed" begin
+        mktempdir() do dir
+            deep = joinpath(dir, ntuple(_ -> "d"^200, 6)...)
+            mkpath(deep)
+            long = joinpath(deep, "l.so")
+            symlink(realpath(fname), long)
+            @test LK.MAXCMD <= ncodeunits(LK._cstack_addr2line_cmd(long, off)) <
+                2 * LK.MAXCMD
+            @test readlines(`addr2line -fe $long $(LK._cstack_fmt_ptr(off))`)[1] == "abs"   # the tool answers
+            @test LK.addr2line_popen(long, off, 4096) == (false, "")
+            @test LK.addr2line_popen(fname, off, 4096) == (true, _expected(fname, off))
+        end
+    end
+
+    # pl-cstack.c:1472-1478 (af9e2e7e) addr2line2: `if ( rc >= 0 ) return rc;`, else addr2line_popen. White box: the slot's name is
+    # changed to no file, so only the running server (of libc) can answer for it; a second process would give nothing.
+    @testset "CSTACK1b: addr2line2 takes the server's answer and starts no second process" begin
+        st = LK.a2l_state()
+        s = LK.a2l_find(st, fname)
+        other = "/nonexistent/lk-cstack1-served.so"
+        s.fname = other
+        @test LK.addr2line_popen(other, off, 1024) == (false, "")
+        @test LK.addr2line2(st, other, off, 1024) == (true, _expected(fname, off))
+        LK.a2l_stop(s)
     end
 end

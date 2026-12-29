@@ -6,6 +6,7 @@ using LogicKernel, Test
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — src/pl-incl.jl, src/os/pl-prologflag.jl, src/pl-thread.jl, src/os/pl-fmt.jl, src/os/pl-stream.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 include(joinpath(@__DIR__, "..", "held_lock.jl"))
 const _PK = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _PK_N = 4000
@@ -27,8 +28,8 @@ end
 
 _pk_sym(name) = LK.mk_sym(_PK, Symbol(name))
 _pk_mutex(gd, id) = gd.mutexes[id + 1].mutex
-_pk_lookup_bytes(tab, w) = @allocated LK._prolog_flag_table_get(tab, w)
-_pk_alias_bytes(tab, w) = @allocated get(tab, w, UInt64(0))
+_pk_lookup_bytes(tab, w) = @lk_least_allocated LK._prolog_flag_table_get(tab, w)
+_pk_alias_bytes(tab, w) = @lk_least_allocated get(tab, w, UInt64(0))
 
 @testset "K1 a flag is looked up while others hold L_PLFLAG and the writers' locks, and nothing is allocated" begin
     gd, ld = _pk_db()

@@ -12,6 +12,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — src/pl-init.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 "A new database that ends no process, and its local data."
@@ -99,12 +100,11 @@ if Sys.islinux()
         term = joinpath(@__DIR__, "..", "term_under_test.jl")
         project = dirname(Base.active_project())
         out, err = IOBuffer(), IOBuffer()
-        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $program $term`
-        p = run(
-            pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=err); wait=false
+        cmd = addenv(
+            `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $program $term`,
+            "LOGICKERNEL_TERM" => "reference"
         )
-        pid = getpid(p)                                         # an ended process has none
-        wait(p)
+        p, pid = lk_run_child("S13RULE1M sigCrashHandler", cmd; stdout=out, stderr=err)
         @test p.termsignal == 8
         @test String(take!(out)) == "hook 136 alarm 0\n"
         @test occursin("Killing $pid with default signal handlers\n", String(take!(err)))

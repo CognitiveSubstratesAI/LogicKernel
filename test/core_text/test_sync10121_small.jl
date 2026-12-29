@@ -7,6 +7,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 const _SM = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 const _SM_PL = raw"""
@@ -115,14 +116,11 @@ end
     got = [LK.child(LK.child(a, 3), 2) for a in LK.query_answers(ld, q)]
     println(length(got) == 1 && lk_eq(only(got), want) ? "sm02 ok" : "sm02 other")
     """
-    cmd = `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$(pkgdir(LogicKernel)) -e $code`
+    cmd = addenv(
+        `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$(pkgdir(LogicKernel)) -e $code`,
+        "LOGICKERNEL_TERM" => "reference"       # the walk of the list is the subject, not the term type
+    )
     out = joinpath(mktempdir(), "out")
-    p = run(pipeline(ignorestatus(cmd); stdout=out); wait=false)
-    # the child is on this file's term type; on an alternative one it compiles the kernel anew (195 s a start in CI)
-    bound = get(ENV, "LOGICKERNEL_TERM", "reference") == "reference" ? 600.0 : 1800.0
-    ended = timedwait(() -> process_exited(p), bound; pollint=1.0) === :ok
-    ended || kill(p, Base.SIGKILL)
-    wait(p)
-    @test ended
+    p, _ = lk_run_child("sm02 copy_term/2", cmd; stdout=out)
     @test read(out, String) == "sm02 ok\n"
 end

@@ -99,9 +99,9 @@ end
 # PORT: janus.c free_iter_state
 "Drop the references of `state` and give its slot back; the caller holds the GIL."
 function free_iter_state(py::py_api_t, state::iter_state)::Nothing
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), state.iterator)
+    @ccall gc_safe = true $(py.Py_DecRef)(state.iterator::PyObjectPtr)::Cvoid
     state.iterator = PyObjectPtr(C_NULL)
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), state.next)
+    @ccall gc_safe = true $(py.Py_DecRef)(state.next::PyObjectPtr)::Cvoid
     state.next = PyObjectPtr(C_NULL)
     if state.allocated != 0
         lock(py_iter_states_lock) do
@@ -171,11 +171,13 @@ function _py_iter3_held(
         value = py_eval(api.base, ld, iter[], call)
         value == C_NULL && @goto out
 
-        got = ccall(api.PyObject_GetIter, PyObjectPtr, (PyObjectPtr,), value)
+        got = @ccall gc_safe = true $(api.PyObject_GetIter)(value::PyObjectPtr)::PyObjectPtr
         state.iterator = check_error(api.base, ld, got)
-        ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), value)
+        @ccall gc_safe = true $(api.base.Py_DecRef)(value::PyObjectPtr)::Cvoid
         state.iterator == C_NULL && @goto out
-        state.next = ccall(api.PyIter_Next, PyObjectPtr, (PyObjectPtr,), state.iterator)
+        state.next = @ccall gc_safe = true $(api.PyIter_Next)(
+            state.iterator::PyObjectPtr
+        )::PyObjectPtr
     else
         state = _py_iter_context(handle)
         ensured = py_gil_ensure(ld)
@@ -194,10 +196,10 @@ function _py_iter3_held(
         while state.next != C_NULL
             rc = py_unify(api.base, ld, Result, state.next, state.uflags)
 
-            ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), state.next)
-            state.next = ccall(
-                api.PyIter_Next, PyObjectPtr, (PyObjectPtr,), state.iterator
-            )
+            @ccall gc_safe = true $(api.base.Py_DecRef)(state.next::PyObjectPtr)::Cvoid
+            state.next = @ccall gc_safe = true $(api.PyIter_Next)(
+                state.iterator::PyObjectPtr
+            )::PyObjectPtr
 
             if rc
                 PL_close_foreign_frame(ld, fid)
@@ -338,22 +340,23 @@ function _py_run_held(
     if rc
         source = copy(cmd)
         push!(source, 0x00)
-        compiled = GC.@preserve source ccall(
-            api.Py_CompileStringExFlags, PyObjectPtr,
-            (Ptr{UInt8}, Cstring, Cint, Ptr{Cvoid}, Cint),
-            pointer(source), file_name, start_token, C_NULL, -1
-        )
+        compiled = GC.@preserve source (@ccall gc_safe = true $(api.Py_CompileStringExFlags)(
+            pointer(source)::Ptr{UInt8},
+            file_name::Cstring,
+            start_token::Cint,
+            C_NULL::Ptr{Cvoid},
+            (-1)::Cint
+        )::PyObjectPtr)
         code = check_error(api.base, ld, compiled)
 
         if code != C_NULL
-            value = ccall(
-                api.PyEval_EvalCode, PyObjectPtr,
-                (PyObjectPtr, PyObjectPtr, PyObjectPtr), code, globals[], locals[]
-            )
+            value = @ccall gc_safe = true $(api.PyEval_EvalCode)(
+                code::PyObjectPtr, globals[]::PyObjectPtr, locals[]::PyObjectPtr
+            )::PyObjectPtr
             result = check_error(api.base, ld, value)
         end
 
-        ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), code)
+        @ccall gc_safe = true $(api.base.Py_DecRef)(code::PyObjectPtr)::Cvoid
 
         if result != C_NULL
             rc = py_unify(api.base, ld, Result, result, UInt16(0))
@@ -362,9 +365,9 @@ function _py_run_held(
         end
     end
 
-    ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), result)
-    ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), locals[])
-    ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), globals[])
+    @ccall gc_safe = true $(api.base.Py_DecRef)(result::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(api.base.Py_DecRef)(locals[]::PyObjectPtr)::Cvoid
+    @ccall gc_safe = true $(api.base.Py_DecRef)(globals[]::PyObjectPtr)::Cvoid
     py_gil_release(state)
 
     return rc
@@ -391,13 +394,13 @@ function _py_str_held(
     end
     rc = py_from_prolog(api.base, ld, t, obj)
     if rc
-        text = ccall(api.PyObject_Str, PyObjectPtr, (PyObjectPtr,), obj[])
+        text = @ccall gc_safe = true $(api.PyObject_Str)(obj[]::PyObjectPtr)::PyObjectPtr
         s = check_error(api.base, ld, text)
-        ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), obj[])
+        @ccall gc_safe = true $(api.base.Py_DecRef)(obj[]::PyObjectPtr)::Cvoid
 
         if s != C_NULL
             rc = py_unify(api.base, ld, str, s, PYU_STRING)
-            ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), s)
+            @ccall gc_safe = true $(api.base.Py_DecRef)(s::PyObjectPtr)::Cvoid
         else
             rc = false
         end
@@ -437,7 +440,7 @@ function py_is_object(ld::PL_local_data{T}, t::term_t)::Bool where {T}
 
     obj = get_py_obj(api.base, ld, t, false)
     rc = obj != C_NULL
-    ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), obj)
+    @ccall gc_safe = true $(api.base.Py_DecRef)(obj::PyObjectPtr)::Cvoid
     py_gil_release(state)
 
     return rc
@@ -478,7 +481,7 @@ function py_yield(py::py_api_t, state::py_gil_state)::Nothing
         py_state.state = ccall(api.PyEval_SaveThread, Ptr{Cvoid}, ())
         janus_statics.debuglevel >= 1 && Core.print(Core.stderr, "ok\n")
     else
-        ccall(api.PyGILState_Release, Cvoid, (Cint,), state.gil)
+        @ccall gc_safe = true $(api.PyGILState_Release)(state.gil::Cint)::Cvoid
     end
     return nothing
 end
@@ -538,9 +541,9 @@ function py_finalize()::Bool
         end
         py_state.nested = 0
 
-        ccall(api.base.Py_DecRef, Cvoid, (PyObjectPtr,), enum_constructor[])
+        @ccall gc_safe = true $(api.base.Py_DecRef)(enum_constructor[]::PyObjectPtr)::Cvoid
         enum_constructor[] = PyObjectPtr(C_NULL)
-        ccall(api.Py_FinalizeEx, Cint, ())
+        @ccall gc_safe = true $(api.Py_FinalizeEx)()::Cint
         _py_forget_objects!()
         py_thread[] = 0
 

@@ -112,10 +112,10 @@ _CLEANUP_QUALIFIED = ("every cleanup frame passed mustBeCallable first (src/pl-w
                       "goal the handler calls is always `Module:Goal` with an atom Module (src/pl-wam.jl:1098-1118)")
 MUTANTS = [
     # ── pl-wam.c m_qualify_argument ──
-    dict(id="MOD4-Q1 m_qualify_argument builds Context:Arg but does not store it: an unqualified argument stays bare (KILL a01-a06, a11, a17, a22)", file=W, targets=TS_MP,
+    dict(id="MOD4-Q1 m_qualify_argument builds Context:Arg but does not store it: an unqualified argument stays bare (KILL a01-a06, a11, a17, a22)", file=W, targets=BOOT + TS_MP,
          old="        ld.slots[i] = consPtr(p2, TAG_COMPOUND | STG_GLOBAL)    # *k = consPtr(p2, STG_GLOBAL|TAG_COMPOUND)\n",
          new="        nothing\n"),
-    dict(id="MOD4-Q2 m_qualify_argument qualifies with user, not the frame's context module (KILL a01-a06: m2)", file=W, targets=TS_MP,
+    dict(id="MOD4-Q2 m_qualify_argument qualifies with user, not the frame's context module (KILL a01-a06: m2)", file=W, targets=BOOT + TS_MP,
          old="        ld.gstack[p2 + 1] = _atom_word!(ld, gd.modules[contextModule(gd, ld, fr)].atom)  # p2[1] = contextModule(fr)->name\n",
          new="        ld.gstack[p2 + 1] = _atom_word!(ld, gd.modules[MODULE_user(gd).index].atom)\n"),
     dict(id="MOD4-Q3 m_qualify_argument never walks an a:b:g chain: the outer qualifier is kept (KILL a13, a14, a16)", file=W, targets=TS_MP,
@@ -134,7 +134,7 @@ MUTANTS = [
     dict(id="MOD4-Q7 S_LMQUAL ignores m_qualify_argument's failure (KILL a19)", file=W, targets=TS_MP,
          old="    lmq_rc || @goto b_throw                         # if ( !rc ) THROW_EXCEPTION\n",
          new="    nothing\n"),
-    dict(id="MOD4-Q8 S_LMQUAL does not reset the frame's context to its predicate's module (KILL a10, b01, b02)", file=W, targets=TS_MP,
+    dict(id="MOD4-Q8 S_LMQUAL does not reset the frame's context to its predicate's module (KILL a10, b01, b02)", file=W, targets=BOOT + TS_MP,
          old="    setContextModule!(ld.frames[FR], (ld.frames[FR].predicate::Definition{T}).module_)  # setContextModule(FR, FR->predicate->module)\n",
          new="    nothing\n"),
     # ── pl-supervisor.c chainPredicateSupervisor ──

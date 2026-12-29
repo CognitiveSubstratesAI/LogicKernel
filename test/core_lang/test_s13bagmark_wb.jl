@@ -8,6 +8,7 @@ using LogicKernel
 const LK = LogicKernel
 # TERM TYPES PER CHUNK: ALL — the findall bags' mutex and the queue push: src/pl-bag.jl, src/pl-thread.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "alloc_pin.jl"))
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 "Whether the atom of the word `w` is marked."
@@ -123,7 +124,7 @@ end
 
 # allocation of one uncontended hold
 _bm_pair(m) = (LK.countingMutexLock(m); LK.countingMutexUnlock(m); nothing)
-_bm_alloc(m) = @allocated _bm_pair(m)
+_bm_alloc(m) = @lk_least_allocated _bm_pair(m)
 
 @testset "S13BAGMARK r05: a hold of the bags' mutex allocates nothing" begin
     ld = _RDB().ld

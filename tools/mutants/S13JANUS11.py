@@ -33,8 +33,8 @@ MUTANTS = [
          old='truth = ccall(py.PyLong_AsLong, Clong, (PyObjectPtr,), obj) != 0',
          new='truth = ccall(py.PyLong_AsLong, Clong, (PyObjectPtr,), obj) == 0'),
     dict(id="JANUS11-9 a sequence loses its last item", file=U, targets=TARGETS,
-         old="for i in 0:(len - 1)\n        el = ccall(py.PySequence_GetItem",
-         new="for i in 0:(len - 2)\n        el = ccall(py.PySequence_GetItem"),
+         old="for i in 0:(len - 1)\n        el = @ccall gc_safe = true $(py.PySequence_GetItem)",
+         new="for i in 0:(len - 2)\n        el = @ccall gc_safe = true $(py.PySequence_GetItem)"),
     dict(id="JANUS11-10 the error is not python_error", file=E, targets=TARGETS,
          old="mk_sym(T, :python_error), 2), av) &&", new="mk_sym(T, :python_err), 2), av) &&"),
 ]

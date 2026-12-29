@@ -187,7 +187,7 @@ function delayed_decref(py::py_api_t)::Int
         return taken
     end
     for o in Iterators.reverse(objects)          # the list's head first: the last one queued
-        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), o)
+        @ccall gc_safe = true $(py.Py_DecRef)(o::PyObjectPtr)::Cvoid
     end
     return 0
 end
@@ -254,14 +254,13 @@ function write_python_object(
     if state !== nothing && py !== nothing
         cname = PyObjectPtr(C_NULL)
         name = "noclass"
-        cls = ccall(
-            py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), obj, "__class__"
-        )
+        cls = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+            obj::PyObjectPtr, "__class__"::Cstring
+        )::PyObjectPtr
         if cls != C_NULL
-            cname = ccall(
-                py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), cls,
-                "__name__"
-            )
+            cname = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+                cls::PyObjectPtr, "__name__"::Cstring
+            )::PyObjectPtr
             if cname != C_NULL
                 p = ccall(
                     py.PyUnicode_AsUTF8AndSize, Ptr{UInt8}, (PyObjectPtr, Ptr{Cssize_t}),
@@ -271,8 +270,8 @@ function write_python_object(
             end
         end
         SfprintfX(s, "<py>(%p,%UAs)", UInt64(UInt(obj)), name)
-        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), cls)
-        ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), cname)
+        @ccall gc_safe = true $(py.Py_DecRef)(cls::PyObjectPtr)::Cvoid
+        @ccall gc_safe = true $(py.Py_DecRef)(cname::PyObjectPtr)::Cvoid
         py_gil_release(state)
     else
         SfprintfX(s, "<py>(%p,no_gil)", UInt64(UInt(obj)))
@@ -394,9 +393,9 @@ function check_error(
     )
     type, value, stack = rtype[], rvalue[], rstack[]
     error_type::Union{Nothing, String} = nothing
-    tname = ccall(
-        py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), type, "__name__"
-    )
+    tname = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+        type::PyObjectPtr, "__name__"::Cstring
+    )::PyObjectPtr
     if tname != C_NULL
         p = ccall(
             py.PyUnicode_AsUTF8AndSize, Ptr{UInt8}, (PyObjectPtr, Ptr{Cssize_t}), tname,
@@ -406,15 +405,16 @@ function check_error(
     end
     if error_type !== nothing
         if error_type == "SystemExit"
-            exit_code = ccall(
-                py.PyObject_GetAttrString, PyObjectPtr, (PyObjectPtr, Cstring), value,
-                "code"
-            )
+            exit_code = @ccall gc_safe = true $(py.PyObject_GetAttrString)(
+                value::PyObjectPtr, "code"::Cstring
+            )::PyObjectPtr
             if exit_code != C_NULL
-                code = ccall(py.PyLong_AsLongLong, Clonglong, (PyObjectPtr,), exit_code)
+                code = @ccall gc_safe = true $(py.PyLong_AsLongLong)(
+                    exit_code::PyObjectPtr
+                )::Clonglong
                 if code != 0
                     propagate_sys_exit(ld, Int(code % Cint))
-                    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), tname)
+                    @ccall gc_safe = true $(py.Py_DecRef)(tname::PyObjectPtr)::Cvoid
                     return C_NULL
                 end
             end
@@ -451,6 +451,6 @@ function check_error(
         PL_cons_functor(ld, t, PL_new_functor(ld, mk_sym(T, :error), 2), t, ctx)
         PL_raise_exception(ld, t)
     end
-    ccall(py.Py_DecRef, Cvoid, (PyObjectPtr,), tname)
+    @ccall gc_safe = true $(py.Py_DecRef)(tname::PyObjectPtr)::Cvoid
     return C_NULL
 end

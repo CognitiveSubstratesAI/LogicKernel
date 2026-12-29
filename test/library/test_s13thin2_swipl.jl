@@ -68,7 +68,10 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
         term = joinpath(@__DIR__, "..", "term_under_test.jl")
         project = dirname(Base.active_project())
         args = ["-g", "go,halt", joinpath(@__DIR__, "test_s13thin2_child.pl")]
-        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $_T2_CHILD $term $args`
+        cmd = addenv(
+            `$(Base.julia_cmd()) --startup-file=no --code-coverage=none --project=$project -e $_T2_CHILD $term $args`,
+            "LOGICKERNEL_TERM" => "reference"       # SIGINT around a shell is the same for each term type
+        )
         out = tempname()
         p = run(
             pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=stderr);

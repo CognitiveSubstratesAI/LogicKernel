@@ -45,3 +45,5 @@ t44 uninstantiation_error(x)-got(end_of_file,end_of_file)
 t45 [97,0,98]/[]
 t46 serial('12')-got(ping,end_of_file)-[localhost,partial,other]
 t47 '0A000460'-ex(ssl_error('0A0000EB','SSL routines','','no application protocol'))-[partial]
+t48 serial('12')-got(ping,end_of_file)
+t49 uninstantiation_error(foo)-returned

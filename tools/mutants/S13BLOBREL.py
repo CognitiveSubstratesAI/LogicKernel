@@ -108,7 +108,7 @@ MUTANTS = [
     m('BR-H7 the handle is looked up for a destroyed atom (KILL free_thread_info of a record whose symbol is a freed atom)', H,
       '(at.type === thread_blob && length(at.name) >= 8) || return nothing     #', 'length(at.name) >= 8 || return nothing     #', [TH]),
     m('BR-H8 the handle is looked up for a freed atom of the check mode (KILL free_thread_info of a record whose symbol is a freed atom)', H,
-      'registered = ref & ATOM_DESTROY_REFERENCE == 0 && ATOM_IS_VALID(ref) ', 'registered = true ', [TH]),
+      'registered = ref & ATOM_DESTROY_REFERENCE == 0 ', 'registered = true ', [TH]),
     m('BR-H2 a freed record stays in its handle (KILL a thread\'s handle goes with its blob)', H,
       '                    th.info = nothing\n                    (th.alias', '                    (th.alias', [TH]),
     m('BR-H3 the creator keeps the first reference (KILL thread_create/3 makes the handle)', H,

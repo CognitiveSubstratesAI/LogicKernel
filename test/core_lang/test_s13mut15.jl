@@ -114,6 +114,27 @@ end
     @test _m15_refs(gd, :s13m15_ta) == 1
 end
 
+# pl-proc.c:3790 setThreadLocalDefinition, pl-wam.c getLocalProcDefinition. The files of these functions go on to rows with two threads, which wait
+# for ever when either is wrong; here nothing waits.
+@testset "thread_local sets its flags, and the definition of the calling thread is its own instance" begin
+    gd, ld = _m15_engine()
+    def = _m15_proc(gd, :s13m15_tl).definition
+    @test LK.setThreadLocalDefinition!(ld, def, true)
+    @test def.flags & LK.P_THREAD_LOCAL != 0 && def.flags & LK.P_DYNAMIC != 0
+    @test LK.getLocalProcDefinition(gd, ld, def) !== def
+end
+
+# pl-thread.c:3644 thread_signal/2: the record of a queued goal lives until the goal ran (the file of the THR-T10 rows has a thread that waits for its
+# signal before it comes to this)
+@testset "a queued signal's goal holds its atoms" begin
+    gd, ld = _m15_engine()
+    me = mk_gnd(_M15, Int(ld.thread_info.pl_tid))
+    t = _m15_args(ld, me, _m15_e(:atom, lk_sym(_M15, :s13m15_sig)))
+    held = _m15_refs(gd, :s13m15_sig)                        # the terms on the stack may hold it too
+    @test LK.pl_thread_signal2_va(ld, t, 2, _m15_ctx()) == LK.FTRUE
+    @test ld.thread_sig_head !== nothing && _m15_refs(gd, :s13m15_sig) == held + 1
+end
+
 # pl-proc.c copy_predicate_clauses: `forAtomsInClause(copy, register_atom_clause)`
 @testset "copy_predicate_clauses/2: the copy holds its own reference (S13CLIT-copy-no-register)" begin
     gd, ld = _m15_engine()

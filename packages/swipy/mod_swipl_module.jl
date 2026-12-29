@@ -92,10 +92,10 @@ function swipl_open_query(
 
     if arity == 0 || arity > 3
         exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
-        ccall(
-            pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "swipl.call(query,bindings,keep) takes 1..3 arguments"
-        )
+        @ccall gc_safe = true $(pym.PyErr_SetString)(
+            exc::PyObjectPtr,
+            "swipl.call(query,bindings,keep) takes 1..3 arguments"::Cstring
+        )::Cvoid
         return PyObjectPtr(C_NULL)
     end
 
@@ -122,7 +122,9 @@ function swipl_open_query(
                 gd, ld, user, PL_Q_CATCH_EXCEPTION | PL_Q_EXT_STATUS, pred, av
             )
 
-            out = ccall(py.PyList_New, PyObjectPtr, (Cssize_t,), STATE_LIST_LENGTH)
+            out = @ccall gc_safe = true $(py.PyList_New)(
+                STATE_LIST_LENGTH::Cssize_t
+            )::PyObjectPtr
             tuple_set_int(py, 0, out, Int(fid))
             tuple_set_int(py, 1, out, Int(qid))
             tuple_set_int(py, 2, out, Int(av))
@@ -146,10 +148,9 @@ function Py_GetInt64Arg(
     arg = ccall(py.PyList_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), tp, i)
     if !_py_type_has_flag(pym, arg, 24)
         exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
-        ccall(
-            pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-            "query type arg must be integer"
-        )
+        @ccall gc_safe = true $(pym.PyErr_SetString)(
+            exc::PyObjectPtr, "query type arg must be integer"::Cstring
+        )::Cvoid
         return nothing
     end
     return Int(ccall(pym.base.PyLong_AsLongLong, Clonglong, (PyObjectPtr,), arg))
@@ -164,14 +165,14 @@ function query_parms(
     exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
     msg = "Method expects a list [fid,qid,av,keep]"
     if ccall(pym.PyTuple_Size, Cssize_t, (PyObjectPtr,), args) != 1
-        ccall(pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc, msg)
+        @ccall gc_safe = true $(pym.PyErr_SetString)(exc::PyObjectPtr, msg::Cstring)::Cvoid
         return nothing
     end
 
     tp = ccall(pym.PyTuple_GetItem, PyObjectPtr, (PyObjectPtr, Cssize_t), args, 0)
     if !_py_type_has_flag(pym, tp, 25) ||
         ccall(py.PyList_Size, Cssize_t, (PyObjectPtr,), tp) != STATE_LIST_LENGTH
-        ccall(pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc, msg)
+        @ccall gc_safe = true $(pym.PyErr_SetString)(exc::PyObjectPtr, msg::Cstring)::Cvoid
         return nothing
     end
 
@@ -211,7 +212,7 @@ function swipl_next_solution(
 
     save = ccall(pym.PyEval_SaveThread, Ptr{Cvoid}, ())         # Py_BEGIN_ALLOW_THREADS
     rc = PL_next_solution(gd, ld, qid)
-    ccall(pym.PyEval_RestoreThread, Cvoid, (Ptr{Cvoid},), save)
+    @ccall gc_safe = true $(pym.PyEval_RestoreThread)(save::Ptr{Cvoid})::Cvoid
     out = PyObjectPtr(C_NULL)
 
     if rc == PL_S_LAST || rc == PL_S_TRUE
@@ -339,10 +340,9 @@ function swipl_erase(
     end
 
     exc = unsafe_load(Ptr{PyObjectPtr}(pym.PyExc_TypeError))
-    ccall(
-        pym.PyErr_SetString, Cvoid, (PyObjectPtr, Cstring), exc,
-        "swipl.erase(ptr) takes a record"
-    )
+    @ccall gc_safe = true $(pym.PyErr_SetString)(
+        exc::PyObjectPtr, "swipl.erase(ptr) takes a record"::Cstring
+    )::Cvoid
     return PyObjectPtr(C_NULL)
 end
 
@@ -671,10 +671,9 @@ function PyInit__swipl()::PyObjectPtr
     janus_statics.py_module_initialize_done = true
     py = swipl_module_state.api::mod_swipl_module_api_t
     def = Base.unsafe_convert(Ptr{PyModuleDef_t}, swipl_module)
-    return ccall(                                               # PyModule_Create
-        py.PyModule_Create2, PyObjectPtr, (Ptr{PyModuleDef_t}, Cint), def,
-        PYTHON_API_VERSION
-    )
+    return (@ccall gc_safe = true $(py.PyModule_Create2)( # PyModule_Create
+        def::Ptr{PyModuleDef_t}, PYTHON_API_VERSION::Cint
+    )::PyObjectPtr)
 end
 
 # ORIGINAL: difference 7.

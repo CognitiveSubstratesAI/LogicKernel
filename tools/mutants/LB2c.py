@@ -24,9 +24,10 @@ S = T + [
 ]
 N = ["test/db/test_nth_clause_swipl.jl"]
 NS = N + S                                                  # the get_procedure family / setDynamicDefinition! are used by the loader too
+OWN = ["test/core_lang/test_export_import_swipl.jl"]           # LB2-75, LB2-75b (S13R1110R)
 SF = "src/pl-srcfile.jl"
 PR = "src/pl-proc.jl"
-TARGETS = NS                                                # the baseline job's list: the union of every mutant's targets
+TARGETS = NS + OWN                                                # the baseline job's list: the union of every mutant's targets
 MUTANTS = [
     # ---- '$source_file'/2 and '$source_file_predicates'/2
     dict(id="LB2-1 $source_file_predicates walks the oldest predicate first", file=SF, targets=S,
@@ -331,9 +332,12 @@ MUTANTS = [
         ) && return FTRUE''',
          new='''GP_QUALIFY | GP_NAMEARITY
         ); return FTRUE'''),
-    dict(id="LB2-75 get_clause_attribute module is always user", file=PR, targets=N + T,
+    dict(id="LB2-75 '$get_predicate_attribute' imported is always user", file=PR, targets=OWN,
          old='''return PL_unify_atom(ld, value, gd.modules[def.module_].atom)''',
          new='''return PL_unify_atom(ld, value, MODULE_user(gd).atom)'''),
+    dict(id="LB2-75b get_clause_attribute module is always user", file=PR, targets=OWN,
+         old='''return if PL_unify_atom(ld, value, gd.modules[module_].atom)''',
+         new='''return if PL_unify_atom(ld, value, MODULE_user(gd).atom)'''),
     dict(id="LB2-76 get_clause_attribute refuses an erased reference", file=PR, targets=N + T,
          old='''rc == 0 && return FFALSE                                # !PL_get_clref(ref, &clause): the error is raised''',
          new='''rc != 1 && return FFALSE'''),
