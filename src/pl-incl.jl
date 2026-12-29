@@ -5545,7 +5545,7 @@ mutable struct PL_thread_info{T}
     cputime_base::Float64                               # ORIGINAL: the clock of the OS thread `cputime_tid` when the thread started (S13THRC: `_keep_cputime_base!`)
     cputime_tid::Int                                    # ORIGINAL: the OS thread `cputime_base` was read for (0: none; S13THRC)
     mach_port::UInt32                                   # macOS: `pthread_mach_thread_np(info->tid)` (0: none, S13PLAT3)
-    @atomic backtrace::Union{Nothing, backtrace_request}        # ORIGINAL: the stack signal's request, until the thread serves it (S13FOLD2)
+    @atomic backtrace_wanted::Union{Nothing, backtrace_request} # ORIGINAL: the stack signal's request, until the thread serves it (S13FOLD2)
 end
 
 # ORIGINAL: the twelve members of the record that exist since THR-A4, in order; the six of THR-A15, the five of THR-A17

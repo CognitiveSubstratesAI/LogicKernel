@@ -105,7 +105,7 @@ end
     @test text() == ""                                                          # not asked
     mktempdir() do dir
         out = joinpath(dir, "out")
-        @atomic ld.thread_info.backtrace = LK.backtrace_request(5, 0, out)
+        @atomic ld.thread_info.backtrace_wanted = LK.backtrace_request(5, 0, out)
         LK.print_requested_backtrace(gd, ld, true)
         got = text()
         @test startswith(got, "Thread: 1 (main)\n")

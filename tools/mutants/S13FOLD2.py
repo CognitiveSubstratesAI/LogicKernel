@@ -16,7 +16,7 @@ MUTANTS = [
          old="request_backtraces!(gd, ld, waiting)", new="nothing"),
     dict(id="S13FOLD2-3 the request is not taken back: the stack comes again at the next signal goal (KILL test_s13fold2_backtrace_swipl.jl, served)",
          file="src/os/pl-cstack.jl", targets=[_BT],
-         old="request = @atomicswap info.backtrace = nothing", new="request = @atomic info.backtrace"),
+         old="request = @atomicswap info.backtrace_wanted = nothing", new="request = @atomic info.backtrace_wanted"),
     dict(id="S13FOLD2-4 --thread=N is not looked at (KILL test_s13fold2_backtrace_swipl.jl, the script's call)",
          file="src/os/pl-cstack.jl", targets=[_BT],
          old="(thread == 0 || thread == tid) || continue", new="true || continue"),

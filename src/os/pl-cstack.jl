@@ -197,7 +197,7 @@ function request_backtraces!(
             lines = string(lines, _backtrace_thread_line(ld, tid))
             continue
         end
-        @atomic info.backtrace = request
+        @atomic info.backtrace_wanted = request
         if waiting && info === ld.thread_info
             # (inference barrier, docs/architecture.md "The recursive group")
             Base.invokelatest(print_requested_backtrace, gd, ld, true)::Nothing
@@ -215,7 +215,7 @@ function print_requested_backtrace(
     gd::PL_global_data{T}, ld::PL_local_data{T}, safe::Bool
 )::Nothing where {T}
     info = ld.thread_info::PL_thread_info{T}
-    request = @atomicswap info.backtrace = nothing
+    request = @atomicswap info.backtrace_wanted = nothing
     request === nothing && return nothing
     flags = safe ? request.flags | PL_BT_SAFE : request.flags
     raised = ld.exception_term != 0
