@@ -5,6 +5,7 @@ TW = "test/core_lang/test_trie_swipl.jl"
 TRIE = "src/pl-trie.jl"
 RDF28 = "test/library/test_s13rdf28_wb.jl"
 RDFLOAD = "packages/semweb/rdf_db_load.jl"
+SSL12 = "test/library/test_s13ssl12_wb.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -27,6 +28,13 @@ MUTANTS = [
       "    Sferror(in_) != 0 && return false\n    ctx.graph === nothing", "    ctx.graph === nothing", [RDF28]),
     m(5, "SYNCT-R13 the end mark hides an error", RDFLOAD,
       "            return Sferror(in_) == 0\n", "            return true\n", [RDF28]),
+    m(6, "SYNCT-T7 a server without host refuses its peer", "packages/ssl/ssl4pl.jl",
+      "preverify_ok != 0 && config.role == PL_SSL_CLIENT && config.host", "preverify_ok != 0 && config.host", [SSL12]),
+    m(7, "SYNCT-T14 the exception of the ALPN hook is not printed", "packages/ssl/ssl4pl_config.jl",
+      "    print_hook_exception(ld)                                # cannot pass to Prolog\n", "", [SSL12]),
+    m(8, "SYNCT-T25 a failed unification keeps the wire locked", "packages/ssl/ssl4pl_preds.jl",
+      "            PL_release_stream(ld, sorg_in)                  # error: release the wire streams before closing\n",
+      "", [SSL12]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))

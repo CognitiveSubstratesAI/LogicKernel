@@ -136,8 +136,8 @@ serve2(D, Crt, SOpts, In-Out, Main) :-
             quiet_close(SO),
             quiet_close(SI)
           ),
-          error(F, _),
-          R = ex(F)),
+          Ball,                                  % any ball: a hook's ball left pending must end the row, not hang it
+          ( Ball = error(F, _) -> R = ex(F) ; R = ball(Ball) )),
     quiet_close(Out),
     quiet_close(In),
     thread_send_message(Main, server(R)).
@@ -259,9 +259,24 @@ t(t47, D, L) :-
     r(( session2(D, 'leaf.crt', [alpn_protocol_hook(alpn_pick(z))], [host(localhost), alpn_protocols([a])], ping, R),
         code(R, R1), seen(E) ), R1-E, L).
 
+% the server asks for the client's certificate; a server has no host to check it against
+t(t48, D, L) :-
+    r(( path(D, 'ca.crt', CA), path(D, 'leaf.crt', C), path(D, 'leaf.key', K),
+        session2(D, 'leaf.crt', [peer_cert(true), cacerts([file(CA)])],
+                 [host(localhost), certificate_file(C), key_file(K)], serial, R) ), R, L).
+% a bound input stream argument: the input wire stream is not left locked, so another thread can read it
+t(t49, D, L) :-
+    r(( pair(S, In-Out), thread_self(Me), thread_create(serve2(D, 'leaf.crt', [], S, Me), Id, []),
+        path(D, 'ca.crt', File), ssl_context(client, C, [cacerts([file(File)]), host(localhost)]),
+        catch(ssl:ssl_negotiate(C, In, Out, foo, _), error(F, _), true),
+        thread_get_message(server(_)), thread_join(Id, _),
+        thread_create(( catch(peek_byte(In, _), _, true), thread_send_message(Me, read) ), _, [detached(true)]),
+        ( thread_get_message(Me, read, [timeout(10)]) -> W = returned ; W = blocked ),
+        quiet_close(Out), quiet_close(In) ), F-W, L).
+
 main :-
     current_prolog_flag(argv, [D]),
-    forall(( between(1, 47, I), format(atom(N), 't~|~`0t~d~2+', [I]) ),
+    forall(( between(1, 49, I), format(atom(N), 't~|~`0t~d~2+', [I]) ),
            (   ( t(N, D, L) -> format("~w ~w~n", [N, L]) ; format("~w NOROW~n", [N]) ),
                flush_output
            )).

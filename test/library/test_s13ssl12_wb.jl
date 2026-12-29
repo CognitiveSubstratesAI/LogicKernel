@@ -4,6 +4,7 @@
 #
 # Where the expected values come from. The program's rows: test_s13ssl12_swipl.out, written by swipl 10.1.20 with the
 # ssl4pl.c of 10.1.21 from test_s13ssl12_swipl.pl (with OpenSSL 3.0.13; the error codes and texts are that library's). The
+# rows t48 and t49 are swipl 11.1.0's (af9e2e7e), which writes the whole .out the same.
 # `ssl_options` block of test_ssl.pl: upstream's own test, all 7 cases of which swipl 10.1.20 passes over files made
 # by the commands of `_ssl12_etc`. No certificate or key is kept in the tree: the openssl program makes them in a
 # mktempdir() at test time, which is removed afterwards. The file fails where openssl is not on PATH.
@@ -19,7 +20,7 @@ const _SSL12 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 const _SSL12_PL = joinpath(@__DIR__, "test_s13ssl12_swipl.pl")
 const _SSL12_OUT = joinpath(@__DIR__, "test_s13ssl12_swipl.out")
 const _SSL12_UPSTREAM = joinpath(@__DIR__, "..", "..", "packages", "ssl", "test_ssl.pl")
-const _SSL12_NROWS = 47
+const _SSL12_NROWS = 49
 
 function _ssl12_openssl(args::String...)
     exe = Sys.which("openssl")
@@ -169,7 +170,7 @@ end
     want = readlines(_SSL12_OUT)
     # non-vacuity: every row answered; the handshakes, close_notify and the refusals among them
     @test length(want) == _SSL12_NROWS
-    @test count(contains("got(ping,end_of_file)"), want) == 15
+    @test count(contains("got(ping,end_of_file)"), want) == 16
     @test count(contains("certificate verify failed"), want) == 4
     mktempdir() do dir
         got = _ssl12_kernel(_SSL12, _ssl12_files(dir))
