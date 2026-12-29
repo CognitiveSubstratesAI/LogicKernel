@@ -11,6 +11,7 @@ SSL4 = "test/library/test_s13ssl4_swipl.jl"
 AGC = "test/library/test_s13agcpkg_wb.jl"
 CRYPTO = "packages/ssl/crypto4pl.jl"
 MEMF = "test/library/test_s13cmemf_swipl.jl"
+DH = "test/library/test_s13divhttp_swipl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -53,6 +54,8 @@ MUTANTS = [
       "if true ||\n            keylen", [SSL4]),
     m(14, "SYNCU-M5 the characters of a one-byte line are not counted", "packages/clib/memfile.jl",
       "            chcount += e - start\n", "            chcount += e - s\n", [MEMF]),
+    m(15, "SYNCR-W8 the timeout of the websocket stream is not used", "packages/http/websocket.jl",
+      "    ws.timeout >= 0 && (ctx.stream.timeout = ws.timeout)\n", "", [DH]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))
