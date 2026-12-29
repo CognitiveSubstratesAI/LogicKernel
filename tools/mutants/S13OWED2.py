@@ -6,6 +6,7 @@ TRIE = "src/pl-trie.jl"
 RDF28 = "test/library/test_s13rdf28_wb.jl"
 RDFLOAD = "packages/semweb/rdf_db_load.jl"
 SSL12 = "test/library/test_s13ssl12_wb.jl"
+SGT = "test/library/test_s13sgml_swipl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -35,6 +36,10 @@ MUTANTS = [
     m(8, "SYNCT-T25 a failed unification keeps the wire locked", "packages/ssl/ssl4pl_preds.jl",
       "            PL_release_stream(ld, sorg_in)                  # error: release the wire streams before closing\n",
       "", [SSL12]),
+    m(9, "SYNCS-G4 a recursive parse starts inside a begin call-back", "packages/sgml/sgml2pl.jl",
+      "    pd.in_begin -= 1\n", "    pd.in_begin -= 0\n", [SGT]),
+    m(10, "SYNCS-G22 an ignored section deletes characters of the text", "packages/sgml/parser.jl",
+      "            p.mark_state != MS_IGNORE &&\n", "            true &&\n", [SGT]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))
