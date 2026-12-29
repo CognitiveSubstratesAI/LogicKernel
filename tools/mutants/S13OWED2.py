@@ -13,6 +13,12 @@ CRYPTO = "packages/ssl/crypto4pl.jl"
 MEMF = "test/library/test_s13cmemf_swipl.jl"
 DH = "test/library/test_s13divhttp_swipl.jl"
 FW = "test/core_lang/test_framewatch_swipl.jl"
+EAGB = "test/core_lang/test_s13trieagb_wb.jl"
+EAG = "test/core_lang/test_s13trieag_wb.jl"
+TLOFF = "test/db/test_thread_local_off_swipl.jl"
+NTH = "test/db/test_nth_clause_swipl.jl"
+T14 = "test/core_lang/test_thr_t14_class_a_swipl.jl"
+T10 = "test/core_lang/test_thr_t10_class_a_swipl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -60,6 +66,21 @@ MUTANTS = [
     m(16, "FW-H4 tcall_watched: the HIDE_CHILDS line is dropped", 'src/pl-wam.jl',
       '        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET',
       '        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET', [FW]),
+    m(17, 'S13TRIEAG-25 clear_node: release_node without ld', 'src/pl-trie.jl',
+      '            end\n        else\n            release_node(gd, tr, nid, ld)\n',
+      '            end\n        else\n            release_node(gd, tr, nid)\n', [EAGB, EAG]),
+    m(18, 'S13TRIEAG-41 trie_delete: release_node without ld', 'src/pl-trie.jl',
+      '            prune_node(gd, tr, nid, ld)\n        else\n            release_node(gd, tr, nid, ld)\n',
+      '            prune_node(gd, tr, nid, ld)\n        else\n            release_node(gd, tr, nid)\n', [EAGB, EAG]),
+    m(19, 'TH1AA-M2 = TL-M9 P_THREAD_LOCAL is not set', 'src/pl-proc.jl',
+      '        set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)\n',
+      '        set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE)\n', [TLOFF, NTH]),
+    m(20, 'TL-M13 getLocalProcDefinition ignores P_THREAD_LOCAL', 'src/pl-wam.jl',
+      '    if (def.flags & P_THREAD_LOCAL) != 0\n        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!\n',
+      '    if false\n        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!\n', [TLOFF, T14]),
+    m(21, 'T10-M2 the recorded goal of a queued signal is erased at once', 'src/pl-thread.jl',
+      '            sg = nothing\n            raiseSignal(tld, SIG_THREAD_SIGNAL)',
+      '            raiseSignal(tld, SIG_THREAD_SIGNAL)', [T10]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))
