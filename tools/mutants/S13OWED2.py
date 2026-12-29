@@ -10,6 +10,7 @@ SGT = "test/library/test_s13sgml_swipl.jl"
 SSL4 = "test/library/test_s13ssl4_swipl.jl"
 AGC = "test/library/test_s13agcpkg_wb.jl"
 CRYPTO = "packages/ssl/crypto4pl.jl"
+MEMF = "test/library/test_s13cmemf_swipl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -50,6 +51,8 @@ MUTANTS = [
     m(13, "SYNCS-C15 the key length of a cipher is fixed", CRYPTO,
       "if !EVP_CIPHER_has_flag(cipher, EVP_CIPH_VARIABLE_LENGTH) ||\n            keylen",
       "if true ||\n            keylen", [SSL4]),
+    m(14, "SYNCU-M5 the characters of a one-byte line are not counted", "packages/clib/memfile.jl",
+      "            chcount += e - start\n", "            chcount += e - s\n", [MEMF]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))

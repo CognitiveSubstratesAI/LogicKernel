@@ -14,7 +14,7 @@ const _MF = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _MF_PL = joinpath(@__DIR__, "test_s13cmemf_swipl.pl")
 const _MF_OUT = joinpath(@__DIR__, "test_s13cmemf_swipl.out")
-const _MF_NROWS = 62
+const _MF_NROWS = 63
 const _MF_PINNED = setdiff(1:46, (38, 39, 44))   # the rows 10.1.20 answers in the same way
 const _MF_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
@@ -75,7 +75,7 @@ end
     want = readlines(_MF_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _MF_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" yes("), want) == 41 && count(endswith(" no"), want) == 0
+    @test count(contains(" yes("), want) == 42 && count(endswith(" no"), want) == 0
     @test count(contains(" ex("), want) == 21
     _mf_same(_mf_kernel(_MF), want)
 end
