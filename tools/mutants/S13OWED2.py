@@ -3,6 +3,8 @@
 # The behaviour each test states is swipl 11.1.0's (af9e2e7e); our source was read against the C and is not changed by this step.
 TW = "test/core_lang/test_trie_swipl.jl"
 TRIE = "src/pl-trie.jl"
+RDF28 = "test/library/test_s13rdf28_wb.jl"
+RDFLOAD = "packages/semweb/rdf_db_load.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -21,6 +23,10 @@ MUTANTS = [
       "    else\n        trie_destroy(gd, t, ld)\n    end", "    else\n        nothing\n    end", [TW]),
     m(3, "TR1-B1 trie_symbol makes a new blob each time", TRIE,
       "    tr.symbol != 0 && return tr.symbol\n", "    nothing\n", [TW]),
+    m(4, "SYNCT-R12 a broken line number is accepted", RDFLOAD,
+      "    Sferror(in_) != 0 && return false\n    ctx.graph === nothing", "    ctx.graph === nothing", [RDF28]),
+    m(5, "SYNCT-R13 the end mark hides an error", RDFLOAD,
+      "            return Sferror(in_) == 0\n", "            return true\n", [RDF28]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))

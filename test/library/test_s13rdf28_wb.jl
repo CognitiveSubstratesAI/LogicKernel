@@ -179,6 +179,26 @@ end
     @test lit.references == 0                        # the triple held the one reference
 end
 
+@testset "s13rdf28: a stream in error: at a triple's line number, and at the end mark" begin
+    ld, db, atom = _rdf28_setup()
+    # "T" a, "P" b, "L" x, the graph g, then a line number of 9 bytes (0xc9): load_int sets the stream's error, and
+    # load_triple drops the triple it has read (rdf_db.c:5985)
+    head = "5244462d64756d700a03" * "54410161" * "50410162" * "4c410178" * "410167"
+    rc, ctx = _rdf28_load(ld, db, hex2bytes(head * "c9"))
+    @test !rc && isempty(ctx.triples.items)
+    @test only(ctx.literals.loaded_objects).references == 0
+
+    # the end mark of a stream that is in error already: the load fails (rdf_db.c:6067)
+    ld, db, atom = _rdf28_setup()
+    s = _rdf28_reader(hex2bytes("5244462d64756d700a0345"))
+    LK.Sseterr(s, LK.SIO_FERR, "an error of the stream")
+    ctx = LK.ld_context()
+    LK.init_atomset(ctx.graph_table)
+    LK.init_triple_buffer(ctx.triples)
+    @test !LK.load_db(ld, db, s, ctx)
+    @test LK.PL_exception(ld, 0) == 0
+end
+
 @testset "s13rdf28: the files of swipl" begin
     for (name, version, md5, hex, n) in _RDF28_FILES
         ld, db, atom = _rdf28_setup()
