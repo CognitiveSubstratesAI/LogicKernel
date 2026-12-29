@@ -1,0 +1,26 @@
+# STEP S13OWED2: the owed rows of TB5, TRIE1, SYNC10121P/M, FRAMEWATCH and the cut rows of S13TRIEAG, TH1AA, THR-T10/T15, again,
+# each with only the file that holds its new test, so ONE run shows them all. The old row's name is in each id.
+# The behaviour each test states is swipl 11.1.0's (af9e2e7e); our source was read against the C and is not changed by this step.
+TW = "test/core_lang/test_trie_swipl.jl"
+TRIE = "src/pl-trie.jl"
+
+
+def m(n, old_id, file, old, new, targets, eq=None):
+    d = dict(id=f"S13OWED2-{n} {old_id}", file=file, old=old, new=new, targets=targets)
+    if eq:
+        d["equivalent"] = eq
+    return d
+
+
+MUTANTS = [
+    m(1, "TB5-G3 release_trie_value destroys a trie that has a symbol", TRIE,
+      "        PL_unregister_atom(gd.atoms, symbol, ld)             # PL_unregister_atom(symbol)\n",
+      "        PL_unregister_atom(gd.atoms, symbol, ld)             # PL_unregister_atom(symbol)\n        trie_destroy(gd, t, ld)\n",
+      [TW]),
+    m(2, "TB5-G4 release_trie_value never destroys a trie without a symbol", TRIE,
+      "    else\n        trie_destroy(gd, t, ld)\n    end", "    else\n        nothing\n    end", [TW]),
+    m(3, "TR1-B1 trie_symbol makes a new blob each time", TRIE,
+      "    tr.symbol != 0 && return tr.symbol\n", "    nothing\n", [TW]),
+]
+
+TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))
