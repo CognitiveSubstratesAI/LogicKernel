@@ -2306,7 +2306,7 @@ end
 # ORIGINAL: `PLHOME`, which cmake compiles in: the kernel's is the HOME TREE in the package directory (R2 LB4, tools/build_home.jl).
 "The home compiled in (`PLHOME` of pl-init.c): the directory `home` of the package."
 function _plhome()::String
-    home = joinpath(dirname(@__DIR__), "home")
+    home = joinpath(_package_dir(), "home")
     @static if Sys.iswindows()                          # a path Prolog hands out has `/`
         plhome = PrologPath(home)
         plhome === nothing || (home = plhome)

@@ -62,6 +62,10 @@ end
 using Test
 using LogicKernel
 
+# S13IOTHR (experiment, off by default): LOGICKERNEL_IO_THREAD=1 gives Julia's event loop a thread of its own (src/pl-main.jl)
+LogicKernel.start_io_thread() &&
+    println("runtests: LOGICKERNEL_IO_THREAD=1, the event loop has a thread of its own")
+
 include("inert_testset_guard.jl")
 include("term_under_test.jl")         # LK_TERM_IMPLS — the one list of implementations
 include("term_scope.jl")              # the gate split's declarations (ONE extractor)

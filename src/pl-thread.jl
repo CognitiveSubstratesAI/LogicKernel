@@ -8082,20 +8082,45 @@ end
 # (see `freePrologThread!`). `unify_thread_status` is THR-A3's. `thread_exit/1` is `pl_thread_exit1_va` (above): THR-T8's `start_thread` opens the goal with
 # `PL_Q_EXCEPT_THREAD_EXIT`, so the ball reaches `set_thread_completion` and the join answers `exited(Term)`.
 
+# ORIGINAL: the one slice of `pthread_timedjoin_np(info->tid, NULL, &deadline)`: the caller wakes when the task ends, or when the time is
+# over. Julia has no timed wait for a task (`Base.timedwait` polls, each 10 ms at the least), so this waits on the condition the task's end
+# notifies (`task.donenotify`, base/task.jl `_wait`, whose own loop tests `istaskdone` again after a wake-up of ours).
+"Wait at most `seconds` for `task` to end; whether it has ended."
+function _task_timedjoin(task::Task, seconds::Float64)::Bool
+    istaskdone(task) && return true
+    ended = task.donenotify::Base.ThreadSynchronizer
+    over = Ref(false)                                   # the Timer ran: the slice is over
+    timer = Timer(seconds) do _
+        lock(ended)
+        try
+            over[] = true
+            notify(ended)
+        finally
+            unlock(ended)
+        end
+    end
+    lock(ended)
+    try
+        while !istaskdone(task) && !over[]
+            wait(ended)
+        end
+    finally
+        unlock(ended)
+        _timer_stop(timer)
+    end
+    return istaskdone(task)
+end
+
 # PORT: pl-thread.c pthread_join_interruptible
 # (pl-thread.c:2888-2910 at the pin)
-# DIVERGES: the thread is a `Task`: the wait is `timedwait` on `istaskdone` in slices of 250 ms (upstream: `pthread_timedjoin_np` in
-# slices), the signals handled between slices. Returns 0 (joined) or `EINTR` where a signal handler failed or raised. A task that ended with
-# a Julia error counts as joined: the status is the one `freePrologThread!` left.
+# DIVERGES: the thread is a `Task`: a slice of 250 ms is `_task_timedjoin` (upstream: `pthread_timedjoin_np`), the signals handled
+# between slices. Returns 0 (joined) or `EINTR` where a signal handler failed or raised. A task that ended with a Julia error counts as
+# joined: the status is the one `freePrologThread!` left.
 "Wait for the task `task` of a thread to end, handling the signals every 250 ms; 0 when it ended, `EINTR` when a signal handler failed (pl-thread.c)."
 function pthread_join_interruptible(ld::PL_local_data{T}, task::Task)::Int where {T}
     while true
-        rc = timedwait(() -> istaskdone(task), 0.25; pollint=0.01)
-        if rc === :timed_out
-            PL_handle_signals(ld) < 0 && return Int(Libc.EINTR)
-        else
-            return 0
-        end
+        _task_timedjoin(task, 0.25) && return 0
+        PL_handle_signals(ld) < 0 && return Int(Libc.EINTR)
     end
 end
 

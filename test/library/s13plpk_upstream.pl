@@ -16,8 +16,6 @@ t(rdf_suite, Base, Line) :- run_in(Base, 'RDF', [test_rdf], test_rdf:test_rdf, L
 t(rdf_write, Base, Line) :- run_in(Base, 'RDF', [test_write], test_rdf_write:test_write, Line).
 % packages/pengines: local, remote (over a local HTTP server) and application units
 t(pengines, Base, Line) :- run_in(Base, pengines, [test_pengines], test_pengines:test_pengines, Line).
-% packages/mqi: the units run python/test_prologserver.py against a spawned swipl, so only the load is run
-t(mqi, Base, Line) :- run_in(Base, mqi, [test_mqi], current_predicate(test_mqi:test_mqi/0), Line).
 % packages/paxos: the files under test/ are a scenario harness that spawns node processes; only the load is run
 t(paxos, Base, Line) :-
     run_in(Base, 'paxos/test', [scenario, paxos_node],

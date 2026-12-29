@@ -13,6 +13,7 @@
 # UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-trace.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-comp.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -895,6 +896,128 @@ sigset_darwin() = sigset_darwin((UInt32(0),))
 "The set of signals of this system."
 const SigSet = Sys.isapple() ? sigset_darwin : sigset_linux
 
+# ── the compiler's records, before PL_local_data, which keeps one comp_buffers (S13BENCHW) ──────
+# PORT: pl-comp.c vardef as VarDef
+# DIVERGES: what the analysis needs of upstream's record — the slot, the occurrence count, the
+# flags and the name. A variable is found by its `var_key` in `compileInfo.vardefs` where upstream
+# overwrites the variable's cell with a reference to the record, so there is no `address` or
+# `saved`: the variable of a slot is rebuilt from its key (`analyse_variables!`). `arg_value`, the
+# term moved, is kept in `compileInfo.arg_value` by the argument's slot (this record has no term
+# type); `arg_pos` identifies the `=/2` goal moved (see `annotate_unify!`). `name` is the atom's
+# name as a `Symbol` (`nothing`: upstream's 0).
+# DIVERGES: (pl-comp.c resetVars) upstream's `resetVars()` undoes the analysis' marks, `*vd->address = vd->saved` for
+# the `filledVars` records, giving the variables their cells back; this record has no `address` or `saved` and the
+# analysis writes nothing into the term, so there is nothing to restore (the call sites say so: `getTargetModule!`).
+"The analysis of one variable of a clause (pl-comp.c `vardef`)."
+mutable struct VarDef
+    index::Int          # slot assigned by the analysis
+    offset::Int         # offset in environment frame
+    times::Int          # occurrences
+    flags::UInt32       # VD_*
+    arg_pos::Int        # the ordinal of the =/2 goal moved into the head (VD_ARGUMENT)
+    name::Union{Nothing, Symbol}    # name (if available)
+    an_node::Int        # Branch node (see an_node); 10.1.21
+    an_last::Int        # Last node it was seen in (10.1.21)
+end
+
+# PORT: pl-comp.c an_node
+# (10.1.21) Branch-local slot sharing. The body is seen as a tree of branch nodes. Node 0 is the clause. Each alternative of a
+# disjunction ((A;B), (C->T;E), (C*->T;E)) is a node whose parent is the node holding the disjunction. A variable whose occurrences are all in
+# the same branch node (other than the clause) is "branch-local". Branch-local variables of different alternatives of the same disjunction can
+# share a slot because alternatives never run concurrently: the next alternative starts only after the previous one has no more solutions.
+# Different disjunctions in the same node use disjoint slots: backtracking into an earlier disjunction may resume code that reads its
+# variables. Branch-local variables are given the slots from `clause.shared_base`. The decompiler uses this to create a new variable for
+# such slots when it enters an alternative (see `decompileBodyIter!`).
+# DIVERGES: nodes and disjunctions are numbered as upstream (0-based, node 0 the clause; `ci.an_nodes[n + 1]`), the sizes are `Int` where
+# upstream's are `clsize_t`; the `tmp_buffer`s are Vectors (no MEMORY_OVERFLOW).
+"A node of the branch tree of a clause body (pl-comp.c `an_node`)."
+mutable struct an_node
+    parent::Int         # Node holding the disjunction
+    disj::Int           # Disjunction I am an alternative of
+    own::Int            # # branch-local variables
+    acc::Int            # Size of nested disjunctions
+    size::Int           # own + acc
+    own_next::Int       # Next slot for own variables
+    disj_next::Int      # Next slot for nested disjunctions
+    slots::Int          # Offset in ci.an_slots (0-based; 10.1.21)
+    nslots::Int         # # slots used in the subtree (10.1.21)
+end
+an_node(parent::Int, disj::Int) = an_node(parent, disj, 0, 0, 0, 0, 0, 0, 0)
+
+# PORT: pl-comp.c an_disj
+"A disjunction of the branch tree of a clause body (pl-comp.c `an_disj`)."
+mutable struct an_disj{T}
+    parent::Int         # Node holding the disjunction
+    first::Int          # First alternative node
+    second::Int         # Second alternative node (10.1.21)
+    size::Int           # Max size of the alternatives
+    start::Int          # First slot
+    placed::Bool        # start is assigned
+    term::T             # The (A;B) term (10.1.21; upstream's `Word term`, here the compound itself, found by `===`)
+end
+an_disj{T}(parent::Int, term::T) where {T} = an_disj{T}(parent, 0, 0, 0, 0, false, term)
+
+# PORT: pl-comp.c an_occ
+"An occurrence of a variable in a branch node (pl-comp.c `an_occ`; 10.1.21)."
+struct an_occ
+    node::Int           # Node the variable appears in
+    vd::VarDef          # The variable
+end
+
+# ── the compiler's view of a clause on the cells (L1f f3a, audit D-0044) ─────────────────────────────
+# ORIGINAL: upstream's compiler reads the clause's CELLS (`Word`s); the kernel's takes VALUES (the L1 design
+# keeps the compiler on values; upstream compiles from the cells). `export_cells` makes that value
+# straight from the cells. ONE `cell_export` per clause: the same unbound cell is the same
+# variable across head, body and `$variable_names`, each a fresh kernel key (`fresh_var_keys!`: no stamp,
+# no cell, no binding); `cells` maps it back, so what the compiler hands back to Prolog (its warnings,
+# whose variables `$variable_names` names) is the clause's own cells (`import_cells!`). A compound met
+# twice is exported once (`done`); a value has no identity, so a CYCLE has no value — the callers test
+# `is_acyclic_cells` first (representation_error(cyclic_term), as upstream's analysis raises), and the
+# export throws on one.
+"One clause's export from the cells (L1f f3a): its variables both ways, its compounds once."
+struct cell_export{T}
+    vars::Dict{Int, T}                  # an unbound cell's position → its variable
+    cells::Dict{UInt64, Int}            # … the variable's key → the cell's position
+    done::Dict{Int, T}                  # a compound's functor position → its value
+    attvars::Set{UInt64}                # the keys of the variables whose cell is an attributed variable
+    stack::Vector{Tuple{Int, Vector{T}}}    # `export_cells`' walk: (functor position, children so far)
+    on_path::Set{Int}                       # … the compounds being exported
+end
+cell_export{T}() where {T} = cell_export{T}(
+    Dict{Int, T}(), Dict{UInt64, Int}(), Dict{Int, T}(), Set{UInt64}(),
+    Tuple{Int, Vector{T}}[], Set{Int}()
+)
+
+# ORIGINAL (S13BENCHW): the buffers of one compilation. Upstream's `compileClause` has a `compileInfo` on the C stack whose buffers
+# (`initBuffer`) have their space inside it, and `LD->comp.vardefs` stays with the thread: a clause compiles without the allocator.
+# Here they are one record the local data keeps. `_take_comp_buffers!` takes it out, so a compilation inside a compilation makes its
+# own (the C stack's rule), and `_give_comp_buffers!` empties it and puts it back.
+"The containers of a `compileInfo` and the cell export, kept between compilations."
+struct comp_buffers{T}
+    codes::Vector{code}
+    vardefs::Dict{UInt64, VarDef}
+    used_var::BitVector
+    literals::Vector{T}
+    procedures::Vector{Procedure{T}}
+    arg_value::Dict{Int, T}
+    an_nodes::Vector{an_node}
+    an_disjs::Vector{an_disj{T}}
+    an_occs::Vector{an_occ}
+    an_slots::Vector{Int}
+    an_index::IdDict{T, Tuple{Int, Int}}
+    held_atoms::Vector{word}
+    held_functors::Vector{word}
+    procs::Vector{Procedure{T}}
+    ex::cell_export{T}
+end
+comp_buffers{T}() where {T} = comp_buffers{T}(
+    code[], Dict{UInt64, VarDef}(), falses(0), T[], Procedure{T}[], Dict{Int, T}(),
+    an_node[an_node(-1, -1)],                               # node 0 (the clause): `analyseVariables2!` called alone sees it
+    an_disj{T}[], an_occ[], Int[], IdDict{T, Tuple{Int, Int}}(), word[], word[],
+    Procedure{T}[],
+    cell_export{T}()
+)
+
 # PORT: pl-global.h gc as ld_gc
 # DIVERGES: `LD->gc` is `{inferences, status, [marked_attvars], active, stats}`; here also the parameters of the four stacks (the kernel's stacks are
 # not structs: `global_policy`, `trail_policy`, `local_policy`, `argument_policy`, set by `allocStacks!`; the argument stack's `def_spare`) and `sig_pending`, the
@@ -912,6 +1035,7 @@ mutable struct ld_gc
     argument_policy::gc_stack_policy                            # ORIGINAL: `LD->stacks.argument`'s policy
     argument_def_spare::Int                                     # ORIGINAL: `LD->stacks.argument.def_spare`, in positions
     @atomic sig_pending::UInt64                                 # signal.pending: the pending signals, bit `SIGMASK_MASK(sig)` (one word); other threads set bits (`PL_thread_raise`)
+    @atomic sig_forced::Int                                     # signal.forced: the signal a second PL_w32thread_raise forces, else 0
     # ORIGINAL (ALLOC-FIX d, audit D-0971 (4)): the records of ONE collection, kept here and RESET at each use, so a
     # collection allocates nothing. Upstream keeps the counters in `LD->gc` (pl-gc.c:132-151 at the pin 18168e62:
     # `_total_marked`, `_needs_relocation`, `_local_marked`, `_trailcells_deleted`, `_relocation_*`, ...); `vm_state`,
@@ -952,6 +1076,7 @@ function ld_gc()
         gc_stack_policy(false),
         0,
         UInt64(0),
+        0,
         vm,
         mark_state(vm),
         gc_walk_state(0, 0, 0, 0, 0, 0, 0, 0),
@@ -1626,6 +1751,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     gc_force::Bool                                              # ORIGINAL (FAKE_GC's model, pl-vmi.c:238): every ALLOW_GC safe point runs the hook (G1-2)
     gc_safe_hits::Vector{Symbol}                                # ORIGINAL: the sites at which the hook fired while `gc_force` (G1-2)
     gc::ld_gc                                                   # gc: the stack collector's state (G1-1)
+    comp_buffers::Union{Nothing, comp_buffers{T}}               # ORIGINAL: the compiler's kept buffers (nothing: none, or in use; S13BENCHW)
     shift_status::pl_shift_status_t                             # shift_status: the shifter's counters (G1-1)
     trail_size::Int                                             # ORIGINAL stacks.trail's size in entries, MODELLED: the trail vector has no capacity; `_growTrail!`'s shift count and `grow_stacks!` read it (G1, D-0966; G1-D)
     global_size::Int                                            # ORIGINAL stacks.global's size in words, MODELLED: the size `grow_stacks` last asked the allocator for (`gsize`), the vector grows on demand (G1-D)
@@ -1870,6 +1996,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         false,                                  # gc_force: off (G1-2)
         Symbol[],                               # gc_safe_hits: none (G1-2)
         ld_gc(),                                # gc: nothing collected, policies at init_stack's (G1-1)
+        nothing,                                # comp_buffers: made at the first compilation
         pl_shift_status_t(),                    # shift_status: nothing shifted (G1-1)
         0,                                      # trail_size: set by allocStacks! (G1, D-0966)
         0,                                      # global_size: set by allocStacks! (G1-D)

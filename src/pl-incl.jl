@@ -3396,13 +3396,15 @@ const REDO_INT = UInt(0x02)
 # a heap state has a typed pool of its own in the local data: its records are made once and reused,
 # so a redo allocates nothing and reads its state with no dynamic dispatch. The redo context word
 # holds the record's index `i ≥ 1` as upstream's encoding holds the address: `i << FRG_REDO_BITS`.
+# S13THRLOC: `states` and `free` are made by the pool's first `alloc_foreign_state!`, as upstream allocates at the built-in's first
+# call: a new thread makes the pool record alone. Every reader of the two holds an index that `alloc_foreign_state!` gave.
 "The states of one kind of non-deterministic built-in: the records, the free ones, how many are live."
 mutable struct foreign_state_pool{S}
-    states::Vector{S}
-    free::Vector{Int}
     live::Int
+    states::Vector{S}                                   # not set before the first state
+    free::Vector{Int}                                   # not set before the first state
+    foreign_state_pool{S}() where {S} = new{S}(0)
 end
-foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 
 # PORT: pl-incl.h queryFrame
 # DIVERGES: a pool record (see above). Its embedded `choice`, `top_frame` and `frame` are records in

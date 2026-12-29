@@ -748,13 +748,17 @@ end
 # PORT: pl-setup.c handleSignals
 # (pl-setup.c:1225-1270 at the pin)
 # DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (`SIGMASK_MASK`: one word,
-# `SIGMASK_WORDS` 1, the first signal `MINSIGNAL`), dispatched by `dispatch_signal`. `HAS_LD` always holds; `handleSigInt` is not
-# Unix's. `LD->critical` is read (THR-T1); its writers are `startCritical`/`endCritical` below.
+# `SIGMASK_WORDS` 1, the first signal `MINSIGNAL`), dispatched by `dispatch_signal`. `HAS_LD` always holds.
+# `LD->critical` is read (THR-T1); its writers are `startCritical`/`endCritical` below.
 "Run the handlers of the pending signals; the number handled, 0 while an exception is pending, -1 when a handler raised one (pl-setup.c `handleSignals`)."
 function handleSignals(ld::PL_local_data)::Int
     done = 0
     is_signalled(ld) || return 0                    # if ( !is_signalled() ) return 0;
     ld.exception_term != 0 && return 0              # signals are not handled while an exception is pending (SYNC: 10.1.21 f135e5790)
+    @static if Sys.iswindows()                      # #ifndef __unix__: "on Unix we ask to signal twice"
+        done = handleSigInt(ld)
+        done != 0 && return done
+    end
     if ld.critical != 0                             # if ( LD->critical )
         # SYNC: 10.1.21
         if ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(SIG_ATOM_GC)) != 0
@@ -782,6 +786,22 @@ function handleSignals(ld::PL_local_data)::Int
     end
     done != 0 && updateAlerted(ld)                  # if ( done ) updateAlerted(LD);
     return done
+end
+
+# PORT: pl-setup.c handleSigInt
+# `#ifndef __unix__` (pl-incl.h:364-368 defines it on macOS too): `handleSignals` asks it on Windows only. The body needs no Windows.
+# 2 is SIGINT on every system.
+"Handle a SIGINT that was raised again while pending, also in a critical region: 1 handled, -1 it raised, 0 none (pl-setup.c)."
+function handleSigInt(ld::PL_local_data)::Int
+    sigint_forced(ld) || return 0                   # LD->signal.forced == SIGINT
+    (@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(W32_SIGINT) != 0 || return 0
+    @atomic ld.gc.sig_pending &= ~SIGMASK_MASK(W32_SIGINT)
+    @atomic ld.gc.sig_forced = 0
+    # (inference barrier, docs/architecture.md "The recursive group")
+    Base.invokelatest(dispatch_signal, ld, W32_SIGINT, true)::Nothing
+    ld.exception_term != 0 && return -1
+    updateAlerted(ld)
+    return 1
 end
 
 # PORT: pl-setup.c startCritical
@@ -1394,6 +1414,33 @@ end
 "The clock of `time_ns()`, in nanoseconds."
 @inline _uv_hrtime()::UInt64 = ccall(:uv_hrtime, UInt64, ())
 
+# ORIGINAL: S13IOTHR. `jl_process_events` turns the loop only in the thread that owns it and does nothing in any other (src/jl_uv.c), so
+# with the loop on a thread of its own (`start_io_thread`) it would leave a signal that thread 1 sent to its own process for later, where
+# swipl runs the handler before the goal after kill/2. `jl_iolock_begin` wakes the owner and takes the loop from it (src/jl_uv.c), so
+# one turn can be taken here, whoever owns the loop.
+"The `uv_run_mode` value `UV_RUN_NOWAIT` (uv.h)."
+const UV_RUN_NOWAIT = Cint(2)
+
+# ORIGINAL: S13IOTHR, the turn itself (see above). Without the setting the loop is where Julia put it, and the turn is Julia's own.
+"""One turn of Julia's event loop, without waiting for an event, in the calling thread. Where `LOGICKERNEL_IO_THREAD` is set, whichever
+thread owns the loop; else `jl_process_events`."""
+function uv_turn!()::Nothing
+    if ccall(:getenv, Cstring, (Cstring,), "LOGICKERNEL_IO_THREAD") == C_NULL
+        ccall(:jl_process_events, Cint, ())
+    else
+        ccall(:jl_iolock_begin, Cvoid, ())
+        ccall(
+            :uv_run,
+            Cint,
+            (Ptr{Cvoid}, Cint),
+            ccall(:jl_global_event_loop, Ptr{Cvoid}, ()),
+            UV_RUN_NOWAIT
+        )
+        ccall(:jl_iolock_end, Cvoid, ())
+    end
+    return nothing
+end
+
 # DIVERGES: the turn is taken only on Julia thread 1 and raises in the engine that takes it: with threads, a busy engine raises the
 # signal when it is the one that runs on Julia thread 1, whichever Prolog thread that is (upstream: the kernel of the OS picks the
 # thread whose handler runs). While only engines on other Julia threads are busy, the signal waits.
@@ -1407,7 +1454,7 @@ function os_signals_turn!(ld::PL_local_data{T}, force::Bool)::Nothing where {T}
     if force || now - os.last_turn >= OS_SIGNAL_TURN_NS
         os.last_turn = now
         _os_mask_sync!(os)
-        ccall(:jl_process_events, Cint, ())
+        uv_turn!()
     end
     _os_signals_raise!(gd, ld, os, false)
     return nothing

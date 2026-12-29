@@ -412,4 +412,11 @@ end
         ok, _ = _call(ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t), _rs("go"))
         @test ok && _ended(i)
     end
+    # the creator's own limit, not the default. swipl 11.1.0: after set_prolog_flag(stack_limit, 512000000) a thread made
+    # without the option reads 512000000 (the field is positions, words)
+    ld.stacks_limit = 64_000_000
+    ok, t3, i3 = _create(gd, ld, _rf("thread_get_message", _rs("go")), _rnil())
+    @test ok && i3.stack_limit == 512_000_000 && i3.thread_data.stacks_limit == 64_000_000
+    ok, _ = _call(ld, LK.pl_thread_send_message2_va, LK.PL_get_atom(ld, t3), _rs("go"))
+    @test ok && _ended(i3)
 end

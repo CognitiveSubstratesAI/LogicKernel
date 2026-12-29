@@ -3166,7 +3166,7 @@ function arithChar_cells(ld::PL_local_data{T}, l::Int)::Int where {T}
     k, w, p = _deref_loc(ld, l)                             # deRef(p)
     if k == DU_VALUE && isTaggedIntW(w)                     # isTaggedInt(*p)
         chr = valInt(w)
-        0 <= chr <= 0x10ffff && return Int(chr)             # VALID_CODE_POINT(chr)
+        VALID_CODE_POINT(Int64(chr)) && return Int(chr)      # VALID_CODE_POINT(chr)
     elseif k == DU_WORD && isAtomW(w)                       # isAtom(*p)
         chr = charCode(_atom_value(ld, w))
         chr >= 0 && return chr

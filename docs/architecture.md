@@ -814,7 +814,7 @@ fixed it or a public issue exists.
 | `src/pl-vmi.jl` | the VM instructions clauses compile to — head, body, calls, the LCO block — with upstream's flags (`VIF_*`) and operand kinds (`CA1_*`), in pl-vmi.c's order (declarations only) | `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-codetable.c` |
 | `src/pl-proc.jl` | the clause database: predicates (`lookupProcedure` in the user module's procedure table, `isCurrentProcedure`, `isDefinedProcedure`, `setDynamicDefinition!`; since V9c `assert_term`'s checks `get_head_functor`, `checkModifySystemProc`, `isStaticSystemProcedure`, and `assertProcedure!`); since V5c `autoImport` and `trapUndefined` (a call from `user` reaches a `system` built-in), assert with generations, retract (the logical update view), clause garbage collection, `retract/1`, `retractall/1`; since R1f `overruleImportedProcedure`, `redefineProcedure` (the `discontiguous` and `redefined_procedure` warnings), `lookupProcedureToDefine`, `get_procedure` (`GP_DEFINE`), `'$set_predicate_attribute'/3` with `attribute_mask` and `setAttrDefinition`, registered as `PL_predicates_from_proc`; the text of a predicate in a message, `predicateName` (pl-util.c:137, with `isUserSystemPredicate` inlined) as `_autoload_predicate_name` | `src/pl-proc.c`, `src/pl-proc.h`, `src/pl-util.c`, `src/pl-index.c`, `src/pl-tabling.c`, `src/pl-incl.h` |
 | `src/pl-srcfile.jl` | source files (R1f): the record of each consulted file (`lookupSourceFile`, numbered as upstream), the procedures it defines (`addProcedureSourceFile`), a clause added on its behalf (`assertProcedureSource`), `startConsult`/`endConsult`, `setAttrProcedureSource`; since the S09 stack (PROC-SRCFILE) a second consult starts a reload: `startConsult` calls `startReconsultFile`, `endConsult` calls `endReconsult`, and `unloadFile`, `registerReloadModule`, `delete_old_predicates` and `fix_module` carry it out | `src/pl-srcfile.c` |
-| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/pl-qlf.c`, `src/os/pl-os.c`, `src/os/pl-os.h`, `src/pl-term.c`, `src/pl-load.c`, `src/pl-fli.c`, `src/pl-trace.c`, `src/pl-tabling.c` |
+| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/pl-qlf.c`, `src/os/pl-os.c`, `src/os/pl-os.h`, `src/pl-term.c`, `src/pl-load.c`, `src/pl-fli.c`, `src/pl-trace.c`, `src/pl-tabling.c`, `src/pl-comp.c` |
 | `src/pl-inline.jl` | clause visibility, the database generation, key cleaning; the binding primitives `deRef`, `linkValI`, `Trail!`, `Mark`, `DiscardMark`, `NoMark`, `Undo!` (kept at or above the frozen ball's cells: `freezeGlobal!`, L1e e5a); `hasLocalSpace` | `src/pl-inline.h`, `src/pl-incl.h`, `src/pl-data.h`, `src/pl-gvar.c`, `src/pl-wam.c`, `src/pl-vmi.c` |
 | `src/pl-thread.jl`, `src/pl-gc.jl` | the predicate references an enumeration registers, so clause GC keeps what it can still see; since THR-QTS the timespec helpers of the queue code (a timespec is a Float64 of seconds) and the queue message (`thread_message`, `create_thread_message`, `free_thread_message!`); the message queue as upstream has it (`message_queue`: a linked list of `thread_message`s, `head` to `tail`, with `size`, `max_size`, `sequence_next`, the waiting counts, a `ReentrantLock` and two `Threads.Condition`s; `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!` — it unlinks the matching node wherever it is —, `destroy_message_queue!`, `free_queue_symbol`, and over the conditions `cv_timedwait` with a `Timer`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`; `is_signalled_unblocked` and the alert record are stubs until the thread core); growing the local stack (`growLocalSpace`, `growStacks`, `ensureLocalSpace` — the only allocating path; since V5d with the spare on top, and the limit stretched by 1 MiB while an exception is processed) | `src/pl-thread.c`, `src/pl-thread.h`, `src/pl-gc.c`, `src/pl-gc.h`, `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-builtin.h` , `src/pl-mutex.h`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
 | `src/pl-gcmark.jl` | G1 (the stack garbage collector, in pieces): the MARK phase's cell-bit helpers, `mark_variable` (pointer reversal), the term-reference roots and the per-frame marking helpers; cells are addressed by an Int (global position, or a negated local slot index); it moves and frees nothing | `src/pl-gc.c`, `src/pl-data.h`, `src/pl-incl.h`, `src/pl-fli.c` |
@@ -1868,6 +1868,7 @@ graph LR
     pl_ressymbol --> ___packages_nlp_porter_stem
     pl_comp --> term_interface
     pl_comp --> default_term
+    pl_comp --> os_pl_utf8
     pl_comp --> os_pl_stream
     pl_comp --> pl_incl
     pl_comp --> SWI_Prolog
@@ -2675,6 +2676,7 @@ graph LR
     pl_arith --> term_interface
     pl_arith --> default_term
     pl_arith --> os_pl_osnum
+    pl_arith --> os_pl_utf8
     pl_arith --> os_pl_stream
     pl_arith --> pl_incl
     pl_arith --> SWI_Prolog
@@ -2761,6 +2763,7 @@ graph LR
     os_pl_prologflag --> os_pl_file
     os_pl_prologflag --> pl_setup
     os_pl_prologflag --> pl_proc
+    os_pl_prologflag --> pl_main
     os_pl_prologflag --> pl_trace
     os_pl_prologflag --> pl_pro
     os_pl_prologflag --> pl_init
@@ -2831,6 +2834,7 @@ graph LR
     os_pl_os --> os_pl_ctype
     os_pl_os --> os_pl_stream
     os_pl_os --> pl_incl
+    os_pl_os --> ___packages_clib_time_types
     os_pl_os --> SWI_Prolog
     os_pl_os --> pl_atom
     os_pl_os --> pl_global
@@ -2840,7 +2844,9 @@ graph LR
     os_pl_os --> pl_wam
     os_pl_os --> pl_fli
     os_pl_os --> pl_error
+    os_pl_os --> pl_arith
     os_pl_os --> os_pl_prologflag
+    os_pl_os --> os_pl_text
     os_pl_os --> os_pl_files
     os_pl_os --> os_pl_glob
     os_pl_os --> os_pl_file
@@ -2853,10 +2859,12 @@ graph LR
     os_pl_os --> pl_nt
     os_pl_os --> os_windows_pl_files_win
     os_pl_os --> os_windows_pl_os_win
+    os_pl_os --> ___packages_clib_time
     os_pl_os --> ___packages_clib_process
     os_pl_os --> ___packages_sgml_sgml2pl
     os_pl_os --> ___packages_sgml_prolog
     os_pl_os --> ___packages_swipy_janus_call
+    os_pl_os --> ___packages_swipy_mod_swipl
     os_pl_os --> ___packages_swipy_janus_run
     os_pl_os --> ___packages_ltx2htm_tex_build
     os_pl_os --> ___packages_semweb_rdf_db_save
@@ -3063,6 +3071,7 @@ graph LR
     pl_setup --> os_pl_file
     pl_setup --> pl_proc
     pl_setup --> pl_main
+    pl_setup --> pl_main_win
     pl_setup --> pl_supervisor
     pl_setup --> pl_trace
     pl_setup --> pl_pro
@@ -3173,6 +3182,7 @@ graph LR
     pl_main --> default_term
     pl_main --> pl_incl
     pl_main --> pl_global
+    pl_main --> pl_thread
     pl_main --> pl_fli
     pl_main --> os_pl_prologflag
     pl_main --> pl_setup
@@ -3342,6 +3352,7 @@ graph LR
     pl_init --> pl_setup
     pl_init --> pl_proc
     pl_init --> pl_srcfile
+    pl_init --> pl_main
     pl_init --> pl_trace
     pl_init --> pl_pro
     pl_init --> pl_debug
@@ -15309,3 +15320,86 @@ Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (v
 - **When:** a thread prints when it next looks for signals. Inside a long built-in, a sleep or a read, or while Julia compiles for it, it prints after that; a
   thread that waits for a message is woken. The main thread in a wait prints at once, from another task and without the goals' arguments.
 - With `--signals=false`, and in a kernel that `main` did not start, the signal is not installed, as no other is.
+
+## The system image — a compiled start of the kernel (ORIGINAL, S13SYSIMG; written without a run: no image has been built yet)
+
+**What it is.** A Julia system image is a file with a Julia session in it: loaded modules, global values, compiled methods. Started with
+`--sysimage=<file>` Julia has the package from the first moment, so `using LogicKernel` finds the module that is there already. Upstream's
+nearest thing is the saved state (`qsave_program/2`, `swipl -o state -c file`; library/qsave.pl): it holds Prolog clauses and flags, and the
+C code is compiled anyway. The image holds the other half, the compiled code. It does NOT hold a booted database: every process still
+runs the boot files (`boot_global_data`), so the image takes away loading and compiling, not the boot itself.
+
+**The tool.**
+
+| command | what it does |
+|---|---|
+| `tools/julia_pin.sh run julia --startup-file=no tools/build_sysimage.jl` | build the image of the commit that is checked out into `.sysimage/<commit>/` |
+| `bin/swipl [swipl's arguments]` | the start command takes an image that fits by itself; else it starts as without one |
+| `tools/sysimage/check_image.py` | what an image that is passed on must not contain: credentials, paths of the build machine's home |
+| `tools/sysimage/measure.py` | three starts, without compiled code, with the package cache, with the image and with `swipl`: medians of five |
+
+`tools/sysimage/image.sh` decides whether an image fits: the same `src/`, `packages/` and `Project.toml` as committed (a commit that changes
+none of them keeps the image), nothing uncommitted there, the same Julia, the recorded size and, for `cpu_target`
+`native`, the same processor. The folder may differ: the home tree and the start command are named from the running project
+(`_package_dir`, src/pl-main.jl). The check is needed because Julia makes none: the packages in an image take precedence over the
+project's ([1], "Drawbacks to custom sysimages"). `test/test_sysimage_tool.jl` holds the choice.
+
+**What the sources say** (PackageCompiler 2.4.7, Julia 1.13.5; the numbers in brackets are the links below).
+
+- *Versions.* PackageCompiler 2.4.7 asks for Julia 1.10 or later [2]; the project's CI runs 1.13 [3]. A run on 1.13.5 with this package: not known.
+- *`create_sysimage` or `create_app`.* The first makes the one file, started by an installed Julia [1]. The second makes a folder with an
+  executable, Julia's libraries and the artifacts, to be sent to machines without Julia; it wants a function `julia_main()::Cint` [4]. The tool
+  uses the first.
+- *Incremental or not.* Incremental (the default for an image) builds on Julia's own image and keeps its compiled Base and REPL; not incremental
+  starts from nothing and is the default for an app, where the example became about 70 MB smaller [1, 4]. The tool builds incrementally.
+- *`cpu_target`.* The default `native` compiles for the building machine only, and the file may not load on an older or different processor.
+  `--cpu-target portable` is PackageCompiler's `default_app_cpu_target()`: a baseline for every processor of the architecture and faster
+  clones for newer ones, which is what a file that is passed on needs. Each target is compiled separately: several times the time, more than
+  twice the memory [1]. Julia picks the best target when it loads the file [5]; when none fits it stops with an error [6].
+- *`__init__`.* It is not saved: Julia runs the initializer of every module of the image at each start, after the threads are up and before it
+  installs its handler for the interrupt [7]. Whether it runs in the build too: not known. LogicKernel has no `__init__`; Zlib_jll's opens libz.
+- *Pointers and handles in constants.* They do not survive: a pointer in a mutable field or in memory is written as null, but for the value -1 [8]; the
+  manual gives the rule for the package cache [9], and image and cache have one format [10]. So what is right from the package cache is right
+  from the image as far as this rule goes. In `src/` the module constants of pointer type are fixed numbers (`SIG_IGN`, `MAP_FAILED`), no addresses.
+  Open files, counters and dictionaries keep what the build left in them [9].
+- *Threads and signals.* The image fixes neither: `--threads` and `--handle-signals` are options of the start [11], and threads and handlers are
+  set up in each process [7]. PackageCompiler builds with one thread [12]. The kernel's own handlers are installed by `main` in each start.
+- *Another machine.* Paths written into the code stay those of the building machine, and can be read in the file [4]. The three data files
+  of packages/ are read when the module is compiled; the home tree, `libswipl` and the start command are named at run time (`_package_dir`). The file
+  belongs to one build of Julia: it is checked at the load [13]. Which C library the other machine must have: not known.
+- *Size.* No figure for a package like this one: not known until it is built. Julia 1.13.5's own image, which it contains, is 288 MB on x86-64
+  Linux. `compress_sysimage` makes it smaller for a slightly longer load [12].
+- *`juliac` and `--trim`.* They make a small executable by leaving out every method that cannot be reached from marked entry points; a call the
+  compiler cannot resolve is an error of the build [5, 14]. The kernel finds its predicates by name at run time, so this is not a
+  way for it as it stands; not tried.
+
+[1] <https://github.com/JuliaLang/PackageCompiler.jl/blob/v2.4.7/docs/src/sysimages.md>
+[2] <https://github.com/JuliaLang/PackageCompiler.jl/blob/v2.4.7/Project.toml>
+[3] <https://github.com/JuliaLang/PackageCompiler.jl/blob/v2.4.7/.github/workflows/ci.yml>
+[4] <https://github.com/JuliaLang/PackageCompiler.jl/blob/v2.4.7/docs/src/apps.md>
+[5] <https://github.com/JuliaLang/julia/blob/v1.13.5/doc/src/devdocs/sysimg.md>
+[6] <https://github.com/JuliaLang/julia/blob/v1.13.5/src/processor.cpp> (`parse_sysimg`)
+[7] <https://github.com/JuliaLang/julia/blob/v1.13.5/src/init.c> (lines 590 to 650)
+[8] <https://github.com/JuliaLang/julia/blob/v1.13.5/src/staticdata.c> (lines 530, 1511 and 1656)
+[9] <https://github.com/JuliaLang/julia/blob/v1.13.5/doc/src/manual/modules.md> (module initialization and precompilation)
+[10] <https://github.com/JuliaLang/julia/blob/v1.13.5/doc/src/devdocs/pkgimg.md>
+[11] <https://github.com/JuliaLang/julia/blob/v1.13.5/doc/src/manual/command-line-interface.md>
+[12] <https://github.com/JuliaLang/PackageCompiler.jl/blob/v2.4.7/src/PackageCompiler.jl> (`create_sysimage`, `create_sysimg_object_file`)
+[13] <https://github.com/JuliaLang/julia/blob/v1.13.5/src/staticdata.c> (`get_image_buf`)
+[14] <https://github.com/JuliaLang/JuliaC.jl>
+
+**What a user does with a released image** (Linux x86_64).
+
+1. Clone the release's tag and `cd` into it. A source archive will not do: the fit is read from git.
+2. Install the Julia of `tools/WARM_JULIA_VERSION` (`juliaup add <version>`).
+3. `julia +<version> --project=. -e 'using Pkg; Pkg.instantiate()'`
+4. `julia +<version> tools/build_home.jl`
+5. Download the release's image archive and check it: `sha256sum -c SHA256SUMS`.
+6. `mkdir -p .sysimage/<commit>` and put `LogicKernel.so` and `image.info` there (`<commit>`: the line `commit=` of `image.info`).
+7. `bin/swipl` now starts with it. `LOGICKERNEL_SYSIMAGE=say bin/swipl` tells which image is taken, or why none is.
+8. `LOGICKERNEL_SYSIMAGE=off` starts without it; removing `.sysimage` undoes the installation.
+9. After `git pull` or an edit of `src/` or `packages/` the image is no longer taken, and the start is as without one.
+10. The licence texts of what the file contains are in the archive.
+
+**Open.** Whether a booted database goes into the image too, as upstream's saved state does with its clauses: it would take away the boot at
+each start; a step of its own.

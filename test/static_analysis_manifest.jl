@@ -21,6 +21,31 @@ const _M3 = Term{Vector{Float64}}
 
 const LK = LogicKernel
 
+# A FUNCTION THAT RETURNS A LONG TUPLE OF ROWS is one huge method to compile (`_manifest_index`, 5,400 lines: 188 s in each
+# static-analysis job, `--trace-compile-timing`, 29 Dec). `@_manifest_rows (rows...)` builds the same rows in order as a
+# `Vector{Any}`, by one closure per 64 items, so each compiled function is small; a row is pushed without specialising on it.
+_manifest_row!(v::Vector{Any}, @nospecialize(row)) = (push!(v, row); nothing)
+"Append the items a row list splats (`rows...`), in order."
+function _manifest_splat!(v::Vector{Any}, @nospecialize(rows))::Nothing
+    for row in rows
+        push!(v, row)
+    end
+    return nothing
+end
+macro _manifest_rows(t)
+    Meta.isexpr(t, :tuple) || error("@_manifest_rows: a tuple of rows")
+    v = gensym(:rows)
+    items = Any[
+        if Meta.isexpr(x, :...)
+            :(_manifest_splat!($v, $(x.args[1])))
+        else
+            :(_manifest_row!($v, $x))
+        end for x in t.args
+    ]
+    chunks = [:((() -> $(Expr(:block, c...)))()) for c in Iterators.partition(items, 64)]
+    return esc(Expr(:block, :(local $v = Any[]), chunks..., v))
+end
+
 # The client of the program `sgml` and the printer of `dtd2pl`, both over two streams in memory (the rows of packages/sgml).
 const _SgmlProgram_IO = LK.sgml_program{IOBuffer, IOBuffer}
 const _Dtd2plPrinter_IO = LK.dtd2pl_printer{IOBuffer, IOBuffer}
@@ -578,7 +603,7 @@ function _manifest_index(T)
     AC = LK.argv_cells{LK.PL_local_data{T}}                   # a compound's argument cells (L1c-5)
     ARGP, ASE = LK.argp_t{T}, LK.argstack_entry{T}
     VIEW = typeof(view(UInt8[], 1:0))
-    return (
+    return @_manifest_rows (
         # src/pl-comp.jl — the head compiler, its literal table and the code readers
         (LK.PC, Tuple{CInfo}, true), (LK.initMerge!, Tuple{CInfo}, true),
         (LK.mergeInstructions!, Tuple{CInfo, NTuple{6, LK.vmi_merge}, UInt64}, false),
@@ -1432,6 +1457,7 @@ function _manifest_index(T)
         (LK._create_thread_task, Tuple{GD, LK.PL_thread_info{T}, UInt}, false),
         (LK.pl_thread_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # THR-T9 — thread_join/2, thread_detach/1, unify_thread_status, exitPrologThreads (src/pl-thread.jl)
+        (LK._task_timedjoin, Tuple{Task, Float64}, false),
         (LK.pthread_join_interruptible, Tuple{LD, Task}, false),
         (LK.pl_thread_join2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_thread_detach1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -4625,6 +4651,9 @@ function _manifest_index(T)
         (LK._alert_broadcast, Tuple{Threads.Condition, Bool}, false),
         (LK._cv_wake, Tuple{Threads.Condition, Bool}, false),
         (LK._timer_stop, Tuple{Timer}, false),
+        (LK.io_loop_elsewhere, Tuple{Float64}, false),
+        (LK.start_io_thread, Tuple{}, false),
+        (LK._make_io_thread_masked, Tuple{}, false),
         (LK._stack_limit_bytes, Tuple{LD}, false),
         (
             LK.cv_timedwait,
@@ -9183,7 +9212,7 @@ _manifest_filesex(T) = begin
     LD = LK.PL_local_data{T}
     MOD = LK.module_t{T}
     W = LK.word
-    (
+    @_manifest_rows (
         (LK.pl_error, Tuple{LD, Int, Int, String, String, Int}, false),
         # packages/clib/error.jl: the keyword methods (`pred`, `arity`)
         (
@@ -14069,6 +14098,7 @@ function _manifest_s13mrow(::Type{T}) where {T}
         (LK._os_signals_raise!, Tuple{GD, LD, LK.os_signals_t, Bool}, false),
         (LK._os_signals_wait, Tuple{GD, LD, LK.os_signals_t}, false),
         (LK.os_signals_turn!, Tuple{LD, Bool}, false),
+        (LK.uv_turn!, Tuple{}, false),
         (LK.os_signals_due, Tuple{LD}, true),       # S13SPAN: the run loop makes this test itself
         # src/pl-fli.jl, src/pl-alloc.jl
         (LK._record_atom_symbol!, Tuple{LD, UInt64, LK.PL_chars_t}, false),
@@ -14250,6 +14280,8 @@ const _MANIFEST_S13MROW_FREE = (
     (LK.start_swipl, Tuple{Vector{String}, String}, false),
     (LK._start_swipl, Tuple{Vector{String}, String}, false),
     (LK._swipl_engine, Tuple{Vector{String}, String}, false),
+    (LK._package_dir, Tuple{Union{Nothing, String}, String}, false),
+    (LK._package_dir, Tuple{}, false),
     (LK._precompile_start, Tuple{}, false),             # S13START: src/precompile_workload.jl
     (LK._WorkloadState, Tuple{}, false),
     (LK._restore!, Tuple{LK._WorkloadState}, false),
