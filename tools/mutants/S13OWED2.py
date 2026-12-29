@@ -15,9 +15,7 @@ DH = "test/library/test_s13divhttp_swipl.jl"
 FW = "test/core_lang/test_framewatch_swipl.jl"
 EAGB = "test/core_lang/test_s13trieagb_wb.jl"
 EAG = "test/core_lang/test_s13trieag_wb.jl"
-TLOFF = "test/db/test_thread_local_off_swipl.jl"
-NTH = "test/db/test_nth_clause_swipl.jl"
-T14 = "test/core_lang/test_thr_t14_class_a_swipl.jl"
+M15 = "test/core_lang/test_s13mut15.jl"
 T10 = "test/core_lang/test_thr_t10_class_a_swipl.jl"
 
 
@@ -74,10 +72,10 @@ MUTANTS = [
       '            prune_node(gd, tr, nid, ld)\n        else\n            release_node(gd, tr, nid)\n', [EAGB, EAG]),
     m(19, 'TH1AA-M2 = TL-M9 P_THREAD_LOCAL is not set', 'src/pl-proc.jl',
       '        set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)\n',
-      '        set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE)\n', [TLOFF, NTH]),
+      '        set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE)\n', [M15]),
     m(20, 'TL-M13 getLocalProcDefinition ignores P_THREAD_LOCAL', 'src/pl-wam.jl',
       '    if (def.flags & P_THREAD_LOCAL) != 0\n        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!\n',
-      '    if false\n        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!\n', [TLOFF, T14]),
+      '    if false\n        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!\n', [M15]),
     m(21, 'T10-M2 the recorded goal of a queued signal is erased at once', 'src/pl-thread.jl',
       '            sg = nothing\n            raiseSignal(tld, SIG_THREAD_SIGNAL)',
       '            raiseSignal(tld, SIG_THREAD_SIGNAL)', [T10]),

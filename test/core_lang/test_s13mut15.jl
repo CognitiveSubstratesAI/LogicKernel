@@ -114,6 +114,16 @@ end
     @test _m15_refs(gd, :s13m15_ta) == 1
 end
 
+# pl-proc.c:3790 setThreadLocalDefinition, pl-wam.c getLocalProcDefinition. The files of these functions go on to rows with two threads, which wait
+# for ever when either is wrong; here nothing waits.
+@testset "thread_local sets its flags, and the definition of the calling thread is its own instance" begin
+    gd, ld = _m15_engine()
+    def = _m15_proc(gd, :s13m15_tl).definition
+    @test LK.setThreadLocalDefinition!(ld, def, true)
+    @test def.flags & LK.P_THREAD_LOCAL != 0 && def.flags & LK.P_DYNAMIC != 0
+    @test LK.getLocalProcDefinition(gd, ld, def) !== def
+end
+
 # pl-proc.c copy_predicate_clauses: `forAtomsInClause(copy, register_atom_clause)`
 @testset "copy_predicate_clauses/2: the copy holds its own reference (S13CLIT-copy-no-register)" begin
     gd, ld = _m15_engine()
