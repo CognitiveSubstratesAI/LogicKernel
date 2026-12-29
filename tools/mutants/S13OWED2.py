@@ -7,6 +7,9 @@ RDF28 = "test/library/test_s13rdf28_wb.jl"
 RDFLOAD = "packages/semweb/rdf_db_load.jl"
 SSL12 = "test/library/test_s13ssl12_wb.jl"
 SGT = "test/library/test_s13sgml_swipl.jl"
+SSL4 = "test/library/test_s13ssl4_swipl.jl"
+AGC = "test/library/test_s13agcpkg_wb.jl"
+CRYPTO = "packages/ssl/crypto4pl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -40,6 +43,13 @@ MUTANTS = [
       "    pd.in_begin -= 1\n", "    pd.in_begin -= 0\n", [SGT]),
     m(10, "SYNCS-G22 an ignored section deletes characters of the text", "packages/sgml/parser.jl",
       "            p.mark_state != MS_IGNORE &&\n", "            true &&\n", [SGT]),
+    m(11, "SYNCS-C5 a failed open drops one reference too many", CRYPTO,
+      "    PL_register_atom(ld.atoms, context.atom)                # unregisters", "    # unregisters", [AGC]),
+    m(12, "SYNCS-C11 the cost limit is one less", CRYPTO,
+      "(settingbytes[6] - 0x30) > BCRYPT_MAX_COST", "(settingbytes[6] - 0x30) >= BCRYPT_MAX_COST", [SSL4]),
+    m(13, "SYNCS-C15 the key length of a cipher is fixed", CRYPTO,
+      "if !EVP_CIPHER_has_flag(cipher, EVP_CIPH_VARIABLE_LENGTH) ||\n            keylen",
+      "if true ||\n            keylen", [SSL4]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))
