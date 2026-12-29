@@ -442,7 +442,7 @@ MUTANTS = [
          file=PP, targets=TDB,
          old="    if def.events !== nothing && notify && (ld.transaction.flags & TR_BULK) == 0 &&\n",
          new="    if def.events !== nothing && notify &&\n"),
-    dict(id="TX1-H12 retract_clause!: the transaction branch is off, an own clause is erased at a global generation (KILL txc21: the global generation advances inside the transaction and the commit no longer matches the clause's erase generation, [1] or an error for [])",
+    dict(id="TX1-H12 retract_clause!: the transaction branch is off, an own clause is erased at a global generation (KILL txx05d, txx05e: the retract of an own clause moves the last modification to a global generation; txc21 answers the same)",
          file=PP, targets=TDB,
          old="    elseif ld !== nothing && ld.transaction.generation != 0 && (def.flags & P_TRANSACT) != 0\n        tr = ld.transaction\n        if tr.generation < tr.gen_max\n            if clause.generation_erased >= tr.generation\n",
          new="    elseif false\n        tr = ld.transaction\n        if tr.generation < tr.gen_max\n            if clause.generation_erased >= tr.generation\n"),
