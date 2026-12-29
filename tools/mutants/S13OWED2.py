@@ -16,7 +16,6 @@ FW = "test/core_lang/test_framewatch_swipl.jl"
 EAGB = "test/core_lang/test_s13trieagb_wb.jl"
 EAG = "test/core_lang/test_s13trieag_wb.jl"
 M15 = "test/core_lang/test_s13mut15.jl"
-T10 = "test/core_lang/test_thr_t10_class_a_swipl.jl"
 
 
 def m(n, old_id, file, old, new, targets, eq=None):
@@ -60,10 +59,12 @@ MUTANTS = [
     m(14, "SYNCU-M5 the characters of a one-byte line are not counted", "packages/clib/memfile.jl",
       "            chcount += e - start\n", "            chcount += e - s\n", [MEMF]),
     m(15, "SYNCR-W8 the timeout of the websocket stream is not used", "packages/http/websocket.jl",
-      "    ws.timeout >= 0 && (ctx.stream.timeout = ws.timeout)\n", "", [DH]),
+      "    ws.timeout >= 0 && (ctx.stream.timeout = ws.timeout)\n", "", [DH],
+      eq="pl-stream.c:520-539 Sset_timeout sets the timeout of the whole chain, upstream and downstream, and Sset_filter copies the parent's (:3344): the parent has the timeout already in every state a program can make"),
     m(16, "FW-H4 tcall_watched: the HIDE_CHILDS line is dropped", 'src/pl-wam.jl',
       '        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET',
-      '        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET', [FW]),
+      '        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET', [FW],
+      eq="no program can read FR_HIDE_CHILDS: isDebugFrame (pl-trace.c:285) asks it only for a frame that is not the level after its parent's, and then only together with is_meta_call, which wants the level after its parent's (:204); a white-box row like FW-T4's is owed"),
     m(17, 'S13TRIEAG-25 clear_node: release_node without ld', 'src/pl-trie.jl',
       '            end\n        else\n            release_node(gd, tr, nid, ld)\n',
       '            end\n        else\n            release_node(gd, tr, nid)\n', [EAGB, EAG]),
@@ -78,7 +79,7 @@ MUTANTS = [
       '    if false\n        MEMORY_ACQUIRE()                                # sync with setThreadLocalDefinition!\n', [M15]),
     m(21, 'T10-M2 the recorded goal of a queued signal is erased at once', 'src/pl-thread.jl',
       '            sg = nothing\n            raiseSignal(tld, SIG_THREAD_SIGNAL)',
-      '            raiseSignal(tld, SIG_THREAD_SIGNAL)', [T10]),
+      '            raiseSignal(tld, SIG_THREAD_SIGNAL)', [M15]),
 ]
 
 TARGETS = list(dict.fromkeys(t for d in MUTANTS for t in d["targets"]))
