@@ -87,6 +87,41 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
     end
 end
 
+# The rows with 200 shells do not meet the short time between the start of a shell and the parent's next line on every machine, and nothing of the
+# test's own runs in between. So the ORDER is read off the function: SIGINT is switched off before `setup_stdios`, which starts the shell.
+@testset "S13THIN2 System: SIGINT is ignored before the shell starts" begin
+    code = map(
+        string, only(code_lowered(LK.System, Tuple{LK.PL_local_data{_T2}, String})).code
+    )
+    off = findfirst(s -> occursin("_shell_signals!", s), code)
+    start = findfirst(s -> occursin("setup_stdios", s), code)
+    @test (off === nothing) == Sys.iswindows() && (start === nothing) == Sys.iswindows()
+    @test Sys.iswindows() || off < start
+end
+
+@testset "S13THIN2 System: a shell that cannot be started leaves SIGINT as it was" begin
+    action() = (b=zeros(UInt8, 256);
+        ccall(:sigaction, Cint, (Cint, Ptr{Cvoid}, Ptr{UInt8}), 2, C_NULL, b);
+        b[1:8])
+    if !Sys.iswindows() && Threads.threadid() == 1              # (initOSSignals!: the first thread's alone)
+        gd = LK.PL_global_data{_T2}()
+        ld = LK.PL_local_data{_T2}(gd)
+        LK.PL_open_foreign_frame(ld)
+        LK.setPrologFlag(gd, "posix_shell", LK.FT_ATOM, "/nonexistent/sh")
+        before = action()
+        try
+            @test LK.initOSSignals!(gd, ld)
+            @test LK.System(ld, "true") == 1                    # "Failed to execute /nonexistent/sh"
+            @test ld.exception_term != 0
+            @test action() == before
+            @test isempty(gd.signals_handlers[1].os.saved[2])
+        finally
+            LK.closeOSSignals!(gd)
+        end
+        @test action() == before
+    end
+end
+
 @testset "S13THIN2 IDG readers: what a writer frees waits for the last reader (pl-idgset.c:510-558)" begin
     gd = LK.PL_global_data{_T2}()
     ld = LK.PL_local_data{_T2}(gd)

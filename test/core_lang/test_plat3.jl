@@ -857,6 +857,17 @@ end
     end
 end
 
+# The layout is wincon.h's: COORD dwSize, COORD dwCursorPosition, WORD wAttributes, SMALL_RECT srWindow, COORD dwMaximumWindowSize, all of 16 bits.
+@testset "CONSOLE_SCREEN_BUFFER_INFO: the words Windows fills (src/os/windows/pl-ntconsole-win.jl)" begin
+    #                       dwSize      cursor    attr    srWindow                  maximum
+    words = UInt16[120, 9001, 7, 8, 0x0017, 0, 8972, 119, 9000, 121, 63]
+    @test sizeof(words) == 22
+    @test LK._ntc_buffer_info(words) == LK.console_screen_buffer_info(0x17, 120, 9001)
+    words[1] = 0xffff                       # a SHORT has a sign, a WORD has none
+    words[5] = 0xffff
+    @test LK._ntc_buffer_info(words) == LK.console_screen_buffer_info(65535, -1, 9001)
+end
+
 @testset "the seam's default refuses each Win32 call by name (src/pl-ntconsole.jl)" begin
     api = LK.console_refusal_api{_D3}()
     refusals = (

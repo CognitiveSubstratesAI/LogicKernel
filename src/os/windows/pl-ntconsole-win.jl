@@ -13,6 +13,10 @@
 # (2) `ENC_WCHAR` of a Windows build is UTF-16 in the machine's order: `ENC_UTF16LE`, the kernel's `ENC_WCHAR` has four bytes.
 # The prototypes: mingw-w64 consoleapi.h:101 and :105, consoleapi2.h:64-72 and :91, fileapi.h (WriteFile).
 
+"The words of a `CONSOLE_SCREEN_BUFFER_INFO` (22 bytes: `dwSize` X and Y, `dwCursorPosition`, `wAttributes` at 8, `srWindow`, `dwMaximumWindowSize`)."
+_ntc_buffer_info(info::Vector{UInt16})::console_screen_buffer_info =
+    console_screen_buffer_info(Int(info[5]), Int(info[1] % Int16), Int(info[2] % Int16))
+
 if Sys.iswindows()
     "The Win32 console calls themselves (pl-ntconsole.c)."
     struct win32_console_api <: console_api end
@@ -43,7 +47,6 @@ if Sys.iswindows()
         return rc == 0 ? nothing : Int(done[])
     end
 
-    # CONSOLE_SCREEN_BUFFER_INFO, 22 bytes: dwSize (X, Y), dwCursorPosition, wAttributes at 8, srWindow, dwMaximumWindowSize
     function GetConsoleScreenBufferInfo(
         ::win32_console_api, h::UInt
     )::Union{Nothing, console_screen_buffer_info}
@@ -52,10 +55,7 @@ if Sys.iswindows()
             (:GetConsoleScreenBufferInfo, "kernel32"), stdcall, WIN_BOOL,
             (Ptr{Cvoid}, Ptr{UInt16}), _ntc_handle(h), info
         )
-        rc == 0 && return nothing
-        return console_screen_buffer_info(
-            Int(info[5]), Int(info[1] % Int16), Int(info[2] % Int16)
-        )
+        return rc == 0 ? nothing : _ntc_buffer_info(info)
     end
 
     function SetConsoleTextAttribute(::win32_console_api, h::UInt, attr::Int)::Nothing

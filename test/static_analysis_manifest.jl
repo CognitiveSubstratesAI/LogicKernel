@@ -14918,6 +14918,7 @@ const _MANIFEST_WIN32_FREE = (
     (LK.is_modifier_key, Tuple{UInt16}, false),
     (LK.d2i_x509, Tuple{Vector{UInt8}}, false),
     (LK._filetime_seconds, Tuple{UInt32, UInt32}, false),
+    (LK._ntc_buffer_info, Tuple{Vector{UInt16}}, false),
     (LK.os_ssl_library, Tuple{String, String, Int, Bool}, false),
     (
         LK.load_system_cacerts_store,
