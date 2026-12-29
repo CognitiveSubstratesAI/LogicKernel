@@ -15,6 +15,10 @@ def m(id, file, old, new, targets):
 
 
 MUTANTS = [
+    m("S13TGTLINT-M1 Julia's mark of an entry point is reported (KILL LogicKernel has no module-level mutable state)", G,
+      '        n === Symbol("#__main_is_entrypoint__#") && v === true && continue\n', '', [TL]),
+    m("S13TGTLINT-M2 the mark's name is exempt with any value (KILL Julia's mark of an entry point is exempt only as the Bool it is)", G,
+      '"#__main_is_entrypoint__#") && v === true && continue', '"#__main_is_entrypoint__#") && continue', [TL]),
     m("S13TGTLINT-1 the declaration scan misses an indented const (KILL groups: the count of a group is compared with its list)", G,
       'r"^(?:[ \\t]*(?:const|global)', 'r"^(?:(?:const|global)', [TL]),
     m("S13TGTLINT-2 a documented lock keeps a second binding (KILL LogicKernel has no module-level mutable state)", "packages/clib/process.jl",

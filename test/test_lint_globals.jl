@@ -40,12 +40,17 @@ struct Point
 end
 const ORIGIN = Point(0)
 abstract type Shape end
+(@main)(args) = 0                         # Julia marks the module of an entry point with a global Bool: exempt
 "a documented function — the docstring creates Julia's own `#…`/META bindings"
 f(y) = y + 1
 "a documented CONSTANT — leaves a `#N#val` temporary holding a frozen copy: exempt"
 const DOCUMENTED = 3
 "a documented MUTABLE constant — flagged itself, AND its `#N#val` temporary is flagged"
 const DOC_MUT = Int[]
+end
+
+module MainFixture
+global var"#__main_is_entrypoint__#" = Int[]    # the name of Julia's mark with another value: flagged
 end
 
 module TableFixture
@@ -104,6 +109,12 @@ _lint_names(vs) = Set(first(split(v, ": ")) for v in vs)
         got = _lint_names(r.violations)
         @test all(n -> n in got, qq)                            # without them each is reported
         @test isempty(setdiff(got, Set(qq)))                    # and nothing else is
+    end
+
+    @testset "Julia's mark of an entry point is exempt only as the Bool it is" begin
+        @test LintFixture.var"#__main_is_entrypoint__#" === true        # (the fixture below holds it, unreported)
+        r = lint_globals(MainFixture; allow=())
+        @test _lint_names(r.violations) == Set(["MainFixture.#__main_is_entrypoint__#"])
     end
 
     @testset "fixture: reports exactly the planted violations" begin

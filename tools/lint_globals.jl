@@ -14,10 +14,12 @@
 # closure whose every field is frozen. So `Dict`, `Set` (a struct around a `Dict`), `Vector`, `Ref`,
 # `IdDict` and every mutable struct fail, at any depth: `const T = (1, Int[])` fails too.
 #
-# TWO EXEMPTIONS, BOTH JULIA'S OWN, BOTH MATCHED EXACTLY — never by a blanket `#` prefix:
+# THREE EXEMPTIONS, ALL JULIA'S OWN, ALL MATCHED EXACTLY — never by a blanket `#` prefix:
 #   * the docstring table, bound under the name `Base.Docs.META`;
 #   * compiler-generated `#…` bindings whose value is a Function or a Type (closures, and the
-#     temporaries a docstring macro leaves behind). A `#…` binding holding anything else is flagged.
+#     temporaries a docstring macro leaves behind). A `#…` binding holding anything else is flagged;
+#   * the mark `@main` leaves in the module of an entry point (`global var"#__main_is_entrypoint__#"::Bool = true`,
+#     base/client.jl), by its name and only while it is `true`: Julia writes it once, when the module is defined.
 #
 # ONE RULE FOR GENERATED TABLES (`LINT_TABLE_DIRS`). The stemmers' tables are upstream's
 # `static const` C arrays: a Julia `const Vector`, which nothing in the language freezes. A binding
@@ -385,6 +387,7 @@ function _lint_scan!(out::Vector{String}, found::Set{String}, m::Module,
             continue
         end
         _lint_generated(n, v) && continue
+        n === Symbol("#__main_is_entrypoint__#") && v === true && continue
         isconst(m, n) && v isa Vector && String(n) in tables && continue
         bad = if !isconst(m, n)
             "non-const global (a $(typeof(v)))"
