@@ -99,7 +99,7 @@ MUTANTS = [
     dict(id="WM-S9 PL_sigaction lets THROW and a predicate through (KILL the EINVAL rows)",
          file=S, targets=TARGETS,
          old="            if ((act.sa_flags & PLSIG_THROW) != 0 && act.sa_predicate !== nothing) ||\n                act.sa_cfunction != 0\n",
-         new="            if \n                act.sa_cfunction != 0\n"),
+         new="            if act.sa_cfunction != 0\n"),
     dict(id="WM-S10 PL_sigaction lets a cfunction through with a predicate or THROW (KILL the EINVAL rows)",
          file=S, targets=TARGETS,
          old="            if ((act.sa_flags & PLSIG_THROW) != 0 && act.sa_predicate !== nothing) ||\n                act.sa_cfunction != 0\n",

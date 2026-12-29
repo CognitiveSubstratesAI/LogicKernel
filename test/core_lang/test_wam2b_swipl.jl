@@ -258,6 +258,13 @@ _w_act(cf::Int, pred, flags::Int) = LK.pl_sigaction_t{_R}(cf, pred, flags)
         @test both.sa_predicate === pr && both.sa_flags == LK.PLSIG_PREPARED
         @test h[LK.SIGNAL_INDEX(49)].predicate === pr                # not deactivated
         @test h[LK.SIGNAL_INDEX(49)].flags == LK.PLSIG_PREPARED
+        # a prepared cfunction that is the saved handler too: as an action of its own it would deactivate the signal (see 47 above)
+        @test LK.PL_sigaction(h, 51, _w_act(LK.SIGH_HUP, nothing, 0), nothing) == 51
+        sh = h[LK.SIGNAL_INDEX(51)]
+        sh.saved_handler = LK.SIGH_HUP
+        both = _w_act(0, nothing, 0)
+        @test LK.PL_sigaction(h, 51, both, both) == 51
+        @test sh.handler == LK.SIGH_HUP && sh.flags == LK.PLSIG_PREPARED
     end
     # an action replacing an active one keeps no stale user flags
     let (db, h, pr) = _w_sig()

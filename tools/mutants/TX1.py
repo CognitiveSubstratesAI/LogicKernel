@@ -28,9 +28,9 @@
 #   list the two files that run `Undo!`/`updateAlerted`: test_trail_words.jl (TTR) and test_attvar_wakeup.jl (TAW). NOT listed: test_static_analysis.jl
 #   (the CI's static job, not a mutation target).
 # Every `old` was counted EXACTLY once in its file at wip/tx1 4d181afb by a python3 -I script (no Julia ran). RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
-# D-1221 (4): test/core_lang/test_transaction_swipl.jl is not in this tree; the files that run transaction/undo here are the three
-# test_tabling_transaction*.jl files (grepped 2026-12-03: `transaction(` and `undo(` in test/), so TX is that list.
-TXS = ["test/core_lang/test_tabling_transaction_swipl.jl", "test/core_lang/test_tabling_transaction_nested_swipl.jl",
+# test/core_lang/test_transaction_swipl.jl holds the KILL rows named below. It was not in the tree of 2026-12-03, so the list ran without it until
+# 2026-12-29 and five faults survived; the three test_tabling_transaction files stay.
+TXS = ["test/core_lang/test_transaction_swipl.jl", "test/core_lang/test_tabling_transaction_swipl.jl", "test/core_lang/test_tabling_transaction_nested_swipl.jl",
        "test/core_lang/test_tabling_transaction_wb_swipl.jl"]
 TA = "test/db/test_assert_swipl.jl"
 TR = "test/db/test_retract_swipl.jl"
