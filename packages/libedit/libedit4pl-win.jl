@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/libedit/libedit4pl.c @ 5fef39cef071
+# UPSTREAM: swipl-devel packages/libedit/libedit4pl.c @ 93ce36effec2
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

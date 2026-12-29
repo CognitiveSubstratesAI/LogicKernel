@@ -14,14 +14,14 @@ def m(id, file, old, new, targets):
 
 MUTANTS = [
     m("REFSM-H1 heartbeat frequency is i/16 rounded down (KILL 'heartbeat': yield_frequency == 7)", PF,
-      "div(i, 16) + (rem(i, 16) != 0)", "div(i, 16)", [SF]),
+      'div(v.i, 16) + (rem(v.i, 16) != 0)', 'div(v.i, 16)', [SF]),
     m("REFSM-H2 the heartbeat never calls prolog:heartbeat (KILL 'heartbeat': hb_on fired)", "src/pl-wam.jl",
       "hb_itrunc % UInt64(ld.yield_frequency) == 0 && ld.yield_fired != hb_itrunc &&",
       "hb_itrunc % UInt64(ld.yield_frequency) != 0 && ld.yield_fired != hb_itrunc &&", [SF]),
     m("REFSM-T1 the tripwire is not stored (KILL 'string_stack_tripwire': tripwire == 5)", PF,
-      "ld.fli.string_buffers.tripwire = Int(i)", "ld.fli.string_buffers.tripwire = 0", [SF]),
+      'ld.fli.string_buffers.tripwire = Int(v.i)', 'ld.fli.string_buffers.tripwire = 0', [SF]),
     m("REFSM-T2 the tripwire accepts 2^32 (KILL 'string_stack_tripwire': sst_big)", PF,
-      "if i < 0 || i > typemax(UInt32)", "if i < 0", [SF]),
+      'if v.i < 0 || v.i > typemax(UInt32)', 'if v.i < 0', [SF]),
     m("REFSM-D1 debug_on_interrupt installs no handler (KILL 'debug_on_interrupt': handler == SIGH_INTERRUPT)", "src/pl-trace.jl",
       "_signal_install!(gd.signals_handlers, 2, SIGH_INTERRUPT, 0)", "nothing", [SF]),
     m("REFSM-P1 PushTty raw changes the output modes (KILL 'PushTty and PopTty': c_oflag)", "src/os/pl-os.jl",

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ d554b7d5d28d
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #

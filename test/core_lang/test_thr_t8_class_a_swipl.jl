@@ -238,23 +238,24 @@ end
     @test lk_lock_free(gd, LK.L_THREAD)
 end
 
-# KILL2 (T8-M6, `if info.detached` replaced by `if false`): a DETACHED record keeps no ball and ends with EXCEPTION, also for a thread_exit/1
-# ball (pl-thread.c:2147-2174: `if ( info->detached ) { info->return_value = 0; }` before the EXCEPT_THREAD_EXIT test, then
-# `info->status = PL_THREAD_EXCEPTION`). No Prolog goal reads these fields of a detached thread (its record is freed at once), so the call is direct.
-# With the mutant the first ball is recorded (`return_value !== nothing`) and the second takes the EXITED branch.
-@testset "THR-T8 r09: a detached record records no ball and ends with EXCEPTION (pl-thread.c:2147-2174)" begin
+# SYNC 11.0.4: 70c967359. A DETACHED record keeps its ball as another's does, which its at_exit goals read (before: no ball, and EXCEPTION also
+# for a thread_exit/1 ball). T8-M6 puts the older branch back.
+@testset "THR-T8 r09: a detached record records its ball (pl-thread.c set_thread_completion, swipl-devel 70c967359)" begin
     gd, ld = _gd_ld()
-    for ball in (_rs("oops"), _rf("unwind", _rf("thread_exit", _rf("done", _rg(1)))))
+    for (ball, status) in (
+        (_rs("oops"), LK.PL_THREAD_EXCEPTION),
+        (_rf("unwind", _rf("thread_exit", _rf("done", _rg(1)))), LK.PL_THREAD_EXITED)
+    )
         info = LK.alloc_thread(gd)
         info.detached = true
         ex = LK.PL_new_term_refs(ld, 1)
         _put!(ld, ex, ball)
         LK.set_thread_completion(gd, ld, info, false, ex)
-        @test info.status == LK.PL_THREAD_EXCEPTION
-        @test info.return_value === nothing
+        @test info.status == status
+        @test info.return_value !== nothing
         @test lk_lock_free(gd, LK.L_THREAD)
     end
-    # the same two balls on a non-detached record keep their records (the other branch of the same `if`)
+    # the same on a record that is not detached
     info = LK.alloc_thread(gd)
     ex = LK.PL_new_term_refs(ld, 1)
     _put!(ld, ex, _rs("oops"))

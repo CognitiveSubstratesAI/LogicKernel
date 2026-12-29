@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-dbref.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-dbref.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-dbref.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-dbref.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2019, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -359,7 +359,10 @@ end
 
 # PORT: pl-dbref.c foreignLocalClause
 # SYNC: 10.1.21
-# DIVERGES: the database and the local data are arguments; the module is the definition's index into `gd.modules`.
+# DIVERGES: the database and the local data are arguments.
+# SYNC 11.0.4: 3e6d374f2: the local definition of the clause is destroyed if its thread ends. The clause keeps the definition itself alive
+# (CL_DEF_REF), but not its module. Such a clause is erased and is foreign to all threads. Therefore we do not use the module to find the
+# predicate.
 """
 Whether `cl` is a clause of a thread-local predicate of another thread (pl-dbref.c). Only the owner may access such a clause; other
 threads that get hold of a reference to it get a permission error.
@@ -369,9 +372,7 @@ function foreignLocalClause(
 )::Bool where {T}
     def = cl.predicate
     (def.flags & P_LOCALISED) == 0 && return false
-    proc = isCurrentProcedure(sym_key(def.name), def.arity, gd.modules[def.module_])
-    return proc === nothing ||
-           getProcDefinitionForThread(proc.definition, ld.thread_info.pl_tid) !== def
+    return !isOwnLocalDefinition(ld, def)
 end
 
 # PORT: pl-dbref.c foreign_local_clause_error

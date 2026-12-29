@@ -161,7 +161,7 @@ end
     c.accounting = 0
     c.start = 5000
     c.last = 4000
-    c.start_ns = LK.prof_mono_ns(ld) - 10^9
+    c.start_ns = LK.MonotonicTimeNS() - 10^9
     ticks = p.ticks
     LK.prof_convert_clock(ld)
     @test n.ticks == 0 && n.raw == 0 && p.ticks == ticks

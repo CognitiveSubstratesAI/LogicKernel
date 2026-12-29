@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -381,7 +381,7 @@ function sweep_mark(
 end
 
 # ORIGINAL: the saved `frozen_bar` slot of `gvars_to_term_refs` (a raw slot above lTop holding a reference
-# to the bar's cell; `sb` is its slot POSITION) is swept as a mark's global-top height: `term_refs_to_gvars`
+# to the bar's cell; `sb` is its slot POSITION) is swept as a mark's global-top height: `restore_frozen_bar`
 # reads `valPtr` of the slot after compaction.
 "Sweep the saved frozen-bar slot at slot position `sb` (pl-gcmark.jl `gvars_to_term_refs`) like a mark's global top."
 function sweep_frozen_bar(

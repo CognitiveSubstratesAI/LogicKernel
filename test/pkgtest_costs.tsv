@@ -329,6 +329,8 @@ core_lang/test_ressymbol_rows.jl	1.7
 core_lang/test_rsort.jl	0.6
 core_lang/test_rules_swipl.jl	81.7
 core_lang/test_s02_eng_swipl.jl	12.8
+core_lang/test_s13_1104b_tabling.jl	400.0
+core_lang/test_s13_1104b_wb.jl	10.0
 core_lang/test_s13acq_wb.jl	2.8
 core_lang/test_s13agc1_swipl.jl	2.2
 core_lang/test_s13agc_wb.jl	42.9
@@ -989,6 +991,8 @@ library/test_s13rdfrows_wb.jl	1.5
 library/test_s13redis_swipl.jl	4.1
 library/test_s13relp_wb.jl	4.5
 library/test_s13rest1_wb.jl	188.2
+library/test_s13s1104e_swipl.jl	70.0
+library/test_s13s1104j_library.jl	100.0
 library/test_s13semwt_swipl.jl	50.0
 library/test_s13sg1.jl	16.8
 library/test_s13sg2_swipl.jl	2.1
@@ -1059,6 +1063,7 @@ test_vendored_plunit.jl	0.7
 test_vendored_swipl.jl	1.0
 thread/test_message_queue_class_a_swipl.jl	5.7
 thread/test_queue_timeout_class_a_swipl.jl	1.2
+thread/test_s13_1104b_leader.jl	60.0
 thread/test_s13gct10_wb.jl	22.9
 thread/test_s13gct12_wb.jl	6.7
 thread/test_s13gct7_swipl.jl	473.4

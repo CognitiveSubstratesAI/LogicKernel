@@ -444,12 +444,12 @@ end
     @test cB.generation_created == gen1 + 1 && LK.global_generation(gd) == gen1 + 1
     @test (defB.flags & LK.P_DIRTYREG) != 0 && haskey(gd.procedures_dirty, defB)
     @test (defB.flags & LK.P_MODIFIED) == 0
-    # a reload record without P_MODIFIED: nothing happens
+    # a reload record without P_MODIFIED: only the mark goes (swipl-devel 62bb4a49b)
     defB.flags |= LK.P_MODIFIED
     r0 = LK.p_reload{T}(defB, G, nothing, nothing, UInt64(0), UInt32(0))
     gen2 = LK.global_generation(gd)
     LK.reconsultFinalizePredicate(gd, ld, rl, defB, r0)
-    @test LK.global_generation(gd) == gen2 && (defB.flags & LK.P_MODIFIED) != 0
+    @test LK.global_generation(gd) == gen2 && (defB.flags & LK.P_MODIFIED) == 0
 end
 
 @testset "\$local_definitions/2 (swipl: [main-2], [], no)" begin

@@ -316,6 +316,16 @@ end
         w -> (v=_gm_value_word(ld, w); LK._is_gcompound(v) && LK.valPtr(v) in marked), gvals
     )   # each copy's functor cell (and the cell the variable's reference names, the walk below it)
     LK.gc_clear_marks!(ld)
+    # pl-gc.c restore_frozen_bar (swipl-devel d2210f797): the bar is right before a foreign frame is closed, which raises mark_bar to it
+    @test sb != 0
+    bar1 = bar0 - 1                                             # as if the compaction moved the bar's cell down
+    ld.slots[sb + 1] = LK.consPtr(bar1, LK.TAG_REFERENCE | LK.STG_GLOBAL)
+    mb = ld.mark_bar
+    LK.restore_frozen_bar(ld, sb)
+    @test ld.frozen_bar == bar1
+    ld.slots[sb + 1] = LK.consPtr(bar0, LK.TAG_REFERENCE | LK.STG_GLOBAL)
+    LK.restore_frozen_bar(ld, sb)
+    ld.mark_bar = mb
     LK.term_refs_to_gvars(ld, fid, sb)
     @test ld.frozen_bar == bar0                                 # the saved bar is back
     @test UInt64[w for w in values(ld.gvar_nb_vars) if _gm_is_global(w)] == gvals    # no relocation yet: the same words

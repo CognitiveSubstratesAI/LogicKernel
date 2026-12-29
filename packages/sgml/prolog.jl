@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/sgml/prolog.c @ 13697a6fbd5b
-# UPSTREAM: swipl-devel packages/sgml/prolog.h @ 13697a6fbd5b
-# UPSTREAM: swipl-devel packages/sgml/dtd2pl.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/prolog.c @ 53077a4ec574
+# UPSTREAM: swipl-devel packages/sgml/prolog.h @ 53077a4ec574
+# UPSTREAM: swipl-devel packages/sgml/dtd2pl.c @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2011, University of Amsterdam
 #

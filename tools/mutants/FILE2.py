@@ -49,8 +49,8 @@ MUTANTS = [
          new="        def.flags &= ~P_DYNAMIC\n    end\n    if gd === nothing"),
     dict(id="FILE2-D4 setDynamicDefinition_unlocked! does not set P_TRANSACT going dynamic (KILL `setDynamicDefinition_unlocked!`, the flags row)",
          file=P, targets=TARGETS,
-         old="        set(def, P_DYNAMIC | P_TRANSACT)\n    else                                                # dynamic --> static\n        clear(def, P_DYNAMIC | P_TRANSACT)\n    end\n    if gd === nothing",
-         new="        set(def, P_DYNAMIC)\n    else                                                # dynamic --> static\n        clear(def, P_DYNAMIC | P_TRANSACT)\n    end\n    if gd === nothing"),
+         old="        set(def, P_DYNAMIC | P_TRANSACT)\n    else                                                # dynamic --> static\n        if gd !== nothing && def.impl_clauses.erased_clauses != 0\n",
+         new="        set(def, P_DYNAMIC)\n    else                                                # dynamic --> static\n        if gd !== nothing && def.impl_clauses.erased_clauses != 0\n"),
     # (a stream that is closed is taken out by freeStream as well: only a stream that stays open shows this statement)
     dict(id="FILE2-N1 noprotocol does not clear Sprotocol (KILL `noprotocol/0 clears Sprotocol when the stream itself stays open`)",
          file=F, targets=TARGETS,

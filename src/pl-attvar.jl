@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-attvar.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-attvar.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-attvar.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-attvar.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

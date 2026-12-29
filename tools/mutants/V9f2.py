@@ -153,10 +153,9 @@ MUTANTS = [
          old='''            (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
             newChoice(ld, CHP_DEBUG, FR)''',
          new='''            (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
-            nothing'''),             # kill: `warning` — t21(c) reports twice
-    dict(id="MD10 backtracking into a guarded frame's CHP_DEBUG reports nothing", file=W,
-         old='''        db_rc = ssu_or_det_failed(ld, FR)''',
-         new='''        db_rc = true'''),         # kill: `warning` — t21(c) reports twice
+            nothing''',
+         equivalent="src/pl-wam.jl deep_backtrack: since 3a1317686 backtracking into that choice point only takes it away; frameFailed reports the frame with or without it"),
+    # REMOVED (S13S1104D2, swipl-devel 3a1317686): MD10, its code (the report at the CHP_DEBUG choice point) is gone.
     dict(id="MD11 determinism_error: the frame a last call reused reports `guard`", file=W,
          old='''                decl = :guard_in_caller''',
          new='''                decl = :guard'''),

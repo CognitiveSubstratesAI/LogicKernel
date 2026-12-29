@@ -137,8 +137,8 @@ MUTANTS = [
          old="        return sendDelayedEvents(gd, ld, rc)            # returns -1 on error\n",
          new="        return -1\n"),
     dict(id="COMP4-P7 clearBreakPointsClause answers 1 for a clause without the flag (KILL break c06: `== 0`)", file=C,
-         old="    return 0\nend\n\n# PORT: pl-comp.c replacedBreakUnlocked",
-         new="    return 1\nend\n\n# PORT: pl-comp.c replacedBreakUnlocked"),
+         old="    return 0\nend\n\n# PORT: pl-comp.c dupClause",
+         new="    return 1\nend\n\n# PORT: pl-comp.c dupClause"),
     # ── replacedBreakUnlocked, replacedBreak ──
     dict(id="COMP4-R1 replacedBreakUnlocked compares the offset, not the position (KILL break c07)", file=C,
          old="bp.offset + 1 == pc\n",

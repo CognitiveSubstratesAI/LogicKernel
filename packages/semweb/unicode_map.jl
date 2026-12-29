@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/unicode_map.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/unicode_map.c @ 7b58a7354258
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/semweb/unicode_map.c (licence: the package's)
 # The package is part of SWI-Prolog; an earlier header of this file named 2006-2015, University of Amsterdam, VU University Amsterdam (no upstream file

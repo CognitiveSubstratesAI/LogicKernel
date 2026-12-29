@@ -142,6 +142,7 @@ end
     LK.free_thread_info(gd, infos[3])                               # the highest id: highest_id falls to 3
     @test infos[3].status == LK.PL_THREAD_UNUSED && infos[3].thread_data === nothing
     @test ts.infos[4] === nothing && ts.highest_id == 3
+    @test LK.highest_thread_id(ts) == 3 && ts.highest_allocated == 4 # the acquire load of highest_id (swipl-devel aedc66dad)
     LK.free_thread_info(gd, infos[1])                               # not the highest: highest_id stays
     @test ts.infos[2] === nothing && ts.highest_id == 3
     LK.free_thread_info(gd, infos[2])                               # the highest one again: falls past the freed slot 2 to 1

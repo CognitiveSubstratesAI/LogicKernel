@@ -1,8 +1,7 @@
 # ORIGINAL: LK-ONLY (S13STRESS): threads on the tables the foreign libraries share, as test/thread/test_s13stress_swipl.jl does for the
 # kernel's own. In the C a handle is a pointer; here it is a number in a table all threads look into.
-# test_s13stresspkg_swipl.out: lines 1 to 9 are swipl 11.1.0's (af9e2e7e); that build has no semweb and no table package, so lines 10
-# to 14 are swipl 10.1.12's; no swipl here has library(pcre), so line 15 is written by hand from its documentation. Lines 1 to 14 were
-# the same in 20 runs of 20.
+# test_s13stresspkg_swipl.out: lines 1 to 14 are swipl 11.0.4's (and 11.1.0's, the same in 20 runs of 20); no swipl here has
+# library(pcre), so line 15 is written by hand from its documentation.
 # A missing lock turns a row red with some chance, not always. LOGICKERNEL_STRESS=<n>: n times as many steps.
 # UNVERIFIED on the kernel (nothing was run when the file was written): the gate decides.
 using Test, LogicKernel

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/sgml2pl.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/sgml2pl.c @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

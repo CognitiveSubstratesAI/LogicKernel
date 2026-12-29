@@ -1502,6 +1502,60 @@ echo "pkgtest-way: PASS stub"
             @test both() == (1, 1)                              # too short to name one
             fake("9.9.8", "9.9.8-46-g" * commit[1:9])
             @test both() == (1, 1)                              # another version of that commit
+            # a pin on a release tag (S13S1104P): version_git is the tag's text without the `V`, nothing else
+            pin("version: 9.9.9\ncommit: $commit\ntag: V9.9.9\n")
+            fake("9.9.9", "9.9.9")
+            @test both() == (0, 0)                              # a build of the tag
+            for vg in
+                (nothing, "9.9.9-DIRTY", "9.9.9-1-g" * commit[1:9], "V9.9.9", "9.9.90")
+                fake("9.9.9", vg)
+                @test both() == (1, 1)                          # a release, changed files, a commit after the tag, other texts
+            end
+            fake("9.9.9", "9.9.9")
+            # the tag has its commit beside it, and the upstream clone at hand, when it has the tag, agrees (audit D-1748)
+            pin("version: 9.9.9\ntag: V9.9.9\n")
+            @test both() == (1, 1)                              # a tag without a commit
+            pin("version: 9.9.9\ncommit: $(commit[1:12])\ntag: V9.9.9\n")
+            @test both() == (1, 1)                              # nor with a part of one
+            tagpin = Base.invokelatest(getglobal, pinmod, :swipl_tag_refusal)
+            tagsh(c) = run(
+                pipeline(
+                    ignorestatus(`bash -c ". $lib; _check_tag_commit V9.9.9 '$c' test"`);
+                    stdout=devnull, stderr=devnull)
+            ).exitcode
+            tags(c) = (tagsh(c), Base.invokelatest(tagpin, "V9.9.9", c) === nothing ? 0 : 1)
+            @test tags("") == (1, 1) && tags(commit[1:12]) == (1, 1)
+            up = joinpath(d, "upstream")
+            g(args...) = readchomp(
+                addenv(
+                    `git -C $up -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false $(collect(args))`,
+                    "GIT_DIR" => nothing, "GIT_WORK_TREE" => nothing,
+                    "GIT_INDEX_FILE" => nothing
+                )
+            )
+            mkpath(up)
+            g("init", "-q")
+            g("commit", "-q", "--allow-empty", "-m", "one")
+            tagged = g("rev-parse", "HEAD")
+            withenv("LOGICKERNEL_UPSTREAM_SWIPL_DEVEL" => up) do
+                pin("version: 9.9.9\ncommit: $tagged\ntag: V9.9.9\n")
+                @test both() == (0, 0)                          # a clone without the tag (CI's) cannot be asked
+                g("tag", "-a", "V9.9.9", "-m", "an annotated tag, as upstream's")
+                g("commit", "-q", "--allow-empty", "-m", "two")
+                later = g("rev-parse", "HEAD")
+                @test later != tagged && g("rev-parse", "V9.9.9") != tagged
+                @test both() == (0, 0) && tags(tagged) == (0, 0)    # the tag and its commit, both right
+                pin("version: 9.9.9\ncommit: $later\ntag: V9.9.9\n")
+                @test both() == (1, 1) && tags(later) == (1, 1)     # the tag with another commit
+                pin("version: 9.9.9\ncommit: $(g("rev-parse", "V9.9.9"))\ntag: V9.9.9\n")
+                @test both() == (1, 1)                          # the tag object is not the commit
+            end
+            pin("version: 9.9.9\ncommit: $commit\ntag: V9.9.8\n")
+            @test both() == (1, 1)                              # the tag of another version
+            pin(
+                "version: 9.9.9\ncommit: $commit\nbackports: $other\noracle: $other\ntag: V9.9.9\n"
+            )
+            @test both() == (1, 1)                              # a tag has no backports
             # (BP2, audit D-0221) a pin with `backports:` is judged against the build WITH them, which `oracle:`
             # names: that build's version_git, not the pin's `commit:`; backports without an `oracle:`, or an
             # `oracle:` without backports, names no build at all

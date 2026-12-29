@@ -595,6 +595,10 @@ end
         k2, m2 = ld.messages[i + 1]
         @test k2 === :error && kind(m2) !== SYM && sym_text(child(m2, 1)) == "atom_length"
     end
+    # the permission error of assert_term is still pending, as in the C (nothing in compileFile clears it): PL_open_query would answer 0
+    # (pl-wam.c, swipl-devel 888c722f7)
+    @test ld.exception_term != 0
+    LK.PL_clear_exception(ld)
     @test _ql_list_atoms(_ql_query_lines(gd, ld, ["t_q01"])[1]) == ["after"]
 end
 

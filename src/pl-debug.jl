@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-debug.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-debug.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-debug.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-debug.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

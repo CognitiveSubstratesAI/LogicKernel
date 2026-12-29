@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-btree.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-btree.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2026, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

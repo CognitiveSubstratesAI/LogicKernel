@@ -14,9 +14,9 @@ const _UPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
 
 @testset "upstream tests with threads, shared tables and transactions [$(nameof(_UPT))]" begin
     if pk_enough_threads(4, "upstream tests with threads, shared tables and transactions")
-        up_run_test_file(_UPT, "tabling", "test_shared_units.pl"; passed=4)
-        up_run_test_file(_UPT, "transaction", "test_transactions.pl"; passed=23)
-        up_run_test_file(_UPT, "core_lang", "test_prolog_listen.pl"; passed=6)
+        up_run_test_file(_UPT, "tabling", "test_shared_units.pl"; passed=9)
+        up_run_test_file(_UPT, "transaction", "test_transactions.pl"; passed=25)
+        up_run_test_file(_UPT, "core_lang", "test_prolog_listen.pl"; passed=13)
         up_run_test_file(_UPT, "library", "test_thread.pl"; passed=10)
         up_run_test_file(_UPT, "library", "test_tmp_module.pl"; passed=2)
     end

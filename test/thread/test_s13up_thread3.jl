@@ -4,6 +4,8 @@
 # The scan of added lines (tools/githooks/dterm.sh) does not read these files: tools/swipl_test_blobs.txt names each one, by path and blob id.
 # A Prolog thread is a Julia task: with one Julia thread a test that waits for another one by polling may not end.
 # NOT RUN when written (edit-only, S13TGTN): swipl 11.1.0 passes every file here; every kernel answer is UNVERIFIED: gate decides.
+# SYNC 11.0.4 (S13S1104T): `passed` is the number of the file's test clauses whose condition holds here, counted in V11.0.4's text,
+# Confirmed by running the files in swipl 11.0.4 (S13S1104P).
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -18,6 +20,6 @@ const _UPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
         up_run_test_file(_UPT, "thread", "test_thread_handle_gc.pl")
         up_run_test_file(_UPT, "thread", "thread_lifecycle_race.pl"; plunit=false)
         up_run_test_file(_UPT, "thread", "thread_property_race.pl")
-        up_run_test_file(_UPT, "debug", "test_trace_redo_abort.pl")
+        up_run_test_file(_UPT, "debug", "test_trace_redo_abort.pl"; passed=3)
     end
 end

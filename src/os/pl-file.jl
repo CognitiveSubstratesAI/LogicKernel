@@ -1,12 +1,12 @@
-# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-file.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-global.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-stream.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-privitf.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-prologflag.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-file.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-file.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-global.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-stream.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-privitf.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-prologflag.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -751,10 +751,69 @@ function PL_unify_stream_or_alias(
     end
 end
 
+# PORT: pl-file.c closed_stream_error
+# SYNC 11.0.4: 964abee0d
+# DIVERGES: the blob's data is the stream's number, so a closed stream that never had one gets it here, under L_FILE, as `freeStream` leaves
+# it: no entry in the table (#1051), and in `stream_erased` until the last reference to the blob goes.
+"Raise `existence_error(stream, S)` for the closed stream `s` (pl-file.c); false."
+function closed_stream_error(ld::PL_local_data, s::IOSTREAM)::Bool
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_FILE)
+    try
+        if s.context == 0
+            s.context = registry_add!(gd.stream_table, s)
+            gd.stream_table[s.context] = nothing
+            gd.stream_erased[s.context] = s
+        end
+    finally
+        PL_UNLOCK(gd, L_FILE)
+    end
+    t = PL_new_term_ref(ld)
+    unify_stream_ref(ld, t, s) || return false
+    return no_stream(ld, t, :stream)
+end
+
+# PORT: pl-file.c register_stream
+# SYNC 11.0.4: 964abee0d
+# DIVERGES: a closed stream keeps its number (`IOSTREAM.context`), so the first test reads `context_closed` too. The close hook runs `freeStream`
+# only for a stream that an engine registered (`_freeStream_hook`): a stream closed while we register it is seen by the second test, which
+# takes the entry out again (the hook sets `context_closed`, then reads `ld`; we set `ld`, then read `context_closed`).
+"""
+Make `s` known to Prolog by giving it a context (pl-file.c). `freeStream` removes the context while holding L_FILE. Creating the first context under
+the same lock prevents a closing stream from acquiring a context that close can no longer delete (#1051). Returns false if the stream is closed.
+"""
+function register_stream(ld::PL_local_data, s::IOSTREAM)::Bool
+    closed = false
+
+    if getExistingStreamContext(s) == 0 || s.context_closed
+        gd = _query_gd(ld)
+        PL_LOCK(gd, L_FILE)
+        try
+            closed = stream_is_closed(s)
+            if !closed
+                ctx = getStreamContext(ld, s)
+                Threads.atomic_fence()
+                if s.context_closed
+                    gd.stream_table[ctx] = nothing
+                    closed = true
+                end
+            end
+        finally
+            PL_UNLOCK(gd, L_FILE)
+        end
+    end
+
+    return !closed
+end
+
 # PORT: pl-file.c PL_unify_stream
-"Unify term reference `t` with the blob of the stream `s`, which Prolog then knows (pl-file.c)."
+# SYNC 11.0.4: 964abee0d
+"Unify term reference `t` with the blob of the stream `s`, which Prolog then knows; an existence error if `s` is closed (pl-file.c)."
 function PL_unify_stream(ld::PL_local_data, t::term_t, s::IOSTREAM)::Bool
-    getStreamContext(ld, s)                         # get stream known to Prolog
+    if PL_is_variable(ld, t) && !register_stream(ld, s)
+        return closed_stream_error(ld, s)
+    end
+
     return unify_stream_ref(ld, t, s)
 end
 
@@ -1464,10 +1523,17 @@ end
 "Make the stream `s` known to Prolog, by the engine `ld`: its number in the table (pl-file.c)."
 function getStreamContext(ld::PL_local_data, s::IOSTREAM)::Int
     s.ld === nothing && (s.ld = ld)
-    if s.context == 0 && s.erased
+    if s.context == 0 && (s.magic != SIO_MAGIC || s.erased || s.context_closed)
+        # SYNC 11.0.4: 244c67ec1, 964abee0d: after Sclose() ran freeStream(), a new context is never removed
         serr = Serror(ld)
-        serr === nothing ||
-            Sdprintf(serr, "WARNING: created stream context for erased stream\n")
+        serr === nothing || Sdprintf(
+            serr,
+            "WARNING: created stream context for closed stream $(_stream_address(s)).  " *
+            "Please report at:\n" *
+            "WARNING:   https://github.com/SWI-Prolog/swipl-devel/issues\n"
+        )
+        save_backtrace("getStreamContext")
+        print_backtrace_named(ld, "getStreamContext")
     end
     return getStreamContext(_query_gd(ld), s)
 end
@@ -1477,6 +1543,11 @@ end
 # is not known to Prolog.
 "The number of the stream's entry in the table, 0 if `s` is not known to Prolog (pl-file.c)."
 getExistingStreamContext(s::IOSTREAM)::Int = s.context
+
+# PORT: pl-file.c stream_is_closed
+# SYNC 11.0.4: 964abee0d
+"Whether `s` is closed, or being closed and no longer known to Prolog (pl-file.c)."
+stream_is_closed(s::IOSTREAM)::Bool = s.magic != SIO_MAGIC || s.erased || s.context_closed
 
 # ORIGINAL: `ctx->alias_tail == NULL` of a list that is not empty, kept with the context's flags. `unaliasStream` sets `alias_tail` to NULL
 # when it removes the last name, whatever is left before it; the next `aliasStream` then begins the list anew. The names that were left
@@ -1674,6 +1745,7 @@ function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
     gd = _query_gd(ld)
     PL_LOCK(gd, L_FILE)                             # pl-file.c:441
     try
+        s.context_closed = true                         # SYNC 11.0.4: 964abee0d
         unaliasStream(ld, gd, s, nothing)
 
         if s.context != 0
@@ -1726,6 +1798,8 @@ end
 # is through `Base.invokelatest`: the engine's term type is known only from the stream's field (as `run_close_hooks`).
 "The close hook of pl-file.c: forget the stream in the engine that registered it (`freeStream`)."
 function _freeStream_hook(s::IOSTREAM)::Nothing
+    s.context_closed = true                         # also without an engine; the fence: see `register_stream`
+    Threads.atomic_fence()
     ld = s.ld
     ld === nothing || Base.invokelatest(freeStream, ld, s)
     return nothing
@@ -3075,14 +3149,19 @@ function is_stream_blob(ld::PL_local_data{T}, t::term_t)::Bool where {T}
 end
 
 # PORT: pl-file.c current_io
+# SYNC 11.0.4: 964abee0d
 # DIVERGES: `cur` is `nothing` when the current stream is unset; for a variable `t` upstream dereferences NULL, here `existence_error`.
-"Unify `t` with the stream `cur`, or test a bound `t` (a stream blob or alias) against it (pl-file.c)."
+"""
+Unify `t` with the stream `cur`, or test a bound `t` (a stream blob or alias) against it (pl-file.c). The current stream may be inherited from
+another thread that closed it. Report this as the alias `name`, as format/1, etc.
+"""
 function current_io(
     ld::PL_local_data{T}, t::term_t, cur::Union{Nothing, IOSTREAM}, name::Symbol
 )::Bool where {T}
     if PL_is_variable(ld, t)
         cur === nothing && return no_stream(ld, 0, name)
-        return PL_unify_stream(ld, t, cur)
+        register_stream(ld, cur) || return symbol_no_stream(ld, mk_sym(T, name))
+        return unify_stream_ref(ld, t, cur)
     else
         is_stream_blob(ld, t) || return not_a_stream(ld, t, 0)
         s = term_stream_handle(ld, t, SH_ALIAS | SH_UNLOCKED)
@@ -4975,13 +5054,18 @@ function set_stream(
             return true
         end
 
-        getStreamContext(ld, s)                     # the engine that registers the stream (S13AY)
+        closed = false
         PL_LOCK(gd, L_FILE)                         # pl-file.c:2271-2273
         try
-            aliasStream(ld, gd, s, alias)
+            closed = stream_is_closed(s)            # SYNC 11.0.4: 964abee0d
+            if !closed
+                getStreamContext(ld, s)             # the engine that registers the stream (S13AY)
+                aliasStream(ld, gd, s, alias)
+            end
         finally
             PL_UNLOCK(gd, L_FILE)
         end
+        closed && return no_stream(ld, stream, :stream)
         return true
     elseif aname === :buffer                        # buffer(Buffering)
         b = PL_get_atom_ex(ld, a)

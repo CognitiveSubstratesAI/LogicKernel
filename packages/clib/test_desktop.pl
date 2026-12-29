@@ -144,8 +144,7 @@ probe_opener(Exe-Argv) :-
 %   Run Goal using a fresh Prolog process.  Used to create a process
 %   without relying on the tools installed on the target platform.
 
-prolog_command(Goal, Exe, ['-f', none, '-g', Goal, '-t', halt]) :-
-    current_prolog_flag(executable, Exe).
+prolog_command(Goal, prolog(swipl), ['-f', none, '-g', Goal, '-t', halt]).
 
 probe_log(Log) :-
     test_file('log', Log).

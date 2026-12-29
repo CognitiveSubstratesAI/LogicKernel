@@ -2,7 +2,7 @@
 # takes an atom, a text or a number: the answer is swipl's, never a Julia exception (S13BLOBTXT; swipl-devel af9e2e7e, 11.1.0).
 # test/core_lang/test_s13blobtxt_swipl.jl
 # Each row is (the goal, which binds R; the value of R in swipl 11.1.0): `false` when the goal fails, `e(Formal)` for `error(Formal, _)`.
-# The answers were taken from swipl 11.1.0 goal by goal; R2 asks them again when the `swipl` on PATH is 11.1.0 or later.
+# The answers were taken from swipl 11.1.0 goal by goal; R2 asks them again when the `swipl` on PATH is 11.0.4 or later.
 # UNVERIFIED on the kernel (nothing was run when the file was written): the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -324,7 +324,7 @@ end
     end
 end
 
-@testset "R2 the rows are swipl's answers (live, when swipl 11.1.0 or later is on PATH)" begin
+@testset "R2 the rows are swipl's answers (live, when swipl 11.0.4 or later is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     # the pinned rows are whole: no goal twice, each with an answer (the inert-testset guard: an assertion either way)
     @test allunique(first.(_BT_ALL))
@@ -340,8 +340,8 @@ end
             )
         )
     end
-    if version < 110100
-        @info "S13BLOBTXT LIVE CHECK NOT RUN: no swipl 11.1.0 on PATH here."
+    if version < 110004
+        @info "S13BLOBTXT LIVE CHECK NOT RUN: no swipl 11.0.4 on PATH here."
     else
         n = length(_BT_ROWS)
         driver = ":- initialization((forall(between(1, $n, N), (chk(N, O), writeq(N-O), nl)), halt)).\n"

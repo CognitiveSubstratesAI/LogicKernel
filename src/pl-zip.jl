@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-zip.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-zip.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-zip.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-zip.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2018-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

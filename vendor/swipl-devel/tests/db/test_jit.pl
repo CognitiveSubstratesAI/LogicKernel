@@ -218,6 +218,38 @@ test(depth_exceeded, nondet) :-
     p2(a(b(c(d(e(f(g(h(1))))))))),
     p2(a(b(c(d(e(f(g(h(2))))))))).
 
+% Issue #1671: retracting clauses must remove them from the indexes of
+% the clause lists of a list index (deep indexing).  Clause GC reclaimed
+% none of them, so lookups slowed down.
+
+:- dynamic
+    owner/2.
+
+test(deep_retract, [ setup(set_prolog_gc_thread(false)),
+                     cleanup(( retractall(owner(_,_)),
+                               set_prolog_gc_thread(true) )),
+                     true(Growth < 300)
+                   ]) :-
+    forall(between(1, 3, I), assertz(owner(I, ctx(scope(s(7)), 1)))),
+    owner_churn(1, 10),
+    garbage_collect_clauses,
+    statistics(clauses, C0),
+    owner_churn(11, 210),
+    garbage_collect_clauses,
+    statistics(clauses, C1),
+    Growth is C1-C0.
+
+owner_churn(From, To) :-
+    forall(between(From, To, N),
+           (   A is N*10+1, B is A+8,
+               forall(between(A, B, I),
+                      assertz(owner(I, ctx(scope(s(7)), 1)))),
+               forall(between(A, B, I),
+                      ( once(owner(I, _)),
+                        findall(K, owner(K, ctx(scope(s(7)), _)), _) )),
+               forall(between(A, B, I), retractall(owner(I, _)))
+           )).
+
 :- end_tests(jit).
 
 :- begin_tests(jit_static).
@@ -237,6 +269,13 @@ b(_,_,_,[_|_],_).
 
 pa(_, _).
 pa(_, x).
+
+mc(200, ok).                            % mode/1 changed at runtime
+mc(404, not_found).
+mc(500, server_error).
+
+lc([], nil).
+lc([_|_], list).
 
 ix1386(real,    (-1.0e+16, 1.0e+16)).
 ix1386(boolean, (0, 1)).
@@ -294,6 +333,10 @@ test(m) :-				% may not use S_LIST (test mode/1)
     call_cleanup(m(_,_,_,_,[]), Det=true),
     assertion(var(Det)),
     !.
+test(mode_change, Dets == [true, false, true]) :-
+    maplist(mode_det(mc, 200), [?,-,?], Dets).
+test(mode_change_list, Dets == [true, false, true]) :-
+    maplist(mode_det(lc, []), [?,-,?], Dets).
 test(pa) :-                             % primary index should be on arg 2
     pa(_,y).
 test(bintree, Realised == [1]) :-     % arg 1 is a candidate if arg 2 is
@@ -326,5 +369,20 @@ test(ix1386) :-                         % Issue #1386: primary must win over
     call_cleanup(ix1386(real, (_,_)),   % a shallow-useless deep list index
                  Det=true),
     assertion(Det == true).
+
+%   mode_det(+Name, +Key, +Mode, -Det) declares the first argument of
+%   Name/2 with Mode and tells whether Name(Key, _) succeeds
+%   deterministically.
+
+mode_det(Name, Key, Mode, Det) :-
+    Head =.. [Name, Mode, ?],
+    mode(Head),
+    Goal =.. [Name, Key, _],
+    call_cleanup(Goal, Det0=true),
+    (   Det0 == true
+    ->  Det = true
+    ;   Det = false
+    ),
+    !.
 
 :- end_tests(jit_static).

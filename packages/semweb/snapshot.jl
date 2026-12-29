@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/snapshot.c @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/snapshot.c @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

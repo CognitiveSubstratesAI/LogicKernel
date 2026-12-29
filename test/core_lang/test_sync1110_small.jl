@@ -48,15 +48,30 @@ end
     @test LK.PL_is_variable(ld, d) && (@atomic proc.references) == refs
 end
 
-@testset "sys3: profiling disables procedure GC, for good (pl-prof.c activateProfiler)" begin
+# SYNC 11.0.4: 79a3eb92a: `disabled` counts the threads with profile data (before: a flag that stayed)
+@testset "sys3: profiling disables procedure GC while there is profile data (pl-prof.c activateProfiler, freeProfileData)" begin
     gd, ld = _sys_engine()
     sync = gd.modules.gc_sync
-    @test LK.activateProfiler(ld, LK.PROF_INACTIVE) && !(@atomic sync.procedures_disabled)
+    @test LK.activateProfiler(ld, LK.PROF_INACTIVE) &&
+        (@atomic sync.procedures_disabled) == 0
     try
         @test LK.activateProfiler(ld, LK.PROF_CPU)
-        @test @atomic sync.procedures_disabled
+        @test (@atomic sync.procedures_disabled) == 1 && ld.profile.gc_disabled
+        # a second start is refused and counts nothing, on this thread and on another
+        @test !LK.activateProfiler(ld, LK.PROF_CPU)
+        LK.PL_clear_exception(ld)
+        @test (@atomic sync.procedures_disabled) == 1 && ld.profile.gc_disabled
+        ld2 = LK.PL_local_data{_SYS}(gd)
+        LK.PL_open_foreign_frame(ld2)
+        @test !LK.activateProfiler(ld2, LK.PROF_CPU)
+        LK.PL_clear_exception(ld2)
+        @test (@atomic sync.procedures_disabled) == 1 && !ld2.profile.gc_disabled
     finally
         LK.activateProfiler(ld, LK.PROF_INACTIVE)
     end
-    @test @atomic sync.procedures_disabled
+    @test (@atomic sync.procedures_disabled) == 1           # the data is still there
+    LK.freeProfileData(ld)
+    @test (@atomic sync.procedures_disabled) == 0 && !ld.profile.gc_disabled
+    LK.freeProfileData(ld)
+    @test (@atomic sync.procedures_disabled) == 0
 end

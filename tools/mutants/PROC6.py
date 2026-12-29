@@ -75,9 +75,9 @@ MUTANTS = [
       "    PL_register_atom(ctx.atoms, a, ld)\n", "    PL_unregister_atom(ctx.atoms, a)\n"),
     # ── unallocDefinition! ──
     m("PROC6-unallocdef-tabling-kept (KILL unallocDefinition!: tabling attributes released)", P,
-      "    def.tabling = nothing                               # if ( def->tabling ) freeHeap(...)\n", "", targets=UNALLOC),
+      "        def.tabling = nothing                           # if ( def->tabling && owner )", "        nothing                                         #", targets=UNALLOC),
     m("PROC6-unallocdef-events-kept (KILL unallocDefinition!: event list released)", P,
-      '    destroy_event_list!(ld === nothing ? gd : ld, def)  # if ( def->events ) destroy_event_list(&def->events)\n', "", targets=UNALLOC),
+      '        destroy_event_list!(ld === nothing ? gd : ld, def)  # if ( def->events && owner ) destroy_event_list(&def->events)\n', "", targets=UNALLOC),
     m("PROC6-unallocdef-codes-kept (KILL unallocDefinition!: supervisor reset)", P,
       '    freeCodesDefinition!(gd, def, false, ld)\n    free_lingering!(def, GEN_MAX, gd, ld) ',
       "    free_lingering!(def, GEN_MAX, gd, ld) ", targets=UNALLOC),

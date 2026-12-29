@@ -7,8 +7,8 @@
 #     is set by `i_exitfact` alone; `prolog_vars`/`variables` are raised by a variable operand.
 #   * c05: the replacement by clause reference: a new reference, the old clause erased, the NEW clause at the old one's place (swipl:
 #     `[x,q,z]`), the line number copied; a dynamic predicate without a reference appends (swipl: `[x,q,z,w]`).
-#   * c06: the errors, with a LIVE clause reference as the first argument (a predicate indicator leaves the `type_error(db_reference, PI)` of
-#     `PL_get_clref` pending, here as in swipl 10.1.20: its own row): `existence_error(vmi, T)` for an unknown name, `type_error(vmi, T)` for a
+#   * c06: the errors, with a LIVE clause reference as the first argument (in swipl 10.1.20 a predicate indicator leaves the
+#     `type_error(db_reference, PI)` of `PL_get_clref` pending; not here since swipl-devel b6869c094: its own row): `existence_error(vmi, T)` for an unknown name, `type_error(vmi, T)` for a
 #     non-instruction, `type_error(list, T)` for a list that does not end in `[]`; nothing is asserted or replaced. An operand for an
 #     instruction without operands is no error: the clause is replaced.
 #   * c07: the pinned lines are swipl's (live, when swipl is on PATH).
@@ -135,9 +135,8 @@ end
     gd, ld = _db()
     rc, cl = _vm_assert(gd, ld, _pi(:vmf, 1), _fact_body(:a))
     @test rc == LK.FTRUE && cl !== nothing
-    # a predicate indicator first: `PL_get_clref` leaves its error pending at return, though the predicate succeeds
-    # (swipl 10.1.20 warns "did not clear exception" with exactly this error)
-    @test _formal(ld) == ["type_error", "db_reference", "<other>"]
+    # a predicate indicator first: no error is pending (swipl 10.1.20 warned "did not clear exception": swipl-devel b6869c094)
+    @test _formal(ld) === nothing
     cl === nothing && return nothing
     @test _layout(cl) == [(0, "H_ATOM"), (2, "I_EXITFACT")]        # swipl: 0 h_atom(a)  2 i_exitfact
     ref = _fact(gd, ld, :vmf, :a)
@@ -238,10 +237,10 @@ end
     @test _formal(ld) == ["type_error", "float", "<other>"]
     # nothing was asserted or replaced by any of them
     @test _live(_def(gd, :vmx, 1)) == [live]
-    # a predicate indicator: the error PL_get_clref raised is the one that stays (swipl 10.1.20)
+    # a predicate indicator: the error is the instruction's (swipl-devel b6869c094; 10.1.20: PL_get_clref's type_error)
     rc, _ = _vm_assert(gd, ld, _pi(:vmx, 1), _list(_P[_sym(:nonesuch)]))
     @test rc == LK.FFALSE
-    @test _formal(ld) == ["type_error", "db_reference", "<other>"]
+    @test _formal(ld) == ["existence_error", "vmi", "nonesuch"]
     # an operand for an instruction that takes none is accepted and ignored (swipl 10.1.20: `true`, `vm_list` shows
     # `0 i_enter  1 i_exitfact`); the clause is replaced and, with a live reference, nothing is left pending
     rc, new = _vm_assert(gd, ld, live, _list(_P[_c(:i_enter, _i(1)), _sym(:i_exitfact)]))

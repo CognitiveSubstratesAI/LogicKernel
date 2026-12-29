@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-data.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-data.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -433,12 +433,11 @@ function gvars_to_term_refs(ld::PL_local_data{T})::Tuple{Int, Int} where {T}
 end
 
 # PORT: pl-gc.c term_refs_to_gvars
-"Write the (relocated) term references back into the nb_ variables, restore the frozen bar, close the frame (pl-gc.c)."
+"Write the (relocated) term references back into the nb_ variables, give the saved bar's slot back, close the frame (pl-gc.c)."
 function term_refs_to_gvars(ld::PL_local_data{T}, fid::Int, sb::Int)::Nothing where {T}
     if sb != 0
         ld.lTop == sb + 1 ||
             error("GC: term_refs_to_gvars: the saved bar is not the top of the local stack")
-        ld.frozen_bar = valPtr(ld.slots[sb + 1])
         ld.slots[sb + 1] = 0
         lowerLTop!(ld, sb)                              # lTop = saved_bar_at
     end
@@ -455,6 +454,21 @@ function term_refs_to_gvars(ld::PL_local_data{T}, fid::Int, sb::Int)::Nothing wh
             error("GC: term_refs_to_gvars: $(found) values for a frame of $(f.size)")
     end
     PL_close_foreign_frame(ld, fid)
+    return nothing
+end
+
+# PORT: pl-gc.c restore_frozen_bar
+# SYNC 11.0.4: d2210f797
+# DIVERGES: the bar is a height, so the assertion is `0 <= bar <= gTop`.
+"""
+Restore `ld.frozen_bar` from the relocated copy that `gvars_to_term_refs` saved at `sb` (pl-gc.c). This must be done before closing any foreign
+frame: `DiscardMark` raises `ld.mark_bar` to `ld.frozen_bar`, and the old value may be above the compacted `gTop`.
+"""
+function restore_frozen_bar(ld::PL_local_data, sb::Int)::Nothing
+    if sb != 0
+        ld.frozen_bar = valPtr(ld.slots[sb + 1])
+        @assert 0 <= ld.frozen_bar <= ld.gTop           # onStack(global, LD->frozen_bar) || LD->frozen_bar == gTop
+    end
     return nothing
 end
 

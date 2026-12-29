@@ -208,7 +208,8 @@ end
     ld.statistics.inferences = 16384 - 3
     @test _run_lost(gd, ld, _rf("t11_count", _rg(10)))
     @test !_peek(ld, "t11_crit") && ld.thread_sig_head !== nothing    # handleSignals returned 0 and left the signal queued
-    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0                   # the safepoint re-armed the bit
+    @test LK.PL_handle_signals(ld) == 0
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0                   # calls do not look at it (SYNC 11.0.4: 208da714f)
     ld.critical = 0
     @test LK.PL_handle_signals(ld) == 1 && _got(ld, "t11_crit")
 end

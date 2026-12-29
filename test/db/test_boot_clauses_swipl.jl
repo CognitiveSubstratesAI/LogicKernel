@@ -132,7 +132,7 @@ end
     end
 end
 
-# swipl's -O rows differ from the oracle's (no -O) in these many predicates, all in `$tabling` (2026-11-06, the pin; 33 at V10.1.19 and at 11.1.0 too)
+# swipl's -O rows differ from the oracle's (no -O) in these many predicates, all in `$tabling` (2026-11-06, the pin; 33 at V10.1.19, 11.1.0 and 11.0.4 too)
 const _BC_OPTIMISE_DIFFER = 33
 
 @testset "T2 oracle: swipl's boot prints the same rows again (and -O changes 33 \$tabling rows)" begin

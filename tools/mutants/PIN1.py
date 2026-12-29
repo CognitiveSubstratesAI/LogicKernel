@@ -117,8 +117,8 @@ MUTANTS = [
          new='        return false\n'),
     dict(id="PIN1-U4 no flag is an unlimited size: every one of the eight answers its -1 (KILL TP:637: keys1 is eight longer; TP:260 t_e37, t_e38)",
          file=P, targets=TF,
-         old="    elseif tbl_is_restraint_flag(key)                   # pl-prologflag.c:2127\n        return tbl_get_restraint_flag(ld, val, key)\n",
-         new="    elseif false\n        return tbl_get_restraint_flag(ld, val, key)\n"),
+         old='    return tbl_get_restraint_flag(ld, val, k)',
+         new='    return PL_unify_int64(ld, val, -1)'),
     # ── tbl_is_restraint_flag (pl-tabling.c:11693): set_prolog_flag/2 refuses them as NotPortedError ──
     dict(id="PIN1-T1 max_incomplete_subgoals is no restraint flag: set_prolog_flag/2 is not refused (KILL TS:599: row (max_incomplete_subgoals, 5) of _SF_REFUSED)",
          file=P, targets=[TS, TP],

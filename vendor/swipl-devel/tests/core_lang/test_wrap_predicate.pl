@@ -50,7 +50,8 @@ test_wrap_predicate :-
                 wrap_trace_meta,
                 wrap_ssu,
                 wrap_det,
-                wrap_store
+                wrap_store,
+                wrap_thread_local
               ]).
 
 my_plus(A, B, C) :- C is A + B.
@@ -218,3 +219,42 @@ test(rewrap, Xs == [1,1,1]) :-
         unwrap_predicate(ws(_), store)).
 
 :- end_tests(wrap_store).
+
+
+:- begin_tests(wrap_thread_local).
+
+% The closure of a wrapped thread-local predicate holds a copy of its
+% definition whose `impl` is the wrapped form, not the table of local
+% definitions.  Calling the closure with a signal pending resolved the
+% copy as a thread-local definition and crashed.
+
+:- thread_local wtl/1.
+
+test(signal_pending, [condition(current_prolog_flag(threads, true)), Xs == [a]]) :-
+    setup_call_cleanup(
+        wrap_predicate(wtl(X), sig,
+                       W, (thread_self(Me), thread_signal(Me, true), W)),
+        ( retractall(wtl(_)),
+          assertz(wtl(a)),
+          findall(X, wtl(X), Xs)
+        ),
+        unwrap_predicate(wtl(_), sig)).
+
+% A thread's copy of a thread-local definition must not free what it
+% shares with the global definition: its supervisor (here the wrapper),
+% lingering list, table properties and event listeners.  Clause garbage
+% collection frees the copy of a thread that has exited.
+
+test(thread_exit, [condition(current_prolog_flag(threads, true)), Xs == [b]]) :-
+    setup_call_cleanup(
+        wrap_predicate(wtl(X), exit, W, W),
+        ( thread_create(( assertz(wtl(a)), forall(wtl(_), true) ), T),
+          thread_join(T, true),
+          garbage_collect_clauses,
+          retractall(wtl(_)),
+          assertz(wtl(b)),
+          findall(X, wtl(X), Xs)
+        ),
+        unwrap_predicate(wtl(_), exit)).
+
+:- end_tests(wrap_thread_local).

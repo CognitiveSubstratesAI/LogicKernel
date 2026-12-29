@@ -1,4 +1,4 @@
-# ORIGINAL: the unit test of the local clause GC of swipl-devel V10.1.21 (pl-proc.c "Local clause GC", pl-setup.c criticalClauseGC and cgc_handler,
+# ORIGINAL: the unit test of the local clause GC of swipl-devel V10.1.21 (pl-proc.c "Local clause GC", pl-setup.c cgc_handler,
 # pl-thread.c gcByGCThread). The expected values are read from the C of 10.1.21: the swipl on PATH is 10.1.20, which has no local clause GC.
 # test/core_lang/test_sync10121_localcgc.jl: NOT RUN when written (edit-only lane).
 using Test, LogicKernel
@@ -156,6 +156,7 @@ end
     @test ld.clauses_local.collections == n + 1
 end
 
+# SYNC 11.0.4: 208da714f: the handler runs there as usual (before: the global clause GC waited, and with a listener the local one)
 @testset "lc07: SIG_CLAUSE_GC in a critical section" begin
     gd, ld, def = _lc_new()
     cl = ld.clauses_local
@@ -163,28 +164,27 @@ end
     _lc_erase!(gd, ld, def, 1)
     @test _lc_pending(ld)
     LK.startCritical(ld)
-    @test LK.PL_handle_signals(ld) == 0
+    @test LK.PL_handle_signals(ld) == 1
     @test _lc_erased(def) == 0 && !_lc_pending(ld)           # ran, and no predicate is dirty
-    # a dirty predicate and no gc thread: the signal stays pending
+    # a dirty predicate and no gc thread: the global clause GC runs too
     d = _lc_def(gd, ld, :lc_d)
     _lc_erase!(gd, ld, d, 1)
     cl.threshold = 1
     _lc_erase!(gd, ld, def, 1)
+    @test LK.PL_handle_signals(ld) == 1
+    @test _lc_erased(def) == 0 && _lc_erased(d) == 0 && !_lc_pending(ld)
+    @test LK.endCritical(ld)
     @test LK.PL_handle_signals(ld) == 0
-    @test _lc_erased(def) == 0 && _lc_erased(d) == 1 && _lc_pending(ld)
-    LK.endCritical(ld)
-    LK.PL_handle_signals(ld)
-    @test _lc_erased(d) == 0 && !_lc_pending(ld)
 end
 
-@testset "lc08: a listener of `erase` postpones it in a critical section" begin
+@testset "lc08: a listener of `erase` does not postpone it in a critical section" begin
     gd, ld, def = _lc_new("lc_h(_).\n:- prolog_listen(erase, lc_h).\n")
     cl = ld.clauses_local
     cl.threshold = 1
     _lc_erase!(gd, ld, def, 1)
     LK.startCritical(ld)
-    @test LK.PL_handle_signals(ld) == 0
-    @test _lc_erased(def) == 1 && cl.threshold == 2 && cl.collections == 0
+    @test LK.PL_handle_signals(ld) == 1
+    @test _lc_erased(def) == 0 && cl.collections == 1
     LK.endCritical(ld)
 end
 

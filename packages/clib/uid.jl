@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/uid.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/uid.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2015, VU University Amsterdam
 #

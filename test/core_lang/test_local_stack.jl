@@ -645,7 +645,10 @@ end
     @test LK.f_hasSpace(10, 5, 1, 1) && !LK.f_hasSpace(5, 6, 2, 1) &&
         LK.f_hasSpace(5, 6, 1, 1)
     ld.lTop = ld.lMax + 4
-    @test LK.hasLocalSpace(ld, 1)
+    # but hasLocalSpace is false there (V11.0.4:src/pl-incl.h:2860-2865, swipl-devel 18437a273)
+    @test !LK.hasLocalSpace(ld, 1) && !LK.hasLocalSpace(ld, 0)
+    ld.lTop = ld.lMax
+    @test LK.hasLocalSpace(ld, 0) && !LK.hasLocalSpace(ld, 1)
 end
 
 # A PERFORMANCE property, so the REFERENCE type's only (the second implementation boxes by design).

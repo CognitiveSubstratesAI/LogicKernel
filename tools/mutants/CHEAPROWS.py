@@ -137,8 +137,8 @@ MUTANTS += [
       "            mk_sym(T, :theme_changed), 1, lookupModule(gd, mk_sym(T, Symbol(\"\\$toplevel\")))",
       "            mk_sym(T, :theme_changed), 1, lookupModule(gd, mk_sym(T, Symbol(\"\\$autoload\")))", targets=THTARGETS, file=PF),
     m("CR5-T8 set_flag_value theme arm: falls through to `f.a = a` after setTheme (the same store a second time)",
-      "            return setTheme(gd, ld, f, a)                   # stores the value itself (pl-prologflag.c)\n",
-      "            setTheme(gd, ld, f, a) || return false\n", targets=THTARGETS, file=PF,
+      'return setTheme(gd, ld, f, v.a) ? FLAG_SET_DONE : 0',
+      'return setTheme(gd, ld, f, v.a) ? FLAG_SET_STORE : 0', targets=THTARGETS, file=PF,
       eq="setTheme has stored `a` through set_flag_atom (f.a = a) before it returns true, so the `f.a = a` after the if-chain repeats the store of the same atom; the observable state and the answer are the same"),
 ]
 

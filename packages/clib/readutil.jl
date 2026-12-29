@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/readutil.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/readutil.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2005-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trie.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-tabling.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trie.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trie.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-vmi.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2025, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -518,6 +518,7 @@ function free_component(
         cch !== nothing && push_component_set(stack, cch)
         cme = c.merged
         cme !== nothing && push_component_set(stack, cme)
+        c === ld.tabling.fresh_component && (ld.tabling.fresh_component = nothing)  # SYNC 11.0.4: 5c75c0cd1
         tbl_pointer_release!(ld, c)
         tbl_free(ld, Val(TBL_FREE_COMPONENT), c)
     end
@@ -1899,6 +1900,7 @@ function _unify_fresh_create(
     tripwire_incomplete_subgoals(ld, def) || return false
 
     scc = tbl_create_subcomponent(ld, atrie)
+    ld.tabling.fresh_component = scc                # see tbl_discard_fresh_component(); SYNC 11.0.4: 5c75c0cd1
     wl = tbl_add_worklist(ld, atrie, scc)
 
     fname = (atrie.flags & TRIE_ISSHARED) != 0 ? :fresh_shared : :fresh
@@ -2047,6 +2049,26 @@ function frame_worklist(
     ld::PL_local_data{T}, fr::Int
 )::Union{Nothing, tbl_worklist{T}} where {T}
     return get_worklist(ld, argFrameP(ld.frames[fr].base, 3))
+end
+
+# PORT: pl-tabling.c tbl_illegal_cut
+# SYNC 11.0.4: ebcaef9c1
+# DIVERGES: `fr` is the frame's index in `ld.frames`.
+"Raise the error for a cut in the frame `fr` that prunes a call to an incomplete table: a cut in a frame that was resumed by tabling (`FR_TBL_RESUMED`) or to a choice point slot that was active when tabling suspended the frame (`put_environment`); always false (pl-tabling.c)."
+function tbl_illegal_cut(ld::PL_local_data{T}, fr::Int)::Bool where {T}
+    gd = _query_gd(ld)
+    def = ld.frames[fr].predicate::Definition{T}
+    fid = PL_open_foreign_frame(ld)
+    if fid != 0
+        pi = PL_new_term_ref(ld)
+        if unify_definition(
+            gd, ld, MODULE_user(gd), pi, def, 0, GP_NAMEARITY | GP_HIDESYSTEM
+        )
+            PL_permission_error(ld, "cut", "incomplete_table", pi)
+        end
+        PL_close_foreign_frame(ld, fid)
+    end
+    return false
 end
 
 # PORT: pl-tabling.c tbl_reset_add_answer
@@ -2293,17 +2315,16 @@ end
 
 # PORT: pl-tabling.c advance_wkl_state
 # (pl-tabling.c:5650-5712 at the pin; the DEBUG print is left out)
-# DIVERGES: upstream's `goto next` is the loop's `continue`, its `goto next_answer` (a jump into the else branch) the loop's
+# SYNC 11.0.4: fac115783
+# DIVERGES: upstream's `goto next_answer` (a jump into the else branch) is the loop's
 # `break` to the lines after it; a cluster put on `free_clusters` is emptied by `empty!` (upstream: `seekBuffer(&c->members,
 # 0, ...)`).
 "Advance `state` to the next (answer, suspension) pair, moving to the next cluster pair of its worklist when one is exhausted; false when no work is left (pl-tabling.c `advance_wkl_state`)."
 function advance_wkl_state(ld::PL_local_data{T}, state::wkl_step_state{T})::Bool where {T}
-    while true                                      # next:
-        wkl_next_suspension(state) && return true
-        state.here = state.top
-        state.acp_index -= 1
-        state.acp_index != 0 && break               # else { next_answer: ... }
-
+    wkl_next_suspension(state) && return true
+    state.here = state.top
+    state.acp_index -= 1
+    if state.acp_index == 0                         # else { next_answer: ... }
         list = state.list::tbl_worklist{T}
 
         # Merge adjacent suspension clusters
@@ -2331,10 +2352,12 @@ function advance_wkl_state(ld::PL_local_data{T}, state::wkl_step_state{T})::Bool
             list.free_clusters = acp
         end
 
-        # If more work, re-initialize
-        racp = list.riac
-        rscp = racp === nothing ? nothing : racp.next
-        if racp !== nothing && rscp !== nothing
+        # If more work, re-initialize. Skip empty clusters: an answer cluster may be empty after pruning deleted answers (see
+        # `prune_answers_worklist`).
+        while true
+            racp = list.riac
+            rscp = racp === nothing ? nothing : racp.next
+            (racp === nothing || rscp === nothing) && return false
             @assert racp.type == CLUSTER_ANSWERS
             @assert rscp.type == CLUSTER_SUSPENSIONS
             wkl_swap_clusters(list, racp, rscp)
@@ -2347,13 +2370,10 @@ function advance_wkl_state(ld::PL_local_data{T}, state::wkl_step_state{T})::Bool
                 state.here = state.top
                 state.sindex = scp_index(ld, rscp, state.acp_index)
                 break                               # goto next_answer
-            else
-                continue                            # goto next
             end
         end
-
-        return false
     end
+
     # next_answer:
     state.answer = get_answer_from_cluster(state.acp::cluster{T}, state.acp_index - 1).node
     state.keys_inited = false
@@ -2381,6 +2401,7 @@ function free_wkl_state(ld::PL_local_data{T}, i::Int)::Nothing where {T}
 end
 
 # PORT: pl-tabling.c $tbl_wkl_work as pl_tbl_wkl_work6_va
+# SYNC 11.0.4: fac115783
 # (pl-tabling.c:5735-6022 at the pin: PRED_IMPL("$tbl_wkl_work", 6, tbl_wkl_work, PL_FA_NONDETERMINISTIC); DEBUG prints left out)
 # DIVERGES: the state is a record of `ld.tabling.wkl_states`, its index the REDO_PTR context (`PL_retry_address`); the mark
 # is the predicate's foreign frame's, as upstream's: a collection between it and `Undo!` moves it; an answer is its node id in the answer trie
@@ -2400,27 +2421,31 @@ function pl_tbl_wkl_work6_va(
         wl = get_worklist(ld, A1)
         wl === nothing && return FFALSE
         acp = wl.riac
-        acp === nothing && return FFALSE
-        scp = acp.next
-        scp === nothing && return FFALSE            # if ( !(acp = wl->riac) || !(scp = acp->next) ) fail
-        sz_acp = acp_size(acp)
-        sz_scp = scp_size(scp)
+        scp = acp === nothing ? nothing : acp.next
+        sz_acp = sz_scp = 0
+        while true                                  # while ( (acp=wl->riac) && (scp=acp->next) )
+            (acp === nothing || scp === nothing) && return FFALSE
+            sz_acp = acp_size(acp)
+            sz_scp = scp_size(scp)
 
-        wkl_swap_clusters(wl, acp, scp)
+            wkl_swap_clusters(wl, acp, scp)
 
-        (sz_acp > 0 && sz_scp > 0) || return FFALSE
+            sz_acp > 0 && sz_scp > 0 && break       # else empty, e.g., pruned
+            acp = wl.riac
+            scp = acp === nothing ? nothing : acp.next
+        end
         idx = alloc_foreign_state!(pool)            # state = allocForeignState(sizeof(*state))
         state = pool.states[idx]
         state.list = wl
         state.acp = acp
         state.scp = scp
         state.acp_index = sz_acp
-        state.answer = get_answer_from_cluster(acp, sz_acp - 1).node
+        state.answer = get_answer_from_cluster(acp::cluster{T}, sz_acp - 1).node
         state.top = sz_scp - 1                      # state->suspensions.base = member 0
         state.here = state.top
         state.keys_inited = false
         length(state.keys) == SINDEX_MAX + 1 || resize!(state.keys, SINDEX_MAX + 1)
-        state.sindex = scp_index(ld, scp, sz_acp)
+        state.sindex = scp_index(ld, scp::cluster{T}, sz_acp)
         state.candidates = CAND_UNDECIDED
         wl.executing = true
     elseif ctl == FRG_REDO
@@ -2841,6 +2866,27 @@ function tbl_leader_finished(
     return printMessage(ld, :error, msg)
 end
 
+# PORT: pl-tabling.c tbl_discard_fresh_component
+# SYNC 11.0.4: 5c75c0cd1
+# The component and worklist of a fresh table are created by '$tbl_variant_table'/6 and friends, but the cleanup that discards them if
+# the leader raises an exception is only armed when '$tbl_leader'/5 reaches '$call_cleanup' (I_CALLCLEANUP), several Prolog calls later.
+# An exception that arrives in between, notably from a signal handled at one of these call ports (thread_signal/2,
+# call_with_time_limit/2, abort/0), used to leave the table incomplete and owned by the thread for good (Issue #1670).
+#
+# `ld.tabling.fresh_component` is the component that is created but not yet protected. I_CALLCLEANUP for '$tbl_leader'/5 clears it and if
+# an exception is thrown while it is set, this function is called from `b_throw` to discard the tables of the component, as
+# `tbl_leader_finished` does for an exception of the leader. Signal handlers and break levels (`save_tabling_status`) hide the component,
+# so they do not discard it.
+"Discard the tables of the component that is created and not yet protected by its leader's cleanup, if any (pl-tabling.c)."
+function tbl_discard_fresh_component(ld::PL_local_data{T})::Nothing where {T}
+    c = ld.tabling.fresh_component
+
+    ld.tabling.fresh_component = nothing
+    c !== nothing && c === ld.tabling.component && table_discard_all(ld, c)
+
+    return nothing
+end
+
 # PORT: pl-tabling.c tbl_create_subcomponent
 # (pl-tabling.c:6676-6698 at the pin)
 # DIVERGES: `leader` is the trie's number in `gd.tries` (`tbl_component.leader`, an index).
@@ -3154,14 +3200,26 @@ function clear_table_props!(p::table_props)::Nothing
     p.answer_abstract = -1
     p.max_answers = -1
     p.start_id = UInt32(0)
+    p.sub_unknown = false                               # SYNC 11.0.4: 66e539327 156a6ed00
+    p.sub_type = SUB_PATTERNS_NONE
     return nothing
 end
 
 # PORT: pl-tabling.c tbl_reset_tabling_attributes
+# SYNC 11.0.4: 66e539327 156a6ed00 (the list of masks is kept for concurrent lookups; `tbl_free_table_props`, which frees it with the
+# definition, is Julia's collector)
 "Clear the tabling properties of `def`, if it has any: called by `resetProcedure!` (pl-tabling.c)."
 function tbl_reset_tabling_attributes!(def::Definition)::Nothing
     p = def.tabling
-    p === nothing || clear_table_props!(p)
+    if p !== nothing
+        type = p.sub_type
+        clear_table_props!(p)
+        if def.arity <= SUB_PATTERN_WORD_ARITY
+            @atomic p.sub_bits = UInt64(0)
+        elseif type == SUB_PATTERNS_LIST                # keep for concurrent lookups
+            p.sub_type = SUB_PATTERNS_LIST
+        end
+    end
     return nothing
 end
 
@@ -3843,9 +3901,22 @@ const AT_NOCLAIM = Int(0x0010)
 # PORT: pl-tabling.c AT_ABSTRACT
 "`get_answer_table` flag: `subgoal_abstract(N)` tabling (pl-tabling.c `AT_ABSTRACT`)."
 const AT_ABSTRACT = Int(0x0020)
+# PORT: pl-tabling.c AT_NOFRESH
+# SYNC 11.0.4: 1d6456d7d
+"`get_answer_table` flag: a fresh table does not exist (pl-tabling.c `AT_NOFRESH`)."
+const AT_NOFRESH = Int(0x0040)
 # PORT: pl-tabling.c AT_SCOPE_MASK
 "`get_answer_table` flags that name the scope (pl-tabling.c `AT_SCOPE_MASK`)."
 const AT_SCOPE_MASK = AT_SHARED | AT_PRIVATE
+
+# PORT: pl-tabling.c table_is_fresh
+# SYNC 11.0.4: 1d6456d7d
+"Whether `atrie` has no answers and nobody is filling it: abolishing a shared table resets it to this state rather than deleting it (pl-tabling.c)."
+function table_is_fresh(atrie::trie)::Bool
+    wl = atrie.worklist
+    return (atrie.flags & TRIE_COMPLETE) == 0 && !(wl isa tbl_worklist) &&
+           !(wl isa Int && wl == WL_DYNAMIC)
+end
 
 # PORT: pl-tabling.c pred_max_table_subgoal_size
 # DIVERGES: `(size_t)-1` is -1 (as `table_props`).
@@ -3857,6 +3928,145 @@ function pred_max_table_subgoal_size(ld::PL_local_data, def::Definition)::Int
     end
 
     return limit
+end
+
+# ---- The patterns of the flat tables of a predicate (SYNC 11.0.4: 66e539327 156a6ed00 96fd74db4) ----
+#
+# Subsumptive tabling must find a complete table that is more general than a call. Walking the variant trie with the call meets every table
+# of the predicate that unifies with it, only to reject those that bind a variable of the call. For a FLAT call, whose arguments are atomic
+# or distinct unbound variables, a more general table either repeats a variable or is the call with some of its bound arguments made
+# variables. We find the latter by variant lookups, trying only the patterns of bound arguments (masks) the predicate has had tables for.
+#
+# A mask has a bit for each bound argument. The `sub_*` fields of the predicate's `table_props` hold the masks of the flat tables created, as
+# described by `sub_type`. Up to arity `SUB_PATTERN_WORD_ARITY`, `sub_bits` is a bitmap of the 2^arity possible masks. Wider predicates use
+# `sub_list`, a list of the masks, which is no longer than the number of tables the predicate has had. `sub_unknown` is set if a table was
+# created that these cannot describe and that may answer a flat call: one repeating a variable or one created by subgoal abstraction. Then
+# `'$tbl_more_general_tables'/2` fails and the caller walks the variant trie.
+#
+# Threads that share tables record patterns without a lock. The list only grows, by adding a node at its head using compare-and-swap, so a
+# lookup can walk it at any time. A thread that loses the race checks the nodes added meanwhile, so a mask is never added twice.
+#
+# A pattern whose tables have been abolished costs a failed lookup. The bitmap is cleared with the other tabling properties of the predicate,
+# i.e., when it is reloaded.
+
+# PORT: pl-tabling.c SUB_FLAT
+"`sub_pattern` result: atomic or distinct variables (pl-tabling.c `sub_shape`)."
+const SUB_FLAT = 0
+# PORT: pl-tabling.c SUB_REPEATED
+"`sub_pattern` result: atomic or variables, some shared (pl-tabling.c `sub_shape`)."
+const SUB_REPEATED = 1
+# PORT: pl-tabling.c SUB_NOT_FLAT
+"`sub_pattern` result: a compound or attributed variable (pl-tabling.c `sub_shape`)."
+const SUB_NOT_FLAT = 2
+
+# PORT: pl-tabling.c SUB_MASK_WORDS
+"The words of a mask of `arity` arguments (pl-tabling.c)."
+SUB_MASK_WORDS(arity::Int)::Int = arity > 64 ? (arity + 63) ÷ 64 : 1
+
+# PORT: pl-tabling.c SUB_MASK_BIT
+"Whether argument `i` (from 0) is bound in `mask` (pl-tabling.c)."
+SUB_MASK_BIT(mask::Vector{UInt64}, i::Int)::Bool =
+    (mask[i ÷ 64 + 1] & (UInt64(1) << (i % 64))) != 0
+
+# PORT: pl-tabling.c sub_pattern
+# DIVERGES: the arguments are the global cells from `argv` on; the variables are compared as positions, always sorted (upstream: pair by pair up
+# to 8, `cmp_word_ptrs` is `sort!`'s order on them).
+"Classify the arguments at `argv` of a call or table and fill `mask`, which has `SUB_MASK_WORDS(arity)` words, with its bound arguments (pl-tabling.c)."
+function sub_pattern(
+    ld::PL_local_data{T}, argv::Int, arity::Int, mask::Vector{UInt64}
+)::Int where {T}
+    fill!(mask, UInt64(0))
+    vars = Int[]
+    for i in 0:(arity - 1)
+        k, w, q = _deref_loc(ld, argv + i)
+        if k == DU_CELL
+            push!(vars, q)
+        elseif k == DU_ATTVAR || (k == DU_WORD && _is_gcompound(w))
+            return SUB_NOT_FLAT
+        else
+            mask[i ÷ 64 + 1] |= UInt64(1) << (i % 64)
+        end
+    end
+    sort!(vars)
+    for i in 2:length(vars)
+        vars[i] == vars[i - 1] && return SUB_REPEATED
+    end
+
+    return SUB_FLAT
+end
+
+# ORIGINAL: `sub_candidate.bound`, counted from the mask.
+"The number of bound arguments in `mask`."
+_sub_mask_bound(mask::Vector{UInt64})::Int = sum(count_ones, mask)
+
+# PORT: pl-tabling.c add_sub_pattern_list
+"Add `mask` to the list of masks of `tp` unless it is there (pl-tabling.c)."
+function add_sub_pattern_list(tp::table_props, mask::Vector{UInt64})::Nothing
+    head = @atomic tp.sub_list
+    seen = nothing                                      # nodes from here are checked
+    bound = _sub_mask_bound(mask)                       # POPCOUNT64
+    while true
+        n = head
+        while n !== seen
+            n = n::sub_pattern_node
+            n.mask == mask && return nothing
+            n = n.next
+        end
+        new = sub_pattern_node(head, bound, mask)
+        old, ok = @atomicreplace tp.sub_list head => new
+        ok && return nothing
+        seen = head
+        head = old
+    end
+end
+
+# ORIGINAL: the test `arity > 0 ? hasFunctor(*p, def->functor->functor) : *p == def->functor->name` after `stripModule`, written out in
+# `record_sub_pattern` and `'$tbl_more_general_tables'/2` upstream.
+"The first argument cell of the plain goal in `goal`, `M:Head`, if it is one of `def` (0 for arity 0); `nothing` for another term."
+function _sub_goal_args(
+    ld::PL_local_data{T}, def::Definition{T}, goal::term_t
+)::Union{Nothing, Int} where {T}
+    ok, (k, w, _), _ = stripModule_cells(_query_gd(ld), ld, -(goal + 1), SM_NOCREATE)
+    (ok && k == DU_WORD) || return nothing
+    name = _atom_word!(ld, def.name)
+    def.arity == 0 && return w == name ? 0 : nothing
+    _is_gcompound(w) || return nothing
+    a = valPtr(w)
+    ld.gstack[a] == lookupFunctorDef(ld.functors, name, def.arity) || return nothing
+    return a + 1                                        # argTermP(*p, 0)
+end
+
+# PORT: pl-tabling.c record_sub_pattern
+"Record the pattern of the new table for `variant` (M:Head) of `def` (pl-tabling.c)."
+function record_sub_pattern(
+    ld::PL_local_data{T}, def::Definition{T}, variant::term_t, abstracted::Bool
+)::Nothing where {T}
+    tp = def.tabling
+    (tp === nothing || (tp.flags & TP_VARIANT) != 0) && return nothing
+    if abstracted
+        tp.sub_unknown = true
+        return nothing
+    end
+
+    argv = _sub_goal_args(ld, def, variant)
+    argv === nothing && return nothing                  # e.g., moded tabling
+    mask = Vector{UInt64}(undef, SUB_MASK_WORDS(def.arity))
+    shape = sub_pattern(ld, argv, def.arity, mask)
+    if shape == SUB_FLAT
+        if def.arity <= SUB_PATTERN_WORD_ARITY
+            bit = UInt64(1) << mask[1]
+            if ((@atomic tp.sub_bits) & bit) == 0
+                @atomic tp.sub_bits |= bit
+            end
+            tp.sub_type == SUB_PATTERNS_WORD || (tp.sub_type = SUB_PATTERNS_WORD)
+        else
+            add_sub_pattern_list(tp, mask)
+            tp.sub_type == SUB_PATTERNS_LIST || (tp.sub_type = SUB_PATTERNS_LIST)
+        end
+    elseif shape == SUB_REPEATED
+        tp.sub_unknown = true
+    end                                                 # SUB_NOT_FLAT: cannot answer a flat call
+    return nothing
 end
 
 # ---- TB3: answers, answer subsumption (moded tables), S_TABLED support (pl-tabling.c at 18168e62) ----
@@ -4109,6 +4319,9 @@ function get_answer_table(
         atrie.predicate = def
         atrie.variant = nid
         atrie.registry = gd.tries
+        if def !== nothing && (flags & AT_MODED) == 0   # SYNC 11.0.4: 66e539327
+            record_sub_pattern(ld, def, t, rc == TRIE_ABSTRACTED)
+        end
         if shared
             atrie = install_shared_table(gd, variants, nid, atrie, ld)
         else
@@ -4122,6 +4335,8 @@ function get_answer_table(
     else
         return nothing
     end
+
+    (flags & AT_NOFRESH) != 0 && table_is_fresh(atrie) && return nothing    # SYNC 11.0.4: 1d6456d7d
 
     epoch = get_stack_epoch(ld)
     claim_answer_table(ld, atrie, flags, clrefp) || return nothing
@@ -4205,6 +4420,23 @@ function unify_complete_or_invalid(
     end
 end
 
+# PORT: pl-tabling.c merge_consumer_component
+# SYNC 11.0.4: 317e57a63 (out of `unify_table_status`)
+"We are about to consume from the incomplete worklist `wl`: if it belongs to another component than the current one, the current component depends on it and is merged into it; false if a tripwire fails (pl-tabling.c)."
+function merge_consumer_component(
+    ld::PL_local_data{T}, wl::tbl_worklist{T}
+)::Bool where {T}
+    c = wl.component::tbl_component{T}
+    if c !== ld.tabling.component
+        size0 = wls_size(c.created_worklists)
+        merge_component(ld, c)
+        ld.tabling.component = c
+        tripwire_scc_subgoals(ld, wl, size0) || return false
+    end
+
+    return true
+end
+
 # PORT: pl-tabling.c unify_table_status
 # The worklist is unified as its handle (`tbl_unify_pointer`, upstream `unify_worklist(t, wl)`).
 "Unify `t` with the status of `atrie`: `complete`, `invalid`, `dynamic` or `fresh`, a worklist for an incomplete table (pl-tabling.c)."
@@ -4217,12 +4449,7 @@ function unify_table_status(
     else
         wl = atrie.worklist
         if wl isa tbl_worklist
-            if create && wl.component !== ld.tabling.component
-                size0 = wls_size((wl.component::tbl_component{T}).created_worklists)
-                merge_component(ld, wl.component::tbl_component{T})
-                ld.tabling.component = wl.component
-                tripwire_scc_subgoals(ld, wl, size0) || return false
-            end
+            create && !merge_consumer_component(ld, wl) && return false
 
             wl.owner === ld.tabling.handles ||           # another thread completes it
                 return PL_unify_atom(ld, t, mk_sym(T, :incomplete))
@@ -4529,6 +4756,7 @@ function unify_skeleton(
 end
 
 # PORT: pl-tabling.c tbl_variant_table
+# SYNC 11.0.4: aaf3a0596
 # DIVERGES: `clref` is a `Ref` (0: none). The closure-less call (e.g. `start_tabling(0, ...)`)
 # gets its definition from `get_procedure_resolve` (src/pl-proc.jl, `get_procedure(variant, &proc, 0, GP_RESOLVE|GP_EXISTENCE_ERROR)`). `idg_init_variant`
 # and `idg_add_edge` (TB6) and `inner_is_monotonic` (TB7) are called.
@@ -4558,6 +4786,7 @@ function tbl_variant_table(
         (ld.tabling.in_assert_propagation != 0 || inner_is_monotonic(ld))
         @assert (ld.frames[ld.environment_frame].flags & FR_INRESET) != 0   # assert(ison(environment_frame, FR_INRESET))
         PL_unify_bool(ld, is_monotonic, true) || return false
+        clref[] = word(0)                       # the monotonic dependency needs the trie
     end
 
     if clref[] != 0
@@ -4628,7 +4857,7 @@ function pl_tbl_existing_variant_table5_va(
     A1, A2, A3, A4, A5 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4
     def = get_closure_predicate(gd, ld, A1)
 
-    atrie = get_answer_table(ld, def, A2, A5, 0, Ref(word(0)))
+    atrie = get_answer_table(ld, def, A2, A5, AT_NOFRESH, Ref(word(0)))     # SYNC 11.0.4: 1d6456d7d
     atrie === nothing && return FFALSE
 
     return if (
@@ -4638,6 +4867,85 @@ function pl_tbl_existing_variant_table5_va(
     else
         FFALSE
     end
+end
+
+# PORT: pl-tabling.c sub_mask_subsumes
+# SYNC 11.0.4: 156a6ed00
+"True if all bits of `mask` are in `callmask` (pl-tabling.c)."
+sub_mask_subsumes(mask::Vector{UInt64}, callmask::Vector{UInt64})::Bool =
+    all(i -> (mask[i] & ~callmask[i]) == 0, eachindex(mask, callmask))
+
+# PORT: pl-tabling.c tbl_more_general_tables as pl_tbl_more_general_tables2_va
+# SYNC 11.0.4: 66e539327 156a6ed00 96fd74db4 (PRED_IMPL("$tbl_more_general_tables", 2, tbl_more_general_tables, 0))
+# DIVERGES: a candidate is its mask (`sub_candidate.bound` is its `count_ones`); a mask of the word is made a vector as those of the list;
+# the arguments of a candidate's call are locations: the call's cell, or an unbound term reference where upstream has a zeroed word.
+"`'\$tbl_more_general_tables'(:Wrapper, -Tries)`: `Tries` is a list of the tables of Wrapper's predicate that are more general than Wrapper, the most specific first. Fails if this cannot be decided by variant lookups (see `sub_pattern`): Wrapper is not flat, its predicate uses variant tabling, for which no patterns are recorded, or its predicate has a table the patterns do not describe. The caller must then walk the variant trie (pl-tabling.c)."
+function pl_tbl_more_general_tables2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2 = PL__t0, PL__t0 + 1
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    tp = def.tabling
+    if tp === nothing || tp.sub_unknown || (tp.flags & TP_VARIANT) != 0     # patterns are not recorded
+        return FFALSE
+    end
+    arity = def.arity
+    argv = _sub_goal_args(ld, def, A1)
+    argv === nothing && return FFALSE
+    callmask = Vector{UInt64}(undef, SUB_MASK_WORDS(arity))
+    sub_pattern(ld, argv, arity, callmask) == SUB_FLAT || return FFALSE
+
+    vi = (tp.flags & TP_SHARED) != 0 ? gd.tabling_variant_table : ld.tabling.variant_table
+    cands = Vector{UInt64}[]
+    if vi != 0
+        if tp.sub_type == SUB_PATTERNS_WORD
+            bits = @atomic tp.sub_bits
+            while bits != 0
+                s = UInt64(trailing_zeros(bits))        # LSB64(bits)
+                bits &= bits - 1
+                (s & ~callmask[1]) == 0 && push!(cands, UInt64[s])
+            end
+        elseif tp.sub_type == SUB_PATTERNS_LIST
+            n = @atomic tp.sub_list
+            while n !== nothing
+                sub_mask_subsumes(n.mask, callmask) && push!(cands, n.mask)
+                n = n.next
+            end
+        end
+    end
+
+    found = trie{T}[]
+    if !isempty(cands)
+        variants = gd.tries[vi]
+        sort!(cands; by=_sub_mask_bound, rev=true)              # cmp_sub_candidates
+        start = 0
+        vars = Int[]
+        gargv = Vector{Int}(undef, arity)
+        free = arity > 0 ? PL_new_term_refs(ld, arity) : 0
+        arity > 0 && free == 0 && return FFALSE
+        for mask in cands
+            for a in 0:(arity - 1)                      # other args are fresh variables
+                gargv[a + 1] = SUB_MASK_BIT(mask, a) ? argv + a : -(free + a + 1)
+            end
+            empty!(vars)
+            rc, start, node = trie_lookup_flat(gd, ld, variants, start, def, gargv, vars)
+            rc == 1 || continue
+            value = variant_node_value(gd, variants, node)
+            value != 0 && push!(found, value_trie(gd, value))
+        end
+    end
+
+    tail = PL_copy_term_ref(ld, A2)
+    head = PL_new_term_ref(ld)
+    for atrie in found
+        (PL_unify_list(ld, tail, head, tail) && unify_trie(gd, ld, head, atrie)) ||
+            return FFALSE
+    end
+
+    return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
 end
 
 # PORT: pl-tabling.c tbl_local_variant_table as pl_tbl_local_variant_table1_va
@@ -4713,6 +5021,48 @@ function pl_tbl_table_status4_va(
     wv = PL_new_term_ref(ld)
     atrie = get_trie(gd, ld, A1)
     atrie === nothing && return FFALSE
+
+    return if (
+        unify_table_status(ld, A2, atrie, nothing, false) &&
+        unify_skeleton(ld, atrie, wv, A4) && PL_unify(ld, A3, wv)
+    )
+        FTRUE
+    else
+        FFALSE
+    end
+end
+
+# PORT: pl-tabling.c tbl_consumer_status as pl_tbl_consumer_status4_va
+# SYNC 11.0.4: 317e57a63 d38bb55cc (PRED_IMPL("$tbl_consumer_status", 4, tbl_consumer_status, 0))
+"`'\$tbl_consumer_status'(+Trie, -Status, -Wrapper, -Skeleton)`: as `'\$tbl_table_status'/4`, for a call that will consume the answers of `Trie`, a more general table (call subsumption). If `Trie` is incomplete and belongs to another component, that component is merged with the current one as for a variant call. If `Trie` is a shared table that another thread is completing, we wait for it; Status is then `complete`, `invalid` or, if the other thread abandoned the table, `fresh` (pl-tabling.c)."
+function pl_tbl_consumer_status4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    wv = PL_new_term_ref(ld)
+    atrie = get_trie(gd, ld, A1)
+    atrie === nothing && return FFALSE
+
+    if (atrie.flags & TRIE_ISSHARED) != 0 && (atrie.flags & TRIE_COMPLETE) == 0
+        mytid = PL_thread_self(ld)
+
+        if atrie.tid != 0 && atrie.tid != mytid
+            LOCK_SHARED_TABLE(gd)
+            try
+                atrie.tid == 0 || atrie.tid == mytid ||
+                    wait_for_table_owner(ld, atrie, mytid) || return FFALSE
+            finally
+                UNLOCK_SHARED_TABLE(gd)
+            end
+        end
+    end
+
+    wl = atrie.worklist
+    if (atrie.flags & TRIE_COMPLETE) == 0 && wl isa tbl_worklist &&
+        wl.owner === ld.tabling.handles && !merge_consumer_component(ld, wl)
+        return FFALSE
+    end
 
     return if (
         unify_table_status(ld, A2, atrie, nothing, false) &&
@@ -5408,8 +5758,17 @@ const FUNCTOR_comma2 = builtin_functor("comma", 2)
 "The functor `;/2` (pl-funct.ih `FUNCTOR_semicolon2`)."
 const FUNCTOR_semicolon2 = builtin_functor("semicolon", 2)
 
+# PORT: pl-tabling.c FUNCTOR_dtbl_dl2
+"`'\$tbl_dl'/2` (src/ATOMS; SYNC 11.0.4: 565eb39b8)."
+const FUNCTOR_dtbl_dl2 = builtin_functor("dtbl_dl", 2)
+
+# PORT: pl-tabling.c FUNCTOR_dtbl_tnot1
+"`'\$tbl_tnot'/1` (src/ATOMS; SYNC 11.0.4: 565eb39b8)."
+const FUNCTOR_dtbl_tnot1 = builtin_functor("dtbl_tnot", 1)
+
 # PORT: pl-tabling.c put_delay_set
-# (pl-tabling.c:6952-7062 at the pin; the pin's `answer_ctx` is its one field, the skeleton `skel`.)
+# (pl-tabling.c:6952-7062 at the pin; the `answer_ctx` is the arguments `skel`, the skeleton, and `tries`.)
+# SYNC 11.0.4: 565eb39b8 (`tries`: the literals refer to the answer tables, `'$tbl_answer_ac'/3`)
 # DIVERGES: the trie `tr` of the answer is an argument (upstream reads it from the nodes; it holds the variable-sharing records,
 # `record_of_value`); `top` is a 1-based index into the set's delays (`get_delay_set`), a delay's trie is `gd.tries[d.variant]`
 # and its call variant the node `at.variant` of the variant table (`top->variant->data.variant`); a DELETED delay keeps the
@@ -5419,7 +5778,7 @@ const FUNCTOR_semicolon2 = builtin_functor("semicolon", 2)
 "Build the condition of the delay set `set` of `di` (answer of `tr`) in `cond`: the conjunction of its delays; `skel` is the answer's skeleton (pl-tabling.c)."
 function put_delay_set(
     ld::PL_local_data{T}, cond::term_t, tr::trie{T}, di::delay_info, set::delay_set,
-    skel::term_t
+    skel::term_t, tries::Bool
 )::Bool where {T}
     gd = _query_gd(ld)
     av = PL_new_term_refs(ld, 6)
@@ -5482,7 +5841,7 @@ function put_delay_set(
                 _PL_get_arg(ld, 1, ans, tmp)
                 PL_unify(ld, tmp, ret) || return false
                 _PL_get_arg(ld, 2, ans, tmp)
-                PL_cons_functor(ld, c1, FUNCTOR_divide2, c1, tmp) || return false
+                tries || PL_cons_functor(ld, c1, FUNCTOR_divide2, c1, tmp) || return false
                 uans = ans
             else
                 unify_trie_term(ld, at, d.answer, ret)[1] || return false
@@ -5495,7 +5854,15 @@ function put_delay_set(
                 PL_unify(ld, gskel, uans) || return false       # "skeleton does not unify"
                 arity -= 1
             end
-        else                                            # negative delay
+
+            if tries
+                ld.slots[tmp + 1] = trie_symbol(gd, at, ld)     # PL_put_atom(tmp, trie_symbol(top->variant))
+                PL_cons_functor(ld, c1, FUNCTOR_dtbl_dl2, tmp, ret) || return false
+            end
+        elseif tries                                    # negative delay
+            ld.slots[c1 + 1] = trie_symbol(gd, gd.tries[d.variant], ld)     # PL_put_atom(c1, trie_symbol(top->variant))
+            PL_cons_functor(ld, c1, FUNCTOR_dtbl_tnot1, c1) || return false
+        else
             at = gd.tries[d.variant]
             PL_put_variable(ld, c1)
             at.variant == 0 && return false
@@ -5518,13 +5885,14 @@ end
 
 # PORT: pl-tabling.c unify_delay_info
 # (pl-tabling.c:7061-7097 at the pin.)
-# DIVERGES: the trie is an argument (nodes are ids); the context `answer_ctx` is its one field, the skeleton `skel`. An answer is
+# SYNC 11.0.4: 565eb39b8 (`tries`)
+# DIVERGES: the trie is an argument (nodes are ids); the context `answer_ctx` is the arguments `skel` and `tries`. An answer is
 # named as TB4 names it, `answer_ref(serial, nid)` = `serial << 32 | nid` (dispatcher decision; upstream: the `trie_node *`):
 # `answer_delay_info(NULL, answer, false)` is TB4's `node_delayinfo(gd, tr, nid)`, keyed by it, read only when the node has
 # `TN_DELAYINFO` (only TB4 sets it). A delay list is `put_delay_set`'s (above), one conjunction at a time, joined by `;`.
 "Unify `t` with the condition of the answer node `nid` of `tr`: `true` for an unconditional answer (pl-tabling.c)."
 function unify_delay_info(
-    ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int, skel::term_t
+    ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int, skel::term_t, tries::Bool
 )::Bool where {T}
     di = if (tr.nodes[nid].flags & TN_DELAYINFO) != 0
         node_delayinfo(_query_gd(ld), tr, nid)
@@ -5539,7 +5907,7 @@ function unify_delay_info(
             for set in delay_sets(di)                   # delay_sets(di, &base, &top); for(; base < top; base++)
                 c1 = count == 0 ? cond : av + 0
                 isempty(di.delay_sets) && continue      # isEmptyBuffer(&di->delay_sets)
-                put_delay_set(ld, c1, tr, di, set, skel) || return false
+                put_delay_set(ld, c1, tr, di, set, skel, tries) || return false
                 if count > 0                            # count++ > 0
                     PL_cons_functor_v(ld, cond, FUNCTOR_semicolon2, av) || return false
                 end
@@ -5557,15 +5925,15 @@ end
 
 # PORT: pl-tabling.c put_delay_info
 # (pl-tabling.c:7103-7111 at the pin; `#if O_DEBUG`, its one caller is `print_answer`)
-# DIVERGES: the answer is its trie `tr` and node id `nid` (as `unify_delay_info`); the context `answer_ctx` is its one field, the
-# skeleton `skel`, a fresh reference.
+# DIVERGES: the answer is its trie `tr` and node id `nid` (as `unify_delay_info`); the context `answer_ctx` is the arguments: the
+# skeleton `skel`, a fresh reference, and `tries` false.
 "Put the condition of the answer node `nid` of `tr` in `t` (a variable first; pl-tabling.c)."
 function put_delay_info(
     ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int
 )::Bool where {T}
     skel = PL_new_term_ref(ld)
 
-    return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel)
+    return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel, false)
 end
 
 # ORIGINAL (TAB1 TB3): the `data_kind` of TR2's `trie_gen` / `trie_gen_raw` that selects `unify_delay_info` (upstream passes the
@@ -5575,6 +5943,9 @@ end
 # `unify_delay_info(ld, Data, trs, nid, skel)`.
 "`trie_gen` data kind: unify `Data` with the condition of the answer (pl-tabling.c `unify_delay_info` as `unify_data`)."
 const TRIE_GEN_DELAY_INFO = 2
+# ORIGINAL (S13S1104B): the same with `ctx.tries = true` (`'$tbl_answer_ac'/3`).
+"`trie_gen` data kind: as `TRIE_GEN_DELAY_INFO`, the literals referring to the answer tables of the delays."
+const TRIE_GEN_DELAY_INFO_AC = 5
 
 # PORT: pl-tabling.c tbl_answer as pl_tbl_answer3_va
 # (PRED_IMPL("$tbl_answer", 3, tbl_answer, PL_FA_NONDETERMINISTIC), pl-tabling.c:7114-7123 at the pin.)
@@ -5588,6 +5959,21 @@ function pl_tbl_answer3_va(
     A3 = PL__t0 + 2
 
     return trie_gen(_query_gd(ld), ld, A1, 0, A2, 0, A3, TRIE_GEN_DELAY_INFO, PL__ctx)
+end
+
+# PORT: pl-tabling.c tbl_answer_ac as pl_tbl_answer_ac3_va
+# SYNC 11.0.4: 565eb39b8 (PRED_IMPL("$tbl_answer_ac", 3, tbl_answer_ac, PL_FA_NONDETERMINISTIC))
+"`'\$tbl_answer_ac'(+Trie, ?Skeleton, -Condition)`: as `'\$tbl_answer'/3`, but a positive literal of Condition is `'\$tbl_dl'(AnswerTrie, Return)` and a negative one `'\$tbl_tnot'(AnswerTrie)`, where AnswerTrie is the table of the delay. Used by answer completion, which must evaluate the literal in this table and not in another one that unifies with the goal (pl-tabling.c)."
+function pl_tbl_answer_ac3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    A3 = PL__t0 + 2
+
+    return trie_gen(
+        _query_gd(ld), ld, A1, 0, A2, 0, A3, TRIE_GEN_DELAY_INFO_AC, PL__ctx
+    )
 end
 
 # PORT: pl-tabling.c $tbl_answer_c as pl_tbl_answer_c4_va
@@ -6291,12 +6677,13 @@ function update_delay_list_any(
             destroy_delay_info(gd, atrie, answer, true)
             set_node_delayinfo(gd, atrie, answer, nothing)
             wl.undefined -= 1
-            simplify_answer(ld, wl, answer, true)
+            wl.has_answers = true                               # SYNC 11.0.4: 029c140d3
+            simplify_answer(ld, wl, answer, true, true)
         end
         # Incremental tabling
         if (idg = atrie.IDG) !== nothing && idg.reevaluating
             if (atrie.nodes[answer].flags & TN_IDG_UNCONDITIONAL) == 0
-                simplify_answer(ld, wl, answer, true)
+                simplify_answer(ld, wl, answer, true, true)
             end
         end
         wl.ground && return UDL_COMPLETE                        # early completion
@@ -6654,15 +7041,17 @@ end
 # PORT: pl-tabling.c spf_agenda
 # (pl-tabling.c:1777 at the pin)
 "The simplification agenda (pl-tabling.c `spf_agenda`): the answers changed and the steps to do."
+# SYNC 11.0.4: 8c0816087 (`defer_false`)
 mutable struct spf_agenda{T}
     done::Int
+    defer_false::Bool                                           # see remove_conditional_answer()
     buffer::Vector{propagate{T}}
 end
 
 # PORT: pl-tabling.c init_spf_agenda
 # (pl-tabling.c:1783 at the pin)
 "A new, empty agenda (pl-tabling.c)."
-init_spf_agenda(::Type{T}) where {T} = spf_agenda{T}(0, propagate{T}[])
+init_spf_agenda(::Type{T}) where {T} = spf_agenda{T}(0, false, propagate{T}[])
 
 # PORT: pl-tabling.c exit_spf_agenda
 # (pl-tabling.c:1789 at the pin)
@@ -6704,6 +7093,7 @@ function make_answer_unconditional(
         destroy_delay_info(gd, at, nid, true)
         agenda.done += 1
         wl.undefined -= 1
+        wl.has_answers = true                                   # SYNC 11.0.4: 029c140d3
         isempty(wl.delays) || push_propagate(agenda, wl, answer_ref(at.serial, nid), true)
     end                                                         # else: upstream asserts
     return true
@@ -6711,6 +7101,14 @@ end
 
 # PORT: pl-tabling.c remove_conditional_answer
 # (pl-tabling.c:1846 at the pin)
+# SYNC 11.0.4: 8c0816087 b943f6d78
+# The node is not pruned: the delay sets of other answers and the delays buffer of our worklist may still point at it.
+# If the answer is removed while its component is being evaluated, it is not (yet) false: it may be derived again by a clause that has not
+# yet been evaluated. Then `agenda.defer_false` is set and we do not propagate, but add the answer to `pos_undefined`, so
+# `simplify_component` propagates it at completion: false if the node still has no value and true if it was derived again
+# unconditionally. A component is simplified at completion only if it has negation or counted a simplification, so we mark it as having
+# delayed negation, as `worklist_negative` does: else a component without negation of its own completes with the deferred answer never
+# propagated, and answers delaying on it stay undefined.
 "Remove the conditional answer `nid` of `atrie` and schedule its propagation (pl-tabling.c)."
 function remove_conditional_answer(
     gd::PL_global_data{T},
@@ -6724,10 +7122,20 @@ function remove_conditional_answer(
         at = gd.tries[di.variant]
         wl = at.worklist::tbl_worklist{T}
         destroy_delay_info(gd, at, nid, true)
-        trie_delete(gd, at, nid, true, ld)                              # cannot prune as may be
-        agenda.done += 1                                        # in worklist delay lists
+        trie_delete(gd, at, nid, false, ld)
+        agenda.done += 1
         wl.undefined -= 1
-        isempty(wl.delays) || push_propagate(agenda, wl, answer_ref(at.serial, nid), false)
+        if !isempty(wl.delays)
+            c = wl.component
+            if agenda.defer_false && c !== nothing
+                add_to_wl_pos_undefined(wl, at, nid)
+                if c.neg_status == SCC_NEG_NONE || c.neg_status == SCC_NEG_SIMPLIFY
+                    c.neg_status = SCC_NEG_DELAY
+                end
+            else
+                push_propagate(agenda, wl, answer_ref(at.serial, nid), false)
+            end
+        end
     end
     return true
 end
@@ -6858,12 +7266,14 @@ end
 # PORT: pl-tabling.c simplify_answer
 # (pl-tabling.c:2053 at the pin)
 # DIVERGES: `answer` is a node id of `wl`'s table (its `answer_ref` is propagated).
-"Propagate the truth `truth` of answer `answer` of `wl`'s table (pl-tabling.c)."
+# SYNC 11.0.4: 8c0816087 (`evaluating`)
+"Propagate the truth `truth` of answer `answer` of `wl`'s table; `evaluating` while its component is being evaluated (pl-tabling.c)."
 function simplify_answer(
-    ld::PL_local_data{T}, wl::tbl_worklist{T}, answer::Int, truth::Bool
+    ld::PL_local_data{T}, wl::tbl_worklist{T}, answer::Int, truth::Bool, evaluating::Bool
 )::Bool where {T}
     gd = _query_gd(ld)
     agenda = init_spf_agenda(T)
+    agenda.defer_false = evaluating
     push_propagate(agenda, wl, answer_ref(wl.table, answer), truth)
     _run_agenda(gd, agenda, ld)
     exit_spf_agenda(agenda)
@@ -6960,7 +7370,9 @@ function call_answer_completion(ld::PL_local_data{T}, atrie::trie{T})::Bool wher
     av = PL_new_term_refs(ld, 2)
     scc_old = ld.tabling.component
     hsc = ld.tabling.has_scheduling_component
-    saved = tbl_status{T}(scc_old, ld.tabling.saved_status, false, false, Int32(0))  # for '$tbl_sdg'/3
+    saved = tbl_status{T}(
+        scc_old, ld.tabling.saved_status, false, false, Int32(0), nothing
+    )                                                           # for '$tbl_sdg'/3
     pred = lookupProcedure(
         mk_sym(T, :answer_completion), 2, lookupModule(gd, mk_sym(T, Symbol("\$tabling")))
     )
@@ -7525,6 +7937,7 @@ function idg_clean_dependent(ld::PL_local_data{T}, node::idg_node{T})::Nothing w
 end
 
 # PORT: pl-tabling.c idg_reset
+# SYNC 11.0.4: bf890687e
 "Remove the edges of `node` and reset its re-evaluation state (pl-tabling.c `idg_reset`)."
 function idg_reset(ld::PL_local_data{T}, node::idg_node{T})::Nothing where {T}
     idg_clean_affected(ld, node)
@@ -7532,6 +7945,7 @@ function idg_reset(ld::PL_local_data{T}, node::idg_node{T})::Nothing where {T}
     node.answer_count = 0
     node.new_answer = false
     node.reevaluating = false
+    node.force_reeval = false
     @atomic :monotonic node.falsecount = 0
 
     return nothing
@@ -7767,6 +8181,11 @@ end
 
 # ORIGINAL (S13EP): the body of `idg_add_child` below its checks, apart from the lock; the monotonic dependency (`dep` not 0) is
 # `idg_add_child_dep` (TB7).
+# SYNC 11.0.4: 04b9284af
+# (*) An invalid child, or a child that is being re-evaluated, decrements the falsecount of all nodes it affects when it becomes valid
+# without changes. A new edge from such a child to a complete parent that is not being re-evaluated must thus count, or the parent
+# becomes valid while another of its dependencies is still invalid. This happens if monotonic propagation into the parent calls an
+# invalid table.
 "The body of `idg_add_child`; for a shared `child` the caller holds the shared-table mutex."
 function idg_add_edge_halves(
     ld::PL_local_data{T}, parent::idg_node{T}, child::idg_node{T}, dep::term_t
@@ -7785,6 +8204,13 @@ function idg_add_edge_halves(
             )
         end
         return false
+    end
+
+    if added != 0 &&
+        ((@atomic child.falsecount) > 0 || child.reevaluating) &&   # (*)
+        !parent.reevaluating &&
+        !table_is_incomplete(_query_gd(ld).tries[parent.atrie])
+        @atomic parent.falsecount += UInt32(1)          # ATOMIC_INC(&parent->falsecount)
     end
 
     dep != 0 && return idg_add_child_dep(ld, parent, child, dep)    # the monotonic dependency (TB7)
@@ -8417,6 +8843,9 @@ function idg_flag_name(flags::Int)::String
 end
 
 # PORT: pl-tabling.c idg_changed_loop
+# SYNC 11.0.4: c7ca1aff8
+# (**) propagates: the monotonic dependents of a forced node are forced as well, as answers found by its re-evaluation are not
+# propagated to them.
 "Walk the parents of `state.child` and on, raising (`IDG_CHANGED_NODE`) or lowering the falsecounts (pl-tabling.c)."
 function idg_changed_loop(
     ld::PL_local_data{T}, state::idg_propagate_state{T}, flags::Int
@@ -8430,6 +8859,9 @@ function idg_changed_loop(
             if (flags & IDG_PROPAGATE_FORCE) != 0       # See (**)
                 if n.monotonic && !n.force_reeval
                     mono_force_reeval(ld, state.child, n)
+                    if !idg_set_is_empty(n.affected)    # its monotonic dependents lose their source too
+                        push!(state.stack, n)           # pushSegStack(&state->stack, n, IDGNode)
+                    end
                 end
                 continue
             end
@@ -9187,6 +9619,7 @@ function tt_rollback_answer(
 end
 
 # PORT: pl-tabling.c tt_rollback_tables
+# SYNC 11.0.4: d2d35e358
 # DIVERGES: `affected` is the trail's `Dict`; a symbol that names no live trie (its table was destroyed) is skipped where
 # upstream dereferences the null trie.
 "Roll back the tables the transaction affected: invalidate each one that has an IDG node; false if that failed (pl-tabling.c)."
@@ -9205,7 +9638,8 @@ function tt_rollback_tables(ld::PL_local_data{T}, affected::Dict{word, Int})::Bo
             n.monotonic && (fl |= Int(IDG_CHANGED_MONO))
             idg_changed(ld, atrie, fl) || (rc = false)          # can this happen?
             if n.monotonic && !n.force_reeval
-                n.force_reeval = true
+                n.force_reeval = true                           # dependents lose their source too
+                idg_propagate_change(ld, n, IDG_PROPAGATE_FORCE)
             end
         end
     end
@@ -9236,16 +9670,22 @@ function tt_rollback_actions(
 end
 
 # PORT: pl-tabling.c transaction_rollback_tables
+# SYNC 11.0.4: d2d35e358
+# The tables invalidated here need not be recorded in the trail: as they are not re-evaluated, they do not depend on the changes of the
+# parent transaction. In a nested transaction the thread is still inside the transaction, so the recording is disabled explicitly.
 "A transaction rolls back: invalidate the affected tables, then delete the answers it added; false if either failed (pl-tabling.c)."
 function transaction_rollback_tables(ld::PL_local_data{T})::Bool where {T}
     tt = ld.transaction.table_trail
     rc = true
 
     if tt !== nothing
-        ld.transaction.table_trail = nothing
+        gen = ld.transaction.generation
 
+        ld.transaction.table_trail = nothing
+        ld.transaction.generation = 0
         rc = tt_rollback_tables(ld, tt.tables)
         rc = tt_rollback_actions(ld, tt.actions) && rc
+        ld.transaction.generation = gen
 
         tbl_trail_free(ld.atoms, tt, ld)
     end
@@ -9448,7 +9888,7 @@ function reeval_complete_node(
         clear(n, TN_IDG_DELETED)                  # not used by trie admin
         trie_delete(gd, atrie, nid, false, ld)          # pruned by reeval_complete()
         if (n.flags & TN_IDG_UNCONDITIONAL) == 0
-            simplify_answer(ld, atrie.worklist::tbl_worklist{T}, nid, false)
+            simplify_answer(ld, atrie.worklist::tbl_worklist{T}, nid, false, false)
         end
     elseif (n.flags & TN_IDG_UNCONDITIONAL) != 0 && answer_is_conditional(gd, atrie, nid)
         (atrie.IDG::idg_node{T}).new_answer = true  # Got conditional
@@ -9638,16 +10078,24 @@ end
 
 # PORT: pl-tabling.c free_mdep
 # (pl-tabling.c:9975-9981 at the pin)
-# DIVERGES: the references are dropped, `magic` set to 0 (a stale reference or chain walk stops there).
+# SYNC 11.0.4: dd910ca8a
+# A walk over monotonic dependencies ('$idg_mono_affects'/3 and friends, '$idg_mono_index_deps'/4) resumes from an mdep it saved. Running
+# the Prolog code for an earlier solution may re-evaluate a table, which frees the mdeps of its edges. So the dependency and the queue are
+# released and the mdep is marked IDG_MDEP_DEAD; a walk skips dead mdeps. The mdeps of an edge are freed together, so a dead mdep only
+# leads to other dead mdeps or to the child node.
+# DIVERGES: the references are dropped (a stale one names no mdep); every freed mdep is marked. The count of the walks that may resume
+# and the list of the dead mdeps (`LD->tabling.mdeps`: mdep_walk_suspend, mdep_walk_end, free_dead_mdeps) say when upstream may give the
+# memory of a dead mdep back; here a walk that holds the mdep keeps it, and the collector frees it.
 "Free the monotonic dependency `m` (pl-tabling.c `free_mdep`)."
 function free_mdep(ld::PL_local_data{T}, m::IdgMdep{T})::Nothing where {T}
     @assert m.magic == IDG_MDEP_MAGIC
     dep = m.dependency
     dep === nothing || free_fastheap(ld, dep)
+    m.dependency = nothing
     r = pop!(ld.tabling.mdep_ref_of, m, 0)
     r == 0 || delete!(ld.tabling.mdep_by_ref, r)
     dep_free_queue(ld, m.queue)
-    m.magic = Int32(0)
+    m.magic = IDG_MDEP_DEAD
 
     return nothing
 end
@@ -10095,7 +10543,9 @@ function idg_edge_dep_step(
     gd = _query_gd(ld)
     mdep = state.dependencies
 
-    if mdep !== nothing && (state.lazy == mdep.lazy || (flags & IDG_MONO_AFFECTS) != 0) &&
+    if mdep !== nothing &&
+        mdep.magic == IDG_MDEP_MAGIC &&                 # not dead; SYNC 11.0.4: dd910ca8a
+        (state.lazy == mdep.lazy || (flags & IDG_MONO_AFFECTS) != 0) &&
         !state.force_reeval
         if answers != 0
             if (flags & IDG_MONO_AFFECTS) == 0 && isempty(mdep.queue)
@@ -11295,6 +11745,7 @@ function save_tabling_status(ld::PL_local_data{T}, state::tbl_status{T})::Nothin
     state.hsc = tb.has_scheduling_component
     state.iac = tb.in_answer_completion
     state.iap = tb.in_assert_propagation
+    state.fresh = tb.fresh_component                # SYNC 11.0.4: 5c75c0cd1
     state.prev = tb.saved_status
 
     tb.saved_status = state
@@ -11302,6 +11753,7 @@ function save_tabling_status(ld::PL_local_data{T}, state::tbl_status{T})::Nothin
     tb.has_scheduling_component = false
     tb.in_answer_completion = false
     tb.in_assert_propagation = Int32(0)
+    tb.fresh_component = nothing
 
     return nothing
 end
@@ -11317,6 +11769,7 @@ function restore_tabling_status(
     tb.has_scheduling_component = state.hsc
     tb.in_answer_completion = state.iac
     tb.in_assert_propagation = state.iap
+    tb.fresh_component = state.fresh                # SYNC 11.0.4: 5c75c0cd1
     tb.saved_status = state.prev
 
     return nothing
@@ -11851,6 +12304,27 @@ function table_needs_work(atrie::trie{T})::Bool where {T}
     return true
 end
 
+# PORT: pl-tabling.c wait_for_table_owner
+# SYNC 11.0.4: d38bb55cc (out of `claim_answer_table`)
+"Wait for the thread that completes the shared table `atrie`, which is not `mytid`, us. The shared table lock is held. Raises `deadlock` if waiting would deadlock (pl-tabling.c)."
+function wait_for_table_owner(
+    ld::PL_local_data{T}, atrie::trie{T}, mytid::Int
+)::Bool where {T}
+    gd = _query_gd(ld)
+    register_waiting(gd, mytid, atrie)
+    if is_deadlock(gd, atrie)
+        unregister_waiting(gd, mytid, atrie)
+        ex = PL_new_term_ref(ld)
+        PL_put_atom(ld, ex, mk_sym(T, :deadlock)) && PL_raise_exception(ld, ex)
+        return false
+    end
+    atrie.stats_wait += 1                                       # TRIE_STAT_INC(atrie, wait)
+    wait_for_table_to_complete(ld, atrie) || return false
+    unregister_waiting(gd, mytid, atrie)
+
+    return true
+end
+
 # PORT: pl-tabling.c claim_answer_table
 # (pl-tabling.c:11991-12070 at 18168e629eab; `#if O_PLMT`.) `goto retry_shared` is the loop. A wait that a signal ends leaves the thread
 # registered, as upstream.
@@ -11871,17 +12345,7 @@ function claim_answer_table(
         try
             while true                                      # retry_shared
                 if atrie.tid != 0
-                    register_waiting(gd, mytid, atrie)
-                    if is_deadlock(gd, atrie)
-                        unregister_waiting(gd, mytid, atrie)
-                        ex = PL_new_term_ref(ld)
-                        PL_put_atom(ld, ex, mk_sym(T, :deadlock)) &&
-                            PL_raise_exception(ld, ex)
-                        return false
-                    end
-                    atrie.stats_wait += 1                   # TRIE_STAT_INC(atrie, wait)
-                    wait_for_table_to_complete(ld, atrie) || return false
-                    unregister_waiting(gd, mytid, atrie)
+                    wait_for_table_owner(ld, atrie, mytid) || return false
                     if atrie.tid == 0 && table_needs_work(atrie)
                         take_trie(atrie, mytid)             # stealing abandoned trie
                         return true
@@ -12370,6 +12834,9 @@ const PL_predicates_from_tabling = (
         "\$tbl_answer", 3, pl_tbl_answer3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
     PL_extension(
+        "\$tbl_answer_ac", 3, pl_tbl_answer_ac3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(
         "\$tbl_answer_c", 4, pl_tbl_answer_c4_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
     PL_extension(
@@ -12382,6 +12849,9 @@ const PL_predicates_from_tabling = (
     PL_extension("\$tbl_abstract_table", 6, pl_tbl_abstract_table6_va, PL_FA_VARARGS),
     PL_extension(
         "\$tbl_moded_variant_table", 6, pl_tbl_moded_variant_table6_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "\$tbl_more_general_tables", 2, pl_tbl_more_general_tables2_va, PL_FA_VARARGS
     ),
     PL_extension(
         "\$tbl_existing_variant_table", 5, pl_tbl_existing_variant_table5_va, PL_FA_VARARGS
@@ -12398,6 +12868,7 @@ const PL_predicates_from_tabling = (
     ),
     PL_extension("\$tbl_table_status", 2, pl_tbl_table_status2_va, PL_FA_VARARGS),
     PL_extension("\$tbl_table_status", 4, pl_tbl_table_status4_va, PL_FA_VARARGS),
+    PL_extension("\$tbl_consumer_status", 4, pl_tbl_consumer_status4_va, PL_FA_VARARGS),
     PL_extension("\$tbl_table_pi", 2, pl_tbl_table_pi2_va, PL_FA_VARARGS),
     PL_extension(
         "\$tnot_implementation",

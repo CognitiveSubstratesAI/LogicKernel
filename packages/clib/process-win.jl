@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/process.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/process.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -24,6 +24,8 @@ const JOB_LIMIT_FLAGS_OFFSET = 16
 const CREATE_BREAKAWAY_FROM_JOB = UInt32(0x01000000)
 "`CREATE_UNICODE_ENVIRONMENT` of <winbase.h>."
 const CREATE_UNICODE_ENVIRONMENT = UInt32(0x00000400)
+"`ERROR_ACCESS_DENIED` of <winerror.h>."
+const PROC_ERROR_ACCESS_DENIED = 5
 "`_O_BINARY` of <fcntl.h>."
 const PROC_O_BINARY = 0x8000
 "`WAIT_TIMEOUT` of <winerror.h>."
@@ -33,6 +35,9 @@ const PROC_WAIT_TIMEOUT = 0x102
 const WP_TIMEOUT = 2
 
 # ── the command line ──────────────────────────────────────────────────────────────────────────────
+#
+# SYNC 11.0.4: 74c5953. Upstream moves `is_batch_file`, `add_quoted_arg` and `batch_safe_arg` unchanged into win_cmdline.c, which process.c
+# includes; they stay here until the pin moves.
 
 # ORIGINAL (S13PLAT): `wchar_t` is 16 bits: `PL_get_wchars` of a Windows build answers UTF-16, ours code points.
 "The code points `v`, up to the first 0, as UTF-16 units."
@@ -410,6 +415,29 @@ function _win_unify_pipes(
     return rc
 end
 
+# SYNC 11.0.4: 4501cd6 (`win_create_process` of process.c, new there).
+# DIVERGES: `w.create_process` is `CreateProcessW`, as below; `w.last_error()` is `GetLastError()`.
+"""
+Start the child. `CREATE_BREAKAWAY_FROM_JOB` is refused with `ERROR_ACCESS_DENIED` when this process runs in a job that does not allow
+breaking away, as some shells and terminals make it: the child then stays in that job (process.c, 11.0.4).
+"""
+function win_create_process(
+    w::NamedTuple, exe::Vector{UInt16}, line::Vector{UInt16}, flags::UInt32,
+    env::Union{Nothing, Vector{UInt16}}, cwd::Union{Nothing, Vector{UInt16}},
+    si::StartupInfoW
+)::Union{Nothing, Tuple{Ptr{Cvoid}, Ptr{Cvoid}, Int}}
+    while true
+        pi = w.create_process(exe, line, flags, env, cwd, si)
+        pi === nothing || return pi
+        if (flags & CREATE_BREAKAWAY_FROM_JOB) != 0 &&
+            w.last_error() == PROC_ERROR_ACCESS_DENIED
+            flags &= ~CREATE_BREAKAWAY_FROM_JOB
+            continue
+        end
+        return nothing
+    end
+end
+
 # PORT: process.c do_create_process as win_do_create_process
 # DIVERGES: `w.create_process(exe, line, flags, env, cwd, startup)` is `CreateProcessW` and answers `(process, thread, pid)` or
 # `nothing`; the three equal `switch`es are `_win_child_handle`. A pipe that cannot be
@@ -464,8 +492,8 @@ function win_do_create_process(
     end
 
     cwd = info.cwd
-    pi = w.create_process(
-        _proc_units(info.exe), info.cmdline, flags,
+    pi = win_create_process(                            # SYNC 11.0.4: 4501cd6
+        w, _proc_units(info.exe), info.cmdline, flags,
         env === nothing ? nothing : win_environment_block(env),
         cwd === nothing ? nothing : _proc_units(cwd), si
     )
@@ -649,6 +677,7 @@ if Sys.iswindows()
         create_pipe=_proc_create_pipe,
         open_nul=_proc_open_nul,
         create_process=_proc_create_process,
+        last_error=win32_get_last_error,
         open_osfhandle=(h, flags) -> Cint(Swin_open_osfhandle(h, flags)),
         swin_open_handle=Swin_open_handle,
         user_stream=(ld, n) -> (Suser_input, Suser_output, Suser_error)[n + 1](ld),

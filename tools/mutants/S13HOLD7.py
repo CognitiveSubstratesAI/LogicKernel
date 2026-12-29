@@ -25,9 +25,7 @@ MUTANTS = [
     m("undo-stays-running (KILL h16 h_undo: undo/1 raises permission_error afterwards)", "src/pl-undo.jl",
       "        finally                                     # also when a Julia error leaves the goal (S13HOLD7): the C has no such exit\n            ld.undo_running -= 1 ",
       "        catch\n            rethrow()\n        end\n        let\n            ld.undo_running -= 1 ", [H, TRANS]),
-    m("copy-walk-stays-open (KILL h17)", "src/pl-proc.jl",
-      "            catch                                       # a Julia error of a listener ends the walk (S13HOLD7): the C has no such exit\n                release_def(ld)\n",
-      "            catch\n", [H, COPY]),
+    # copy-walk-stays-open REMOVED: the clauses are added after the walk (swipl-devel 1c573f218), no listener runs inside it
     m("untable-walk-stays-open (KILL h17)", "src/pl-tabling.jl",
       "        untable_from_clause(gd, ld, cl)\n    catch\n        release_def(ld)\n", "        untable_from_clause(gd, ld, cl)\n    catch\n", [H, TABEV]),
     m("clause-keeps-the-procedure (KILL h18: the references)", "src/pl-comp.jl",

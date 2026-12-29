@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_lang/test_sort.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel tests/core_lang/test_sort.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (C): 1985-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-comp.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-comp.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-comp.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-comp.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -4841,8 +4841,10 @@ function clause_ndet(
         if ref != 0 && !PL_is_variable(ld, ref)             # clause/3 by reference
             rc1, rcl = PL_get_clref(gd, ld, ref)
             if rc1 != 0
-                rc1 < 0 && PL__ac < 4 && return FFALSE      # erased clause
                 rcl = rcl::Clause{T}
+                rc1 < 0 &&                                  # erased clause
+                    (PL__ac < 4 || foreignLocalClause(gd, ld, rcl)) &&      # SYNC 11.0.4: 3e6d374f2
+                    return FFALSE
                 protected_predicate(gd, ld, rcl.predicate) && return FFALSE
                 h = PL_new_term_ref(ld)
                 b = PL_new_term_ref(ld)
@@ -6631,6 +6633,37 @@ function clearBreakPointsClause(
     return 0
 end
 
+# PORT: pl-comp.c dupClause
+# SYNC 11.0.4: 389c44ade
+# DIVERGES: the database is an argument; the `memcpy` is a new `Clause` with its own code, literal and procedure vectors, held by nobody. The
+# lock is given back in a `finally`.
+"""
+    dupClause(gd, clause) -> Clause
+
+A copy of `clause` without its breakpoints: the copy has the instructions that the breakpoints replaced. We hold `L_BREAK` to stop breakpoints
+from being set or cleared while we copy (pl-comp.c).
+"""
+function dupClause(gd::PL_global_data{T}, clause::Clause{T})::Clause{T} where {T}
+    PL_LOCK(gd, L_BREAK)
+    try
+        dup = Clause{T}(
+            clause.predicate, clause.generation_created, clause.generation_erased,
+            clause.variables, clause.prolog_vars, clause.flags, copy(clause.codes),
+            copy(clause.literals), copy(clause.procedures), clause.line_no,
+            clause.source_no, clause.owner_no, clause.shared_base
+        )
+        if !isempty(gd.comp_breakpoints) && (clause.flags & HAS_BREAKPOINTS) != 0
+            for bp in gd.comp_breakpoints               # FOR_TABLE(breakTable, name, value)
+                bp.clause === clause && (dup.codes[bp.offset + 1] = bp.saved_instruction)
+            end
+            dup.flags &= ~HAS_BREAKPOINTS
+        end
+        return dup
+    finally
+        PL_UNLOCK(gd, L_BREAK)
+    end
+end
+
 # PORT: pl-comp.c replacedBreakUnlocked
 # (pl-comp.c:9105 at the pin 18168e62)
 # DIVERGES: the database is an argument; `PC` is a code vector and a position, or a `Code`; the table is searched by the clause's code
@@ -6955,9 +6988,8 @@ end
 # DIVERGES: `compileInfo` names its procedure, so a clause reference's predicate is looked up in its module
 # (`isCurrentProcedure`); no `acquire_def`/`release_def` around the scan (it compares references only, see `acquire_def`); the clause is made
 # from the compilation's code, literals and procedures (`Clause{T}`, as `compileClause`'s);
-# `GD->statistics.codes` is counted once, in `assertDefinition!`, and the clauses are counted from the tables when asked (src/pl-prims.jl); `ci->clause->prolog_vars` is `pv`. As upstream, the
-# error of `PL_get_clref` on a predicate indicator stays pending: `PL_clear_foreign_exception` reports and drops it on success, and it is
-# what a failure raises (test_comp4_vmassert_swipl.jl).
+# `ci->clause->prolog_vars` is `pv`.
+# SYNC 11.0.4: 49e6c7c03 b6869c094
 "`'\$vm_assert'(+PIorClause, :VM, -Ref)` (pl-comp.c): assert the clause the instruction list `VM` describes."
 function pl_vm_assert3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -6966,8 +6998,9 @@ function pl_vm_assert3_va(
     gd = _query_gd(ld)
     orig = nothing
     where_ = CL_END
-    rc, clref = PL_get_clref(gd, ld, A1)
-    if rc == 1                                                  # PL_get_clref(A1, &orig) == true
+    if PL_is_dbref(gd, ld, A1)
+        rc, clref = PL_get_clref(gd, ld, A1)
+        rc == 1 || return FFALSE                                # not a clause or erased
         orig = clref::Clause{T}
         def = orig.predicate
         cr = def.impl_clauses.first_clause
@@ -7012,20 +7045,14 @@ function pl_vm_assert3_va(
         ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0),
         clsize_t(0)                                             # shared_base: 0, no shared slots
     )
-    ATOMIC_ADD(gd, Val(:statistics_codes), length(cl.codes))    # GD->statistics.codes += clause.code_size
     register_clause_symbols(gd, cl, (def.flags & P_LOCALISED) != 0, ld)
     _ci_release_symbols!(ci)
-    ATOMIC_ADD(gd, Val(:statistics_codes), length(cl.codes))    # ATOMIC_ADD(&GD->statistics.codes, cl->code_size): both, as upstream
-    ATOMIC_ADD(gd, Val(:statistics_clauses), 1)                 # ATOMIC_INC(&GD->statistics.clauses)
     if orig !== nothing
         cl.line_no = orig.line_no
         cl.source_no = orig.source_no
         cl.owner_no = orig.owner_no
-        acquireSourceFileNo(gd, cl.source_no)
-        if cl.source_no != cl.owner_no
-            acquireSourceFileNo(gd, cl.owner_no)
-        end
     end
+    countNewClause(gd, cl)
     cref = assertDefinition!(gd, ld, def, cl, where_)           # TBD: make atomic
     cref === nothing && return FFALSE
     if where_ !== CL_END

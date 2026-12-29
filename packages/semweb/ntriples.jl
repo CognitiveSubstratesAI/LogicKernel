@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/ntriples.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/ntriples.c @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2022, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

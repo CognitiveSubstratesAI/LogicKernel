@@ -170,8 +170,8 @@ MUTANTS = [
          new='PL_extension("\\$declare_module", 5, '),
     # ── abolishProcedure's imported-link branch (pl-proc.c:1517-1530) ──
     dict(id="MOD5b-M1 the abolish never removes an imported link: the loop refuses it by name (KILL b06)", file="src/pl-proc.jl", targets=TS,
-         old="    if def.module_ != m.index ",
-         new="    if false "),
+         old="        if def.module_ != m.index                           # imported predicate; remove link\n",
+         new="        if false                           # imported predicate; remove link\n"),
     dict(id="MOD5b-M2 the abolish leaves the old definition shared once too often (KILL H3: ss.definition.shared == 1)", file="src/pl-proc.jl",
          targets=TS,
          old="            ATOMIC_ADD(m, Val(:code_size), SIZEOF_DEFINITION)                # ATOMIC_ADD(&module->code_size, sizeof(*ndef))\n            resetProcedure!(gd, proc, true)\n            if unshareDefinition(def) == 0                  # odef: nothing shares the link's old definition any more\n                lingerDefinition(gd, def)\n            end\n",

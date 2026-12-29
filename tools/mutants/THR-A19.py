@@ -73,7 +73,7 @@ MUTANTS = [
          old="    if tld !== nothing\n        e = tld::PL_local_data{T}", new="    if true\n        e = tld::PL_local_data{T}"),
     # ---- cgc_thread_stats (r04) ----
     dict(id="A19-M24 cgc_thread_stats: the main thread is skipped (KILL r04)", file=TH, targets=TARGETS,
-         old="for i in 1:ts.highest_id\n        info = ts.infos[i]\n        if info !== nothing\n            tld = _acquire_ldata", new="for i in 2:ts.highest_id\n        info = ts.infos[i]\n        if info !== nothing\n            tld = _acquire_ldata"),
+         old="for i in 1:highest_thread_id(ts)\n        info = ts.infos[i]\n        if info !== nothing\n            tld = _acquire_ldata", new="for i in 2:highest_thread_id(ts)\n        info = ts.infos[i]\n        if info !== nothing\n            tld = _acquire_ldata"),
     dict(id="A19-M25 cgc_thread_stats: a freed slot is not skipped (KILL r04)", file=TH, targets=TARGETS,
          old="        if info !== nothing\n            tld = _acquire_ldata(ld, info)", new="        if true\n            tld = _acquire_ldata(ld, info)"),
     dict(id="A19-M26 cgc_thread_stats: a thread without local data is not skipped (KILL r04)", file=TH, targets=TARGETS,

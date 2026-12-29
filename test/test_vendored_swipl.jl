@@ -79,11 +79,11 @@ end
     commit, upstream, generated = _vs_manifest()
     @test occursin(r"^[0-9a-f]{40}$", _vs_pin("commit"))
     @test commit == _vs_pin("commit")
-    # NON-VACUITY: both sides of every comparison below are the real thing — app is 6 files, boot is 26, library is 210, the LICENSE is kept
+    # NON-VACUITY: both sides of every comparison below are the real thing — app is 6 files, boot is 26, library is 212, the LICENSE is kept
     @test count(startswith("app/"), keys(upstream)) == 6
     @test haskey(upstream, "app/app.pl") && haskey(upstream, "app/README.md")
     @test count(startswith("boot/"), keys(upstream)) == 26
-    @test count(startswith("library/"), keys(upstream)) == 210
+    @test count(startswith("library/"), keys(upstream)) == 212
     @test haskey(upstream, "boot/init.pl") && haskey(upstream, "boot/load.pl") &&
         haskey(upstream, "library/lists.pl")
     @test haskey(upstream, "LICENSE")
@@ -93,7 +93,7 @@ end
     @test filter(startswith("scripts/"), collect(keys(upstream))) == _VS_SINGLE[1:1]
     @test Sys.iswindows() || all(f -> isexecutable(joinpath(_VS_DIR, f)), _VS_MODE755)
     # tests/ is a choice of upstream's test files (tools/vendor_swipl.sh tests), not the whole tree
-    @test count(startswith("tests/"), keys(upstream)) == 130
+    @test count(startswith("tests/"), keys(upstream)) == 166
     @test haskey(upstream, "tests/GC/test_gc_generational.pl")
     @test haskey(upstream, "tests/thread/test_shared_dynamic.pl")
     @test sort!(collect(keys(generated))) == sort!([d * "/INDEX.pl" for d in _VS_INDEXED])

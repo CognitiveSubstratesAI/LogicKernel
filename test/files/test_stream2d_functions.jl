@@ -232,14 +232,20 @@ end
     @test LK.unallocStream(s) == true                      # the stderr form: context 0 writes nothing
     s.context = 3
     @test LK.unallocStream(s, err) == true
-    @test String(take!(err)) == "WARNING: unallocStream(): stream has context??\n"
+    @test occursin(
+        r"^WARNING: unallocStream\(\): stream 0x[0-9a-f]+ has context\?\?\n$",
+        String(take!(err))
+    )  # SYNC 11.0.4: 244c67ec1
     s.context = 0
     s.flags |= LK.SIO_STATIC
     @test LK.unallocStream(s, err) == false                # a static stream is not freed
     @test isempty(take!(err))
     s.context = 3
     @test LK.unallocStream(s, err) == false                # the warning does not depend on SIO_STATIC
-    @test String(take!(err)) == "WARNING: unallocStream(): stream has context??\n"
+    @test occursin(
+        r"^WARNING: unallocStream\(\): stream 0x[0-9a-f]+ has context\?\?\n$",
+        String(take!(err))
+    )  # SYNC 11.0.4: 244c67ec1
     # closing does not call it: the kernel's closers clear `context` after Sclose (the port's DIVERGES): context is kept
     t = _s2d_buf()
     t.context = 5

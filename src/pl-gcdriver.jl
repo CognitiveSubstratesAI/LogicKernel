@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-debug.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-inline.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-debug.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -18,7 +18,7 @@
 #   gc_stat_start!, the VM state, gcEnsureSpace, blockGC, clear SIG_GC, the mark_bar fix,
 #   link_attvars, argument_stack_to_term_refs, gvars_to_term_refs, save_grefs,
 #   mark_phase, gc_trail_begin!, tag_trail, gc_trail_phase, collect_phase,
-#   restore_grefs, untag_trail, clean_attvar_chain, gc_trail_end!,
+#   restore_frozen_bar, restore_grefs, untag_trail, clean_attvar_chain, gc_trail_end!,
 #   term_refs_to_gvars, term_refs_to_argument_stack, restore_attvars,
 #   the mark_bar restore, unblockGC, `gc.inferences`, trimStacks!, gc_stat_end!, shiftTightStacks!.
 # Upstream runs `tag_trail` BEFORE `mark_phase` and `compact_trail` as its own call: the kernel marks first (early
@@ -293,8 +293,35 @@ end
 "The size the remembered set never passes: the next collection is a major one (pl-gc.c)."
 const GEN_REMEMBERED_MAX = 1 << 20
 
+# PORT: pl-gc.c gen_compact_remembered
+# SYNC 11.0.4: 8043c926e
+"""
+Sort the remembered set and delete duplicates (pl-gc.c). Repeated stores into the same few old cells, e.g., using `nb_setarg/3`, add an entry
+for each store.
+"""
+function gen_compact_remembered(ld::PL_local_data)::Nothing
+    r = ld.gc.remembered
+    n = r.count
+
+    if n > 1
+        a = r.addrs
+        o = 1
+
+        sort!(view(a, 1:n))                             # qsort(a, n, sizeof(Word), cmp_word_ptr)
+        for i in 2:n
+            if a[i] != a[o]
+                o += 1
+                a[o] = a[i]
+            end
+        end
+        r.count = o
+    end
+    return nothing
+end
+
 # PORT: pl-gc.c gen_remember
 # SYNC: 10.1.21 25ebf765d
+# SYNC 11.0.4: 8043c926e (a full set is compacted first and grows when that did not pay off)
 # DIVERGES: `p` is a position; the array is a vector that `resize!` grows (upstream's failing `realloc` is an error of the process here).
 "Remember that the old global cell at position `p` is written without a trail entry (pl-gc.c)."
 @noinline function gen_remember(ld::PL_local_data, p::Int)::Nothing
@@ -303,13 +330,24 @@ const GEN_REMEMBERED_MAX = 1 << 20
 
     c > 0 && r.addrs[c] == p && return nothing
     if c == length(r.addrs)
-        nsize = c != 0 ? c * 2 : 256
+        size = c
 
-        if nsize > GEN_REMEMBERED_MAX
-            r.overflow = true
-            return nothing
+        if c > 0
+            gen_compact_remembered(ld)
+            c = r.count
         end
-        resize!(r.addrs, nsize)
+        if size == 0 || c > size ÷ 2                    # compaction did not pay off
+            nsize = size != 0 ? size * 2 : 256
+
+            if nsize > GEN_REMEMBERED_MAX
+                if c == size
+                    r.overflow = true
+                    return nothing
+                end
+            else
+                resize!(r.addrs, nsize)
+            end
+        end
     end
     r.addrs[c + 1] = p
     r.count = c + 1
@@ -529,7 +567,10 @@ end
     gen_term_refs_to_roots(ld, fid, keep)
 
 Write the relocated values back into the old cells. If the young generation is not promoted (`keep`), the GC may have deleted the trail
-entries for some of these cells. Hence, we must add them to the remembered set (pl-gc.c).
+entries for some of these cells. Hence, we must add them to the remembered set (pl-gc.c). The roots include all old cells from the
+remembered set that point into the young generation, so we rebuild the remembered set from the roots rather than appending to it. The
+remaining old cells do not point into the young generation. Only backtracking can change that without passing the write barrier, and
+`gen_remember_trailed_assignments` deals with that.
 """
 function gen_term_refs_to_roots(
     ld::PL_local_data{T}, fid::Int, keep::Bool
@@ -540,12 +581,14 @@ function gen_term_refs_to_roots(
 
         f.size == n ||                              # assert(fr->size == n)
             error("GC: gen_term_refs_to_roots: $(n) roots for a frame of $(f.size)")
+        keep && gen_forget(ld)                      # SYNC 11.0.4: 8043c926e
         for i in 1:n
             p = ld.gc.gen_roots[i]
 
             ld.gstack[p] = gc_get_value(ld.slots[_gc_fli_slot(f, i - 1)])
             keep && gen_points_young(ld, p) && gen_remember(ld, p)
         end
+        keep && gen_compact_remembered(ld)
 
         PL_close_foreign_frame(ld, fid)
     end
@@ -768,6 +811,7 @@ function garbageCollect(
     vm = gc_get_vmi_state(ld, ld.query, vmi_state_of)::vm_state
     safeLTop = ld.lTop                              # include ARGP in body mode
     minor = gen_minor_gc(ld, reason)
+    minor && gen_compact_remembered(ld)             # SYNC 11.0.4: 8043c926e
     gen_young_base!(ld, minor ? ld.gen_bar : 0)
     rc = gcEnsureSpace(ld, vm)
     if Int(rc) < 0
@@ -880,6 +924,7 @@ function _garbageCollect_entered!(
         sw.relocated_cells = 0
         gc_trail_phase(ld, st, sw, ts, vm)          # compact_trail()
         collect_phase(ld, st, sw, vm; vmi_state_of=vmi_state_of, saved_bar_at=saved_bar_at)
+        restore_frozen_bar(ld, saved_bar_at)        # SYNC 11.0.4: d2210f797
         restore_grefs(ld, grefs)
         untag_trail(ld, ts)
         clean_attvar_chain(ld)

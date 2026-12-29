@@ -18,28 +18,20 @@ MUTANTS = [
     # ---- pl-prologflag.c set_flag_value, ATOM_agc_margin (src/os/pl-prologflag.jl)
     dict(id="ATOMGC-1 the setter stores margin + 1, aimed by the white-box row gd.atoms.margin == 77",
          file=F, targets=T,
-         old='''            gd.atoms.margin = Int(i)
-''',
-         new='''            gd.atoms.margin = Int(i) + 1
-'''),
+         old='    gd.atoms.margin = sz\n',
+         new='    gd.atoms.margin = sz + 1\n'),
     dict(id="ATOMGC-2 the setter stores nothing in the atom table (the flag record is still written), aimed by gd.atoms.margin == 77",
          file=F, targets=T,
-         old='''            gd.atoms.margin = Int(i)
-''',
-         new='''            nothing
-'''),
+         old='    gd.atoms.margin = sz\n',
+         new='    nothing\n'),
     dict(id="ATOMGC-3 a negative margin is stored, no representation error, aimed by ag3 and ag4",
          file=F, targets=T,
-         old='''which raises the request at the next atom dropped.
-            if i < 0''',
-         new='''which raises the request at the next atom dropped.
-            if i < -1'''),
+         old='function fset_agc_margin(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = size_flag(ld, value, v)\n    sz === nothing && return 0\n',
+         new='function fset_agc_margin(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = Int(v.i)\n    sz < -1 && (size_flag(ld, value, flag_value{T}(v.a, Int64(-1))); return 0)\n'),
     dict(id="ATOMGC-4 margin 0 is refused as a representation error, aimed by ag5",
          file=F, targets=T,
-         old='''which raises the request at the next atom dropped.
-            if i < 0''',
-         new='''which raises the request at the next atom dropped.
-            if i <= 0'''),
+         old='function fset_agc_margin(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = size_flag(ld, value, v)\n    sz === nothing && return 0\n',
+         new='function fset_agc_margin(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = Int(v.i)\n    sz <= 0 && (size_flag(ld, value, flag_value{T}(v.a, Int64(-1))); return 0)\n'),
     dict(id="ATOMGC-5 the flag's default is not the atom table's margin, aimed by ag1 and test_gc_stats gs12",
          file=F, targets=T,
          old='''setPrologFlag(gd, "agc_margin", FT_INTEGER, gd.atoms.margin)''',

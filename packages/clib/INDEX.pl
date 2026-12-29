@@ -52,6 +52,7 @@ index(process_group_kill(?), process, process).
 index(process_group_kill(?,?), process, process).
 index(process_kill(?,?), process, process).
 index(process_which(?,?), process, process).
+index(process_command_line(?,?), process, process).
 index(process_set_method(?), process, process).
 index(prolog_server(?,?), prolog_server, prolog_server).
 index(open_prolog_stream(?,?,?,?), prolog_stream, prolog_stream).
@@ -67,7 +68,7 @@ index(tcp_socket(?), socket, socket).
 index(tcp_close_socket(?), socket, socket).
 index(tcp_open_socket(?,?,?), socket, socket).
 index(tcp_connect(?,?), socket, socket).
-index(tcp_connect(?,?,?), socket, socket).
+index(tcp_connect(?,?,:), socket, socket).
 index(tcp_connect(?,?,?,?), socket, socket).
 index(tcp_bind(?,?), socket, socket).
 index(tcp_accept(?,?,?), socket, socket).
@@ -80,6 +81,7 @@ index(tcp_host_to_address(?,?), socket, socket).
 index(tcp_select(?,?,?), socket, socket).
 index(gethostname(?), socket, socket).
 index(ip_name(?,?), socket, socket).
+index(ip_class(?,?), socket, socket).
 index(tcp_open_socket(?,?), socket, socket).
 index(udp_socket(?), socket, socket).
 index(udp_receive(?,?,?,?), socket, socket).

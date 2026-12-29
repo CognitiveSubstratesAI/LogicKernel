@@ -101,8 +101,8 @@ mktempdir() do tmp
     @testset "the home tree: relative links, one per vendored file, one per package" begin
         @test _ht_build(home) == home
         links = _ht_links(home)
-        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 3 + 5 + 210 + 5 + 47
+        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 212 library files + 5 INDEX.pl + the packages
+        @test length(want) == 6 + 26 + 3 + 5 + 212 + 5 + 47
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links

@@ -48,7 +48,7 @@ MUTANTS = [
     m("SYC-E6 a 0-code raises also with PL_FILE_NOERRORS (KILL `a file name with a 0-code`)",
       FIL, T_ERR, "        (flags & PL_FILE_NOERRORS) != 0 && return nothing       # SYNC: 10.1.21\n", ""),
     m("SYC-D1 a clause of another thread's predicate is not foreign",
-      DBR, T_DBR, "    return proc === nothing ||\n", "    return proc !== nothing &&\n"),
+      DBR, T_DBR, "    return !isOwnLocalDefinition(ld, def)\n", "    return false\n"),
     m("SYC-D2 PL_get_clref answers a foreign clause",
       DBR, T_DBR, "        foreign_local_clause_error(ld, t)\n        return (0, nothing)\n", "        return (1, clause)\n"),
     m("SYC-D3 the order of two references is reversed",

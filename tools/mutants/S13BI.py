@@ -11,8 +11,11 @@ TARGETS = T + M14
 P = "src/pl-proc.jl"
 
 
-def m(n, what, old, new, targets=T, **kw):
-    return dict(id=f"S13BI-{n} {what}", file=P, targets=targets, old=old, new=new, **kw)
+C = "src/pl-comp.jl"         # dupClause (swipl-devel 389c44ade)
+
+
+def m(n, what, old, new, targets=T, file=P, **kw):
+    return dict(id=f"S13BI-{n} {what}", file=file, targets=targets, old=old, new=new, **kw)
 
 
 MUTANTS = [
@@ -30,8 +33,8 @@ MUTANTS = [
       "        if isDefinedProcedure(gd, to)\n            PL_error(ld, ERR_MODIFY_STATIC_PROC, to)",
       "        if false\n            PL_error(ld, ERR_MODIFY_STATIC_PROC, to)"),
     m(5, "the target is not made dynamic (KILL rows t1 and t12: f2/1 and n2/1 are static)",
-      "        setDynamicDefinition!(gd, copy_def, true) || return FFALSE\n    end\n\n    acquire_def(ld, def)\n    cref",
-      "        true || return FFALSE\n    end\n\n    acquire_def(ld, def)\n    cref"),
+      "        setDynamicDefinition!(gd, copy_def, true) || return FFALSE\n    end\n\n    # (*) We must",
+      "        true || return FFALSE\n    end\n\n    # (*) We must"),
     m(6, "the erased clause is copied (KILL test_s13mut14.jl: m14_e2/1 holds 1 too; row t1, a copy to itself, does not end)",
       "        if visibleClause(ld, cl, generation)\n            copy_cl",
       "        if true\n            copy_cl", M14),
@@ -39,20 +42,20 @@ MUTANTS = [
       "    generation = global_generation(gd)                  # take a consistent snapshot",
       "    generation = current_generation(gd, ld, def)"),
     m(8, "clauses added at the start (KILL row t1: f2/1 is reversed)",
-      "                assertProcedure!(gd, ld, to, copy_cl, CL_END)\n",
-      "                assertProcedure!(gd, ld, to, copy_cl, CL_START)\n"),
+      "            rc = assertProcedure!(gd, ld, to, copy_cl, CL_END)",
+      "            rc = assertProcedure!(gd, ld, to, copy_cl, CL_START)"),
     m(9, "only the first clause is copied (KILL row t1)",
-      "        cref = cref.next\n    end\n    release_def(ld)\n\n    return FTRUE",
-      "        break\n    end\n    release_def(ld)\n\n    return FTRUE"),
+      "        cref = cref.next\n    end\n    release_def(ld)\n\n    rc = true",
+      "        break\n    end\n    release_def(ld)\n\n    rc = true"),
     m(10, "remoduleClause! is not called (KILL rows t4 m2:len, t7 m4:k, t8 m6:mq, t10 m5:sr)",
       "            if def.module_ != copy_def.module_\n                remoduleClause!(",
       "            if false\n                remoduleClause!("),
     m(11, "the procedure vector is shared with the original (KILL row t4: len/2 calls m2:len/2, 102)",
-      "copy(cl.procedures), cl.line_no",
-      "cl.procedures, cl.line_no"),
+      "copy(clause.procedures), clause.line_no",
+      "clause.procedures, clause.line_no", file=C),
     m(12, "the code vector is shared with the original (KILL test_s13mut14.jl: m14_at/1 then answers m14_m)",
-      "copy(cl.codes), copy(cl.literals),\n                copy(cl.procedures)",
-      "cl.codes, copy(cl.literals),\n                copy(cl.procedures)", M14),
+      "clause.flags, copy(clause.codes),\n",
+      "clause.flags, clause.codes,\n", M14, C),
     m(13, "system's predicates are looked up again too (KILL row t11: m8 imports from no module)",
       "                    if def.module_ != system\n",
       "                    if true\n"),
@@ -63,9 +66,9 @@ MUTANTS = [
       "                    Int(codes[pc + an]) == old.index && (codes[pc + an] = code(new.index))",
       "                    nothing", M14),
     m(16, "line_no of the copy is 0 (KILL rows t42 and t43: line_count)",
-      "copy(cl.procedures), cl.line_no, cl.source_no, cl.owner_no",
-      "copy(cl.procedures), zero(cl.line_no), cl.source_no, cl.owner_no"),
+      "copy(clause.procedures), clause.line_no",
+      "copy(clause.procedures), zero(clause.line_no)", file=C),
     m(17, "the copy has no source file (KILL rows t42 and t43: file and source)",
-      "cl.line_no, cl.source_no, cl.owner_no,\n",
-      "cl.line_no, zero(cl.source_no), zero(cl.owner_no),\n"),
+      "            clause.source_no, clause.owner_no, clause.shared_base\n",
+      "            zero(clause.source_no), zero(clause.owner_no), clause.shared_base\n", file=C),
 ]

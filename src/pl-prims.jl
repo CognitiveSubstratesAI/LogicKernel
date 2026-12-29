@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-prims.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-prims.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-termwalk.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-prims.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-prims.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-termwalk.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -4182,34 +4182,6 @@ function pl_filled_array4_va(
     return PL_unify(ld, A1, compound) ? FTRUE : FFALSE
 end
 
-# PORT: pl-prims.c $unbind_template as pl_unbind_template1_va
-# (PRED_IMPL("$unbind_template", 1, unbind_template, 0))
-# DIVERGES: on the cells: an argument that is a reference (`isRef`) is the cell it references, set unbound
-# (`setVar`) with no trail entry, as upstream's.
-"`'\$unbind_template'(+Template)`: `Template` is `v(A1, …)`, each `Ai` a reference into another term; every referenced cell is made unbound again (pl-prims.c)."
-function pl_unbind_template1_va(
-    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
-)::foreign_t where {T}
-    A1 = PL__t0
-    k, w, _ = _deref_loc(ld, -(A1 + 1))                 # p = valTermRef(A1); deRef(p)
-    if k == DU_WORD && _is_gcompound(w)                 # isTerm(*p)
-        q = valPtr(w)
-        arity = arityFunctor(ld.functors, ld.gstack[q])
-        for i in 1:arity
-            c = ld.gstack[q + i]                        # w = f->arguments[i]
-            if isRef(c)
-                ld.gstack[unRef(c)] = word(0)           # setVar(*tp)
-            else
-                return PL_type_error(ld, "template", A1) ? FTRUE : FFALSE
-            end
-        end
-    elseif !(k == DU_WORD && isAtomW(w))                # !isAtom(*p)
-        return PL_type_error(ld, "template", A1) ? FTRUE : FFALSE
-    end
-
-    return FTRUE
-end
-
 
 # PORT: pl-prims.c term_variables
 # DIVERGES: `tail` 0 is "no tail", as upstream's. `flags`: TV_ATTVAR, TV_ATTS (AV6), TV_SINGLETON, TV_SHARED
@@ -5022,56 +4994,14 @@ function pl_seek_list4_va(
     end
 end
 
-# ORIGINAL (P2b): upstream's `char` of the narrow path is signed on the platforms swipl is built for: a
-# byte above 127 reads as its value less 256, as `*q != toLower(*s)` of pl-prims.c compares them.
-"The byte `b` as a signed C `char` (the narrow path of pl-prims.c `sub_atom_icasechk`)."
-_c_char(b::Int)::Int = b > 127 ? b - 256 : b
-
-# PORT: pl-prims.c sub_atom_icasechk as _icasechk_search
-# DIVERGES: `nt` and `ht` carry no `::PL_chars_t` annotation: src/os/pl-text.jl, which defines the type, is
-# included after this file; the body asserts it. The two loops of the predicate, over `char *` and over `pl_wchar_t *`, are one function over the
-# canonical texts `nt` (needle) and `ht` (haystack) and the 0-based unit index; `narrow` selects the
-# loop of the `char *` text, where a needle character matches a haystack character equal to it or whose
-# `toLower` (`c + 'a' - 'A'`, pl-ctype.h, for EVERY character: swipl's own, as `sub_atom_icasechk(' ',
-# S, '@')` shows) equals it. Returns the offset of the match, -1 when none.
-"The offset where `nt` occurs in `ht` from `offset` on (only at `offset` with `has_offset`), or -1 (pl-prims.c)."
-function _icasechk_search(nt, ht, offset::Int, has_offset::Bool, narrow::Bool)::Int
-    nt = nt::PL_chars_t
-    ht = ht::PL_chars_t
-    l1 = nt.length
-    l2 = ht.length
-    s2 = offset                                             # s2 = haystack + offset
-    while s2 <= l2 - l1                                     # s2 <= es - l1
-        q = 0
-        s = s2
-        while q < l1 && s < l2                              # q < eq && s < es
-            qc = text_get_char(nt, q)
-            sc = text_get_char(ht, s)
-            if narrow
-                qs = _c_char(qc)
-                ss = _c_char(sc)
-                (qs != ss && qs != toLower(ss)) && break
-            else
-                (qc != sc && qc != PL_tolower(sc)) && break
-            end
-            q += 1
-            s += 1
-        end
-        q == l1 && return s2                                # q == eq: found
-        has_offset && break
-        s2 += 1
-    end
-    return -1
-end
-
 # PORT: pl-prims.c sub_atom_icasechk as pl_sub_atom_icasechk3_va
 # (PRED_IMPL("sub_atom_icasechk", 3, sub_atom_icasechk, 0))
-# DIVERGES: the `PL_get_nchars(CVT_ALL|BUF_STACK)` pair (no exception, ISO Latin-1 only) is
-# `PL_get_text` and `PL_canonicalise_text`: the narrow loop runs when both texts are ISO Latin-1,
-# else the `PL_get_wchars(CVT_ALL|CVT_EXCEPTION)` pair raises as upstream's (the needle first).
+# SYNC 11.0.4: 9c5dd06b4 (one loop over code points for the `char *` and the `pl_wchar_t *` one; the simple case mapping for every text)
+# DIVERGES: a canonical text here has one unit per code point, so `text_next_code` is `text_get_char` and a step of one.
 """
-`sub_atom_icasechk(+Haystack, ?Start, +Needle)` (pl-prims.c): `Needle` occurs in `Haystack` at `Start`,
-ignoring the case of the haystack's letters; a variable `Start` is unified with the first such offset.
+`sub_atom_icasechk(+Haystack, ?Start, +Needle)` (pl-prims.c): `Needle` occurs in `Haystack` at `Start`, which counts code points;
+a variable `Start` is unified with the first such offset. A lowercase character of `Needle` matches the same character of `Haystack`
+in any case (the Unicode simple case mapping, `PL_tolower`).
 """
 function pl_sub_atom_icasechk3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -5088,29 +5018,50 @@ function pl_sub_atom_icasechk3_va(
         offset = o > SIZE_PAST_TEXT ? SIZE_PAST_TEXT : Int(o)   # past the haystack: no match
     end
 
-    nt = PL_get_text(ld, needle, CVT_ALL)                   # PL_get_nchars(needle, …)
-    ht = nt === nothing ? nothing : PL_get_text(ld, haystack, CVT_ALL)   # PL_get_nchars(haystack, …)
-    if nt !== nothing && ht !== nothing
-        if PL_canonicalise_text(nt) == 1 && PL_canonicalise_text(ht) == 1
-            if nt.encoding === ENC_ISO_LATIN_1 && ht.encoding === ENC_ISO_LATIN_1
-                found = _icasechk_search(nt, ht, offset, has_offset, true)
-                found < 0 && return FFALSE
-                has_offset && return FTRUE
-                return PL_unify_integer(ld, start, found) ? FTRUE : FFALSE
+    ndl = PL_get_text(ld, needle, CVT_ALL | CVT_EXCEPTION | UInt32(BUF_STACK))
+    ndl === nothing && return FFALSE
+    hay = PL_get_text(ld, haystack, CVT_ALL | CVT_EXCEPTION)
+    hay === nothing && return FFALSE
+    PL_canonicalise_text_ex(ld, ndl) || return FFALSE
+    PL_canonicalise_text_ex(ld, hay) || return FFALSE
+
+    if has_offset
+        i = PL_text_unit_offset(hay, offset)
+        i == -1 && return FFALSE
+    else
+        i = 0
+    end
+    nlen = PL_text_length(ndl)
+
+    while true
+        h = i
+        n = 0
+        match = true
+
+        hay.length - i < nlen && return FFALSE              # units >= code points
+
+        while n < ndl.length
+            if h >= hay.length
+                match = false
+                break
+            end
+            cn = text_get_char(ndl, n)                      # text_next_code(&ndl, &n)
+            n += 1
+            ch = text_get_char(hay, h)                      # text_next_code(&hay, &h)
+            h += 1
+            if cn != ch && cn != _glob_lower(ch)            # makeLowerW(ch)
+                match = false
+                break
             end
         end
-    end
 
-    nw = PL_get_text(ld, needle, CVT_ALL | CVT_EXCEPTION)   # PL_get_wchars(needle, …)
-    nw === nothing && return FFALSE
-    PL_canonicalise_text_ex(ld, nw) || return FFALSE
-    hw = PL_get_text(ld, haystack, CVT_ALL | CVT_EXCEPTION)
-    hw === nothing && return FFALSE
-    PL_canonicalise_text_ex(ld, hw) || return FFALSE
-    found = _icasechk_search(nw, hw, offset, has_offset, false)
-    found < 0 && return FFALSE
-    has_offset && return FTRUE                              # found:
-    return PL_unify_integer(ld, start, found) ? FTRUE : FFALSE
+        if match
+            return has_offset || PL_unify_integer(ld, start, offset) ? FTRUE : FFALSE
+        end
+        (has_offset || i >= hay.length) && return FFALSE
+        i += 1                                              # text_next_code(&hay, &i)
+        offset += 1
+    end
 end
 
 # ── statistics/2 (pl-prims.c), since Y1 ─────────────────────────────────────────────────────────
@@ -5160,7 +5111,7 @@ function _stack_space(ld::PL_local_data{T})::Int where {T}
     ts = _query_gd(ld).thread
     space = 0
     own = false                                 # `ld` is in the thread table
-    for i in 1:(ts.highest_id)
+    for i in 1:highest_thread_id(ts)
         info = ts.infos[i]
         info === nothing && continue
         data = info.thread_data
@@ -5424,6 +5375,9 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :table_space_used            # LD->tabling.node_pool->size, 0 without a pool (pl-prims.c:6260; TAB1 TB0)
         pool = ld.tabling.node_pool
         v.i = pool === nothing ? 0 : pool.size
+    elseif key === :table_space_reclaimable     # LD->tabling.node_pool->reclaimable. SYNC 11.0.4: 40ffd489f
+        pool = ld.tabling.node_pool
+        v.i = pool === nothing ? 0 : pool.reclaimable
     elseif key === :erased_clauses              # GD->clauses.erased
         v.i = _statistics_erased(_query_gd(ld))[1]
     elseif key === :erased_clause_space         # GD->clauses.erased_size
@@ -6500,7 +6454,6 @@ const PL_predicates_from_prims = (
         "compound_name_arguments", 3, pl_compound_name_arguments3_va, PL_FA_VARARGS
     ),
     PL_extension("\$filled_array", 4, pl_filled_array4_va, PL_FA_VARARGS),
-    PL_extension("\$unbind_template", 1, pl_unbind_template1_va, PL_FA_VARARGS),
     PL_extension("numbervars", 4, pl_numbervars4_va, PL_FA_VARARGS),     # (L1d step 7a, D-0016)
     PL_extension("var_number", 2, pl_var_number2_va, PL_FA_VARARGS),
     PL_extension("term_variables", 2, pl_term_variables2_va, PL_FA_ISO | PL_FA_VARARGS),

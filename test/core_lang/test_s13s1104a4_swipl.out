@@ -1,0 +1,7 @@
+t_tl_after_gc yes
+t_unalias_main_self yes
+t_prof_gc yes
+t_prof_gc_thread yes
+t_erased_format yes
+t_after_atomic yes
+t_cgc_in_atomic yes

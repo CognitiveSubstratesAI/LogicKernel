@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-os.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-os.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-os.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -85,6 +85,22 @@ function WallTime()::Float64
     return t === nothing ? time() : t           # (no fallback upstream: the call cannot fail)
 end
 WallTime(ld::PL_local_data)::Float64 = clock_jitter(ld, WallTime())
+
+# PORT: pl-os.c MonotonicTimeNS
+# SYNC 11.0.4: 6e18e3242 (it was `prof_mono_ns` of pl-prof.c)
+# DIVERGES: on Windows the static `freq` is not kept: `QueryPerformanceFrequency` is asked each time (it is fixed while the system runs).
+"A monotonic clock in nanoseconds; its origin is unspecified: only use differences (pl-os.c)."
+function MonotonicTimeNS()::Int
+    @static if Sys.iswindows()
+        now, freq = Ref(Int64(0)), Ref(Int64(0))
+        ccall((:QueryPerformanceFrequency, "kernel32"), stdcall, Cint, (Ref{Int64},), freq)
+        ccall((:QueryPerformanceCounter, "kernel32"), stdcall, Cint, (Ref{Int64},), now)
+        return trunc(Int, Float64(now[]) * (1.0e9 / Float64(freq[])))
+    end
+    ts = Ref((Int64(0), Int64(0)))
+    ccall((:clock_gettime, LIBC), Cint, (Cint, Ref{NTuple{2, Int64}}), CLOCK_MONOTONIC, ts)
+    return ts[][1] * 1000000000 + ts[][2]
+end
 
 # PORT: pl-os.c getenv3
 # DIVERGES: returns the value, or `nothing` where upstream returns `(size_t)-1` and copies into `buf`:

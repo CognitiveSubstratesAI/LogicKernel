@@ -174,8 +174,7 @@ MUTANTS = [
     m("PROC1-reconsult-never-dirty (KILL reconsultFinalizePredicate: P_DIRTYREG after the erasure)", P,
       DIRTY, DIRTY.replace("                registerDirtyDefinition!(gd, ld, def)\n", "")),
     m("PROC1-reconsult-modified-kept (KILL reconsultFinalizePredicate: P_MODIFIED is cleared)", P,
-      "        clear(def, P_MODIFIED)\n    end\n    return nothing\nend\n\n# PORT: pl-proc.c abolishProcedure",
-      "    end\n    return nothing\nend\n\n# PORT: pl-proc.c abolishProcedure"),
+      "    clear(def, P_RELOADING)                                 # also if nothing changed\n", ""),
     # ── $local_definitions/2 (called directly: not registered) ──
     m("PROC1-localdefs-no-thread-local-test (KILL \\$local_definitions: the dynamic one answers no)", P,
       "    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE\n\n    tit = PL_new_term_ref(ld)\n",

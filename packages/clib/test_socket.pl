@@ -43,7 +43,7 @@
 :- use_module(library(plunit)).
 
 test_socket :-
-    run_tests([udp, tcp, ip_name, address, close_race]).
+    run_tests([udp, tcp, ip_name, ip_class, address_filter, address, close_race]).
 
 :- begin_tests(tcp).
 
@@ -258,6 +258,72 @@ ip('1::3:4:0:0:2', ip(1,0,0,3,4,0,0,2)).
 ip('abcd::',       ip(43981,0,0,0,0,0,0,0)).
 
 :- end_tests(ip_name).
+
+:- begin_tests(ip_class).
+
+test(class, [ forall(class_case(IP, Expected)),
+              true(Class == Expected)
+            ]) :-
+    ip_class(IP, Class).
+
+class_case(ip(127,0,0,1),                       loopback).
+class_case(ip(10,1,2,3),                        private).
+class_case(ip(172,20,0,1),                      private).
+class_case(ip(172,32,0,1),                      global).
+class_case(ip(192,168,1,1),                     private).
+class_case(ip(100,64,0,1),                      private).
+class_case(ip(169,254,169,254),                 link_local).
+class_case(ip(0,0,0,0),                         unspecified).
+class_case(ip(239,1,1,1),                       multicast).
+class_case(ip(255,255,255,255),                 reserved).
+class_case(ip(8,8,8,8),                       global).
+class_case(ip(0,0,0,0,0,0,0,1),                 loopback).
+class_case(ip(0,0,0,0,0,0,0,0),                 unspecified).
+class_case(ip(0,0,0,0,0,0xffff,0x7f00,1),       loopback).
+class_case(ip(0,0,0,0,0,0xffff,0xa9fe,0xa9fe),  link_local).
+class_case(ip(0x64,0xff9b,0,0,0,0,0x7f00,1),    loopback).
+class_case(ip(0xfe80,0,0,0,0,0,0,1),            link_local).
+class_case(ip(0xfd00,0xec2,0,0,0,0,0,0x254),    private).
+class_case(ip(0xff02,0,0,0,0,0,0,1),            multicast).
+class_case(ip(0x2a00,0x1450,0,0,0,0,0,1),       global).
+class_case(ip(0x2001,0xdb8,0,0,0,0,0,1),        reserved).
+
+:- end_tests(ip_class).
+
+:- begin_tests(address_filter,
+               [ setup(filter_server(S, _Port)),
+                 cleanup(tcp_close_socket(S))
+               ]).
+
+test(refused, error(permission_error(connect, address, _))) :-
+    filter_port(Port),
+    tcp_connect(localhost:Port, C, [address_filter(public_address)]),
+    close(C).
+test(refused_domain, error(permission_error(connect, address, _))) :-
+    filter_port(Port),
+    tcp_connect(localhost:Port, C,
+                [domain(inet), address_filter(public_address)]),
+    close(C).
+test(allowed) :-
+    filter_port(Port),
+    tcp_connect(localhost:Port, C, [address_filter(loopback_address)]),
+    close(C).
+
+:- dynamic filter_port/1.
+
+filter_server(S, Port) :-
+    tcp_socket(S),
+    tcp_bind(S, ip(127,0,0,1):Port),
+    tcp_listen(S, 5),
+    retractall(filter_port(_)),
+    asserta(filter_port(Port)).
+
+public_address(_Host, IP) :-
+    ip_class(IP, global).
+loopback_address(_Host, IP) :-
+    ip_class(IP, loopback).
+
+:- end_tests(address_filter).
 
 :- begin_tests(address).
 

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/stream_range.c @ 445e5152c5f7
+# UPSTREAM: swipl-devel packages/http/stream_range.c @ 26d3ef27a859
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2024, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam,

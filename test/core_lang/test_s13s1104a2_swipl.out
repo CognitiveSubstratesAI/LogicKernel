@@ -1,0 +1,14 @@
+t_value yes
+t_term yes
+t_unify yes
+t_undefined yes
+t_thread_local yes
+t_var_key yes
+t_cache_push_pop yes
+t_cache_localise yes
+t_computed yes
+t_decompile yes
+t_semidet yes
+t_semidet_none yes
+t_semidet_type yes
+t_concurrent_global_update yes

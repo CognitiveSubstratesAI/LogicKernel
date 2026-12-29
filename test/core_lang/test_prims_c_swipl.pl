@@ -1,9 +1,9 @@
-% ORIGINAL: the rows of test/core_lang/test_prims_c_swipl.jl (the predicates are pl-prims.c's: functor/4, nonground/2, '$filled_array'/4, '$unbind_template'/1, '$is_char_code'/1, '$is_char'/1, '$is_code_list'/2, '$is_char_list'/2, collation_key/2).
+% ORIGINAL: the rows of test/core_lang/test_prims_c_swipl.jl (the predicates are pl-prims.c's: functor/4, nonground/2, '$filled_array'/4, '$is_char_code'/1, '$is_char'/1, '$is_code_list'/2, '$is_char_list'/2, collation_key/2).
 % test/core_lang/test_prims_c_swipl.pl - PRIMS-C's rows. Each `tN(R)` is one row (a family of cases); test_prims_c_swipl.out holds
 % swipl 10.1.20's answers to them, as the test's driver prints them (`ok`, then one line per row: its name and every
 % solution). A case answers `ok(Goal)` (the goal after it ran), `fail(Goal)` or `err(Formal, Goal)` (the formal part of the
 % error term only); the printed goal shows the variables' sharing (V0, V1, ...), so it holds the bindings too.
-% t0-t4 functor/4, t5-t6 nonground/2, t7-t8 '$filled_array'/4, t9 '$unbind_template'/1, t10-t13 the code and char lists,
+% t0-t4 functor/4, t5-t6 nonground/2, t7-t8 '$filled_array'/4, (t9 was '$unbind_template'/1, gone in 11.0.4), t10-t13 the code and char lists,
 % t14-t15 '$is_char_code'/1 and '$is_char'/1, t16-t17 collation_key/2 (under the "C" collate locale).
 % Characters above 0x7F are written as escapes, so the file is the same in every encoding.
 
@@ -211,36 +211,6 @@ t8(R) :-
     ( A1 == V, AN == V -> S = shared ; S = apart ),
     ( N > 1, arg(2, T, A2), A2 == V -> S2 = second_shared ; S2 = no_second ),
     R = N-Name-Ar-S-S2.
-
-% '$unbind_template'/1: the referenced cells are made unbound again
-t9(R) :-
-    (   T = f(X, Y), term_variables(T, Vs), Tpl =.. [v|Vs], X = 1, Y = 2,
-        '$unbind_template'(Tpl),
-        ( var(X), var(Y) -> R = unbound_two ; R = still_bound(X, Y) )
-    ;   T = f(X, g(Y, Z)), term_variables(T, Vs), Tpl =.. [v|Vs], X = 1, Y = g(a), Z = "s",
-        '$unbind_template'(Tpl),
-        ( var(X), var(Y), var(Z) -> R = unbound_three ; R = still_bound(X, Y, Z) )
-    ;   T = f(X, Y), term_variables(T, Vs), Tpl =.. [v|Vs], X = 1,
-        '$unbind_template'(Tpl),
-        ( var(X), var(Y) -> R = unbound_one_of_two ; R = still_bound(X, Y) )
-    ;   T = f(X), term_variables(T, Vs), Tpl =.. [v|Vs],
-        '$unbind_template'(Tpl),
-        ( var(X) -> R = was_unbound ; R = bound(X) )
-    ;   pc('$unbind_template'(foo), R)
-    ;   pc('$unbind_template'([]), R)
-    ;   pc('$unbind_template'(1), R)
-    ;   pc('$unbind_template'(1.5), R)
-    ;   pc('$unbind_template'("s"), R)
-    ;   pc('$unbind_template'(_), R)
-    ;   pc('$unbind_template'(v(a)), R)
-    ;   pc('$unbind_template'(v(a, b)), R)
-    ;   pc('$unbind_template'([a]), R)
-    ;   pc('$unbind_template'(f(_)), R)
-    ;   pc('$unbind_template'(f(_, _)), R)
-    ;   compound_name_arity(Z0, v, 0), pc('$unbind_template'(Z0), R)
-    ;   T = f(X, Y), term_variables(T, Vs), Tpl =.. [v|Vs], pc('$unbind_template'(Tpl), R0),
-        R = tpl(R0), var(X), var(Y)
-    ).
 
 % '$is_code_list'/2 on short lists
 t10(R) :-

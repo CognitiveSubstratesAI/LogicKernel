@@ -254,10 +254,10 @@ MUTANTS = [
              "            finally\n"
              "                nothing\n"
          )),
-    dict(id='S13GENL-A1 raiseSignal swaps in ALERT_SIGNAL alone: the bits it found are lost (aimed by ls19: ALERT_DEPTHLIMIT gone after the raise; ls18: the kept count)',
+    dict(id='S13GENL-A1 raiseSignal (alertSignal) swaps in ALERT_SIGNAL alone: the bits it found are lost (aimed by ls19: ALERT_DEPTHLIMIT gone after the raise; ls18: the kept count)',
          file=WM, targets=AL,
-         old='            (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break\n',
-         new='            (@atomicreplace ld.alerted alerted => ALERT_SIGNAL).success && break\n'),
+         old='        new = on ? alerted | ALERT_SIGNAL : alerted & ~ALERT_SIGNAL\n',
+         new='        new = on ? ALERT_SIGNAL : alerted & ~ALERT_SIGNAL\n'),
     dict(id='S13GENL-A2 updateAlerted stores nothing (the swap is gone, the loop ends) (aimed by ls19: the bits stay after the clears; ls18: the cleared count)',
          file=WM, targets=AL,
          old='        (@atomicreplace ld.alerted old => mask).success && break   # seq_cst both ways (pl-inline.h:199-201)\n',

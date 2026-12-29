@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-ressymbol.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-ressymbol.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2024, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

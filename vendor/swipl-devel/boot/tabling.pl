@@ -3,7 +3,7 @@
     Author:        Benoit Desouter <Benoit.Desouter@UGent.be>
                    Jan Wielemaker (SWI-Prolog port)
                    Fabrizio Riguzzi (mode directed tabling)
-    Copyright (c) 2016-2025, Benoit Desouter,
+    Copyright (c) 2016-2026, Benoit Desouter,
                              Jan Wielemaker,
                              Fabrizio Riguzzi
                              SWI-Prolog Solutions b.v.
@@ -428,7 +428,11 @@ create_table(Trie, SCC, WorkList, Skeleton, Wrapper, Worker) :-
 %   setup_call_catcher_cleanup/4, where callCleanupHandler() detects
 %   this predicate by its arity.  The setup need not be atomic: the
 %   current IDG node is a backtrackable assignment, so an exception
-%   before the cleanup is active restores it.
+%   before the cleanup is active restores it.  The component and
+%   worklist of the fresh table, created by '$tbl_variant_table'/6
+%   and friends, are discarded by the VM if an exception is raised
+%   before '$call_cleanup' is reached (see
+%   tbl_discard_fresh_component() in pl-tabling.c).
 
 '$tbl_leader'(_SCC, _Goal, _Wrapper, OldCurrent, Trie) :-
     '$idg_set_current'(OldCurrent, Trie),
@@ -460,6 +464,18 @@ restart_abstract_tabling(Closure, Wrapper, Worker) :-
 %   enumerate  all  answers  while  '$tbl_answer_update_dl'/2  uses  the
 %   available trie indexing to only fetch the relevant answer(s).
 %
+%   (**) A call answered from an  incomplete  more general table depends
+%   on it as a variant call does:  '$tbl_consumer_status'/4 merges our
+%   component with the table's  and we add the IDG edge, so changes to
+%   the table re-evaluate the caller.  If another thread completes the
+%   shared table, '$tbl_consumer_status'/4 waits for it.
+%
+%   (***) A fresh table has no answers and nobody is filling it, e.g., a
+%   shared table that was abolished.  '$tbl_existing_variant_table'/5
+%   ignores it and we must not use it as a more general table, as this
+%   would evaluate our call rather than wait for a more general table
+%   that another thread is completing.
+%
 %   @tbd  In  the  end  '$tbl_answer_update_dl'/2  is  problematic  with
 %   incremental and shared tabling  as  we   do  not  get the consistent
 %   update view from the compiled result.
@@ -470,17 +486,28 @@ start_subsumptive_tabling(Closure, Wrapper, Worker) :-
         mon_consumer(Wrapper, Trie, Skeleton,
                      start_tabling_2(Closure, Wrapper, Worker,
                                      Trie, Status, Skeleton))
-    ;   more_general_table(Wrapper, ATrie),
+    ;   more_general_tables(Wrapper, ATries),
+        start_subsumed_tabling(ATries, Closure, Wrapper, Worker)
+    ).
+
+start_subsumed_tabling(ATries, Closure, Wrapper, Worker) :-
+    (   '$member'(ATrie, ATries),
         '$tbl_table_status'(ATrie, complete, Wrapper, Skeleton)
     ->  '$idg_add_edge'(ATrie),
         mon_consumer(Wrapper, ATrie, Skeleton,
                      '$tbl_answer_update_dl'(ATrie, Skeleton)) % see (*)
-    ;   more_general_table(Wrapper, ATrie),
-        '$tbl_table_status'(ATrie, Status, GenWrapper, GenSkeleton)
+    ;   '$member'(ATrie, ATries),
+        \+ '$tbl_table_status'(ATrie, fresh),   % see (***)
+        '$tbl_consumer_status'(ATrie, Status, GenWrapper, GenSkeleton) % see (**)
     ->  (   Status == invalid
         ->  forall(reeval(ATrie, GenWrapper, GenSkeleton), true),
             start_subsumptive_tabling(Closure, Wrapper, Worker)
-        ;   wrapper_skeleton(GenWrapper, GenSkeleton, Wrapper, Skeleton),
+        ;   Status == complete                  % completed by another thread
+        ->  start_subsumptive_tabling(Closure, Wrapper, Worker)
+        ;   Status == fresh                     % abandoned by another thread
+        ->  start_tabling(Closure, Wrapper, Worker)
+        ;   '$idg_add_edge'(ATrie),
+            wrapper_skeleton(GenWrapper, GenSkeleton, Wrapper, Skeleton),
             mon_consumer(Wrapper, ATrie, Skeleton,
                          ( shift_for_copy(call_info(GenSkeleton, Skeleton, Status)),
                            unify_subsumptive(Skeleton, GenSkeleton)
@@ -678,30 +705,18 @@ run_leader(Skeleton, Worker, SCC, Worklist, Status, Clause) :-
 %        '$tbl_wkl_add_answer'/4 joins the two.  For a dependency we
 %        join the two explicitly.
 
-%   Without debugging, '$tbl_reset'/6 adds the answers.  It fails after
-%   adding an answer, after pruning the choice points of Worker if the
-%   answer completes the table.  It only exits if Worker suspends.  All
-%   callers of delim/4 fail after it succeeds.
+%   '$tbl_reset'/6 adds the answers.  It fails after adding an answer,
+%   after pruning the choice points of Worker if the answer completes
+%   the table.  It only exits if Worker suspends.  All callers of
+%   delim/4 fail after it succeeds.  The debug build uses it as well, so
+%   it runs the same code; prolog_debug('MSG_TABLING_WORK') traces the
+%   answers that are added.  Using reset/3 and call_continuation/1 would
+%   not raise the error for a cut over an incomplete table (see
+%   tbl_illegal_cut()).
 
-:- if(current_prolog_flag(prolog_debug, true)).
-delim(Skeleton, Worker, WorkList, Delays) :-
-    reset(Worker, SourceCall, Continuation),
-    tdebug(wl_goal(WorkList, Goal, _)),
-    (   Continuation == 0
-    ->  tdebug('$tbl_add_global_delays'(Delays, AllDelays)),
-        tdebug(delay_goals(AllDelays, Cond)),
-        tdebug(answer, 'New answer ~p for ~p (delays = ~p)',
-               [Skeleton, Goal, Cond]),
-        '$tbl_wkl_add_answer'(WorkList, Skeleton, Delays, Complete),
-        Complete == !,
-        !
-    ;   delim_suspended(SourceCall, Continuation, Skeleton, WorkList, Delays)
-    ).
-:- else.
 delim(Skeleton, Worker, WorkList, Delays) :-
     '$tbl_reset'(Worker, SourceCall, Continuation, WorkList, Skeleton, Delays),
     delim_suspended(SourceCall, Continuation, Skeleton, WorkList, Delays).
-:- endif.
 
 delim_suspended(SourceCall, Continuation, Skeleton, WorkList, Delays) :-
     (   SourceCall = call_info(SrcSkeleton, SourceWL)
@@ -929,7 +944,9 @@ completion_step(SourceWL) :-
     tdebug(delay_goals(AllDelays, Cond)),
     tdebug(schedule, 'Resuming ~p, calling ~p with ~p (delays = ~p)',
            [TargetGoal, SourceGoal, Answer, Cond]),
-    delim(TargetSkeleton, Continuation, TargetWL, Delays),
+    '$tbl_reset'(Continuation, SourceCall, Cont,
+                 TargetWL, TargetSkeleton, Delays),
+    delim_suspended(SourceCall, Cont, TargetSkeleton, TargetWL, Delays),
     fail.
 :- else.
 completion_step(SourceWL) :-                    % inlines delim/4
@@ -983,11 +1000,6 @@ tnot(Goal0) :-
             )
         )
     ).
-
-floundering(Goal) :-
-    format(string(Comment), 'Floundering goal in tnot/1: ~p', [Goal]),
-    throw(error(instantiation_error, context(_Stack, Comment))).
-
 
 %!  negation_suspend(+Goal, +Skeleton, +Worklist)
 %
@@ -1259,7 +1271,7 @@ current_table_lookup(M:Variant, Trie) :-
 current_table_lookup(M:Variant, Trie) :-
     M:'$table_mode'(Variant, NonModed, _Moded),
     '$tbl_global_variant_table'(VariantTrie),
-    trie_lookup(VariantTrie, NonModed, Trie),
+    trie_lookup(VariantTrie, M:NonModed, Trie),
     \+ '$tbl_table_status'(Trie, fresh).
 
 ct_generate(M:Variant) :-
@@ -1821,6 +1833,7 @@ incr_propagate_assert(Head) :-
 propagate_answer(SrcTrie, SrcSkel) :-
     (   monotonic_affects(SrcTrie, SrcSkel, true, Cont, Skel, ATrie),
         tdebug(monotonic, 'Propagating tab ~p to ~p', [SrcTrie, ATrie]),
+        '$idg_set_current'(_, ATrie),
         pdelim(Cont, Skel, ATrie),
         fail
     ;   true
@@ -2312,7 +2325,11 @@ subgoal_residual_trie(ASGF, ESGF) :-
 %!  eval_dl_in_residual(+Condition)
 %
 %   Evaluate a condition by only looking at   the  residual goals of the
-%   involved calls.
+%   involved calls.  Condition is produced by '$tbl_answer_ac'/3, which
+%   writes a positive literal as '$tbl_dl'(AnswerTrie, Return) and a
+%   negative one as '$tbl_tnot'(AnswerTrie).  The literal must be
+%   evaluated in the table of the delay: another table that unifies with
+%   the goal need not hold the answer or may be invalid.
 
 eval_dl_in_residual(true) :-
     !.
@@ -2325,32 +2342,46 @@ eval_dl_in_residual((A,B)) :-
     !,
     eval_dl_in_residual(A),
     eval_dl_in_residual(B).
-eval_dl_in_residual(tnot(G)) :-
+eval_dl_in_residual('$tbl_tnot'(SGF)) :-
     !,
+    tdebug(trie_goal(SGF, G, _)),
     tdebug(ac, ' ? tnot(~p)', [G]),
-    current_table(G, SGF),
     '$tbl_table_status'(SGF, _Status, _Wrapper, Return),
     tnot(eval_subgoal_in_residual(SGF, Return)).
-eval_dl_in_residual(G) :-
+eval_dl_in_residual('$tbl_dl'(SGF, Return)) :-
+    tdebug(trie_goal(SGF, G, Return)),
     tdebug(ac, ' ? ~p', [G]),
-    (   current_table(G, SGF)
-    ->	true
-    ;   more_general_table(G, SGF)
-    ->	true
-    ;	writeln(user_error, 'MISSING CALL? '(G)),
-        fail
-    ),
-    '$tbl_table_status'(SGF, _Status, _Wrapper, Return),
     eval_subgoal_in_residual(SGF, Return).
 
+%!  more_general_table(+Goal, -Trie) is nondet.
+%!  more_general_tables(+Goal, -Tries) is det.
+%
+%   Trie is a table that is more general than Goal.  For a flat Goal,
+%   whose arguments are atomic or distinct variables, these are found
+%   by variant lookups of Goal with some of its bound arguments made
+%   variables ('$tbl_more_general_tables'/2).  Otherwise we walk the
+%   variant trie with Goal and keep the tables that do not bind a
+%   variable of Goal.
+
 more_general_table(G, Trie) :-
+    more_general_tables(G, Tries),
+    '$member'(Trie, Tries).
+
+more_general_tables(G, Tries) :-
+    '$tbl_more_general_tables'(G, Tries0),
+    !,
+    Tries = Tries0.
+more_general_tables(G, Tries) :-
+    findall(Trie, more_general_table_walk(G, Trie), Tries).
+
+more_general_table_walk(G, Trie) :-
     term_attvars(G, []),
     !,
     term_variables(G, Vars),
     '$tbl_variant_table'(VariantTrie),
     trie_gen(VariantTrie, G, Trie),
     is_most_general_term(Vars).
-more_general_table(G, _Trie) :-
+more_general_table_walk(G, _Trie) :-
     '$type_error'(free_of_attvar, G).
 
 :- table eval_subgoal_in_residual/2.
@@ -2365,7 +2396,7 @@ eval_subgoal_in_residual(AnswerTrie, _Return) :-
     !,
     undefined.
 eval_subgoal_in_residual(AnswerTrie, Return) :-
-    '$tbl_answer'(AnswerTrie, Return, Condition),
+    '$tbl_answer_ac'(AnswerTrie, Return, Condition),
     tdebug(trie_goal(AnswerTrie, Goal, Return)),
     tdebug(ac, 'Condition for ~p is ~p', [Goal, Condition]),
     eval_dl_in_residual(Condition).

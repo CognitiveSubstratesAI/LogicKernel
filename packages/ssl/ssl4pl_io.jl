@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
-# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ ce1078cfc035
+# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -16,6 +16,7 @@ const CRYPTO_EX_INDEX_SSL = Cint(0)
 const CRYPTO_EX_INDEX_SSL_CTX = Cint(1)
 const X509_V_FLAG_CRL_CHECK = Culong(0x4)
 const X509_V_FLAG_CRL_CHECK_ALL = Culong(0x8)
+const X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT = Cuint(0x1)     # <openssl/x509v3.h>
 const SSL_CTRL_SET_TLSEXT_HOSTNAME = Cint(55)
 const BIO_FLAGS_RETRY_WRITE = Cint(0x02 | 0x08)  # BIO_FLAGS_WRITE | BIO_FLAGS_SHOULD_RETRY
 
@@ -215,10 +216,16 @@ function ssl_ssl_bio(
                 param = ccall(
                     (:SSL_get0_param, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), instance.ssl
                 )
-                # This could in theory be user-configurable (see the comment in ssl4pl.c).
+                # OpenSSL 4.1 no longer matches the subject CN by default (RFC 9525): always_check_subject(true) restores that.
+                # SYNC 11.0.4: 3d73eb0
                 ccall(
                     (:X509_VERIFY_PARAM_set_hostflags, libcrypto), Cvoid,
-                    (Ptr{Cvoid}, Cuint), param, 0
+                    (Ptr{Cvoid}, Cuint), param,
+                    if config.always_check_subject
+                        X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT
+                    else
+                        Cuint(0)
+                    end
                 )
                 if host !== nothing &&
                     ccall(

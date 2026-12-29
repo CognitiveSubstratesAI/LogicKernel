@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-supervisor.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-supervisor.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -385,10 +385,19 @@ function chainPredicateSupervisor(
 end
 
 # PORT: pl-supervisor.c createSupervisor
-"The supervisor `def` needs now: its code and its side table (pl-supervisor.c)."
+# SYNC 11.0.4: ebe5aad9b
+"""
+The supervisor `def` needs now: its code and its side table (pl-supervisor.c). The supervisor of the global definition of a thread-local
+predicate is always `S_THREAD_LOCAL`, which continues with the supervisor of the local definition. We get here if the supervisor was reset
+(see `freeCodesDefinition`) and `S_VIRGIN` did not localise the definition.
+"""
 function createSupervisor(
     gd::PL_global_data{T}, def::Definition{T}
 )::Tuple{Vector{code}, Vector{ClauseRef{T}}} where {T}
+    if (def.flags & P_THREAD_LOCAL) != 0
+        return (def.code_data.thread_local, ClauseRef{T}[])
+    end
+
     codes = undefSupervisor(def)
     codes === nothing && (codes = dynamicSupervisor(def))
     codes === nothing && (codes = multifileSupervisor(def))

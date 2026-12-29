@@ -1,4 +1,4 @@
-# ORIGINAL: S13ORDER2 - the order of the answers of the enumerations over a table, against swipl 11.1.0 (af9e2e7e).
+# ORIGINAL: S13ORDER2 - the order of the answers of the enumerations over a table, against swipl 11.0.4.
 #   * ROWS: test_s13order2_swipl.pl is consulted by the kernel; every answer is compared with swipl's (test_s13order2_swipl.out).
 # UNVERIFIED on the kernel (nothing was run when the file was written): the gate decides.
 using Test, LogicKernel
@@ -34,7 +34,7 @@ function _to2_row(gd, ld, name::String)::String
     return out
 end
 
-@testset "S13ORDER2: the rows == swipl 11.1.0, through a program" begin
+@testset "S13ORDER2: the rows == swipl 11.0.4, through a program" begin
     gd = LK.PL_global_data{_TO2}()
     ld = LK.PL_local_data{_TO2}(gd)
     st, _ = LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13order2_swipl.pl"))

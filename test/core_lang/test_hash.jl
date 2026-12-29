@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_lang/test_hash.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel tests/core_lang/test_hash.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2025, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

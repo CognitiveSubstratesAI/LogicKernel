@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-bisim.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-bisim.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-bisim.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-bisim.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 # allow-new-artifact: a port of the pin's src/pl-bisim.c, read in full from the pin (git show 18168e62) for this file

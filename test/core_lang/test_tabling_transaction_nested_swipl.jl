@@ -16,7 +16,8 @@
 #     happened inside through `tt_note/1` and `nb_getval/2`.
 #   * `cf_constraint` / `nr_constraint` make the transaction fail through `transaction(Goal, fail, tn_m)` (a constraint that
 #     fails); `cf_bulk_announce` uses a listener on d/1 that raises from its second event (`prolog_listen(d/1, tn_ev)`) under
-#     `transaction(Goal, [bulk(true)])`: the bulk announce fails and the transaction is discarded. There is NO nested row of the
+#     `transaction(Goal, [bulk(true)])`: the bulk announce fails and the transaction is discarded
+#     (since swipl-devel 723bb3e91, 11.0.4, the events come at the commit only: two updates, and the goal sees the old table). There is NO nested row of the
 #     bulk announce failure: the kernel's DIVERGES comment at pl-transaction.jl names why.
 #   * `ab_abolish*` abolish with `abolish_all_tables` (the bulk reset, `reset_table_bulk`); `ab_destroy*` abolish one table with
 #     `'$tbl_destroy_table'/1` (`tn_destroy/1`, the route of `abolish_table_subgoals`, the `abolish_table` of pl-tabling.c).
@@ -188,7 +189,7 @@ const _TN_CASES = [
     ),   # TB9-hook-rollback-fail: the outermost constraint fails
     (
         "cf_bulk_announce",
-        raw"assertz(d(1)), tt_ex(p, A), tn_gclean(2), catch(transaction(user:(assertz(d(2)), tt_ex(p, B), tt_note(B)), [bulk(true)]), Ex, true), tn_goff, nb_getval(tt_in, B1), nb_getval(tn_gn, N), tt_inv(p(_), V), tt_ex(p, E), R = r(A, B1, Ex, N, V, E)"
+        raw"assertz(d(1)), tt_ex(p, A), tn_gclean(2), catch(transaction(user:(assertz(d(2)), assertz(d(3)), tt_ex(p, B), tt_note(B)), [bulk(true)]), Ex, true), tn_goff, nb_getval(tt_in, B1), nb_getval(tn_gn, N), tt_inv(p(_), V), tt_ex(p, E), R = r(A, B1, Ex, N, V, E)"
     ),   # TB9-hook-rollback-fail: the outermost bulk announce fails (a listener raises from its 2nd event)
     (
         "cf_bulk_ok",
@@ -237,8 +238,8 @@ tt_clean :- nb_setval(tn_gon, off), abolish_all_tables, retractall(d(_)).
         "r([1],[1,2],no,invalid,[1])",   # restore_trail
         "r([1],[1,2],no,invalid,[1])",   # restore_trail_after
         "r([1],[1,2],no,invalid,[1])",   # cf_constraint
-        "r([1],[1,2],tn_boom(2),2,invalid,[1])",   # cf_bulk_announce
-        "r([1],[1,2],invalid,[1,2])",   # cf_bulk_ok
+        "r([1],[1],tn_boom(2),2,invalid,[1])",   # cf_bulk_announce
+        "r([1],[1],invalid,[1,2])",   # cf_bulk_ok
         "r([1],[1,2],no,[1])",   # ab_abolish
         "r([1],[1,2],no,[1])",   # ab_abolish_reeval
         "r([1],[1,2],[1,2])",   # ab_abolish_commit
@@ -268,8 +269,8 @@ tt_clean :- nb_setval(tn_gon, off), abolish_all_tables, retractall(d(_)).
         "r([1],[1,2],no,valid,[1])",   # restore_trail
         "r([1],[1,2],no,valid,[1])",   # restore_trail_after
         "r([1],[1,2],no,valid,[1])",   # cf_constraint
-        "r([1],[1,2],tn_boom(2),2,valid,[1])",   # cf_bulk_announce
-        "r([1],[1,2],valid,[1,2])",   # cf_bulk_ok
+        "r([1],[1],tn_boom(2),2,valid,[1])",   # cf_bulk_announce
+        "r([1],[1],valid,[1,2])",   # cf_bulk_ok
         "r([1],[1,2],no,[1])",   # ab_abolish
         "r([1],[1,2],no,[1,2])",   # ab_abolish_reeval
         "r([1],[1,2],[1,2])",   # ab_abolish_commit
@@ -299,8 +300,8 @@ tt_clean :- nb_setval(tn_gon, off), abolish_all_tables, retractall(d(_)).
         "r([1],[1,2],no,valid,[1])",   # restore_trail
         "r([1],[1,2],no,valid,[1])",   # restore_trail_after
         "r([1],[1,2],no,valid,[1])",   # cf_constraint
-        "r([1],[1,2],tn_boom(2),2,valid,[1])",   # cf_bulk_announce
-        "r([1],[1,2],invalid,[1,2])",   # cf_bulk_ok
+        "r([1],[1],tn_boom(2),2,invalid,[1])",   # cf_bulk_announce
+        "r([1],[1],invalid,[1,2])",   # cf_bulk_ok
         "r([1],[1,2],no,[1])",   # ab_abolish
         "r([1],[1,2],no,[1])",   # ab_abolish_reeval
         "r([1],[1,2],[1,2])",   # ab_abolish_commit
@@ -377,13 +378,16 @@ _tn_check_unit(_TN_LAZY)
     ids = [id for (id, _) in _TN_CASES]
     for k in ("nm_merge", "nm_merge_fresh", "nr_snapshot", "nr_failed", "nr_constraint",
         "restore_trail", "restore_trail_after",
-        "cf_constraint", "cf_bulk_announce")
+        "cf_constraint")
         i = findfirst(==(k), ids)::Int
         @test occursin("invalid", ni[i])                         # the incremental table is invalid after the rollback
         @test !occursin("invalid", nm[i]) && !occursin("invalid", nl[i])
         @test ni[i] != nm[i]
         @test nm[i] == nl[i]
     end
+    # the first of the two updates reached the lazy table, and nothing evaluates it before the rollback: invalid as the incremental one
+    i = findfirst(==("cf_bulk_announce"), ids)::Int
+    @test ni[i] == nl[i] != nm[i]
     i = findfirst(==("cf_bulk_ok"), ids)::Int
     @test nm[i] != nl[i]                                         # the lazy table is invalid after a bulk commit, the eager one is not
     for k in ("ab_abolish", "ab_destroy")                        # abolishing inside a failing transaction: the same answer on all three

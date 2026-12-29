@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/hash_stream.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/hash_stream.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2015, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam

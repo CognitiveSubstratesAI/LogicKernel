@@ -55,6 +55,7 @@
             gethostname/1,              % -HostName
 
             ip_name/2,			% ?Ip, ?Name
+            ip_class/2,                 % +Ip, -Class
 
             tcp_open_socket/2,          % +Socket, -StreamPair
 
@@ -68,8 +69,13 @@
 :- autoload(library(lists), [last/2, member/2, append/3, append/2]).
 :- autoload(library(apply), [maplist/3, maplist/2]).
 :- autoload(library(error),
-            [instantiation_error/1, syntax_error/1, must_be/2, domain_error/2]).
-:- autoload(library(option), [option/2, option/3]).
+            [ instantiation_error/1, syntax_error/1, must_be/2,
+              domain_error/2, permission_error/3
+            ]).
+:- autoload(library(option), [option/2, option/3, meta_options/3]).
+
+:- meta_predicate
+    tcp_connect(?, ?, :).
 :- autoload(library(utf8), [utf8_codes/3]).
 
 :- multifile
@@ -210,7 +216,8 @@ representation and the above defined address terms.
 :- predicate_options(tcp_connect/3, 3,
                      [ bypass_proxy(boolean),
                        nodelay(boolean),
-                       domain(oneof([inet,inet6]))
+                       domain(oneof([inet,inet6])),
+                       address_filter(callable)
                      ]).
 
 :- use_foreign_library(foreign(socket)).
@@ -439,6 +446,23 @@ tcp_connect(Socket, Address, Read, Write) :-
 %        One of `inet' or `inet6`.  When omitted we use host_address/2
 %        with type(stream) and try the returned addresses in order.
 %
+%      * address_filter(:Filter)
+%        Only connect to an IP address if call(Filter, Host, IP)
+%        succeeds, where Host is the host as given in Address and IP is
+%        the resolved address (see ip_name/2).  Addresses for which
+%        Filter fails are skipped.  If no address remains, raise a
+%        permission_error(connect, address, Host:IP).  The check is
+%        performed on the address the socket connects to, so it cannot
+%        be bypassed by a host name that resolves differently on a later
+%        lookup.  Connections to AF_UNIX sockets are refused.  If a
+%        proxy is used (see proxy_for_url/3), Filter is not applied and
+%        the proxy is responsible for refusing undesired targets.
+%        Typically used together with ip_class/2 to prevent connecting
+%        to internal services on behalf of an untrusted party, e.g.,
+%
+%            public_address(_Host, IP) :-
+%                ip_class(IP, global).
+%
 %   The +,+,- mode is  deprecated  and   does  not  support  proxies. It
 %   behaves  like  tcp_connect/4,  but  creates    a  stream  pair  (see
 %   stream_pair/3).
@@ -457,9 +481,10 @@ tcp_connect(Socket, Address, Read, Write) :-
 %   through HTTP proxies that support the =CONNECT= method.
 
 % Main mode: +,-,+
-tcp_connect(Address, StreamPair, Options) :-
+tcp_connect(Address, StreamPair, QOptions) :-
     var(StreamPair),
     !,
+    meta_options(is_meta, QOptions, Options),
     (   option(bypass_proxy(true), Options)
     ->  tcp_connect_direct(Address, Socket, StreamPair, Options)
     ;   findall(Result,
@@ -477,12 +502,14 @@ tcp_connect(Address, StreamPair, Options) :-
     ;   true
     ).
 % backward compatibility mode +,+,-
-tcp_connect(Socket, Address, StreamPair) :-
+tcp_connect(Socket, Address, _:StreamPair) :-
     tcp_connect_hook(Socket, Address, StreamPair0),
     !,
     StreamPair = StreamPair0.
-tcp_connect(Socket, Address, StreamPair) :-
+tcp_connect(Socket, Address, _:StreamPair) :-
     connect_stream_pair(Socket, Address, StreamPair).
+
+is_meta(address_filter).
 
 :- public tcp_connect_direct/3.   % used by HTTP proxy code.
 tcp_connect_direct(Address, Socket, StreamPair) :-
@@ -497,7 +524,12 @@ tcp_connect_direct(Address, Socket, StreamPair) :-
 
 tcp_connect_direct(Host0:Port, Socket, StreamPair, Options) :-
     must_be(ground, Host0),
-    \+ option(domain(_), Options),
+    (   \+ option(domain(_), Options)
+    ->  AddrOptions = [type(stream)]
+    ;   option(address_filter(_), Options)
+    ->  option(domain(Domain), Options),
+        AddrOptions = [type(stream), domain(Domain)]
+    ),
     !,
     (   rewrite_host(Host0, Host, Socket)
     ->  true
@@ -506,10 +538,11 @@ tcp_connect_direct(Host0:Port, Socket, StreamPair, Options) :-
     State = error(_),
     (   (   is_ip(Host, Domain)
         ->  IP = Host
-        ;   host_address(Host, Address, [type(stream)]),
+        ;   host_address(Host, Address, AddrOptions),
             Domain = Address.domain,
             IP = Address.address
         ),
+        allowed_address(Host0, IP, Options, State),
 	socket_create(Socket, [domain(Domain)]),
 	E = error(_,_),
 	catch(connect_or_discard_socket(Socket, IP:Port, StreamPair),
@@ -520,12 +553,108 @@ tcp_connect_direct(Host0:Port, Socket, StreamPair, Options) :-
 	assertion(nonvar(Error)),
 	throw(Error)
     ).
+tcp_connect_direct(Address, _Socket, _StreamPair, Options) :-
+    option(address_filter(_), Options),
+    !,
+    permission_error(connect, address, Address).
 tcp_connect_direct(Address, Socket, StreamPair, Options) :-
     make_socket(Address, Socket, Options),
     connect_or_discard_socket(Socket, Address, StreamPair).
 
+%!  allowed_address(+Host, +IP, +Options, +State) is semidet.
+%
+%   True if we may connect to IP.  If not, record a permission error in
+%   State and fail, such that the next address is tried.
+
+allowed_address(Host, IP, Options, State) :-
+    (   option(address_filter(Filter), Options)
+    ->  (   call(Filter, Host, IP)
+        ->  true
+        ;   debug(socket, '~p: address ~p refused by filter', [Host, IP]),
+            store_error_and_fail(
+                State,
+                error(permission_error(connect, address, Host:IP), _))
+        )
+    ;   true
+    ).
+
 is_ip(ip(_,_,_,_), inet).
 is_ip(ip(_,_,_,_, _,_,_,_), inet6).
+
+%!  ip_class(+IP, -Class) is det.
+%
+%   Classify an IP address as  represented   by  ip/4 (IPv4) or ip/8
+%   (IPv6) terms.  Class is one of
+%
+%     - global
+%       A globally routable (public) address.
+%     - loopback
+%       127.0.0.0/8 or ::1
+%     - private
+%       10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, the shared
+%       address space 100.64.0.0/10 and the IPv6 unique local
+%       (fc00::/7) and deprecated site local (fec0::/10) addresses.
+%     - link_local
+%       169.254.0.0/16 or fe80::/10.  This includes the _metadata_
+%       service of many cloud providers (169.254.169.254).
+%     - multicast
+%       224.0.0.0/4 or ff00::/8
+%     - unspecified
+%       0.0.0.0/8 or ::
+%     - reserved
+%       Other special purpose addresses: 192.0.0.0/24, the
+%       documentation and benchmark ranges, 240.0.0.0/4 (including
+%       the broadcast address), 2001:db8::/32 and IPv6 addresses
+%       outside 2000::/3 that are not covered above.
+%
+%   IPv6 addresses that embed an IPv4 address (IPv4-mapped
+%   ::ffff:0:0/96 and NAT64 64:ff9b::/96) are classified by the
+%   embedded IPv4 address.  This predicate is intended to decide
+%   whether connecting to an address on behalf of an untrusted party is
+%   safe; see the `address_filter` option of tcp_connect/3.
+
+ip_class(ip(A,B,C,D), Class) =>
+    ip4_class(A, B, C, D, Class).
+ip_class(ip(0,0,0,0,0,0,0,0), Class) =>
+    Class = unspecified.
+ip_class(ip(0,0,0,0,0,0,0,1), Class) =>
+    Class = loopback.
+ip_class(ip(0,0,0,0,0,0xffff,H,L), Class) =>
+    ip6_embedded_ip4(H, L, Class).
+ip_class(ip(0x64,0xff9b,0,0,0,0,H,L), Class) =>
+    ip6_embedded_ip4(H, L, Class).
+ip_class(ip(0x2001,0xdb8,_,_,_,_,_,_), Class) =>
+    Class = reserved.                   % documentation
+ip_class(ip(W1,_,_,_,_,_,_,_), Class) =>
+    ip6_class(W1, Class).
+
+ip6_embedded_ip4(H, L, Class) :-
+    A is H >> 8, B is H /\ 0xff,
+    C is L >> 8, D is L /\ 0xff,
+    ip4_class(A, B, C, D, Class).
+
+ip4_class(0,   _,   _, _, C) => C = unspecified.
+ip4_class(10,  _,   _, _, C) => C = private.
+ip4_class(100, B,   _, _, C), B >= 64, B =< 127 => C = private.
+ip4_class(127, _,   _, _, C) => C = loopback.
+ip4_class(169, 254, _, _, C) => C = link_local.
+ip4_class(172, B,   _, _, C), B >= 16, B =< 31 => C = private.
+ip4_class(192, 0,   0, _, C) => C = reserved.
+ip4_class(192, 0,   2, _, C) => C = reserved.
+ip4_class(192, 168, _, _, C) => C = private.
+ip4_class(198, B,   _, _, C), B >= 18, B =< 19 => C = reserved.
+ip4_class(198, 51,  100, _, C) => C = reserved.
+ip4_class(203, 0,   113, _, C) => C = reserved.
+ip4_class(A,   _,   _, _, C), A >= 224, A =< 239 => C = multicast.
+ip4_class(A,   _,   _, _, C), A >= 240 => C = reserved.
+ip4_class(_,   _,   _, _, C) => C = global.
+
+ip6_class(W1, C), W1 >= 0xfe80, W1 =< 0xfebf => C = link_local.
+ip6_class(W1, C), W1 >= 0xfec0, W1 =< 0xfeff => C = private.
+ip6_class(W1, C), W1 >= 0xfc00, W1 =< 0xfdff => C = private.
+ip6_class(W1, C), W1 >= 0xff00 => C = multicast.
+ip6_class(W1, C), W1 >= 0x2000, W1 =< 0x3fff => C = global.
+ip6_class(_, C) => C = reserved.
 
 connect_or_discard_socket(Socket, Address, StreamPair) :-
     setup_call_catcher_cleanup(

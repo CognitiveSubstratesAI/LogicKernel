@@ -97,6 +97,29 @@ function _rdf34w_triples(db)
     return out
 end
 
+# expected: the C of rdf_broadcast at 11.0.4 (packages-semweb 7b58a73): each way out discards the foreign frame. An update that
+# changes nothing is no event, and answers true.
+@testset "rdf_broadcast: an update that changes nothing calls no monitor and leaves no frame" begin
+    ld, db, _ = _rdf34w_setup()
+    @test LK.rdf_assert4(
+        ld, _rdf34w_atom(ld, "s"), _rdf34w_atom(ld, "p"), _rdf34w_atom(ld, "o"),
+        _rdf34w_atom(ld, "g")
+    ) == LK.FTRUE
+    t = only(_rdf34w_triples(db))
+    goal = _rdf34w_compound(
+        ld, ":", _rdf34w_atom(ld, "s13rdf34m"), _rdf34w_atom(ld, "no_hook")
+    )
+    av = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_term(ld, av, goal)
+    @test LK.PL_put_integer(ld, av + 1, Int(UInt32(LK.EV_UPDATE)))
+    ctx = LK.control_t{_RDF34W}(0, UInt(0), nothing)
+    @test LK.rdf_monitor(ld, av, 2, ctx) == LK.FTRUE
+    frame = ld.fli_context
+    size = ld.fliframes[frame].size
+    @test LK.rdf_broadcast(ld, db, LK.EV_UPDATE, t, t)
+    @test (ld.fli_context, ld.fliframes[ld.fli_context].size) == (frame, size)
+end
+
 # expected: the C of update_duplicates, rdf_db.c:6959, and mark_duplicate, rdf_db.c:6919: each triple of an equal
 # pair is marked and counted once
 @testset "update_duplicates marks and counts each duplicate once" begin

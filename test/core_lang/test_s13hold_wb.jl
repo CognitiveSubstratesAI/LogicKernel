@@ -2,7 +2,7 @@
 # newClauseRef, freeClauseRef, lingerClauseRef, gcClauseRefs, assertDefinition_, localClauseGC; pl-event.c delayEvent, sendDelayedEvents;
 # pl-transaction.c; pl-wam.c destroyLocalDefinition; swipl-devel af9e2e7e).
 # allow-new-artifact: S13HOLD2, the test of the clause reference count, asked for by the step's brief
-#   * h01: swipl 11.1.0's own answers. `statistics(erased_clauses, N)` counts the erased clauses something still holds, so a program can
+#   * h01, h13: swipl 11.0.4's own answers (h01 as 11.1.0's). `statistics(erased_clauses, N)` counts the erased clauses something still holds, so a program can
 #     see a hold that is given back too often or too late. Checked live where the build of the sync target is installed.
 #   * The other rows are white box: no Prolog goal reads the count, the lingering list or the walk of a thread. What a clause refers to is read
 #     off `procedure.references` of the predicate its body calls.
@@ -89,7 +89,7 @@ d_last :- garbage_collect_clauses.
 d_tl :- thread_create(( forall(between(1, 30, I), assertz((hl(f(I)) :- hb))), hl(f(7)), retract((hl(f(7)) :- hb)) ), T), thread_join(T).
 """
 
-# swipl 11.1.0 (af9e2e7e): the erased clauses a call of the row leaves held, in this order in one process
+# swipl 11.0.4: the erased clauses a call of the row leaves held, in this order in one process
 const _HO_ROWS = [
     :h_once => 0, :h_twice => 1, :h_three => 1, :h_snap1 => 0, :h_snap2 => 1, :h_two => 0,
     :h_inner => 1, :h_innerd => 0, :h_fail => 0, :h_raise => 0, :h_assert => 0,
@@ -97,12 +97,12 @@ const _HO_ROWS = [
     :h_rewrap => 1, :h_unwrap => 1
 ]
 
-# The same for goals that index inside a list, run one after the other on one database with `h_step`: clause GC does not clean an index inside a list, whose
-# references hold the erased clause until the index goes (pl-index.c newClauseRef, freeClauseListRef, unallocClauseIndexTableEntries).
+# The same for goals that index inside a list, run one after the other on one database with `h_step`: nothing stays held, clause GC cleans an index
+# inside a list too since swipl-devel d952e0d40 (11.0.4). 11.1.0 did not: 1 for d_list and d_two, 197 for d_all, and so on.
 const _HO_DEEP = [
-    :d_fill => 0, :d_hash => 0, :d_list => 1, :d_two => 1, :d_grow => 0, :d_one => -1,
-    :d_all => 197, :d_next => -198, :d_again => 1, :d_abol => -1, :d_last => 0,
-    :d_again => 1, :d_all => 29, :d_next => -30, :d_tl => 0, :d_last => 0
+    :d_fill => 0, :d_hash => 0, :d_list => 0, :d_two => 0, :d_grow => 0, :d_one => 0,
+    :d_all => 0, :d_next => 0, :d_again => 0, :d_abol => 0, :d_last => 0,
+    :d_again => 0, :d_all => 0, :d_next => 0, :d_tl => 0, :d_last => 0
 ]
 
 "A database with the program loaded."
@@ -168,7 +168,7 @@ _ho_lingers(refs, cl) = any(r -> r.clause === cl, refs)
 _ho_count(cl) = Int(cl.references)
 _ho_erase!(gd, ld, cl) = LK.retract_clause!(gd, ld, cl, LK.gen_t(0))
 
-@testset "h01 the erased clauses that stay held, as swipl 11.1.0" begin
+@testset "h01 the erased clauses that stay held, as swipl 11.0.4" begin
     _, ld = _ho_env()
     for (name, left) in _HO_ROWS
         @testset "$name" begin
@@ -177,7 +177,7 @@ _ho_erase!(gd, ld, cl) = LK.retract_clause!(gd, ld, cl, LK.gen_t(0))
     end
 end
 
-@testset "h13 the erased clauses an index inside a list holds, as swipl 11.1.0" begin
+@testset "h13 the erased clauses an index inside a list holds, as swipl 11.0.4" begin
     _, ld = _ho_env()
     for (name, left) in _HO_DEEP
         @testset "$name" begin
@@ -461,20 +461,19 @@ _ho_bucket(ci, cl) = first(
     @test !_ho_run(ld, seven) && _ho_run(ld, eight)
     LK.popPredicateAccess!(ld, def)
 
-    # no walker: the cells of the predicate's own indexes go with the clause list's reference, in one collection. Clause GC does not clean an
-    # index inside a list (pl-index.c 1739 walks the predicate's own indexes): its cell still points at the clause and holds it.
+    # no walker: the cells of the predicate's own indexes and those of an index inside a list (cleanClauseIndexes, its agenda: d952e0d40) go
+    # with the clause list's reference, in one collection
     _ho_collect!(gd, ld)
-    @test _ho_cells(def.impl_clauses, c7) == (0, n7[2]) &&
+    @test _ho_cells(def.impl_clauses, c7) == (0, 0) &&
         _ho_cells(def.impl_clauses, c8) == n8
     @test !any(c -> c === c7, _ho_clauses(def)) && any(c -> c === c8, _ho_clauses(def))
-    @test _ho_count(c7) == n7[2] && _ho_count(c8) == 1 + n8[2]
-    kept = name === :hj
-    @test _ho_refs(gd) == b0 - !kept && gd.clauses_erased == e0 + kept
+    @test _ho_count(c7) == 0 && _ho_count(c8) == 1 + n8[2]
+    @test _ho_refs(gd) == b0 - 1 && gd.clauses_erased == e0
     @test !_ho_run(ld, seven) && _ho_run(ld, eight)
 
     # the index goes: what its cells hold goes with it, once
     LK.deleteIndexes!(def, def.impl_clauses, false, gd)
-    @test _ho_count(c7) == n7[2] && _ho_refs(gd) == b0 - !kept    # it lingers on the definition
+    @test _ho_count(c7) == 0 && _ho_refs(gd) == b0 - 1
     @test _ho_erase!(gd, ld, c8)
     _ho_collect!(gd, ld)
     @test _ho_count(c7) == 0 && _ho_count(c8) == 0
@@ -515,13 +514,12 @@ end
     @test _ho_run(ld, seven) && _ho_run(ld, eight)            # makes the index again
     @test _ho_erase!(gd, ld, c7)
     _ho_collect!(gd, ld)
-    held = _ho_cells(def.impl_clauses, c7)[2]
-    @test _ho_count(c7) == held && (held >= 1) == (name === :hj)
-    @test _ho_refs(gd) == b0 - (held == 0) && gd.clauses_erased == e0 + (held > 0)
+    @test _ho_cells(def.impl_clauses, c7) == (0, 0) && _ho_count(c7) == 0
+    @test _ho_refs(gd) == b0 - 1 && gd.clauses_erased == e0
     @test !_ho_run(ld, seven) && _ho_run(ld, eight)
 end
 
-# No goal reaches these: clause GC cleans the predicate's own indexes only, and deleteClauseBucket has no caller, as upstream.
+# No goal reaches deleteClauseBucket: it has no caller, as upstream.
 @testset "h14 a cell taken out of an index inside a list gives its clause back" begin
     gd, ld = _ho_env()
     @test _ho_run(ld, :h_ix) && _ho_run(ld, :hj_7)

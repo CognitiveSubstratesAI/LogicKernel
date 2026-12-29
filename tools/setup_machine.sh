@@ -70,6 +70,14 @@ have_oracle() {
     # the binary's version_git names the pinned commit's abbreviation (tools/lib_evidence.sh `_check_swipl_pin`)
     local vg
     vg="$(swipl -g 'current_prolog_flag(version_git, V), write(V)' -t halt 2> /dev/null)"
+    local ver tag
+    ver="$(sed -n 's/^version:[[:space:]]*//p' "$ROOT/tools/SWIPL_VERSION" | tr -d '[:space:]')"
+    tag="$(sed -n 's/^tag:[[:space:]]*//p' "$ROOT/tools/SWIPL_VERSION" | tr -d '[:space:]')"
+    if [ -n "$tag" ]; then      # a pin on a release tag, with the tag's commit (tools/lib_evidence.sh `_check_tag_commit`)
+        [ "$tag" = "V$ver" ] && [ "$vg" = "$ver" ] || return 1
+        (. "$ROOT/tools/lib_evidence.sh" && _check_tag_commit "$tag" "$(pin)" setup_machine)
+        return
+    fi
     [ -n "$vg" ] && [[ "$(pin)" == *"${vg##*-g}"* ]]
 }
 have_systemd_user() { command -v systemctl > /dev/null 2>&1 && systemd-run --user --scope --quiet true > /dev/null 2>&1; }

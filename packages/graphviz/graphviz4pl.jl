@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/graphviz/graphviz4pl.c @ c44e7eaba592
+# UPSTREAM: swipl-devel packages/graphviz/graphviz4pl.c @ 84c2fdf3cfb4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 # AUTHOR: Jan Wielemaker

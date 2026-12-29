@@ -29,6 +29,14 @@ MUTANTS = [
     dict(id="S13GCT1-L2 assertDefinition links the clause without the lock (KILL s13 assert)", file=P, targets=TARGETS,
          old=(
              "    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1426-1463)\n"
+             "    if ld !== nothing && (def.flags & P_THREAD_LOCAL) != 0                  # See (********)\n"
+             "        PL_UNLOCK(gd, L_PREDICATE)\n"
+             "        freeClause!(gd, clause, ld)\n"
+             "        PL_error(\n"
+             "            ld, ERR_MODIFY_THREAD_LOCAL_PROC, def, \"predicate became thread-local\"\n"
+             "        )\n"
+             "        return nothing\n"
+             "    end\n"
              "    if ld !== nothing && proc !== nothing && def !== proc.definition &&     # See (*****)\n"
              "        (def.flags & P_LOCALISED) == 0\n"
              "        PL_UNLOCK(gd, L_PREDICATE)\n"
@@ -84,6 +92,14 @@ MUTANTS = [
          ),
          new=(
              "    nothing                            # LOCKDEF(def) (pl-proc.c:1426-1463)\n"
+             "    if ld !== nothing && (def.flags & P_THREAD_LOCAL) != 0                  # See (********)\n"
+             "        nothing\n"
+             "        freeClause!(gd, clause, ld)\n"
+             "        PL_error(\n"
+             "            ld, ERR_MODIFY_THREAD_LOCAL_PROC, def, \"predicate became thread-local\"\n"
+             "        )\n"
+             "        return nothing\n"
+             "    end\n"
              "    if ld !== nothing && proc !== nothing && def !== proc.definition &&     # See (*****)\n"
              "        (def.flags & P_LOCALISED) == 0\n"
              "        nothing\n"
@@ -177,7 +193,7 @@ MUTANTS = [
              "        nothing\n"
          )),
     dict(id="S13GCT1-L4 cleanDefinition! unlinks a clause without the lock (KILL s13 clean)", file=P, targets=TARGETS,
-         old='                gd === nothing || PL_LOCK(gd, L_PREDICATE)\n                try\n                    prev = find_prev(def, prev, cref)\n                    if prev === nothing\n                        def.impl_clauses.first_clause = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = nothing\n                        end\n                    else\n                        prev.next = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = prev\n                        end\n                    end\n                    removed += 1\n                    def.impl_clauses.erased_clauses -= 1\n                finally\n                    gd === nothing || PL_UNLOCK(gd, L_PREDICATE)\n',
+         old='                gd === nothing || PL_LOCK(gd, L_PREDICATE)\n                try\n                    prev = find_prev(def, prev, cref)\n                    if prev === nothing\n                        def.impl_clauses.first_clause = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = nothing\n                        end\n                    else\n                        prev.next = cref.next\n                        if cref.next === nothing\n                            def.impl_clauses.last_clause = prev\n                        end\n                    end\n                    removed += 1\n                    def.impl_clauses.erased_clauses -= 1\n                    if (cl.flags & CL_DEF_REF) == 0 &&  # see (*)\n                        cl.predicate === def &&\n                        (def.flags & P_LOCALISED) == 0 &&\n                        LOAD_SEQ_CST(def, Val(:clause_refs)) > 0\n                        ATOMIC_ADD(def, Val(:clause_refs), 1)\n                        ATOMIC_OR(cl, Val(:flags), CL_DEF_REF)\n                    end\n                finally\n                    gd === nothing || PL_UNLOCK(gd, L_PREDICATE)\n',
          new='''                gd === nothing || nothing
                 try
                     prev = find_prev(def, prev, cref)
@@ -194,6 +210,13 @@ MUTANTS = [
                     end
                     removed += 1
                     def.impl_clauses.erased_clauses -= 1
+                    if (cl.flags & CL_DEF_REF) == 0 &&  # see (*)
+                        cl.predicate === def &&
+                        (def.flags & P_LOCALISED) == 0 &&
+                        LOAD_SEQ_CST(def, Val(:clause_refs)) > 0
+                        ATOMIC_ADD(def, Val(:clause_refs), 1)
+                        ATOMIC_OR(cl, Val(:flags), CL_DEF_REF)
+                    end
                 finally
                     gd === nothing || nothing
 '''),
@@ -222,6 +245,7 @@ MUTANTS = [
          old=(
              "    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1523-1551)\n"
              "    try\n"
+             "        def = proc.definition                               # another thread may have changed it (SYNC 11.0.4: 4c32dfac5)\n"
              "        if def.module_ != m.index                           # imported predicate; remove link\n"
              "            ndef = newDefinition(def.name, def.arity, m, true)\n"
              "            proc.definition = ndef\n"
@@ -234,13 +258,13 @@ MUTANTS = [
              "            def.impl_clauses.first_clause = nothing\n"
              "            def.impl_clauses.last_clause = nothing\n"
              "            def.impl_foreign_function = 0                   # (the union member of `first_clause`)\n"
-             "            resetProcedure!(gd, proc, true)\n"
+             "            events = resetProcedure!(gd, proc, true)\n"
              "        elseif (def.flags & P_THREAD_LOCAL) != 0\n"
              "            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)\n"
              "        else                                                # normal Prolog procedure\n"
              "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
-             "            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n"
-             "            resetProcedure!(gd, proc, false)\n"
+             "            _setDynamicDefinition!(gd, def, false, ld) # setDynamicDefinition_unlocked(def, false): the lock is held\n"
+             "            events = resetProcedure!(gd, proc, false)\n"
              "        end\n"
              "        thread_local_ || (candidate = abolishedProcedure(gd, proc))     # serialized by LOCKDEF() (SYNC: 11.1.0 ff01f74d8)\n"
              "    finally\n"
@@ -249,6 +273,7 @@ MUTANTS = [
          new=(
              "    nothing                            # LOCKDEF(def) (pl-proc.c:1523-1551)\n"
              "    try\n"
+             "        def = proc.definition                               # another thread may have changed it (SYNC 11.0.4: 4c32dfac5)\n"
              "        if def.module_ != m.index                           # imported predicate; remove link\n"
              "            ndef = newDefinition(def.name, def.arity, m, true)\n"
              "            proc.definition = ndef\n"
@@ -261,13 +286,13 @@ MUTANTS = [
              "            def.impl_clauses.first_clause = nothing\n"
              "            def.impl_clauses.last_clause = nothing\n"
              "            def.impl_foreign_function = 0                   # (the union member of `first_clause`)\n"
-             "            resetProcedure!(gd, proc, true)\n"
+             "            events = resetProcedure!(gd, proc, true)\n"
              "        elseif (def.flags & P_THREAD_LOCAL) != 0\n"
              "            thread_local_ = true                        # UNLOCKDEF(def), then the error (below)\n"
              "        else                                                # normal Prolog procedure\n"
              "            removeClausesPredicate!(gd, ld, def, 0, false)\n"
-             "            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n"
-             "            resetProcedure!(gd, proc, false)\n"
+             "            _setDynamicDefinition!(gd, def, false, ld) # setDynamicDefinition_unlocked(def, false): the lock is held\n"
+             "            events = resetProcedure!(gd, proc, false)\n"
              "        end\n"
              "        thread_local_ || (candidate = abolishedProcedure(gd, proc))     # serialized by LOCKDEF() (SYNC: 11.1.0 ff01f74d8)\n"
              "    finally\n"
@@ -282,7 +307,13 @@ MUTANTS = [
         end
         if !val                                         # local --> static
             message = "predicate is thread-local"
-        elseif def.impl_clauses.first_clause === nothing    # static --> local
+        elseif def.impl_clauses.first_clause !== nothing && # static --> local
+            def.impl_clauses.number_of_clauses > 0
+            # ERR_MODIFY_STATIC_PREDICATE, below
+        elseif def.impl_clauses.first_clause !== nothing || # see (**)
+            def.codes !== def.code_data.virgin              # see (*)
+            in_use = true
+        else
             def.local_ = new_ldef_vector(T)
             MEMORY_RELEASE()
             set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)
@@ -301,7 +332,13 @@ MUTANTS = [
         end
         if !val                                         # local --> static
             message = "predicate is thread-local"
-        elseif def.impl_clauses.first_clause === nothing    # static --> local
+        elseif def.impl_clauses.first_clause !== nothing && # static --> local
+            def.impl_clauses.number_of_clauses > 0
+            # ERR_MODIFY_STATIC_PREDICATE, below
+        elseif def.impl_clauses.first_clause !== nothing || # see (**)
+            def.codes !== def.code_data.virgin              # see (*)
+            in_use = true
+        else
             def.local_ = new_ldef_vector(T)
             MEMORY_RELEASE()
             set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)

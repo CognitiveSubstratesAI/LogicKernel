@@ -568,6 +568,36 @@ const THREAD_REASONS = NTuple{4, String}[
         "that no other system has: none here",
         "platform",
         "the list of a build that is not for Windows is empty"
+    ),
+    (
+        "src/pl-modul.jl",
+        "abolish thread-local predicates that no other thread or engine uses (pl-modul.c)",
+        "other",
+        "says what the flag AM_LOCAL does; abolishThreadLocalProcedure does the test, under the lock of the predicate"
+    ),
+    (
+        "src/pl-modul.jl",
+        "thread-local predicates that no other thread or engine uses (see `abolishThreadLocalProcedure`)",
+        "other",
+        "the same flag named in abolishModule's docstring"
+    ),
+    (
+        "src/pl-proc.jl",
+        "predicate if no other thread or engine has a local definition",
+        "other",
+        "the condition abolishThreadLocalProcedure tests, not a missing lock: it looks at the local definitions of every thread"
+    ),
+    (
+        "src/pl-wam.jl",
+        "lock of `def` and only if no other thread has a local definition",
+        "other",
+        "what '\$destroy_module'/1 does under the lock of `def`; the reader takes the same lock"
+    ),
+    (
+        "src/os/pl-prologflag.jl",
+        "f is private or no threads",
+        "holds",
+        "the C's own comment (pl-prologflag.c:2285): with a second thread made, a flag without FF_SHARED was copied above"
     )
 ]
 

@@ -323,7 +323,7 @@ end
         sf.isfile = true
         sf.system = false
         sf.mtime = 2.5
-        @test LK.qlfStartFile(st, sf)
+        @test LK.qlfStartFile(ld1, st, sf)
         @test LK.addClauseWic(
             wdb.gd, ld1, st, _q9_put(ld1, _rf("qf9", _rg(3))), _q9_atom("/q9/plain.pl")
         )
@@ -851,7 +851,7 @@ end
         LK.writeWicHeader(ld, st)
         LK.qlfStartModule(ld, st, db.user)
         LK.qlfStartSubModule(ld, st, db.user)
-        LK.qlfStartFile(st, sf)
+        LK.qlfStartFile(ld, st, sf)
         LK.sourceMark(st)
         LK.Sputc(Int('L'), w2)
         LK.qlfSaveFileName(st, inc)

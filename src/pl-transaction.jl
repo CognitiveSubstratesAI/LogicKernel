@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-transaction.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-transaction.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trie.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2020-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -407,7 +407,8 @@ function announce_updates(
 )::Bool where {T}
     for u in updates
         def = u.clause.predicate
-        if !predicate_update_event(gd, ld, def, mk_sym(T, u.update), u.clause, UInt32(0))
+        action = u.update === :erased ? :retract : u.update      # SYNC 11.0.4: 723bb3e91
+        if !predicate_update_event(gd, ld, def, mk_sym(T, action), u.clause, UInt32(0))
             return false
         end
     end
@@ -441,9 +442,8 @@ end
 # DIVERGES: `constraint` and `lock` are 0 for upstream's NULL. The tables'
 # trail (`table_trail`: TAB1 TB9) is saved, merged and rolled back where upstream does; when `announce_updates` fails after the
 # merge, `tr.table_trail` still names the merged trail, now empty (upstream's names the freed one): the parent's trail rolls
-# its answers back. The outermost transaction
-# does not set `LD->transaction.flags` (upstream's does not either, pl-transaction.c:620-630): `bulk(true)` there only
-# makes the commit announce the updates.
+# its answers back.
+# SYNC 11.0.4: 723bb3e91 (the outermost transaction records its flags too, so that a bulk one defers its events to the commit)
 """
     transaction(gd, ld, goal, constraint, lock, flags) -> Bool
 
@@ -540,6 +540,7 @@ function transaction(
         tr.gen_max = tr.gen_base + GEN_TRANSACTION_SIZE - gen_t(6)
         tr.generation = tr.gen_base
         tr.id = goal
+        tr.flags = flags                                    # SYNC 11.0.4: 723bb3e91
         rc = _transaction_goal(gd, ld, goal, mutex, false)
         if rc && (flags & TR_TRANSACTION) != 0
             locked = false

@@ -84,7 +84,7 @@ MUTANTS = [
       VM, WAM),
     # ---- the signals (pl-fli.c PL_raise, pl-setup.c handleSignals / PL_handle_signals / gc_handler / dispatch_signal)
     m("G1C-S1 raiseSignal sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
-      "        while true                                               # do { alerted = ld->alerted; }\n            alerted = @atomic :monotonic ld.alerted\n            # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )\n            (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break\n        end\n", "",
+      "        alertSignal(ld, true)                                    # SYNC 11.0.4: 208da714f\n", "",
       SIG, WAM),
     m("G1C-S2 handleSignals serves a signal while an exception is pending (KILL W S: 0 and the signal kept)",
       "    ld.exception_term != 0 && return 0              # signals are not handled while an exception is pending (SYNC: 10.1.21 f135e5790)\n", "",

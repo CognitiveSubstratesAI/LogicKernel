@@ -22,8 +22,8 @@ MUTANTS = [
       'src/pl-tabling.jl', '    k == DU_WORD && isAtomW(w) && return -Int(w) ', '    k == DU_VALUE && isAtomW(w) && return -Int(w) ', BLOBREL),
     m('TGH-3 the instance of a thread is not given to clause GC (KILL h08, s13_th, v_die)', 'src/pl-wam.jl',
       '        destroyDefinition!(gd, ld0, ld)\n', '        nothing\n', TLOC),
-    m('TGH-4 the instance takes the listeners of its predicate along (KILL the listeners of a thread-local predicate stay)', 'src/pl-wam.jl',
-      '        ld0.events === def.events && (ld0.events = nothing)\n', '', TLOC),
+    m('TGH-4 the instance takes the listeners of its predicate along (KILL the listeners of a thread-local predicate stay)', 'src/pl-proc.jl',
+      '    if (def.flags & P_LOCALISED) == 0                   # bool owner', '    if true                                             # bool owner', TLOC),
     m('TGH-5 the instance is not registered as dirty: what lingers waits for another erased clause (KILL v_local, r06, h08)', 'src/pl-proc.jl',
       '            registerDirtyDefinition!(gd, ld, def)\n            def.module_ = 0 ', '            def.module_ = 0 ', TLOC),
     m('TGH-6 the meta-call takes the pair of volatileModule (KILL _ZT_BAG_PIN fatop, botop)', 'src/pl-modul.jl',
@@ -41,6 +41,6 @@ MUTANTS = [
       '        releaseLocalAtoms(ld)                                         # its', '        # its', LATOM),
     m("TGH-11 the pool is emptied and its slots stay reserved (KILL la25, la26: a reserved slot)", 'src/pl-qlf.jl',
       '            @atomic :release a.references = UInt32(0)\n            atoms.no_hole_before > index', '            atoms.no_hole_before > index', LATOM),
-    m("TGH-13 the engine that makes the flags of a term keeps its batch (KILL la25, la27: reserved slots)", 'src/os/pl-prologflag.jl',
+    m("TGH-13 the engine that makes the flags of a term keeps its batch (KILL la25, la27b: reserved slots)", 'src/os/pl-prologflag.jl',
       '    releaseReservedAtoms(ld)                            # upstream', '    # upstream', LATOM),
 ]

@@ -18,10 +18,8 @@ MUTANTS = [
          old='return PL_unify_integer(ld, val, system_thread_id(ld))',
          new='return PL_unify_integer(ld, val, 0)'),
     dict(id="S13THRF-4 a negative shared_table_space is accepted", file=F, targets=T,
-         old='''        elseif name == "shared_table_space"         # `#ifdef O_PLMT` (pl-prologflag.c:1454-1463)
-            if i < 0''',
-         new='''        elseif name == "shared_table_space"         # `#ifdef O_PLMT` (pl-prologflag.c:1454-1463)
-            if i < -1'''),
+         old='function fset_shared_table_space(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = size_flag(ld, value, v)\n    sz === nothing && return 0\n',
+         new='function fset_shared_table_space(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = Int(v.i)\n    sz < -1 && (size_flag(ld, value, flag_value{T}(v.a, Int64(-1))); return 0)\n'),
     dict(id="S13THRF-5 threads_created is always 1", file=P, targets=T,
          old='v.i = gd.statistics_threads_created - (@atomic gd.thread.engines_created)\n',
          new='v.i = 1\n'),

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-error.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-error.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-error.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-error.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -71,6 +71,8 @@
     ERR_AR_TRIPWIRE                 # atom_t tripwire, Number value (AR1-D: check_mpq, gmp_too_big)
     ERR_NOT_IMPLEMENTED_PROC        # const char *name, int arity (pl-util.c notImplemented)
     ERR_SIGNALLED                   # int sig, char *name (S13SIG2: dispatch_signal)
+    ERR_MODIFY_THREAD_LOCAL_PROC    # Definition def (SYNC 11.0.4: 48e33cb0f)
+    ERR_PERMISSION_DEF              # op, type, Definition (SYNC 11.0.4: 48e33cb0f)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -771,14 +773,16 @@ function PL_error(
 end
 
 # PORT: pl-error.c PL_error
-# (the `ERR_MODIFY_STATIC_PREDICATE` case)
+# (the `ERR_MODIFY_STATIC_PREDICATE` and `ERR_MODIFY_THREAD_LOCAL_PROC` cases)
+# SYNC 11.0.4: 48e33cb0f
 # DIVERGES: a method of its own: the definition and the context message (`PL_error(NULL, 0, msg, ERR_MODIFY_STATIC_PREDICATE, def)`),
 # the culprit built as `ERR_MODIFY_STATIC_PROC` does (the same `modify_static` branch); since LB2 (thread_local).
 """
     PL_error(ld, ERR_MODIFY_STATIC_PROC, def, msg) -> false
+    PL_error(ld, ERR_MODIFY_THREAD_LOCAL_PROC, def, msg) -> false
 
-Raise `error(permission_error(modify, static_procedure, Name/Arity), context(Caller, Msg))` for the definition `def`;
-`msg` empty: a fresh variable (pl-error.c `ERR_MODIFY_STATIC_PREDICATE`).
+Raise `error(permission_error(modify, Type, Name/Arity), context(Caller, Msg))` for the definition `def`, Type being `static_procedure`
+(pl-error.c `ERR_MODIFY_STATIC_PREDICATE`) or `thread_local_procedure`; `msg` empty: a fresh variable.
 """
 function PL_error(
     ld::PL_local_data{T}, id::PL_error_code, def::Definition{T}, msg::String
@@ -786,14 +790,44 @@ function PL_error(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    @assert id == ERR_MODIFY_STATIC_PROC
+    @assert id == ERR_MODIFY_STATIC_PROC || id == ERR_MODIFY_THREAD_LOCAL_PROC
+    type = if id == ERR_MODIFY_STATIC_PROC
+        mk_sym(T, :static_procedure)
+    else
+        mk_sym(T, :thread_local_procedure)
+    end
     pred = PL_new_term_ref(ld)
     gd = _query_gd(ld)
     unify_definition(gd, ld, MODULE_user(gd), pred, def, 0, GP_NAMEARITY | GP_HIDESYSTEM)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :permission_error, 3),
-        _err_atom(ld, mk_sym(T, :modify)),
-        _err_atom(ld, mk_sym(T, :static_procedure)), pred
+        _err_atom(ld, mk_sym(T, :modify)), _err_atom(ld, type), pred
+    )
+    return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, msg)
+end
+
+# PORT: pl-error.c PL_error
+# (the `ERR_PERMISSION_DEF` case)
+# SYNC 11.0.4: 48e33cb0f
+# DIVERGES: a method of its own: the definition and the context message (`PL_error(NULL, 0, msg, ERR_PERMISSION_DEF, op, type, def)`).
+"""
+    PL_error(ld, ERR_PERMISSION_DEF, op, type, def, msg) -> false
+
+Raise `error(permission_error(Op, Type, Name/Arity), context(Caller, Msg))` for the definition `def` (pl-error.c).
+"""
+function PL_error(
+    ld::PL_local_data{T}, id::PL_error_code, op::T, type::T, def::Definition{T}, msg::String
+)::Bool where {T}
+    h = _PL_error_open(ld)
+    h === nothing && return false
+    caller, fid, except, formal, swi = h
+    @assert id == ERR_PERMISSION_DEF
+    pi = PL_new_term_ref(ld)
+    gd = _query_gd(ld)
+    unify_definition(gd, ld, MODULE_user(gd), pi, def, 0, GP_NAMEARITY | GP_HIDESYSTEM)
+    PL_cons_functor(
+        ld, formal, _err_functor(ld, :permission_error, 3), _err_atom(ld, op),
+        _err_atom(ld, type), pi
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, msg)
 end

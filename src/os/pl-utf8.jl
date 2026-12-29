@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-utf8.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-utf8.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2021, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

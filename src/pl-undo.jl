@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-undo.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-undo.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-undo.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-undo.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2022-2925, SWI-Prolog Solutions b.v.
 # (the year range is copied exactly as pl-undo.c at the pin has it, typo included: tools/port_check.jl compares the line)

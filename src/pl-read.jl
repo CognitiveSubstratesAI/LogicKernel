@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-read.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-read.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -86,6 +86,23 @@ PlInvalidW(c::Int)::Bool = PlCatW(c) == U_CAT_OTHER
 function is_eol_char(c::Int)::Bool
     return c == Int('\n') || c == 0x0b || c == 0x0c || c == Int('\r') || c == 0x0085 ||
            c == 0x2028 || c == 0x2029
+end
+
+# PORT: pl-read.c unicode_quoted_escape
+# SYNC 11.0.4: cf75eade6 (from pl-write.c; there it was `PL_wcwidth(c) < 0` alone)
+"""
+Must `c` be written as an escape sequence in a quoted atom or string (pl-read.c)? So are the code points that are not printable
+(`PL_wcwidth(c) < 0`), layout other than the space and the "other" code points without a glyph: format characters, non-ASCII spaces,
+unassigned code points. Combining marks and ZWJ/ZWNJ continue an identifier and are not escaped.
+"""
+function unicode_quoted_escape(c::Int)::Bool
+    c == Int(' ') && return false
+    PL_wcwidth(c) < 0 && return true
+
+    cat = PlCatW(c)
+    cat == U_CAT_LAYOUT && return true
+    cat == U_CAT_OTHER && return (uctypeFlagsW(c) & UC_GRAPH) == 0
+    return false
 end
 
 # PORT: pl-read.c static_assert as CTYPE_FLAGS_IN_SYNC

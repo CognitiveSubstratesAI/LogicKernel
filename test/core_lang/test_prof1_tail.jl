@@ -16,8 +16,8 @@ end
 
 "Busy for `ns` nanoseconds of the monotonic clock."
 function _p1_spin(ld, ns::Int)
-    t0 = LK.prof_mono_ns(ld)
-    while LK.prof_mono_ns(ld) - t0 < ns
+    t0 = LK.MonotonicTimeNS()
+    while LK.MonotonicTimeNS() - t0 < ns
     end
     return nothing
 end
@@ -47,11 +47,11 @@ end
 @testset "PROF1: the clocks advance" begin
     ld = _p1_ld(_TL)
     LK.invariant_tsc(ld)                    # prof_clock() reads the TSC only once this is known
-    mono = LK.prof_mono_ns(ld)
+    mono = LK.MonotonicTimeNS()
     clock = LK.prof_clock(ld)
     cpu = LK.prof_thread_cpu_ns(ld)
     _p1_spin(ld, 2_000_000)
-    @test LK.prof_mono_ns(ld) - mono >= 2_000_000
+    @test LK.MonotonicTimeNS() - mono >= 2_000_000
     @test LK.prof_clock(ld) > clock
     @test LK.prof_thread_cpu_ns(ld) >= cpu
 end
@@ -106,10 +106,10 @@ end
 
 "The `prof_clock()` units per nsec seen over 20 ms of the monotonic clock."
 function _p1_rate(ld)
-    ns0 = LK.prof_mono_ns(ld)
+    ns0 = LK.MonotonicTimeNS()
     r0 = LK.prof_clock(ld)
     _p1_spin(ld, 20_000_000)
-    ns1 = LK.prof_mono_ns(ld)
+    ns1 = LK.MonotonicTimeNS()
     r1 = LK.prof_clock(ld)
     return (r1 - r0) / (ns1 - ns0)
 end

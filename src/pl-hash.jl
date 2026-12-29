@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-hash.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-hash.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-hash.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-hash.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Author:	Austin Appleby
 # COPYRIGHT: License:	Public domain

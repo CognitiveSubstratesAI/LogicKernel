@@ -107,8 +107,8 @@ MUTANTS = [
          new=""),
     dict(id="AUTOLOAD1-A4d set_flag_value ignores setAutoload's failure: a bad value is stored (KILL the 'bad value leaves the flag unchanged' rows)",
          file=P, targets=TA4,
-         old="            setAutoload(ld, a) || return false\n",
-         new="            setAutoload(ld, a)\n"),
+         old='return SETRC(setAutoload(ld, v.a))',
+         new='return (setAutoload(ld, v.a); FLAG_SET_STORE)'),
     # ── pl-prologflag.c propagateAutoload, set_prolog_flag_ptr (A4) ──
     dict(id="AUTOLOAD1-A4e propagateAutoload runs inside the boot session (KILL the LK-ONLY testset of test_autoload_flag_swipl.jl: with the boot session on, set_prolog_flag(autoload, X) with X unbound answers instantiation_error; under A4e `$autoload:set_autoload/1` binds X and the call succeeds)",
          file=P, targets=TA4,

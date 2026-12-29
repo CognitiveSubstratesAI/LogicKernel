@@ -1,42 +1,42 @@
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-data.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-global.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-builtin.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-bag.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gmp.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-arith.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-proc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-comp.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-op.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-prologflag.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-prologflag.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-rec.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-rec.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-flag.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-event.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-event.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-copyterm.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gvar.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-tabling.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-allocpool.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-wrap.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trie.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-indirect.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-transaction.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-transaction.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-thread.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-idgset.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-coverage.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-coverage.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-prof.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-mutex.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-thread.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-alloc.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-modul.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-data.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-global.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-builtin.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-bag.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gmp.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-arith.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-proc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-comp.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-op.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-prologflag.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-prologflag.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-rec.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-rec.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-flag.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-event.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-event.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-copyterm.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gvar.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-tabling.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-tabling.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-allocpool.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-wrap.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trie.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trie.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-indirect.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-transaction.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-transaction.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-thread.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-idgset.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-table.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-coverage.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-coverage.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-prof.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-mutex.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-thread.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-alloc.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-modul.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -321,6 +321,10 @@ const P_NO_CLAUSES = FLAG64(38)
 # PORT: pl-incl.h P_CHECK_SSU
 "p_reload flag (reconsult): check that `=>` and `:-` clauses are not mixed (pl-incl.h:1131)."
 const P_CHECK_SSU = FLAG64(39)
+# PORT: pl-incl.h P_SHIFT_BARRIER
+# SYNC 11.0.4: 0434f6498
+"Predicate flag: `shift/1` cannot capture through it (pl-incl.h)."
+const P_SHIFT_BARRIER = FLAG64(40)
 # PORT: pl-incl.h FILE_ASSIGNED
 "Predicate flag: assigned to a source file (pl-incl.h)."
 const FILE_ASSIGNED = FLAG64(32)
@@ -1045,6 +1049,10 @@ const EV_CALLBACK_BOOL = UInt32(0x0)
 # PORT: pl-event.h EV_CALLBACK_VOID
 "`event_callback.flags`: the C function returns void (pl-event.h)."
 const EV_CALLBACK_VOID = UInt32(0x1)
+# PORT: pl-event.h EV_CALLBACK_REMOVED
+# SYNC 11.0.4: 969ea5d59
+"`event_callback.flags`: removed while calling (pl-event.h)."
+const EV_CALLBACK_REMOVED = UInt32(0x2)
 # PORT: pl-event.h P_EVENT_ROLLBACK
 "`predicate_update_event` flag: the update is rolled back (pl-event.h)."
 const P_EVENT_ROLLBACK = UInt32(0x0001)
@@ -1067,7 +1075,8 @@ end
 # `name` is `nothing` for NULL_ATOM; `module_` is the module's INDEX (0: NULL), `procedure` is `nothing` for NULL;
 # `function_` (a C function, `PL_thread_at_exit`'s) is an index (1-based) into the database's `event_hook.functions`, which
 # holds the Julia function and the closure value (`closure.pointer`) (0: none); `closure` is `closure.term`; `next` is the
-# position in the list's vector.
+# position in the list's vector while the callback is in it, and the field `next` once it is removed (`remove_event_callback`).
+# SYNC 11.0.4: 969ea5d59
 "A listener of an event (pl-event.h `struct event_callback`)."
 mutable struct event_callback{T, D}
     name::Union{Nothing, T}                             # Name of the callback
@@ -1077,6 +1086,14 @@ mutable struct event_callback{T, D}
     closure::Union{Nothing, fastheap_term{T}}           # closure
     argc::Int                                           # #context args
     flags::UInt32                                       # EV_CALLBACK_*
+    next::Union{Nothing, event_callback{T, D}}          # next in chain, of a removed callback
+    function event_callback{T, D}(
+        name, module_, procedure, function_, closure, argc, flags
+    ) where {T, D}
+        return new{T, D}(
+            name, module_, procedure, function_, closure, argc, flags, nothing
+        )
+    end
 end
 
 # KERNEL-ONLY (no upstream struct of its own: the `function` and `closure.pointer` fields of pl-event.h `event_callback`): the C function pointer is a Julia callable and the `void *` closure any value, each typed by a parameter of the struct (`F`, `C`: the `PL_extension{F}` convention, no `Any` field); the function takes the database and
@@ -1090,14 +1107,17 @@ end
 
 # PORT: pl-event.h event_list
 # DIVERGES: a vector of the callbacks, the first handler first (upstream's `head` ... `tail` chain); the recursive mutex
-# `lock` is a `ReentrantLock` (also reentrant).
+# `lock` is a `ReentrantLock` (also reentrant). `removed` is a vector too (upstream: a chain over `event_callback.removed`).
+# SYNC 11.0.4: 969ea5d59
 "The listeners of one event (pl-event.h `struct event_list`), in the order they are called."
 mutable struct event_list{T, D}
     callbacks::Vector{event_callback{T, D}}             # head, … , tail
+    const removed::Vector{event_callback{T, D}}         # Removed while calling
+    calling::Int                                        # #active call_event_list()
     const lock::ReentrantLock                           # lock (recursiveMutex)
-    event_list{T, D}() where {T, D} = new{T, D}(event_callback{T, D}[], ReentrantLock())
+    event_list{T, D}() where {T, D} = event_list{T, D}(event_callback{T, D}[])
     function event_list{T, D}(callbacks::Vector{event_callback{T, D}}) where {T, D}
-        return new{T, D}(callbacks, ReentrantLock())
+        return new{T, D}(callbacks, event_callback{T, D}[], 0, ReentrantLock())
     end
 end
 
@@ -1123,11 +1143,33 @@ const TP_INCREMENTAL = UInt32(0x0020)
 "`table_props.flags`: plain variant tabling, supervisor `S_TABLED` (pl-tabling.h)."
 const TP_VARIANT = UInt32(0x0040)
 
+# PORT: pl-tabling.h SUB_PATTERNS_NONE
+# SYNC 11.0.4: 156a6ed00 (`sub_pattern_type`)
+"`table_props.sub_type`: no flat table recorded (pl-tabling.h)."
+const SUB_PATTERNS_NONE = 0
+# PORT: pl-tabling.h SUB_PATTERNS_WORD
+"`table_props.sub_type`: the masks are the bits of `sub_bits` (pl-tabling.h)."
+const SUB_PATTERNS_WORD = 1
+# PORT: pl-tabling.h SUB_PATTERNS_LIST
+"`table_props.sub_type`: the masks are the list `sub_list` (pl-tabling.h)."
+const SUB_PATTERNS_LIST = 2
+
+# PORT: pl-tabling.h sub_pattern_node
+# SYNC 11.0.4: 156a6ed00
+"A mask of bound arguments in the list of a predicate wider than `SUB_PATTERN_WORD_ARITY` (pl-tabling.h)."
+mutable struct sub_pattern_node
+    const next::Union{Nothing, sub_pattern_node}        # Next (older) pattern
+    const bound::Int                                    # # bound arguments
+    const mask::Vector{UInt64}                          # (arity+63)/64 words
+end
+
 # PORT: pl-tabling.h table_props
 # DIVERGES: the sizes (`size_t`, with `(size_t)-1` for "none" or `infinite`) are the `Int` of the same 64 bits (`_get_size_bits`), so -1
 # is "none" and a limit is compared through `% UInt`; `lazy_queue` (a `Buffer`) is no field: upstream sets it to NULL when the record is made and
 # never reads it.
-"The tabling properties of a predicate (pl-tabling.h `struct table_props`): `TP_*` flags and the abstraction limits."
+# SYNC 11.0.4: 66e539327 156a6ed00 (the fields `sub_*`: subsumptive tabling). The union `sub_patterns` is the two fields `sub_bits` and
+# `sub_list`; `sub_type` says which one holds the masks.
+"The tabling properties of a predicate (pl-tabling.h `struct table_props`): `TP_*` flags, the abstraction limits and the patterns of its tables."
 mutable struct table_props
     flags::UInt32                                       # TP_* flags
     abstract::Int                                       # IDG abstraction (-1: none)
@@ -1135,10 +1177,20 @@ mutable struct table_props
     answer_abstract::Int                                # Answer abstraction (-1: none)
     max_answers::Int                                    # Answer count limit (-1: none)
     start_id::UInt32                                    # Index in the start node arrays
+    sub_unknown::Bool                                   # Tables sub_patterns misses
+    sub_type::Int                                       # Representation of sub_patterns (SUB_PATTERNS_*)
+    @atomic sub_bits::UInt64                            # Masks of arity <= 6
+    @atomic sub_list::Union{Nothing, sub_pattern_node}  # Masks of a wider predicate
 end
 # ORIGINAL: upstream's `clear_table_props()` values for a new `table_props` (pl-tabling.c get_predicate_table_props
 # allocates and clears it).
-table_props() = table_props(UInt32(0), -1, -1, -1, -1, UInt32(0))
+table_props() = table_props(
+    UInt32(0), -1, -1, -1, -1, UInt32(0), false, SUB_PATTERNS_NONE, UInt64(0), nothing
+)
+# PORT: pl-tabling.h SUB_PATTERN_WORD_ARITY
+# SYNC 11.0.4: 66e539327
+"The widest predicate whose 2^arity masks fit the word `sub_bits` (pl-tabling.h)."
+const SUB_PATTERN_WORD_ARITY = 6
 
 # PORT: pl-incl.h MAX_BLOCKS
 "The number of blocks of a thread-local definition vector: block `b` holds the thread ids `2^b` to `2^(b+1)-1` (pl-incl.h)."
@@ -1236,7 +1288,8 @@ mutable struct definition{T}
     const code_data::PL_code_data                           # PL_code_data (the database's)
     impl_foreign_function::Int                              # impl.foreign.function (0: none)
     module_::Int                                            # module (an index: see below)
-    shared::Int                                             # #procedures sharing this def
+    # SYNC 11.0.4: 3e6d374f2: upstream's union of `shared` and `local_tid`; the field is both, read by `isOwnLocalDefinition` as the latter
+    shared::Int                                             # #procedures sharing this def; P_LOCALISED: owning thread or 0
     @atomic filling::UInt32                                 # #clause indexes being filled
     @atomic lingering::Union{Nothing, linger_list{clause{T, definition{T}}}}    # Associated lingering objects (STRUCT-C; nothing: NULL)
     events::Union{Nothing, event_list{T, definition{T}}}    # Forward update events (EV1; nothing: NULL)
@@ -1376,14 +1429,13 @@ mutable struct code_gc_sync
     const procedures_mutex::ReentrantLock               # procedures.gc.mutex: Sync with lookups
     @atomic procedures_created::Int                     # procedures.gc.created: Volatile created since last GC
     procedures_collected::Int64                         # procedures.gc.collected: Total collected
-    @atomic procedures_disabled::Bool                   # procedures.gc.disabled: Do not collect (profiler)
+    @atomic procedures_disabled::Int                    # procedures.gc.disabled: Do not collect if > 0 (profiler) (SYNC 11.0.4: 79a3eb92a)
     @atomic statistics_modules::Int                     # statistics.modules: # modules in the system
     @atomic statistics_predicates::Int                  # statistics.predicates: # predicates (definitions) in the system
     functor_atoms::Union{Nothing, AbstractFunctorAtoms} # (the functor table, for `newDefinition`; nothing: a module table without a database)
 end
 code_gc_sync() = code_gc_sync(
-    GC_CODE_CLAUSE, ReentrantLock(), 0, 0, 0, ReentrantLock(), 0, 0, false, 0, 0,
-    nothing
+    GC_CODE_CLAUSE, ReentrantLock(), 0, 0, 0, ReentrantLock(), 0, 0, 0, 0, 0, nothing
 )
 
 # ORIGINAL: a copy of a database gets mutexes of its own.
@@ -2521,6 +2573,10 @@ const TRIE_LOCAL = UInt32(0x0800)
 # SYNC: 10.1.21
 "Flag of a `TRIE_LOCAL` trie the variant table released: the symbol owns it (pl-trie.h)."
 const TRIE_ORPHANED = UInt32(0x1000)
+# PORT: pl-trie.h TRIE_NEEDS_PRUNE
+# SYNC 11.0.4: a7ed11c0f
+"`trie.flags`: deleted nodes await `prune_trie` (pl-trie.h)."
+const TRIE_NEEDS_PRUNE = UInt32(0x2000)
 
 # PORT: pl-trie.h TRIE_ABSTRACTED
 "`trie_lookup_abstract` result: ok, but abstracted (pl-trie.h)."
@@ -2542,7 +2598,7 @@ const TRIE_ARGS = 3
 const TRIE_VAR_OFFSET = TRIE_ARGS + 4
 
 # ORIGINAL (pl-trie.h, sizeof at the pin): the sizes the oracle observes through `'$trie_property'` (`size`), as upstream's
-# constants: `sizeof(trie_node)` 40, `sizeof(trie)` 152 (with O_PLMT and O_TRIE_STATS on), `sizeof(trie_children_block)`
+# constants: `sizeof(trie_node)` 40, `sizeof(trie)` 160 (with O_PLMT and O_TRIE_STATS on), `sizeof(trie_children_block)`
 # 32 (six `unsigned` and `older`; the entries follow), `offsetof(trie_node_chunk, nodes)` 72 (checked with a C file that
 # copies the structs of pl-trie.h at the pin). The Julia records are not that big; `stat_trie` (TR2) computes upstream's bytes.
 # TRIECH: the same numbers are the bytes charged to the trie's allocation pool (pl-trie.c:238 `sizeof(*trie)`, :1087/:1105
@@ -2551,12 +2607,13 @@ const TRIE_VAR_OFFSET = TRIE_ARGS + 4
 #   trie_child          = key 8 + child 8                                                                            = 16
 #   trie_children_block = count, capacity, dead, index_bits, var_mask, attvar_mask (6 x 4) + older 8                   = 32
 #   trie                = symbol 8 + magic, references, node_count, value_count, flags, tid (6 x 4) + root 40 + indirects 8
-#                         + alloc_pool 8 + clause 8 + mem 8 + stats (4 x 4) + data (4 pointers, 32)                     = 152
+#                         + alloc_pool 8 + clause 8 + mem 8 + stats (4 x 4) + data (4 pointers, 32)
+#                         + bytes 8 (SYNC 11.0.4: 40ffd489f; 152 before)                                           = 160
 #   block_size(c, b)    = 32 + 16*c, and + 4*(1<<b) when b > 0
 "`sizeof(trie_node)` at the pin (pl-trie.h): 40."
 const SIZEOF_TRIE_NODE = 40
-"`sizeof(trie)` at the pin (pl-trie.h): 152."
-const SIZEOF_TRIE = 152
+"`sizeof(trie)` at the pin (pl-trie.h): 160."
+const SIZEOF_TRIE = 160
 "`sizeof(trie_child)` (pl-trie.h): 16."
 const SIZEOF_TRIE_CHILD = 16
 "`sizeof(trie_children_block)` (pl-trie.h): 32, the entries not included."
@@ -2597,6 +2654,7 @@ mutable struct alloc_pool
     name::String                                        # for appropriate error
     freed::Bool                                         # Pool is freed
     const lock::Union{Nothing, ReentrantLock}           # the lock of a pool that threads share
+    reclaimable::Int                                    # Garbage awaiting atom-GC (SYNC 11.0.4: 40ffd489f)
 end
 
 # PORT: pl-trie.h trie_node_chunk
@@ -3059,6 +3117,10 @@ const FR_DETGUARD = UInt32(0x1000)
 # PORT: pl-incl.h FR_DETGUARD_SET
 "Frame flag: `FR_DETGUARD` was set on this frame (pl-incl.h)."
 const FR_DETGUARD_SET = UInt32(0x2000)
+# PORT: pl-incl.h FR_TBL_RESUMED
+# SYNC 11.0.4: ebcaef9c1
+"Frame flag: resumed by tabling, no cut (pl-incl.h)."
+const FR_TBL_RESUMED = UInt32(0x4000)
 # PORT: pl-incl.h FR_WATCHED
 "Frame flags whose frame must be finished explicitly (pl-incl.h)."
 const FR_WATCHED = FR_CLEANUP | FR_NOTIFY
@@ -3074,7 +3136,8 @@ const FR_MAGIC = UInt32(0xc9d50000)
 # PORT: pl-incl.h FR_LCO_CLEAR
 "Frame flags cleared when a frame is reused for the last call (pl-incl.h)."
 const FR_LCO_CLEAR =
-    FR_SKIPPED | FR_WATCHED | FR_CAUGHT | FR_HIDE_CHILDS | FR_CLEANUP | FR_SSU_DET
+    FR_SKIPPED | FR_WATCHED | FR_CAUGHT | FR_HIDE_CHILDS | FR_CLEANUP | FR_SSU_DET |
+    FR_TBL_RESUMED                                              # SYNC 11.0.4: ebcaef9c1
 # PORT: pl-incl.h FR_CLEAR_NEXT
 "Frame flags a child does not inherit (pl-incl.h)."
 const FR_CLEAR_NEXT = FR_LCO_CLEAR | FR_DET | FR_DETGUARD
@@ -4105,7 +4168,30 @@ mutable struct oneof_t{T}
     references::Int
 end
 
+# PORT: pl-prologflag.h flag_value
+# SYNC 11.0.4: d05ef95f5
+# DIVERGES: upstream's union is one field per member (see `prolog_flag`), and only those a setter reads: the atom and the integer.
+"The new value of a flag, converted to its type, which a setter may modify (pl-prologflag.h `union flag_value`)."
+mutable struct flag_value{T}
+    a::T                                            # value as atom
+    i::Int64                                        # value as integer
+end
+
+# PORT: pl-prologflag.c flag_special
+# SYNC 11.0.4: d05ef95f5
+# DIVERGES: `get` and `set` are the numbers of the functions in `flag_getters` and `flag_setters` (src/os/pl-prologflag.jl), 0 for NULL,
+# where upstream holds function pointers (as `type_tests`, src/pl-comp.jl); `name` is the name's text.
+"The getter and setter of a flag that is more than the value in its record (pl-prologflag.c `struct flag_special`)."
+struct flag_special
+    name::String                                    # name of the flag
+    type::UInt32                                    # FT_* type `set` expects
+    get::Int                                        # compute the value
+    set::Int                                        # validate and act on a new value
+    flags::UInt32                                   # FS_*
+end
+
 # PORT: pl-prologflag.h prolog_flag
+# SYNC 11.0.4: d05ef95f5 (`special`)
 # DIVERGES: one field per member of upstream's value union (as `number`: a Julia `Union` field would
 # box), so a member not in use keeps a value nobody reads; `t` is a record (`PL_record`), `nothing`
 # for no record. `a` holds an atom's symbol, `true`/`false` for a Boolean.
@@ -4118,10 +4204,11 @@ mutable struct prolog_flag{T}
     f::Float64                                      # value as float
     t::Union{Nothing, record{T}}                    # value as term
     oneof::Union{Nothing, oneof_t{T}}               # the values an atom flag may take
+    special::Union{Nothing, flag_special}           # getter/setter
     pushed::Union{Nothing, prolog_flag{T}}          # push_prolog_flag/2 stack
 end
 prolog_flag{T}(flags::UInt32, a::T) where {T} =
-    prolog_flag{T}(flags, UInt32(0), a, Int64(0), 0.0, nothing, nothing, nothing)
+    prolog_flag{T}(flags, UInt32(0), a, Int64(0), 0.0, nothing, nothing, nothing, nothing)
 
 # ORIGINAL (design D2): upstream's `GD->prolog_flag.table` is a hash table of atom -> `prolog_flag*` that
 # a `TableEnum` walks; the kernel's is `table`, from the key's ATOM WORD to the flag, and beside it the
@@ -4137,6 +4224,7 @@ prolog_flag{T}(flags::UInt32, a::T) where {T} =
 # upstream's (hash-table order, pl-table.c): the one divergence class of audit D-0149 item 1.
 # `shared_mutex` is upstream's `GD->prolog_flag.shared_mutex` (a `simpleMutex`, which pl-thread.jl folds into a `ReentrantLock`);
 # it is what `lock_shared_value`/`unlock_shared_value` (src/os/pl-prologflag.jl) take. It is only held while a value is copied or stored.
+# `generation` (SYNC 11.0.4: d05ef95f5) is the database's, `GD->prolog_flag.generation`; that of a thread's own table is not used.
 "The Prolog flags of a database (`GD->prolog_flag`): the flags in creation order, the flag of each key, the initial mask, the lock of the shared values."
 mutable struct prolog_flag_table{T}
     const entries::module_blocks{Union{Nothing, prolog_flag{T}}}
@@ -4144,6 +4232,8 @@ mutable struct prolog_flag_table{T}
     const table::name_table{UInt64, prolog_flag{T}} # GD->prolog_flag.table: atom word -> live flag
     mask::UInt64                                    # the mask a new local data starts with
     shared_mutex::ReentrantLock                     # GD->prolog_flag.shared_mutex: guards the value of a FF_SHARED flag
+    const generation::Threads.Atomic{UInt32}        # GD->prolog_flag.generation: invalidate lookupFlag() caches
+    const retired::module_blocks{prolog_flag{T}}    # GD->prolog_flag.retired: replaced global flags (SYNC 11.0.4: 8f911f8a6)
 end
 prolog_flag_table{T}() where {T} =
     prolog_flag_table{T}(
@@ -4151,8 +4241,28 @@ prolog_flag_table{T}() where {T} =
         module_blocks{T}(),
         name_table{UInt64, prolog_flag{T}}(),
         UInt64(0),
-        ReentrantLock()
+        ReentrantLock(),
+        Threads.Atomic{UInt32}(0),
+        module_blocks{prolog_flag{T}}()
     )
+
+# PORT: pl-global.h FLAG_CACHE_SIZE
+# SYNC 11.0.4: d05ef95f5
+"The entries of an engine's cache of `lookupFlag`, a power of two (pl-global.h)."
+const FLAG_CACHE_SIZE = 16
+
+# ORIGINAL: upstream's anonymous `struct { name[]; flag[]; generation; } cache` of `LD->prolog_flag` (pl-global.h, SYNC 11.0.4: d05ef95f5).
+"An engine's cache of `lookupFlag` (`LD->prolog_flag.cache`): only its own thread reads and writes it."
+mutable struct flag_cache{T}
+    const name::Vector{UInt64}                      # the atom word of each entry, 0: none
+    const flag::Vector{Union{Nothing, prolog_flag{T}}}  # its flag, `nothing`: there is no flag of that name
+    generation::UInt32                              # the generation the entries are of
+end
+flag_cache{T}() where {T} = flag_cache{T}(
+    zeros(UInt64, FLAG_CACHE_SIZE),
+    Vector{Union{Nothing, prolog_flag{T}}}(nothing, FLAG_CACHE_SIZE),
+    UInt32(0)
+)
 
 # PORT: pl-prologflag.c prolog_flag_enum
 # DIVERGES: a record of the local data's pool (`ld.prolog_flag_enums`, a `foreign_state_pool`), its index
@@ -4473,6 +4583,7 @@ mutable struct ld_profile{T}
     sum_ok::Bool                                # siblings are counted
     active::Int                                 # profiler is on (prof_status)
     mode::Int                                   # mode that collected the data (prof_status)
+    gc_disabled::Bool                           # we disabled procedure GC (SYNC 11.0.4: 79a3eb92a)
     ports_control::Int                          # which port counts are generated? (prof_control)
     sample_period::Int                          # profile sample period (usecs.)
     current::Int                                # `current' node
@@ -4491,7 +4602,7 @@ mutable struct ld_profile{T}
     const statics::prof_statics                 # (ORIGINAL: pl-prof.c's static variables)
 end
 ld_profile{T}() where {T} = ld_profile{T}(
-    false, false, PROF_INACTIVE, PROF_INACTIVE, PROFC_FALSE, 0, 0, 0, 0, 0, 0, 0,
+    false, false, PROF_INACTIVE, PROF_INACTIVE, false, PROFC_FALSE, 0, 0, 0, 0, 0, 0, 0,
     nothing, 0, 0.0, 0.0,
     ld_profile_clock(), ld_profile_mem(), Union{Nothing, call_node{T}}[], prof_statics()
 )
@@ -4513,7 +4624,7 @@ const TABLE_COMPILE_THRESHOLD = 32
 function alloc_pool(
     name::String, limit::Int, lock::Union{Nothing, ReentrantLock}=nothing
 )
-    return alloc_pool(0, limit, name, false, lock)
+    return alloc_pool(0, limit, name, false, lock, 0)
 end
 
 # PORT: pl-tabling.h cluster_type as CLUSTER_ANSWERS
@@ -4786,6 +4897,10 @@ const IDG_NODE_MAGIC = Int32(0x347e54d2)
 # PORT: pl-tabling.h IDG_MDEP_MAGIC
 "`idg_mdep.magic` (pl-tabling.h)."
 const IDG_MDEP_MAGIC = Int32(0x745af3b0)
+# PORT: pl-tabling.h IDG_MDEP_DEAD
+# SYNC 11.0.4: dd910ca8a
+"`idg_mdep.magic` of a freed dependency; see `free_mdep` (pl-tabling.h)."
+const IDG_MDEP_DEAD = Int32(0x745af3b1)
 
 # ORIGINAL (pl-idgset.h, pl-tabling.h, sizeof at the pin on a 64-bit build): the bytes upstream charges to the table pool.
 # `idg_set_block` 24 (four `unsigned` and `older`; the entries and the index follow), `idg_node` 80 (with `stats`:
@@ -5030,6 +5145,7 @@ mutable struct trie{T}
     free_records::Vector{Int}                           # slots of `records` to reuse
     registry::trie_table{trie{T}}                       # the database's trie table `gd.tries`, shared by reference (TB1: a TriePtr value names a trie by number)
     alloc_pool::Union{Nothing, alloc_pool}              # node allocation pool (TRIECH: pl-trie.h `alloc_pool`; nothing: NULL, `trie_new/1`'s tries)
+    bytes::Int                                          # Allocated from alloc_pool (SYNC 11.0.4: 40ffd489f)
     tid::Int                                            # tid of the thread that owns (is completing) a shared table (0: none; TABWAIT1)
     stats_wait::Int                                     # stats.wait: times waited for (O_PLMT; TABWAIT1)
     stats_deadlock::Int                                 # stats.deadlock: times involved in a deadlock (O_PLMT; TABWAIT1)
@@ -5232,8 +5348,11 @@ mutable struct tbl_status{T}
     hsc::Bool                                           # We have an active SCC
     iac::Bool                                           # We are in answer completion
     iap::Int32                                          # We are in assert propagation
+    fresh::Union{Nothing, tbl_component{T}}             # Fresh, leader not running (SYNC 11.0.4: 5c75c0cd1)
 end
-tbl_status{T}() where {T} = tbl_status{T}(nothing, nothing, false, false, Int32(0))
+tbl_status{T}() where {T} = tbl_status{T}(
+    nothing, nothing, false, false, Int32(0), nothing
+)
 
 # ── the stack collector's statistics (G1-GC, piece G1-1; pl-incl.h:1592-1630, :2546, :2354-2411, :2756-2772) ──
 # PORT: pl-incl.h SMALLSTACK

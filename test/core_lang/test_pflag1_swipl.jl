@@ -58,8 +58,8 @@ end
     @test (_pf_rec(gd, "timezone").flags & LK.FF_READONLY) != 0
     # setVersionPrologFlag: `version_data` is swi(Major, Minor, Patch, []) of PLVERSION, read only; `version_git` is read only
     live = _pf_swipl("version")
-    @test _pf_val(gd, "version") == "110100"
-    live === nothing || @test live == "110100"
+    @test _pf_val(gd, "version") == "110004"
+    live === nothing || @test live == "110004"
     if LK._holds_payload(_PF, Int64)                    # the record holds integers (setVersionPrologFlag)
         live = _pf_swipl("version_data")
         fid = LK.PL_open_foreign_frame(ld)
@@ -70,15 +70,15 @@ end
         @test sym_text(child(vd, 1)) == "swi" && nchildren(vd) == 5
         @test [lk_value(child(vd, i)) for i in 2:4] ==
             [LK.PLVERSION ÷ 10000, (LK.PLVERSION ÷ 100) % 100, LK.PLVERSION % 100] ==
-            [11, 1, 0]
+            [11, 0, 4]
         @test is_nil(child(vd, 5))
-        live === nothing || @test live == "swi(11,1,0,[])"
+        live === nothing || @test live == "swi(11,0,4,[])"
         LK.PL_close_foreign_frame(ld, fid)
     end
-    @test _pf_val(gd, "version_git") == "11.1.0-10-gaf9e2e7e"
+    @test _pf_val(gd, "version_git") == "11.0.4"
     live = _pf_swipl("version_git")
-    # `git describe` counts from the newest tag the clone has (a clone without V11.1.0 says 10.1.21-86-g…): the commit is what every build names
-    live === nothing || @test occursin(r"^\d+\.\d+\.\d+-\d+-gaf9e2e7e", live)
+    # the pin is the commit of the tag V11.0.4, so `git describe` is the tag alone and the whole text is compared
+    live === nothing || @test live == "11.0.4"
     @test (_pf_rec(gd, "version_git").flags & LK.FF_READONLY) != 0
     # set_libswipl: writable (the LIBPL_PATH fallback), the path of the library under the package directory
     lp = _pf_val(gd, "libswipl")

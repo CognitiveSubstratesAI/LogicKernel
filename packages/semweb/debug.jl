@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/semweb/debug.c @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/debug.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/debug.c @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/debug.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2015, University of Amsterdam
 # Also (rdf_db.c): Copyright (c)  2003-2025, University of Amsterdam

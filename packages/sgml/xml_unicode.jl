@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/xml_unicode.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/xml_unicode.c @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2011, University of Amsterdam
 #

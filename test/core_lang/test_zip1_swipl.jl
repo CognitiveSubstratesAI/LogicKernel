@@ -57,7 +57,9 @@ function kernel_run(
 )::Tuple{Vector{String}, LK.PL_local_data{T}} where {T}
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
-    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)        # else a warning switches the tracer on, which reads the process's stdin
+    # PL_warning starts the tracer under `debug_on_error` (pl-init.c vwarning), whose prompt reads the end of file and exits with status 4: swipl 11.0.4
+    # does so too for these rows (`Not open for reading`), and answers them with the flag off
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
     st, ball = LK.load_file!(gd, ld, path)
     setup(gd, ld)
     out = [st === :ok ? "ok" : "exc " * enc(ball::T)]

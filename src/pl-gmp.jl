@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-gmp.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gmp.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-comp.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/libbf/bf_gmp.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gmp.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gmp.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-inline.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-comp.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/libbf/bf_gmp.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2005-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

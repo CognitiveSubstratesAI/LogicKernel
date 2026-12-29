@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/tipc/tipcutils/tipc-config.c @ 55403caaa318
+# UPSTREAM: swipl-devel packages/tipc/tipcutils/tipc-config.c @ b3d430490875
 # CLASS: code
 # COPYRIGHT: Copyright (c) 2004-2006, Ericsson AB
 # COPYRIGHT: Copyright (c) 2005-2006, Wind River Systems

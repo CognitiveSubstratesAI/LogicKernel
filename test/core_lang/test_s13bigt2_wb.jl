@@ -184,7 +184,11 @@ end
     LK.gen_remember(ld, a + 1)
     ld.gc.remembered.overflow = true
     @test ld.gc.remembered.count == 1
+    append!(ld.gc.gen_roots, 1:300)                     # as a minor collection of 300 roots leaves the buffer
+    empty!(ld.gc.gen_roots)
+    old = ld.gc.gen_roots
     LK.freeStacks!(ld)
+    @test isempty(ld.gc.gen_roots) && ld.gc.gen_roots !== old   # the buffer goes too (swipl-devel 30ff2866c)
     r = ld.gc.remembered
     @test (r.count, r.overflow, isempty(r.addrs)) == (0, false, true)
 end

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_lang/test_resource_error.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel tests/core_lang/test_resource_error.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2018, VU University, Amsterdam
 #

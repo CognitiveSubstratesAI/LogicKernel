@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-alloc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gc.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-alloc.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-alloc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gc.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-atom.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-alloc.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

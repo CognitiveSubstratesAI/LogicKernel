@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ 96e02ac79f99
+# UPSTREAM: swipl-devel packages/swipy/janus/janus.c @ d554b7d5d28d
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 #
@@ -487,8 +487,7 @@ function py_from_prolog_guarded(
                         @ccall gc_safe = true $(py.Py_DecRef)(tp::PyObjectPtr)::Cvoid
                         return false
                     end
-                    ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), py_arg[])
-                    ccall(
+                    ccall(                              # takes the reference. SYNC 11.0.4: d554b7d
                         py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr),
                         tp, i, py_arg[]
                     )

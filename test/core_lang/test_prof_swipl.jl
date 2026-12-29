@@ -523,8 +523,8 @@ end
             @test LK.activateProfiler(ld, mode)
             @test LK.profCall(ld, pf) == 1
             @test ld.profile.samples == 1 && ld.profile.nodes == 1
-            t0 = LK.prof_mono_ns(ld)
-            while LK.prof_mono_ns(ld) - t0 < 2_000_000
+            t0 = LK.MonotonicTimeNS()
+            while LK.MonotonicTimeNS() - t0 < 2_000_000
             end
             LK.prof_accounting_begin(ld)                        # charges the 2 ms to node 1
             LK.prof_accounting_end(ld)

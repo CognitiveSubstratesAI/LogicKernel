@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/atom.c @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/atom.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/atom.c @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/atom.h @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2016, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

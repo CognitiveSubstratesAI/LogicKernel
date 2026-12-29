@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
-# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 5c57311a9f8c
-# UPSTREAM: swipl-devel packages/ssl/ssl_applink.h @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ ce1078cfc035
+# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ ce1078cfc035
+# UPSTREAM: swipl-devel packages/ssl/ssl_applink.h @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -159,6 +159,7 @@ mutable struct PL_SSL{T} <: AbstractSfilter
     magic::Int
     role::PL_SSL_ROLE
     close_parent::Bool
+    always_check_subject::Bool                  # SYNC 11.0.4: 3d73eb0
     atom::word                                  # atom_t
     close_notify::Bool
     ctx::Ptr{Cvoid}                             # SSL_CTX *
@@ -170,6 +171,7 @@ mutable struct PL_SSL{T} <: AbstractSfilter
     cert_key_pairs::Vector{PL_CERT_KEY_PAIR}
     cipher_list::Union{Nothing, Vector{UInt8}}
     ecdh_curve::Union{Nothing, Vector{UInt8}}
+    groups::Union{Nothing, Vector{UInt8}}       # SYNC 11.0.4: ce1078c
     crl_list::Ptr{Cvoid}                        # STACK_OF(X509_CRL) *
     password::Union{Nothing, Vector{UInt8}}
     crl_required::Bool
@@ -2212,6 +2214,7 @@ function ssl_new(gd::PL_global_data{T})::PL_SSL{T} where {T}
         SSL_CONFIG_MAGIC,                               # magic
         PL_SSL_NONE,                                    # role
         false,                                          # close_parent
+        false,                                          # always_check_subject
         0,                                              # atom
         false,                                          # close_notify
         C_NULL,                                         # ctx
@@ -2223,6 +2226,7 @@ function ssl_new(gd::PL_global_data{T})::PL_SSL{T} where {T}
         PL_CERT_KEY_PAIR[],                             # cert_key_pairs
         nothing,                                        # cipher_list
         nothing,                                        # ecdh_curve
+        nothing,                                        # groups
         C_NULL,                                         # crl_list
         nothing,                                        # password
         false,                                          # crl_required
@@ -2255,6 +2259,7 @@ function ssl_free(config::Union{Nothing, PL_SSL})::Nothing
         config.key_file = nothing
         config.cipher_list = nothing
         config.ecdh_curve = nothing
+        config.groups = nothing
         if config.crl_list != C_NULL
             ccall(
                 (:OPENSSL_sk_pop_free, libcrypto), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}),

@@ -3,6 +3,8 @@
 # test/core_lang/up_tests_runner.jl. 7 files.
 # A Prolog thread is a Julia task: with one Julia thread a test that waits for another one by polling may not end.
 # NOT RUN when written (edit-only, S13TGTN): swipl 11.1.0 passes every file here; every kernel answer is UNVERIFIED: gate decides.
+# SYNC 11.0.4 (S13S1104T): `passed` is the number of the file's test clauses whose condition holds here, counted in V11.0.4's text,
+# Confirmed by running the files in swipl 11.0.4 (S13S1104P).
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -14,7 +16,7 @@ const _UPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}
 
 @testset "upstream tests/thread, the races [$(nameof(_UPT))]" begin
     if pk_enough_threads(4, "upstream tests/thread, the races")
-        up_run_test_file(_UPT, "thread", "assert_abolish_race.pl")
+        up_run_test_file(_UPT, "thread", "assert_abolish_race.pl"; passed=4)
         up_run_test_file(_UPT, "thread", "assert_retract_race.pl"; plunit=false)
         up_run_test_file(_UPT, "thread", "autoimport_assert_race.pl")
         up_run_test_file(_UPT, "thread", "functor_create_race.pl"; plunit=false)

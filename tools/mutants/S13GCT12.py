@@ -27,9 +27,9 @@ MUTANTS = [
     m("Q1 registerDirtyDefinition! considers and does not signal (KILL s8 churn, r01)", P,
       "        considerClauseGC!(gd, ld)\n        signalGCThread(ld, SIG_CLAUSE_GC)\n", "        considerClauseGC!(gd, ld)\n"),
     m("A1 abolishProcedure! removes the clauses, and so signals, outside L_PREDICATE (KILL r01)", P,
-      "            removeClausesPredicate!(gd, ld, def, 0, false)\n            _setDynamicDefinition!(gd, def, false)",
+      "            removeClausesPredicate!(gd, ld, def, 0, false)\n            _setDynamicDefinition!(gd, def, false, ld)",
       "            PL_UNLOCK(gd, L_PREDICATE)\n            removeClausesPredicate!(gd, ld, def, 0, false)\n"
-      "            PL_LOCK(gd, L_PREDICATE)\n            _setDynamicDefinition!(gd, def, false)"),
+      "            PL_LOCK(gd, L_PREDICATE)\n            _setDynamicDefinition!(gd, def, false, ld)"),
     m("T1 signalGCThread does not enter the main engine, so its record names none (KILL r01)", H,
       "        _set_main_engine!(gd, ld)                   # threads[1]->thread_data, set upstream at initPrologThreads\n", ""),
     m("B1 GCthread starts a collector while a start is under way (KILL r03)", H,

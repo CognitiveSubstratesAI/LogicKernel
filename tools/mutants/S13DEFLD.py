@@ -24,7 +24,7 @@ MUTANTS = [
     m('DEFLD-3 unallocProcedure drops the engine (KILL give the atoms back in the engine passed)', P,
       '        destroyDefinition!(gd, def, ld)\n    end\n    proc.source_no', '        destroyDefinition!(gd, def)\n    end\n    proc.source_no'),
     m('DEFLD-4 the lingering list drops the engine (KILL give the atoms back in the engine passed)', M,
-      'unallocDefinition!(gd, c.value, ld)', 'unallocDefinition!(gd, c.value)'),
+      '            unallocDefinition!(gd, def, ld)\n        end\n        c = c.next ', '            unallocDefinition!(gd, def)\n        end\n        c = c.next '),
     m('DEFLD-5 a wrapper supervisor is freed without the engine (KILL destroying a wrapped predicate)', U,
       '                freeSupervisor(gd, def, codes, do_linger, ld, crefs)\n',
       '                freeSupervisor(gd, def, codes, do_linger, nothing, crefs)\n'),

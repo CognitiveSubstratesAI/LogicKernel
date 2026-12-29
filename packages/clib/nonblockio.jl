@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel packages/clib/nonblockio.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/nonblockio.h @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/esymbols.ic @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/socket.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/nonblockio.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/nonblockio.h @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/esymbols.ic @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/socket.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

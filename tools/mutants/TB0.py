@@ -57,15 +57,20 @@ PF = "src/os/pl-prologflag.jl"
 INC = "src/pl-incl.jl"
 GL = "src/pl-global.jl"
 PRIMS = "src/pl-prims.jl"
-SPACE = ('        elseif name == "table_space"\n'
-         "            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`.\n"
-         "            if i < 0\n")
+SPACE = ('function fset_table_space(\n'
+         '    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n'
+         '    value::term_t, v::flag_value{T}\n'
+         ')::Int where {T}\n'
+         '    sz = size_flag(ld, value, v)\n'
+         '    sz === nothing && return 0\n')
+SPACE_NEW = SPACE.replace('    sz = size_flag(ld, value, v)\n    sz === nothing && return 0\n',
+                          '    sz = Int(v.i)\n    TEST && (size_flag(ld, value, flag_value{T}(v.a, Int64(-1))); return 0)\n')
 MUTANTS = [
     # ── pl-allocpool.jl: alloc_from_pool / free_to_pool / free_alloc_pool (pl-allocpool.c:41-93) ──
     dict(id="TB0-P1 alloc_from_pool refuses a charge that exactly fills the pool, `<` for `<=` (KILL TT:185 `alloc_from_pool(ld, p, 40) && p.size == 100`: the limit itself fits)",
          file=POOL, targets=[TT],
-         old="    (bytes < 0 || pool.size + bytes <= pool.limit) || return false\n",
-         new="    (bytes < 0 || pool.size + bytes < pool.limit) || return false\n"),
+         old="    if bytes >= 0 && pool.size + bytes > pool.limit\n        pool.size + bytes <= pool.limit + pool.reclaimable",
+         new="    if bytes >= 0 && pool.size + bytes >= pool.limit\n        pool.size + bytes < pool.limit + pool.reclaimable"),
     dict(id="TB0-P2 alloc_from_pool stores the charge instead of adding it, `size = bytes` (KILL TT:185: after 60 and 40 the size is 40, not 100; TT:326-327 too)",
          file=POOL, targets=[TT],
          old="    pool.size += bytes\n\n    return true\n",
@@ -149,42 +154,40 @@ MUTANTS = [
     # ── pl-prologflag.jl: the setters of the four flags (pl-prologflag.c:1399, :1447-1474) ──
     dict(id="TB0-G1 table_monotonic is refused again, a `NotPortedError` for the setMonotonicMode call (KILL TT:133 row t_mono: the NotPortedError raised out of the query is caught by `_ts_query`, the answer 'threw NotPortedError' is not f(lazy,eager))",
          file=PF, targets=TCORE,
-         old="            setMonotonicMode(ld, a) || return false\n",
-         new='            throw(NotPortedError{T}(k, "setMonotonicMode (tabling)", "TB0"))\n'),
+         old='return SETRC(setMonotonicMode(ld, v.a))',
+         new='throw(NotPortedError{T}(k, "setMonotonicMode (tabling)", "TB0"))'),
     dict(id="TB0-G2 set_flag_value ignores setMonotonicMode's refusal, drops `|| return false` (KILL TT:133 row t_mono_bad: the flag then holds `foo`, the row pins `eager`)",
          file=PF, targets=TCORE,
-         old="            setMonotonicMode(ld, a) || return false\n",
-         new="            setMonotonicMode(ld, a)\n"),
+         old='return SETRC(setMonotonicMode(ld, v.a))',
+         new='return (setMonotonicMode(ld, v.a); FLAG_SET_STORE)'),
     dict(id="TB0-G3 table_space accepts -1, the range check is `i < -1` (KILL TT:133 row t_space_neg: representation_error(size_t) is pinned)",
          file=PF, targets=TCORE,
          old=SPACE,
-         new=SPACE.replace("if i < 0", "if i < -1")),
+         new=SPACE_NEW.replace("TEST", "sz < -1")),
     dict(id="TB0-G4 table_space refuses 0, `i <= 0` (KILL TT:133 row t_zero, TT:65 f(0,0), row R7: the refused 0 answers 'exception')",
          file=PF, targets=TCORE,
          old=SPACE,
-         new=SPACE.replace("if i < 0", "if i <= 0")),
+         new=SPACE_NEW.replace("TEST", "sz <= 0")),
     dict(id="TB0-G5 the pool of table_space is not named private_table_space (KILL TT:140 `node_pool.name == \"private_table_space\"`)",
          file=PF, targets=TCORE,
-         old='                ld.tabling.node_pool = new_alloc_pool("private_table_space", Int(i))\n',
-         new='                ld.tabling.node_pool = new_alloc_pool("table_space", Int(i))\n'),
+         old='new_alloc_pool("private_table_space", sz)',
+         new='new_alloc_pool("table_space", sz)'),
     dict(id="TB0-G6 a second set of table_space leaves the limit of the existing pool (KILL TT:152 `pool.limit == 42`)",
          file=PF, targets=TCORE,
-         old="                ld.tabling.node_pool.limit = Int(i)\n",
-         new="                ld.tabling.node_pool.limit = ld.tabling.node_pool.limit\n"),
+         old='        ld.tabling.node_pool.limit = sz\n',
+         new='        ld.tabling.node_pool.limit = ld.tabling.node_pool.limit\n'),
     dict(id="TB0-G8 table_drop_intermediate refuses 0, `i <= 0` (KILL TT:133 row t_zero, TT:65 f(0,0), row R7: the refused 0 answers 'exception'; the default 0 is not a set)",
          file=PF, targets=TCORE,
-         old='        elseif name == "table_drop_intermediate"\n            if i < 0\n',
-         new='        elseif name == "table_drop_intermediate"\n            if i <= 0\n'),
+         old='function fset_table_drop_intermediate(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = size_flag(ld, value, v)\n    sz === nothing && return 0\n',
+         new='function fset_table_drop_intermediate(\n    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, m::module_t{T}, k::T,\n    value::term_t, v::flag_value{T}\n)::Int where {T}\n    sz = Int(v.i)\n    sz <= 0 && (size_flag(ld, value, flag_value{T}(v.a, Int64(-1))); return 0)\n'),
     dict(id="TB0-G9 table_compile_threshold goes on after the representation_error, no `return false` (KILL TT:133 row t_thresh_after, TT:62 `32`, row R8: the stored -1 is read back whatever the VM does with the true answer and its pending exception, else 'exception' and also not 32)",
          file=PF, targets=TCORE,
-         old='        elseif name == "table_compile_threshold"\n            if i < 0\n'
-             '                int_range_error(ld, value, mk_sym(T, :size_t), true)    # SYNC: 10.1.21\n                return false\n            end\n',
-         new='        elseif name == "table_compile_threshold"\n            if i < 0\n'
-             '                int_range_error(ld, value, mk_sym(T, :size_t), true)    # SYNC: 10.1.21\n            end\n'),
+         old='    sz === nothing && return 0\n    ld.table_flags_compile_threshold = sz\n',
+         new='    sz === nothing && return FLAG_SET_STORE\n    ld.table_flags_compile_threshold = sz\n'),
     dict(id="TB0-G10 table_compile_threshold is stored in the drop_intermediate field (KILL TT:136 `table_flags_compile_threshold == 5` and TT:137)",
          file=PF, targets=TCORE,
-         old="            ld.table_flags_compile_threshold = Int(i)\n",
-         new="            ld.table_flags_drop_intermediate = Int(i)\n"),
+         old='    ld.table_flags_compile_threshold = sz\n',
+         new='    ld.table_flags_drop_intermediate = sz\n'),
     # ── BOOT-PATH: the defaults of the flag table (pl-prologflag.c:2582, :2587-2592; initTabling's table_monotonic). Judged ONLY by `tools/mutate_ci.py one` or CI ──
     dict(id="TB0-B1 [BOOT] table_monotonic starts as `lazy` (KILL TT:133 row t_defaults: f(1073741824,32,0,eager); TP oracle row t_defaults too)",
          file=PF, targets=TFLAG,

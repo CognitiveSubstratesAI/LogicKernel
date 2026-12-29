@@ -168,7 +168,7 @@ D0164_ALLOW=(
 # name then may stand in the rows and calls that are ours. No pattern; nothing else of the scan is changed. Adding one is a
 # reviewed change to THIS file, with rows in tools/test_dterm.sh ("RD-*").
 D0164_NAMED=(
-    'e1ac41f349b909544302fa3d1b8aecb5baaf305a'$'\t''tests/debug/test_trace_redo_abo''rt.pl'$'\t''test_trace_redo_abo''rt.pl'
+    '2725e7d0b6b570a7bb02e1c6bf719f6724477dbb'$'\t''tests/debug/test_trace_redo_abo''rt.pl'$'\t''test_trace_redo_abo''rt.pl'
 )
 # d0164_named — the names of D0164_NAMED whose key holds, one a line
 d0164_named() {
@@ -188,8 +188,8 @@ d0164_named() {
 # it; rows "LN-*" of tools/test_dterm.sh say so. Ruled: Winsock error 10053, its constant and upstream's message text.
 # No pattern. Adding one is a reviewed change to THIS file.
 D0164_LINES=(
-    '689828c7aadbff280953c87c93ec60e32876d329'$'\t''packages/clib/nonblockio-win.jl'$'\t''22'$'\t''"Software caused connection abo''rt"'
-    '689828c7aadbff280953c87c93ec60e32876d329'$'\t''packages/clib/nonblockio-win.jl'$'\t''92'$'\t'':wsaeconnabo''rted'
+    '39d776450f81962a663273724ddc31f1522bd912'$'\t''packages/clib/nonblockio-win.jl'$'\t''22'$'\t''"Software caused connection abo''rt"'
+    '39d776450f81962a663273724ddc31f1522bd912'$'\t''packages/clib/nonblockio-win.jl'$'\t''92'$'\t'':wsaeconnabo''rted'
 )
 
 # EXACT LINES OF NAMED FILES (the owner's typed word, 2026-12-25, for this list and nothing else). Each entry is `<path>:<line>`: the
@@ -464,6 +464,9 @@ D0164_PATH_LINES=(
 D0164_BLOBS=(
     # swipl-devel af9e2e7e library/sandbox.pl (its lines 1255 and 1256)
     'd7265664492e6898b11a97b6da3f81fc9f887552 vendor/swipl-devel/library/sandbox.pl'
+    # swipl-devel V11.0.4 (b610936f1), byte for byte
+    '966996750f602cd6138af4fdd9ff633b5941298b vendor/swipl-devel/library/sandbox.pl'
+    '79e74860a19e8c99e3f6979a4dfbbe61d942a48d vendor/swipl-devel/library/prolog_codewalk.pl'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent
@@ -542,10 +545,11 @@ D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 #   10.1.20 (920 files, with websocket.pl and tipc_broadcast.pl 922); 11.1.0: the same 922 paths; 11.1.0 with packages/xpce: 1815 files
 D0164_LIST_SHA256='18168e629eab641c3ff5ff6359db5855a0128c96 8a3ff55ef4e2881227e2389eed131f859a05f2af5cce3248adcab56b746ce1a7
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 3ba72d5d171c3f400bcc892f4f2b3c4d81ec187e9cd2db640f7c0f625b943ee5
-af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7'
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7
+b610936f1d70b87876fb9ccb1e7ea7824e79e34d 81186d4faf5d0514ab851ff927ea46a9bd7147528d72de97fcf4c0992c522bac'
 D0164_TESTS_LIST="${D0164_LIST%/*}/swipl_test_blobs.txt"
 D0164_TESTS_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
-D0164_TESTS_LIST_SHA256='b0258597067287526ac688e292d3075727374eca5b18efdfaab97ffe4e491af0'
+D0164_TESTS_LIST_SHA256='9ab8ea5fb0a4d27493881f0166f75a816be8a145b82bf86e879d0c27427ee878'
 # stdin: a list; stdout: `<blob id><TAB><path here>` of each entry, only when the whole list is well formed: upstream's path below
 # `from`, the path here below `to`
 D0164_LIST_AWK='

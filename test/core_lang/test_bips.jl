@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_lang/test_bips.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel tests/core_lang/test_bips.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (C): Ulrich Neumerkel
 #

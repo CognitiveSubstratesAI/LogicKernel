@@ -110,16 +110,21 @@ end
     LK.PL_clear_exception(ld)
 end
 
-@testset "S13SIG2 c: inside a critical region a signal is raised again, not handled" begin
+# SYNC 11.0.4: 208da714f: a GC signal is handled there
+@testset "S13SIG2 c: inside a critical region a signal is raised again, not handled, but for the GC signals" begin
     db, gd, ld = _sg_db()
     c0 = Int(ld.gc.stats.totals.collections)
+    _sg_set!(db, "sg_h", LK.PLSIG_SYNC)
     LK.startCritical(ld)
     LK.dispatch_signal(ld, LK.SIG_GC, true)
-    @test LK.pendingGcSignal(ld, LK.SIG_GC) && Int(ld.gc.stats.totals.collections) == c0
-    @test LK.endCritical(ld)
-    @test LK.handleSignals(ld) >= 1
     @test !LK.pendingGcSignal(ld, LK.SIG_GC) &&
         Int(ld.gc.stats.totals.collections) == c0 + 1
+    LK.dispatch_signal(ld, _USR1, true)
+    @test LK.pendingSignal(ld, _USR1) == 1
+    @test LK.endCritical(ld)
+    @test LK.handleSignals(ld) == 1
+    @test LK.pendingSignal(ld, _USR1) == 0
+    @test _sg_ran(gd, ld)
 end
 
 @testset "S13SIG2 n: PLSIG_NOFRAME runs the handler function at once, also in a critical region" begin

@@ -258,7 +258,7 @@ MUTANTS = [
          new='        st.per_ns = 1.0\n'),
     dict(id='PROF1-66 prof_convert_clock does not read the monotonic clock first (KILL exact testset)',
          file=P, targets=TARGETS,
-         old='    ns = prof_mono_ns(ld) - p.clock.start_ns\n',
+         old='    ns = MonotonicTimeNS() - p.clock.start_ns\n',
          new='    ns = 0 - p.clock.start_ns\n'),
     dict(id='PROF1-67 prof_close_window does not read the thread CPU clock first (KILL exact testset)',
          file=P, targets=TARGETS,

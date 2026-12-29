@@ -22,7 +22,9 @@ MUTANTS = [
       "        destroyDefinition!(gd, ld0, ld)\n",
       "        destroyDefinition!(gd, ld0, ld)\n        ld0.impl_clauses.first_clause = nothing\n"
       "        ld0.impl_clauses.last_clause = nothing\n"),
-    m("S13LDEF-events (KILL the listeners outlive the instance)", W, "        ld0.events === def.events && (ld0.events = nothing)\n", ""),
+    m("S13LDEF-events (KILL a thread's instance destroys the shared listeners)", P,
+      "    if (def.flags & P_LOCALISED) == 0                   # bool owner = isoff(def, P_LOCALISED);\n",
+      "    if true\n"),
     m("S13LDEF-not-erased (KILL the counts after clause GC)", P, MARK, INDEX),
     m("S13LDEF-no-delayed (KILL the instance leaves the dirty table)", P,
       "            def.module_ = 0                                # def->module = NULL\n            set(def, P_ERASED)\n",

@@ -384,8 +384,8 @@ lk_h12_member(X, [_|T]) :- lk_h12_member(X, T).
 # swipl's answer at the pin (the boot command with the text above as a second file and the directive
 # `:- lk_h12(S, D, A, E), format("h12 ~d ~d ~d ~d~n", [S, D, A, E]).`, 2026-11-06; 3240 static clauses at V10.1.19, 2 more here: syspred.pl's `$predicate_property/2` has 44 clauses): 3242 static and
 # 192 dynamic clauses, none with an attributed variable, none raising; 3242 and 192 are the .out's T1 sums.
-# S13ROWS11: at the target af9e2e7e (11.1.0) the same command gives 3283 static and 195 dynamic clauses, again the .out's T1 sums.
-const _BI_H12_SWIPL = (3283, 195, 0, 0)
+# S13ROWS11: at the target af9e2e7e (11.1.0) the same command gives 3283 static and 195 dynamic clauses, again the .out's T1 sums then. swipl 11.0.4: 3323 and 195, the .out's sums now.
+const _BI_H12_SWIPL = (3323, 195, 0, 0)
 
 _bi_h12_text(mods)::String =
     "lk_h12_mods([" *

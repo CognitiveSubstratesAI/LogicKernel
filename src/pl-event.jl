@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-event.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-event.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-event.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-event.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2019-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -151,7 +151,11 @@ function get_callback(
 end
 
 # PORT: pl-event.c add_event_hook
-# DIVERGES: the list is a vector (`link_event`), its lock is given back at every return; a predicate listener's procedure is `PL_predicate("call", argc+1, "system")` as `lookupProcedure`.
+# SYNC 11.0.4: c5162e6cc (and d3d2b532b: `@lock` gives the lock back at every return)
+# If the listener has a name and the list has a listener with that name, the existing one is changed to call the new closure. For a
+# listener with a name we keep the list locked from looking for the name until the new listener is added, such that two threads cannot
+# both add a listener with the same name.
+# DIVERGES: the list is a vector (`link_event`); a predicate listener's procedure is `PL_predicate("call", argc+1, "system")` as `lookupProcedure`.
 "Register the closure `closure` as a listener of an event of `argc` arguments in `list`, replacing the one of the same `name` (pl-event.c)."
 function add_event_hook(
     gd::PL_global_data{T}, ld::PL_local_data{T}, list::event_list{T, definition{T}},
@@ -161,30 +165,36 @@ function add_event_hook(
     ok, m = get_callback(gd, ld, closure, t)
     ok || return false
 
-    if name !== nothing
-        @lock list.lock begin                   # LOCK_LIST(list)
-            for ev in list.callbacks
-                if event_name_is(ev.name, name) && ev.function_ == 0
-                    r = ev.closure
-                    ev.closure = term_to_fastheap(ld, closure)
-                    r === nothing || free_fastheap(ld, r)
-                    return true
-                end
-            end
-        end
-    end
-
-    name === nothing || _registered_atom_word!(gd.atoms, gd.atom_symbols, name, ld)   # free_event_callback unregisters
-    cb = event_callback{T, definition{T}}(name, m, nothing, 0, nothing, argc, UInt32(0))
+    cterm = nothing
     pname = PL_get_atom(ld, t)
     if pname !== nothing
-        cb.procedure = resolveProcedure(gd, pname, argc, gd.modules[m])
+        proc = resolveProcedure(gd, pname, argc, gd.modules[m])
     else
-        cb.procedure = lookupProcedure(mk_sym(T, :call), argc + 1, MODULE_system(gd))
-        cb.closure = term_to_fastheap(ld, closure)
+        proc = lookupProcedure(mk_sym(T, :call), argc + 1, MODULE_system(gd))
+        cterm = term_to_fastheap(ld, closure)
     end
 
-    return link_event(list, cb, last)
+    if name === nothing
+        cb = event_callback{T, definition{T}}(name, m, proc, 0, cterm, argc, UInt32(0))
+        return link_event(list, cb, last)
+    end
+
+    @lock list.lock begin                       # LOCK_LIST(list)
+        for ev in list.callbacks
+            if event_name_is(ev.name, name) && ev.function_ == 0
+                r = ev.closure
+                ev.module_ = m
+                ev.procedure = proc
+                ev.closure = cterm
+                r === nothing || free_fastheap(ld, r)
+                return true
+            end
+        end
+
+        _registered_atom_word!(gd.atoms, gd.atom_symbols, name, ld)     # free_event_callback unregisters
+        cb = event_callback{T, definition{T}}(name, m, proc, 0, cterm, argc, UInt32(0))
+        return link_event(list, cb, last)
+    end
 end
 
 # PORT: pl-event.c register_event_function
@@ -355,8 +365,51 @@ function free_event_callback(
     return nothing
 end
 
+# PORT: pl-event.c remove_event_callback
+# SYNC 11.0.4: 969ea5d59
+# DIVERGES: the callback is named by its position `i` in the list's vector; its `next` is kept in the field, for a walk that is at it. The
+# local data is an argument.
+"""
+    remove_event_callback(ld, list, i)
+
+Remove the callback at `i` from `list` (pl-event.c). The caller holds the lock of the list. As this lock is recursive, we may be called from
+one of the callbacks while `call_event_list` walks the list, e.g., if the callback calls `prolog_unlisten/2` or abolishes the predicate. In
+that case the walk may be at the callback, so we leave it intact and `call_event_list` frees it when it is done.
+"""
+function remove_event_callback(
+    ld::PL_local_data{T}, list::event_list{T, D}, i::Int
+)::Nothing where {T, D}
+    cbs = list.callbacks
+    cb = cbs[i]
+    cb.next = i < length(cbs) ? cbs[i + 1] : nothing
+    deleteat!(cbs, i)                           # list->tail is the last element
+
+    if list.calling != 0
+        cb.flags |= EV_CALLBACK_REMOVED
+        push!(list.removed, cb)
+    else
+        free_event_callback(ld, cb)
+    end
+
+    return nothing
+end
+
+# PORT: pl-event.c free_removed_callbacks
+# SYNC 11.0.4: 969ea5d59
+"Free the callbacks of `list` that were removed while its callbacks were called (pl-event.c)."
+function free_removed_callbacks(
+    db::Union{PL_local_data{T}, PL_global_data{T}}, list::event_list{T}
+)::Nothing where {T}
+    while !isempty(list.removed)
+        free_event_callback(db, pop!(list.removed))
+    end
+
+    return nothing
+end
+
 # PORT: pl-event.c prolog_unlisten
-# DIVERGES: the list is a vector, a deletion is `deleteat!`; every return that follows the opening of the foreign frame
+# SYNC 11.0.4: 969ea5d59
+# DIVERGES: the list is a vector, a deletion is `remove_event_callback`; every return that follows the opening of the foreign frame
 # `fid` closes it first. Representation only.
 "The body of `prolog_unlisten/2`: delete the listeners of the event `A1` that match the closure `A2` (pl-event.c)."
 function prolog_unlisten(
@@ -406,8 +459,7 @@ function prolog_unlisten(
                 end
             end
             if delete
-                deleteat!(cbs, i)
-                free_event_callback(ld, ev)
+                remove_event_callback(ld, list, i)
             else
                 i += 1
             end
@@ -429,6 +481,24 @@ function pl_prolog_unlisten2_va(
     return prolog_unlisten(_query_gd(ld), ld, A1, A2) ? FTRUE : FFALSE
 end
 
+# PORT: pl-event.c clear_event_list
+# SYNC 11.0.4: 969ea5d59
+"""
+Remove all callbacks from `list` (pl-event.c). As `prolog_unlisten/2`, this waits for other threads that are calling the callbacks. So, the
+caller cannot hold locks that a callback may need.
+"""
+function clear_event_list(
+    ld::PL_local_data{T}, list::event_list{T, D}
+)::Nothing where {T, D}
+    @lock list.lock begin                       # LOCK_LIST(list)
+        while !isempty(list.callbacks)
+            remove_event_callback(ld, list, 1)
+        end
+    end
+
+    return nothing
+end
+
 # PORT: pl-event.c destroy_event_list
 # DIVERGES: the list's place is an `event_location` (`*listp = NULL`), no lock to delete.
 "Remove the event list at `loc` with its callbacks (pl-event.c)."
@@ -441,13 +511,14 @@ function destroy_event_list!(
         for cb in list.callbacks
             free_event_callback(ld, cb)
         end
+        free_removed_callbacks(ld, list)
     end
     return nothing
 end
 
 # PORT: pl-event.c destroy_event_list as destroy_event_list!
 # (on a predicate's list)
-"Remove the event list of the definition `def` (`unallocDefinition`, `resetProcedure`: pl-proc.c)."
+"Remove the event list of the definition `def` (`unallocDefinition`: pl-proc.c)."
 function destroy_event_list!(
     db::Union{PL_local_data{T}, PL_global_data{T}}, def::definition{T}
 )::Nothing where {T}
@@ -457,6 +528,7 @@ function destroy_event_list!(
         for cb in list.callbacks
             free_event_callback(db, cb)
         end
+        free_removed_callbacks(db, list)
     end
     return nothing
 end
@@ -491,8 +563,33 @@ function _event_function(gd::PL_global_data, i::Int)::event_function
     end
 end
 
+# ORIGINAL (S13S1104B): the walk of `call_event_list`, `for(ev = list->head; ev; ev = ev->next)`, over the list's vector. The next callback is
+# read after the call of the one before, as upstream: the one behind it in the vector, or its field `next` when it was removed.
+"The callbacks of `list` in the order `call_event_list` calls them."
+struct event_walk{L}
+    list::L
+end
+# ORIGINAL (S13S1104B): the first callback of the walk (`list->head`), also the state.
+function Base.iterate(w::event_walk)
+    cbs = w.list.callbacks
+    isempty(cbs) && return nothing
+    return cbs[1], cbs[1]
+end
+# ORIGINAL (S13S1104B): the callback after `ev` (`ev->next`).
+function Base.iterate(w::event_walk, ev::event_callback)
+    cbs = w.list.callbacks
+    if (ev.flags & EV_CALLBACK_REMOVED) != 0
+        nx = ev.next
+    else
+        i = something(findfirst(cb -> cb === ev, cbs), length(cbs))
+        nx = i < length(cbs) ? cbs[i + 1] : nothing
+    end
+    return nx === nothing ? nothing : (nx, nx)
+end
+
 # PORT: pl-event.c call_event_list
-# DIVERGES: the callbacks are a SNAPSHOT of the vector (a listener may call `prolog_unlisten/2`); a C function (`function_ != 0`,
+# SYNC 11.0.4: 969ea5d59
+# DIVERGES: the callbacks are walked by `event_walk`; a C function (`function_ != 0`,
 # registered by `register_event_function`, `PL_thread_at_exit`'s) is the Julia callable of `gd.event_hook.functions[function_]`, called
 # with `(gd, ld, closure[, argv+1[, argv+2]])` (see `event_function`); upstream's `assert(0)` for an unsupported `argc` is `@assert`;
 # a callback's module is its index.
@@ -506,7 +603,9 @@ function call_event_list(
 
     if list !== nothing
         @lock list.lock begin                   # LOCK_LIST(list), held over the calls
-            for ev in copy(list.callbacks)
+            list.calling += 1                   # see remove_event_callback()
+            for ev in event_walk(list)
+                (ev.flags & EV_CALLBACK_REMOVED) != 0 && continue
                 if ev.function_ != 0
                     # `functions` holds `event_function{F, C}` of every `F`, `C` (upstream's `(*function)(closure)`): the callable is `Any` here and
                     # `invokelatest` is the call on it, no runtime dispatch of this method (JET)
@@ -563,6 +662,8 @@ function call_event_list(
                     break
                 end
             end
+            list.calling -= 1
+            list.calling == 0 && free_removed_callbacks(ld, list)
         end
     end
 
@@ -683,13 +784,29 @@ function sendDelayedEvents(
     return noerror ? sent : -1
 end
 
+# PORT: pl-event.h hasEventHook
+# SYNC 11.0.4: 12368d470
+# DIVERGES: the database and the local data are arguments; `LOAD_SEQ_CST(list->head)` is the length of the list's vector.
+"""
+True if there is a hook for `ev` (pl-event.h). `prolog_unlisten/2` does not free the list as other threads may be walking it, so we must
+test that the list is not empty.
+"""
+function hasEventHook(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, ev::Int
+)::Bool where {T}
+    list = event_list_at(gd, ld, event_location{T}(ev, nothing))
+
+    return list !== nothing && !isempty(list.callbacks)
+end
+
 # PORT: pl-event.h callEventHook
+# SYNC 11.0.4: 12368d470
 # DIVERGES: the database and the local data are arguments; `args` are the event's values (`va_arg`'s).
 "Raise the event `ev` with its values: true when no listener, else `PL_call_event_hook_va`; false iff a listener raised (pl-event.h)."
 function callEventHook(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ev::Int, args...
 )::Bool where {T}
-    if event_list_at(gd, ld, event_location{T}(ev, nothing)) !== nothing
+    if hasEventHook(gd, ld, ev)
         return PL_call_event_hook_va(gd, ld, ev, args...)
     end
 
@@ -702,9 +819,8 @@ end
 function PL_call_event_hook(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ev::Int, args...
 )::Bool where {T}
-    # if ( *listp && GD->halt.cleaning != CLN_DATA )
-    if event_list_at(gd, ld, event_location{T}(ev, nothing)) !== nothing &&
-        gd.halt_cleaning != CLN_DATA
+    # if ( hasEventHook(ev) && GD->halt.cleaning != CLN_DATA )
+    if hasEventHook(gd, ld, ev) && gd.halt_cleaning != CLN_DATA
         return PL_call_event_hook_va(gd, ld, ev, args...)
     end
 

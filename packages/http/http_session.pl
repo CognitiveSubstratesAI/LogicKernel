@@ -71,7 +71,7 @@
 :- use_module(library(option)).
 :- autoload(library(apply), [maplist/2]).
 
-:- predicate_options(http_open_session/2, 2, [renew(boolean)]).
+:- predicate_options(http_open_session/2, 2, [renew(oneof([true,false,keep]))]).
 
 /** <module> HTTP Session management
 
@@ -144,7 +144,7 @@ session_option(proxy_enabled, boolean).
 session_option(gc, oneof([active,passive])).
 session_option(samesite, oneof([none,lax,strict])).
 session_option(http_only, boolean).
-session_option(secure, boolean).
+session_option(secure, oneof([true,false,auto])).
 
 %!  http_set_session_options(+Options) is det.
 %
@@ -206,10 +206,13 @@ session_option(secure, boolean).
 %           to the session cookie. This causes the browser to deny
 %           access from JavaScript.
 %
-%           * secure(+Boolean)
+%           * secure(+Value)
 %           If `true`, (default `false`), add the ``Secure`` property
 %           to the session cookie.   This causes the browser to report
-%           the cookie only over HTTPS connections.
+%           the cookie only over HTTPS connections.  If `auto`, add
+%           ``Secure`` if the request that creates the session uses
+%           HTTPS.  If `proxy_enabled` is `true`, this also uses the
+%           ``X-Forwarded-Proto`` header set by a reverse proxy.
 %
 %           * granularity(+Integer)
 %           Granularity for updating that the session is active. Default
@@ -424,7 +427,7 @@ create_session(Request0, Request, SessionID) :-
     http_session_cookie(SessionID),
     session_setting(cookie(Cookie)),
     session_setting(path(Path)),
-    cookie_attributes(Attrs),
+    cookie_attributes(Request0, Attrs),
     atomics_to_string([''|Attrs], '; ', AttrString),
     debug(http_session, 'Created session ~q at path=~q', [SessionID, Path]),
     format('Set-Cookie: ~w=~w; Path=~w; Version=1~w\r\n',
@@ -433,26 +436,46 @@ create_session(Request0, Request, SessionID) :-
     peer(Request0, Peer),
     open_session(SessionID, Peer).
 
-cookie_attributes([SameSite|Attrs]) :-
+cookie_attributes(Request, [SameSite|Attrs]) :-
     session_setting(samesite(Value)),
     Value \== none,
     !,
     string_concat('SameSite=', Value, SameSite),
-    cookie_attributes1(Attrs).
-cookie_attributes(Attrs) :-
-    cookie_attributes1(Attrs).
+    cookie_attributes1(Request, Attrs).
+cookie_attributes(Request, Attrs) :-
+    cookie_attributes1(Request, Attrs).
 
-cookie_attributes1(['HttpOnly'|Attrs]) :-
+cookie_attributes1(Request, ['HttpOnly'|Attrs]) :-
     session_setting(http_only(true)),
     !,
-    cookie_attributes2(Attrs).
-cookie_attributes1(Attrs) :-
-    cookie_attributes2(Attrs).
+    cookie_attributes2(Request, Attrs).
+cookie_attributes1(Request, Attrs) :-
+    cookie_attributes2(Request, Attrs).
 
-cookie_attributes2(['Secure']) :-
-    session_setting(secure(true)),
+cookie_attributes2(Request, ['Secure']) :-
+    session_setting(secure(Secure)),
+    (   Secure == true
+    ->  true
+    ;   Secure == auto
+    ->  https_request(Request)
+    ),
     !.
-cookie_attributes2([]).
+cookie_attributes2(_, []).
+
+%!  https_request(+Request) is semidet.
+%
+%   True when Request was received over HTTPS, either directly or, if
+%   `proxy_enabled` is `true`, through a reverse proxy that reports
+%   this using the ``X-Forwarded-Proto`` header.
+
+https_request(Request) :-
+    memberchk(protocol(https), Request),
+    !.
+https_request(Request) :-
+    session_setting(proxy_enabled(true)),
+    memberchk(x_forwarded_proto(Proto), Request),
+    sub_atom_icasechk(Proto, 0, https),
+    !.
 
 
 %!  http_open_session(-SessionID, +Options) is det.
@@ -460,11 +483,21 @@ cookie_attributes2([]).
 %   Establish a new session.  This is normally used if the create
 %   option is set to =noauto=.  Options:
 %
-%     * renew(+Boolean)
+%     * renew(+Value)
 %     If =true= (default =false=) and the current request is part
 %     of a session, generate a new session-id.  By default, this
 %     predicate returns the current session as obtained with
-%     http_in_session/1.
+%     http_in_session/1.  If `keep`, the new session gets the data
+%     and per-session settings of the current session.  This is
+%     intended to change the session id when the user logs in,
+%     protecting against _session fixation_.  First, the new session
+%     is created, broadcasting http_session(begin(New, Peer)).  Data
+%     already associated with the new session (e.g., by a listener
+%     to this event) is not duplicated.  Next,
+%     http_session(renew(Old, New)) is broadcast, which allows
+%     moving state associated with the old session id. Finally, the
+%     old session is closed as with http_close_session/1, which
+%     broadcasts http_session(end(Old, Peer)).
 %
 %   @see    http_set_session_options/1 to control the =create= option.
 %   @see    http_close_session/1 for closing the session.
@@ -473,21 +506,50 @@ cookie_attributes2([]).
 
 http_open_session(SessionID, Options) :-
     http_in_session(SessionID0),
-    \+ option(renew(true), Options, false),
+    option(renew(false), Options, false),
     !,
     SessionID = SessionID0.
-http_open_session(SessionID, _Options) :-
+http_open_session(SessionID, Options) :-
     (   in_header_state
     ->  true
     ;   current_output(CGI),
         permission_error(open, http_session, CGI)
     ),
-    (   http_in_session(ActiveSession)
-    ->  http_close_session(ActiveSession, false)
-    ;   true
-    ),
     http_current_request(Request),
-    create_session(Request, _, SessionID).
+    (   http_in_session(ActiveSession)
+    ->  (   option(renew(keep), Options)
+        ->  create_session(Request, _, SessionID),
+            copy_session(ActiveSession, SessionID),
+            broadcast(http_session(renew(ActiveSession, SessionID))),
+            http_close_session(ActiveSession, false),
+            b_setval(http_session_id, SessionID)
+        ;   http_close_session(ActiveSession, false),
+            create_session(Request, _, SessionID)
+        )
+    ;   create_session(Request, _, SessionID)
+    ).
+
+%!  copy_session(+From, +To) is det.
+%
+%   Copy the data and per-session settings of session From to session
+%   To. Data that is already associated with To is not copied.
+
+copy_session(From, To) :-
+    findall(Data,
+            ( http_session_data(Data, From),
+              Data \= '$setting'(_)
+            ),
+            DataList),
+    forall(( member(Data, DataList),
+             \+ ( http_session_data(Data0, To),
+                  Data0 =@= Data
+                )
+           ),
+           http_session_assert(Data, To)),
+    forall(( local_option(_, _, Setting),
+             get_session_option(From, Setting)
+           ),
+           set_session_option(To, Setting)).
 
 
 :- multifile

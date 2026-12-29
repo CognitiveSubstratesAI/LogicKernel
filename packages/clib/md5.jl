@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/clib/md54pl.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/md5.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/md54pl.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/md5.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

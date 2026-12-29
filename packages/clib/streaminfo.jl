@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/streaminfo.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/streaminfo.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

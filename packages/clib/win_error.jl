@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/win_error.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/win_error.c @ 451560f033f4
 # CLASS: code
 # UPSTREAM NOTICE: none in packages/clib/win_error.c (licence: the package's)
 #

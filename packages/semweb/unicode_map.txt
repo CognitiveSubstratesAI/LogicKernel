@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/unicode_map.c @ b8907abd09d8 (written by tools/gen_semweb_unicode_map.py)
+# UPSTREAM: swipl-devel packages/semweb/unicode_map.c @ 7b58a7354258 (written by tools/gen_semweb_unicode_map.py)
 61 4180
 62 4280
 63 4380

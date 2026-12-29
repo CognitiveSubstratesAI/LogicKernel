@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-cont.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-cont.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2016-2025, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -14,39 +14,43 @@
 # PORT: pl-cont.c FRESET_NO_FRAME
 "`findReset`: no `reset/3` frame matches the ball (pl-cont.c)."
 const FRESET_NO_FRAME = -1
-# PORT: pl-cont.c FRESET_FINDALL
-"`findReset`: the search met a `findall_loop/4` frame (pl-cont.c)."
-const FRESET_FINDALL = -2
+# PORT: pl-cont.c FRESET_BARRIER
+# SYNC 11.0.4: 0434f6498
+"`findReset`: the search met a barrier (pl-cont.c)."
+const FRESET_BARRIER = -2
 
 # PORT: pl-cont.c findReset
+# SYNC 11.0.4: 0434f6498
 # DIVERGES: the frame is an index and the result a pair `(rc, rframe)` where upstream returns `rc`
-# (`true` is 1 here) and sets `*rframe`; the frame cannot move, so there is no `consTermRef` /
-# `valTermRef` round trip around the unification. A frame argument is the term reference at
-# `argFrameP`. The procedure of `findall_loop/4` is looked up once, before the loop, and kept in
-# `GD->procedures.findall_loop4` (`_PL_predicate`): the placeholder the global data starts with has
-# arity 0.
+# (`true` is 1 here) and sets `*rframe` or `*barrier`: the frame of the barrier stands for its predicate; the frame cannot move, so
+# there is no `consTermRef` / `valTermRef` round trip around the unification. A frame argument is the term reference at
+# `argFrameP`.
 """
     findReset(gd, ld, fr, ball) -> (rc, rframe)
 
 Search the frames from `fr` outwards for a `reset/3` (or `'\$tbl_reset'/6`) frame whose second
-argument unifies with `ball` (pl-cont.c): `rc` is 1 and `rframe` that frame, or `FRESET_NO_FRAME`, or
-`FRESET_FINDALL` when a `findall_loop/4` frame lies in between.
+argument unifies with `ball` (pl-cont.c): `rc` is 1 and `rframe` that frame, or `FRESET_NO_FRAME`, or `FRESET_BARRIER` and the frame of the
+barrier. The walk stops at a frame of a predicate with `P_SHIFT_BARRIER`, such as `findall/3` or `aggregate_all/3`: their meaning depends on
+failure of the goal inside them, which a suspended goal fakes. It also stops at a foreign predicate that calls Prolog: its frames cannot be
+captured.
 """
 function findReset(
     gd::PL_global_data{T}, ld::PL_local_data{T}, fr::Int, ball::term_t
 )::Tuple{Int, Int} where {T}
     reset3 = gd.procedures_reset3.definition                    # PROCEDURE_reset3->definition
     reset6 = gd.procedures_dtbl_reset6.definition               # PROCEDURE_dtbl_reset6->definition
-    if gd.procedures_findall_loop4.definition.arity != 4        # _PL_predicate(…, &GD->procedures.findall_loop4)
-        gd.procedures_findall_loop4 = lookupProcedure(
-            mk_sym(T, :findall_loop), 4, lookupModule(gd, mk_sym(T, Symbol("\$bags")))
-        )
-    end
-    proc_fl = gd.procedures_findall_loop4
 
     while fr != 0                                               # for(; fr; fr = fr->parent)
         f = ld.frames[fr]
-        f.predicate === proc_fl.definition && return (FRESET_FINDALL, 0)
+        ((f.predicate::Definition{T}).flags & P_SHIFT_BARRIER) != 0 &&
+            return (FRESET_BARRIER, fr)
+        if f.parent == 0
+            caller = parentFrame(ld, fr)
+            if caller != 0 &&
+                ((ld.frames[caller].predicate::Definition{T}).flags & P_FOREIGN) != 0
+                return (FRESET_BARRIER, caller)
+            end
+        end
 
         if f.predicate === reset3 || f.predicate === reset6
             rc = PL_unify(ld, argFrameP(f.base, 1), ball)       # PL_unify(consTermRef(argFrameP(fr, 1)), ball)
@@ -168,7 +172,10 @@ function put_environment(
         end
         p += 1
     end
-    # Store choice points (*)
+    # Store choice points (*). For a copy an active choice point is the atom `!` (SYNC 11.0.4: ebcaef9c1): if tabling resumes the
+    # continuation, `push_continuation` restores such a slot as 0, which makes a cut to it raise an error: the goal whose choice point it
+    # was is a suspended call to an incomplete table (`tbl_illegal_cut`).
+    cut = _atom_word!(ld, mk_sym(T, Symbol("!")))               # ATOM_cut
     for i in Int(cl.prolog_vars):(slots - 1)
         if active[i + 1]
             if for_copy
@@ -181,7 +188,7 @@ function put_environment(
                     )
                     _qlf_backtrace!(ld, 10, PL_BT_SAFE)             # PL_backtrace(10,1)
                 end
-                ld.gstack[p] = word(0)                          # *p++ = 0
+                ld.gstack[p] = cut                              # *p++ = ATOM_cut
             else
                 ld.gstack[p] = ld.slots[argFrameP(f.base, i) + 1]   # consInt(argFrame(fr, i))
             end
@@ -302,6 +309,22 @@ function put_continuation(
            PL_cons_functor_v(ld, cont, _cont_functor(ld, :call_continuation, 1), cont)
 end
 
+# PORT: pl-cont.c barrier_name
+# SYNC 11.0.4: 0434f6498
+# DIVERGES: the procedure of `findall_loop/4` is kept in `GD->procedures.findall_loop4` (`_PL_predicate`) once looked up: the placeholder the
+# global data starts with has arity 0.
+"The name of the barrier `def` for the user: the goal of `findall/3`, `findall/4`, `bagof/3` and `setof/3` runs in `'\$bags':findall_loop/4` (pl-cont.c)."
+function barrier_name(gd::PL_global_data{T}, def::Definition{T})::String where {T}
+    if gd.procedures_findall_loop4.definition.arity != 4        # _PL_predicate(…, &GD->procedures.findall_loop4)
+        gd.procedures_findall_loop4 = lookupProcedure(
+            mk_sym(T, :findall_loop), 4, lookupModule(gd, mk_sym(T, Symbol("\$bags")))
+        )
+    end
+    def === gd.procedures_findall_loop4.definition && return "findall/3"
+
+    return _cont_predicate_name(gd, def)                        # predicateName(def)
+end
+
 # PORT: pl-cont.c shift
 # DIVERGES: the result is the `Code` the parent of `reset/3` resumes at, `nothing` for upstream's
 # NULL (an error is pending). The frames are indices, so the `valTermRef` reloads after each call that
@@ -387,8 +410,15 @@ function shift(
         return rf.programPointer
     end
 
-    msg = ("No matching reset/3 call", "Cannot catch continuation through findall/3")
-    PL_error(ld, "shift", 1, msg[-rc], ERR_EXISTENCE, mk_sym(T, :reset), ball)
+    msg = "No matching reset/3 call"
+    if rc == FRESET_BARRIER                                     # SYNC 11.0.4: 0434f6498
+        barrier = ld.frames[reset].predicate::Definition{T}
+        foreign_ = (barrier.flags & P_FOREIGN) != 0 ? "foreign predicate " : ""
+        msg = string(
+            "Cannot capture continuation through ", foreign_, barrier_name(gd, barrier)
+        )
+    end
+    PL_error(ld, "shift", 1, msg, ERR_EXISTENCE, mk_sym(T, :reset), ball)
     return nothing
 end
 
@@ -408,15 +438,16 @@ end
 # choice point of the chain (upstream's `chp > ch` walk compares addresses; positions here), else it
 # names the newest choice point. The PC of the term is the 0-based offset: the index is offset + 1.
 """
-    push_continuation(gd, ld, continuation, pfr, pcret) -> Union{Nothing, Code}
+    push_continuation(gd, ld, continuation, pfr, pcret, tabling) -> Union{Nothing, Code}
 
 Push the frame of the environment `'\$cont\$'(Context, Clause, PC, Slot...)` in term reference
 `continuation` above frame `pfr`, returning into `pcret`, and give the code to resume it at
-(pl-cont.c); `nothing` with an exception when it is no environment.
+(pl-cont.c); `nothing` with an exception when it is no environment. With `tabling` a choice-point slot that `put_environment` stored as `!`
+is the word 0: a cut to it is an error (SYNC 11.0.4: ebcaef9c1).
 """
 function push_continuation(
     gd::PL_global_data{T}, ld::PL_local_data{T}, continuation::term_t, pfr::Int,
-    pcret::Code{T}
+    pcret::Code{T}, tabling::Bool
 )::Union{Nothing, Code{T}} where {T}
     ck, cw, _ = _deref_loc(ld, -(continuation + 1))             # cont = valTermRef(continuation); deRef(cont)
     if !(ck == DU_WORD && _is_gcompound(cw))                    # isTerm(*cont)
@@ -460,6 +491,7 @@ function push_continuation(
     for i in 0:(Int(cl.prolog_vars) - 1)
         _slot_from_cell!(ld, ap + i + 1, ep + i)                # *ap = linkValI(ep)
     end
+    cut = _atom_word!(ld, mk_sym(T, Symbol("!")))               # ATOM_cut
     for i in Int(cl.prolog_vars):(nvars - 1)
         c = ld.gstack[ep + i]
         newest = consInt(Int64(ld.choices[ld.BFR].base))        # consTermRef(LD->choicepoints)
@@ -470,6 +502,8 @@ function push_continuation(
                 chp = ld.choices[chp].parent
             end
             ld.slots[ap + i + 1] = (chp != 0 && ld.choices[chp].base == ichp) ? c : newest
+        elseif tabling && c == cut                              # tabling && *ep == ATOM_cut
+            ld.slots[ap + i + 1] = word(0)                      # *ap = 0: see put_environment()
         else
             ld.slots[ap + i + 1] = newest
         end
@@ -505,6 +539,8 @@ end
 Push all environments of the continuation list `list` (as `shift/1` makes it) above frame `pfr`, the last (outermost)
 first, so that each returns into the next, and give the code to start at: `pcret` for `[]`; `nothing` with an exception
 for no list, and `nothing` without one when an element is `call(Goal)` (a nested `reset/3`), pushing nothing (pl-cont.c).
+Only used by tabling: the environments of predicates that are not system predicates are marked `FR_TBL_RESUMED`; they are resumed after a
+call to an incomplete table, so a cut in them would prune this call (`tbl_illegal_cut`; SYNC 11.0.4: ebcaef9c1).
 """
 function push_continuation_list(
     gd::PL_global_data{T}, ld::PL_local_data{T}, list::term_t, pfr::Int, pcret::Code{T}
@@ -531,10 +567,14 @@ function push_continuation_list(
     while n > 0                                                 # for(n = entriesBuffer(&b, size_t); n-- > 0; )
         cont = pushWordAsTermRef(ld, b[n])
         n -= 1
-        pc = push_continuation(gd, ld, cont, pref, pcret)       # pcret = push_continuation(cont, ..., pcret)
+        pc = push_continuation(gd, ld, cont, pref, pcret, true) # pcret = push_continuation(cont, ..., pcret, true)
         popTermRef(ld)
         pc === nothing && return nothing                        # if ( !pcret ) break
         pcret = pc
+        ef = ld.frames[ld.environment_frame]
+        if ((ef.predicate::Definition{T}).flags & P_LOCKED) == 0    # isoff(environment_frame->predicate, P_LOCKED)
+            ef.flags |= FR_TBL_RESUMED
+        end
         pref = ld.environment_frame                             # pref = consTermRef(environment_frame)
     end
 

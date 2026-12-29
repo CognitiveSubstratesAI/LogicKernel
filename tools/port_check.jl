@@ -72,7 +72,7 @@ const SCAN_ROOTS = ("src", "boot", "test", "bench", "packages", "scryer-prolog")
 const SWI_SRC_DIRS = ("Unicode", "compat", "config", "libbf", "libtai", "minizip", "os",
     "test",
     "tools", "wasm")
-const SWI_BENCH_DIRS = ("port", "programs")
+const SWI_BENCH_DIRS = ("gen", "port", "programs")
 const SWI_TEST_AREAS = ("GC", "attvar", "charset", "clp", "compile", "core_lang",
     "core_text", "db",
     "debug", "eclipse", "engines", "files", "foreign", "library", "rational", "save",
@@ -1318,7 +1318,7 @@ const RX_PACKAGE_HEADER = r"^#\s*UPSTREAM(?:-PARTS)?:\s*(\S+)\s+(\S.*?)\s+@\s+([
 
 # Headers that cite another commit and whose upstream text at the pin DIFFERS, so the citation cannot be corrected
 # without reading the port against the pin's text. Exactly (file, path, commit); printed, not violations; a row whose
-# header no longer disagrees is PACKAGE-LISTED-STALE. None at af9e2e7e.
+# header no longer disagrees is PACKAGE-LISTED-STALE. None at b610936f.
 const PACKAGE_COMMIT_LISTED = ()
 
 "The `<name>: <40 hex>` lines of the pin file at `root` (empty without the file); the caller looks up package names."

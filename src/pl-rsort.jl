@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-rsort.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-rsort.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-rsort.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-rsort.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

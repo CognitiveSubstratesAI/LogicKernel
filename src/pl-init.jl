@@ -1,5 +1,5 @@
 # allow-new-artifact: pl-init.c mirror, HALT1
-# UPSTREAM: swipl-devel src/pl-init.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-init.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -52,7 +52,6 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
 
     gd.halt_cleaning != CLN_NORMAL && return PL_CLEANUP_RECURSIVE
 
-    checkPrologFlagsAccess(gd, ld)
     @static if Sys.iswindows()
         rval != 0 && !hasConsole(ld) && PlMessage(ld, string("Exit status is ", rval))
     end
@@ -69,6 +68,8 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
 
         if booted
             ends && ld.outofstack !== nothing && emptyStacks!(ld)
+            # needs usable stacks. SYNC 11.0.4: 24ce35d98
+            checkPrologFlagsAccess(gd, ld)
 
             setPrologFlag(gd, "exit_status", FT_INTEGER, rval)  # PL_set_prolog_flag("exit_status", PL_INTEGER, rval)
             if !_query_run_at_halt(gd, ld) && (status & PL_CLEANUP_NO_CANCEL) == 0

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/http_chunked.c @ 445e5152c5f7
+# UPSTREAM: swipl-devel packages/http/http_chunked.c @ 26d3ef27a859
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

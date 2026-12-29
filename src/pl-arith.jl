@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-arith.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-arith.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gmp.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-arith.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-arith.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gmp.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-inline.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-os.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -1291,7 +1291,11 @@ _c_pow(b::Float64, e::Float64)::Float64 =
 _c_sinh(x::Float64)::Float64 = ccall((:sinh, LIBM), Float64, (Float64,), x)
 _c_cosh(x::Float64)::Float64 = ccall((:cosh, LIBM), Float64, (Float64,), x)
 _c_tanh(x::Float64)::Float64 = ccall((:tanh, LIBM), Float64, (Float64,), x)
+_c_asinh(x::Float64)::Float64 = ccall((:asinh, LIBM), Float64, (Float64,), x)
+_c_acosh(x::Float64)::Float64 = ccall((:acosh, LIBM), Float64, (Float64,), x)
+_c_atanh(x::Float64)::Float64 = ccall((:atanh, LIBM), Float64, (Float64,), x)
 _c_erf(x::Float64)::Float64 = ccall((:erf, LIBM), Float64, (Float64,), x)
+_c_erfc(x::Float64)::Float64 = ccall((:erfc, LIBM), Float64, (Float64,), x)
 _c_log10(x::Float64)::Float64 = ccall((:log10, LIBM), Float64, (Float64,), x)
 # `lgamma` keeps the sign in the global `signgam`, which nothing reads here
 _c_lgamma(x::Float64)::Float64 = ccall((:lgamma, LIBM), Float64, (Float64,), x)
@@ -1318,19 +1322,39 @@ function CR_FUNC(f::F, x::Float64)::Float64 where {F}
 end
 
 # PORT: pl-arith.c CR_FUNC_1
-# DIVERGES: as `CR_FUNC`, for `sin`, `cos` and `tanh`: the result is bounded by 1.0 in absolute value.
-"The `cr_` function of `f` with `abs(result) =< 1.0` (pl-arith.c `CR_FUNC_1`)."
+# SYNC 11.0.4: b5003fb35 (the result for an infinite argument is exact)
+# DIVERGES: as `CR_FUNC`, for `sin`, `cos`, `tanh` and `erf`: the result is bounded by 1.0 in absolute value.
+"The `cr_` function of `f` with `abs(result) =< 1.0` (pl-arith.c `CR_FUNC_1`); exact for an infinite argument."
 function CR_FUNC_1(f::F, x::Float64)::Float64 where {F}
     roundMode = fegetround()
     roundMode != FE_TONEAREST && fesetround(FE_TONEAREST)
     result = f(x)
-    if isfinite(result)
+    if isfinite(x) && isfinite(result)
         if roundMode == FE_UPWARD
             result = (result < 1.0) ? nexttoward(result, Inf) : 1.0
         elseif roundMode == FE_DOWNWARD
             result = (result > -1.0) ? nexttoward(result, -Inf) : -1.0
         elseif roundMode == FE_TOWARDZERO
             result = nexttoward(result, 0.0)
+        end
+    end
+    roundMode != FE_TONEAREST && fesetround(roundMode)
+    return result
+end
+
+# PORT: pl-arith.c CR_FUNC_L
+# SYNC 11.0.4: b5003fb35
+# DIVERGES: as `CR_FUNC`, for `exp`, `cosh` and `acosh`; `limit` is an argument.
+"The `cr_` function of `f` with `result >= limit` (pl-arith.c `CR_FUNC_L`); exact for an infinite argument (`exp(-inf)` is 0.0)."
+function CR_FUNC_L(f::F, x::Float64, limit::Float64)::Float64 where {F}
+    roundMode = fegetround()
+    roundMode != FE_TONEAREST && fesetround(FE_TONEAREST)
+    result = f(x)
+    if isfinite(x) && isfinite(result)
+        if roundMode == FE_UPWARD
+            result = nexttoward(result, Inf)
+        elseif roundMode == FE_DOWNWARD || roundMode == FE_TOWARDZERO
+            result = (result > limit) ? nexttoward(result, 0.0) : limit
         end
     end
     roundMode != FE_TONEAREST && fesetround(roundMode)
@@ -1377,39 +1401,31 @@ function _libm_atan2(y::Float64, x::Float64)::Float64
     roundMode != FE_TONEAREST && fesetround(roundMode)
     return result
 end
-# PORT: pl-arith.c cr_exp as _libm_exp
+# PORT: pl-arith.c CR_FUNC_L as _libm_exp
 "`exp(x)` of the C library (pl-arith.c `cr_exp`): the lower limit of the result is 0.0."
-function _libm_exp(x::Float64)::Float64
-    roundMode = fegetround()
-    roundMode != FE_TONEAREST && fesetround(FE_TONEAREST)
-    result = _c_exp(x)
-    if roundMode == FE_UPWARD
-        if x != -Inf
-            result = nexttoward(result, Inf)
-        end
-    elseif roundMode == FE_DOWNWARD || roundMode == FE_TOWARDZERO
-        if result != Inf
-            result = nexttoward(result, 0.0)
-        end
-    end
-    roundMode != FE_TONEAREST && fesetround(roundMode)
-    return result
-end
+_libm_exp(x::Float64)::Float64 = CR_FUNC_L(_c_exp, x, 0.0)
 # PORT: pl-arith.c cr_pow as _libm_pow
-"`pow(b, e)` of the C library (pl-arith.c `cr_pow`): the lower limit of the result is 0.0."
+# SYNC 11.0.4: b5003fb35
+"""
+`pow(b, e)` of the C library (pl-arith.c `cr_pow`). A zero result is exact if the base is zero or either argument is infinite;
+otherwise it is an underflow and the true result has the sign of the zero.
+"""
 function _libm_pow(b::Float64, e::Float64)::Float64
     roundMode = fegetround()
     roundMode != FE_TONEAREST && fesetround(FE_TONEAREST)
     result = _c_pow(b, e)
-    if !isnan(result)
+    if result == 0.0
+        if !(b == 0.0 || isinf(b) || isinf(e)) &&
+            roundMode == (signbit(result) ? FE_DOWNWARD : FE_UPWARD)
+            result = nexttoward(result, copysign(Inf, result))
+        end
+    elseif isfinite(result)
         if roundMode == FE_UPWARD
-            result = (e == -Inf) ? 0.0 : nexttoward(result, Inf)
+            result = nexttoward(result, Inf)
         elseif roundMode == FE_DOWNWARD
-            result = (e == -Inf) ? 0.0 : nexttoward(result, -Inf)
+            result = nexttoward(result, -Inf)
         elseif roundMode == FE_TOWARDZERO
-            if result != Inf
-                result = nexttoward(result, 0.0)
-            end
+            result = nexttoward(result, 0.0)
         end
     end
     roundMode != FE_TONEAREST && fesetround(roundMode)
@@ -2273,57 +2289,42 @@ end
 # PORT: pl-arith.c CR_FUNC as _libm_sinh
 "`sinh(x)` of the C library (pl-arith.c `cr_sinh`)."
 _libm_sinh(x::Float64)::Float64 = CR_FUNC(_c_sinh, x)
-# PORT: pl-arith.c cr_cosh as _libm_cosh
+# PORT: pl-arith.c CR_FUNC_L as _libm_cosh
 "`cosh(x)` of the C library (pl-arith.c `cr_cosh`): the lower limit of the result is 1.0."
-function _libm_cosh(x::Float64)::Float64
-    roundMode = fegetround()
-    roundMode != FE_TONEAREST && fesetround(FE_TONEAREST)
-    result = _c_cosh(x)
-    if !isnan(result)
-        if roundMode == FE_UPWARD
-            result = nexttoward(result, Inf)
-        elseif roundMode == FE_DOWNWARD || roundMode == FE_TOWARDZERO
-            if result != Inf
-                result = (result > 1.0) ? nexttoward(result, 0.0) : 1.0
-            end
-        end
-    end
-    roundMode != FE_TONEAREST && fesetround(roundMode)
-    return result
-end
+_libm_cosh(x::Float64)::Float64 = CR_FUNC_L(_c_cosh, x, 1.0)
 # PORT: pl-arith.c CR_FUNC_1 as _libm_tanh
 "`tanh(x)` of the C library (pl-arith.c `cr_tanh`)."
 _libm_tanh(x::Float64)::Float64 = CR_FUNC_1(_c_tanh, x)
-# `asinh`, `acosh` and `atanh` are not redefined by `O_ROUND_UP_DOWN`: C's own
-"`asinh(x)` of the C library (pl-arith.c `ar_asinh`, C's own: the same as Julia's but for the last digit)."
-_libm_asinh(x::Float64)::Float64 = ccall((:asinh, LIBM), Float64, (Float64,), x)
-"`acosh(x)` of the C library: a NaN below 1 (Julia's `acosh` throws)."
-_libm_acosh(x::Float64)::Float64 = ccall((:acosh, LIBM), Float64, (Float64,), x)
-"`atanh(x)` of the C library: a NaN beyond ±1 (Julia's `atanh` throws)."
-_libm_atanh(x::Float64)::Float64 = ccall((:atanh, LIBM), Float64, (Float64,), x)
-# PORT: pl-arith.c cr_erf as _libm_erf
+# PORT: pl-arith.c CR_FUNC as _libm_asinh
+# SYNC 11.0.4: b5003fb35 (`cr_asinh`, `cr_acosh`, `cr_atanh`: the rounding mode is followed)
+"`asinh(x)` of the C library (pl-arith.c `cr_asinh`)."
+_libm_asinh(x::Float64)::Float64 = CR_FUNC(_c_asinh, x)
+# PORT: pl-arith.c CR_FUNC_L as _libm_acosh
+"`acosh(x)` of the C library (pl-arith.c `cr_acosh`): the lower limit of the result is 0.0; a NaN below 1 (Julia's `acosh` throws)."
+_libm_acosh(x::Float64)::Float64 = CR_FUNC_L(_c_acosh, x, 0.0)
+# PORT: pl-arith.c CR_FUNC as _libm_atanh
+"`atanh(x)` of the C library (pl-arith.c `cr_atanh`): a NaN beyond ±1 (Julia's `atanh` throws)."
+_libm_atanh(x::Float64)::Float64 = CR_FUNC(_c_atanh, x)
+# PORT: pl-arith.c CR_FUNC_1 as _libm_erf
 "`erf(x)` of the C library (pl-arith.c `cr_erf`): bounded by +/- 1.0."
-function _libm_erf(x::Float64)::Float64
+_libm_erf(x::Float64)::Float64 = CR_FUNC_1(_c_erf, x)
+# PORT: pl-arith.c cr_erfc as _libm_erfc
+# SYNC 11.0.4: b5003fb35 (the C library's erfc: `1 - erf(x)` loses all precision for a large argument)
+"`erfc(x)` of the C library (pl-arith.c `cr_erfc`): 0.0 =< result =< 2.0."
+function _libm_erfc(x::Float64)::Float64
     roundMode = fegetround()
     roundMode != FE_TONEAREST && fesetround(FE_TONEAREST)
-    result = _c_erf(x)                                      # abs(result) =< 1.0
-    if !isnan(result) && !isinf(x)
+    result = _c_erfc(x)
+    if isfinite(x)
         if roundMode == FE_UPWARD
-            result = (result < 1.0) ? nexttoward(result, Inf) : 1.0
-        elseif roundMode == FE_DOWNWARD
-            result = (result > -1.0) ? nexttoward(result, -Inf) : -1.0
-        elseif roundMode == FE_TOWARDZERO
-            result = nexttoward(result, 0.0)
+            result = (result < 2.0) ? nexttoward(result, Inf) : 2.0
+        elseif roundMode == FE_DOWNWARD || roundMode == FE_TOWARDZERO
+            result = (result > 0.0) ? nexttoward(result, -Inf) : 0.0
         end
     end
     roundMode != FE_TONEAREST && fesetround(roundMode)
     return result
 end
-# PORT: pl-arith.c cr_erfc as _libm_erfc
-# The build without CORE-MATH, the pin's: `return 1.0 - cr_erf(in)` — not the C library's erfc, so a large
-# argument loses its low bits and erfc(6.0) is 0.0, as swipl's (the oracle's rows).
-"`erfc(x)` as upstream computes it without CORE-MATH (pl-arith.c `cr_erfc`): `1.0 - erf(x)`."
-_libm_erfc(x::Float64)::Float64 = 1.0 - _libm_erf(x)
 # PORT: pl-arith.c CR_FUNC as _libm_lgamma
 "`lgamma(x)` of the C library (pl-arith.c `cr_lgamma`)."
 _libm_lgamma(x::Float64)::Float64 = CR_FUNC(_c_lgamma, x)

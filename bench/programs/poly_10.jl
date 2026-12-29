@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/poly_10.pl @ d7109d7704c1
+# UPSTREAM: swipl-bench programs/poly_10.pl @ bc3479d90837
 # CLASS: design
 #
 # The van Roy "poly" benchmark (Ralph Haygood, after Rick McGeer, 1990): raise the polynomial
@@ -36,6 +36,41 @@ top() = poly_10()
 # PORT: poly_10.pl poly_10
 "`poly_10 :- test_poly(P), poly_exp(10, P, _).` — here returning the result."
 poly_10() = poly_exp(10, test_poly())
+
+# PORT: poly_10.pl verify
+"""
+`verify`: (x+y+z+1)^10 for x=2, y=3, z=5 is 11^10. Upstream computes 11^10 because XSB cannot store integer constants of
+more than 32 bits.
+"""
+verify()::Bool = poly_value(poly_10()) == power(10, 11, 1)
+
+# PORT: poly_10.pl poly_value
+"`poly_value/2`: a polynomial's value at `var_value/2`'s point; a constant is its own."
+poly_value(p::T)::Int =
+    _is(p, :poly, 2) ? terms_value(_arg(p, 2), var_value(_arg(p, 1)), 0) : _int(p)
+
+# PORT: poly_10.pl var_value
+"The facts `var_value(x, 2).`, `var_value(y, 3).`, `var_value(z, 5).`"
+function var_value(v::T)::Int
+    n = sym_name(v)
+    n === :x && return 2
+    n === :y && return 3
+    n === :z && return 5
+    error("var_value/2 fails: no such variable")
+end
+
+# PORT: poly_10.pl terms_value
+"`terms_value/4`: `v0` plus every coefficient times `x` to its exponent."
+function terms_value(terms::T, x::Int, v0::Int)::Int
+    _isnil(terms) && return v0
+    t = _head(terms)
+    v1 = v0 + poly_value(_arg(t, 2)) * power(_int(_arg(t, 1)), x, 1)
+    return terms_value(_tail(terms), x, v1)
+end
+
+# PORT: poly_10.pl power
+"`power/4`: `p0` times `x` to the power `e`."
+power(e::Int, x::Int, p0::Int)::Int = e == 0 ? p0 : power(e - 1, x, p0 * x)
 
 # PORT: poly_10.pl test_poly
 "`test_poly(P)`: 1 + x + y + z, built with `poly_add/3` as upstream builds it."
