@@ -200,10 +200,119 @@ function setEntry(e::EnvironArray, i::Int, name::String, value::String)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13SLEEP): the clock of `Pause`, where the C has the kernel's timer of `nanosleep`. Julia 1.13 runs its event loop, and
+# with it every `Timer`, on the first thread only (src/scheduler.c, `io_loop_tid`; src/jl_uv.c `jl_process_events`): while that thread
+# stands in a C call no `Timer` fires. The clock is a thread of the system that waits with `uv_cond_timedwait`, as library(time)'s
+# scheduler (packages/clib/time.jl), and notifies the condition of each sleeper whose time has come. One per process, made by the
+# first sleep; `pid` tells a clock of this process from one of the image or of the parent of a fork.
+"The thread that ends the waits of `Pause`, and the waits it has: the time (`time_ns`) and the condition of each."
+mutable struct pause_clock
+    const wake::alarm_wake
+    const lock::ReentrantLock                                   # guards `waits`
+    const waits::Vector{Tuple{UInt64, Threads.Condition}}
+    pid::Cint                                                   # the process the thread runs in
+end
+
+const _PAUSE_CLOCK = Ref{Union{Nothing, pause_clock}}(nothing)
+const _PAUSE_CLOCK_LOCK = ReentrantLock()                       # guards `_PAUSE_CLOCK`
+
+# ORIGINAL (S13SLEEP): the entry of the clock's thread.
+"Notify each sleeper of `clock` when its time has come, for as long as the process runs."
+function _pause_clock_thread(clock::pause_clock)::Cvoid
+    try
+        while true
+            due = Threads.Condition[]
+            secs = Inf
+            lock(clock.lock)
+            try
+                now = time_ns()
+                i = 1
+                while i <= length(clock.waits)
+                    at, cond = clock.waits[i]
+                    if at <= now
+                        push!(due, cond)
+                        deleteat!(clock.waits, i)
+                    else
+                        secs = min(secs, (at - now) / 1.0e9)
+                        i += 1
+                    end
+                end
+            finally
+                unlock(clock.lock)
+            end
+            for cond in due
+                lock(cond)                                      # got once the sleeper waits
+                try
+                    notify(cond)
+                finally
+                    unlock(cond)
+                end
+            end
+            _alarm_timedwait(clock.wake, secs)
+        end
+    catch e
+        @error "the clock of sleep/1 ended" exception = (e, catch_backtrace())
+    end
+    return nothing
+end
+
+# ORIGINAL (S13SLEEP).
+"The clock of this process, started when there is none yet."
+function _pause_clock()::pause_clock
+    lock(_PAUSE_CLOCK_LOCK)
+    try
+        clock = _PAUSE_CLOCK[]
+        clock !== nothing && clock.pid == getpid() && return clock
+        clock = pause_clock(
+            alarm_wake(), ReentrantLock(), Tuple{UInt64, Threads.Condition}[], getpid()
+        )
+        _alarm_wake_init!(clock.wake)
+        _PAUSE_CLOCK[] = clock                                  # holds `clock` for the thread
+        tid = Ref{UInt}(0)
+        entry = @cfunction(_pause_clock_thread, Cvoid, (Ref{pause_clock},))
+        rc = @ccall uv_thread_create(
+            tid::Ptr{UInt}, entry::Ptr{Cvoid}, pointer_from_objref(clock)::Ptr{Cvoid}
+        )::Cint
+        if rc != 0
+            _PAUSE_CLOCK[] = nothing
+            Base.uv_error("uv_thread_create", rc)
+        end
+        @ccall uv_thread_detach(tid::Ptr{UInt})::Cint
+        return clock
+    finally
+        unlock(_PAUSE_CLOCK_LOCK)
+    end
+end
+
+# ORIGINAL (S13SLEEP): the timed part of the wait of `Pause`.
+"Wait on `cond`, whose lock the caller holds, until it is notified or `seconds` have passed."
+function _pause_wait(cond::Threads.Condition, seconds::Float64)::Nothing
+    clock = _pause_clock()
+    at = time_ns() + ceil(UInt64, min(seconds, 1.0e9) * 1.0e9)
+    lock(clock.lock)
+    try
+        push!(clock.waits, (at, cond))
+    finally
+        unlock(clock.lock)
+    end
+    _alarm_signal(clock.wake)
+    try
+        wait(cond)
+    finally
+        lock(clock.lock)
+        try
+            filter!(w -> w[2] !== cond, clock.waits)
+        finally
+            unlock(clock.lock)
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-os.c Pause
 # DIVERGES: `nanosleep` ended by `EINTR` is a wait on a `Threads.Condition` published as the thread's alert channel
-# (`ALERT_LOCK_CV`, as `thread_wait_signal`): `alertThread` (`PL_thread_raise`) notifies it, and a `Timer` does at the
-# end of the time; other tasks run meanwhile and the resolution is the millisecond. A signal already pending is handled
+# (`ALERT_LOCK_CV`, as `thread_wait_signal`): `alertThread` (`PL_thread_raise`) notifies it, and the clock above does at the
+# end of the time (not a `Timer`: see there); other tasks run meanwhile. A signal already pending is handled
 # before the first wait; one that `PL_handle_signals` leaves pending does not end the wait again. `ld` is `nothing` for a
 # caller without an engine (no signals are handled). `nanosleep` fails with `EINVAL` for a time it cannot represent — a
 # NaN, an infinity, or 2^63 seconds and more — and upstream then returns true at once, which is kept; a negative time
@@ -217,7 +326,16 @@ function Pause(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool
     t < 0.0 && return true
     t < 9.223372036854775807e18 || return true                  # NaN, ±Inf, too big: EINVAL
     if ld === nothing
-        sleep(min(t, 1.0e15))
+        cond = Threads.Condition()
+        deadline = time_ns() / 1.0e9 + min(t, 1.0e15)
+        lock(cond)
+        try
+            while (left = deadline - time_ns() / 1.0e9) > 0.0
+                _pause_wait(cond, left)
+            end
+        finally
+            unlock(cond)
+        end
         return true
     end
     gd = _query_gd(ld)
@@ -235,19 +353,7 @@ function Pause(ld::Union{Nothing, PL_local_data}, t::Float64)::Bool
             PL_UNLOCK(gd, L_ALERT)
             Threads.atomic_fence()                  # (the type is visible before the mask is read)
             if held || !is_signalled(ld)
-                timer = Timer(left) do _
-                    lock(cond)
-                    try
-                        notify(cond)
-                    finally
-                        unlock(cond)
-                    end
-                end
-                try
-                    wait(cond)
-                finally
-                    _timer_stop(timer)
-                end
+                _pause_wait(cond, left)
             end
         finally
             PL_LOCK(gd, L_ALERT)

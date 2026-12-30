@@ -27,6 +27,8 @@ MUTANTS = [
          old='return s2 == e ? FTRUE : FFALSE', new='return FTRUE'),
     dict(id="CR-C2 any crypt(3) password verifies", file=C, targets=T,
          old='return s2 !== nothing && s2 == e ? FTRUE : FFALSE', new='return FTRUE'),
+    dict(id="CR-C9 a salt atom whose second byte is NUL is refused", file=C, targets=T,
+         old='(length(t) == 1 || t[2] == 0x00)', new='length(crypt_cstring(t)) == 1'),
     dict(id="CR-C3 a character list gives codes", file=C, targets=T,
          old='                flags = PL_CHAR_LIST\n', new=''),
     dict(id="CR-C4 a code above 255 is taken", file=C, targets=T,

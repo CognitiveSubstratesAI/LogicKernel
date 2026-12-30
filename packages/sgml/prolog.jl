@@ -367,7 +367,7 @@ function prolog_print_element(pr::dtd2pl_printer, e::dtd_element, flags::Integer
     return nothing
 end
 
-# DIVERGES: the whole document type name is written in the first comment line, through the one stream.
+# DIVERGES: the whole document type name is written in the first comment line and in the module line, through the one stream.
 # PORT: prolog.c prolog_print_dtd
 function prolog_print_dtd(
     d::dtd, flags::Integer; out::IO=stdout, err::IO=stderr

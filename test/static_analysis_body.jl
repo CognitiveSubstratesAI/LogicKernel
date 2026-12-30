@@ -62,10 +62,22 @@ end
 # 52230313298, 51826313087), every other entry under 30 s. In the manifest's order their shards moved with every row added before them: all three
 # stood in shard 12/18 of run 52369887862, which was cut at the job's 180 minutes. `_SA_LOOP_AT` puts them in three shards, for 9 and for 18.
 const _SA_LOOP_AT = (1, 54, 102)
+"""
+Whether entry `e` is analysed inside a caller, `through` being `JET_ANALYSED_THROUGH`: `haskey(through, (e.f, e.tt))` without
+`haskey`, which is compiled anew for the type of every row's `(f, tt)`: 12,615 compilations and 1,135 s in each of the 18 jobs
+(`--trace-compile-timing`, 29 Dec). `===` for the function; a constructor row's type by `==`, as `isequal` compares it.
+"""
+function _sa_analysed_through(
+    e::ManifestEntry, through::Dict{Tuple{Any, Any}, Tuple{Any, Any}}
+)::Bool
+    return any(
+        k -> (k[1] === e.f || (e.f isa Type && k[1] == e.f)) && k[2] == e.tt, keys(through)
+    )
+end
 "The dispatch check's entries: the manifest less those analysed inside a caller (the manifest), the run loop's at `_SA_LOOP_AT`."
 const _SA_DISPATCH =
     let rows = [
-            e for e in DISPATCH_MANIFEST if !haskey(JET_ANALYSED_THROUGH, (e[1], e[2]))
+            e for e in DISPATCH_MANIFEST if !_sa_analysed_through(e, JET_ANALYSED_THROUGH)
         ]
         isloop(e) = e[1] === LK.PL_next_solution_guarded
         loop, out = filter(isloop, rows), filter(!isloop, rows)
@@ -266,6 +278,18 @@ end
         end
         calls(f, tt, name) = any(
             x -> x isa GlobalRef && x.name === name, first(code_lowered(f, tt)).code
+        )
+        # the look-up `_SA_DISPATCH` is filtered with, both ways (the real dictionary is empty)
+        local e = first(DISPATCH_MANIFEST)
+        local c = ManifestEntry(Vector{Int}, Tuple{Int}, false)      # a constructor row
+        local through = Dict{Tuple{Any, Any}, Tuple{Any, Any}}(
+            (e.f, e.tt) => (e.f, e.tt), (Vector{Int}, Tuple{Int}) => (e.f, e.tt)
+        )
+        @test _sa_analysed_through(e, through) && _sa_analysed_through(c, through)
+        @test !_sa_analysed_through(e, empty(through))
+        @test !_sa_analysed_through(ManifestEntry(e.f, Tuple{}, false), through)
+        @test !_sa_analysed_through(
+            ManifestEntry(Vector{Float64}, Tuple{Int}, false), through
         )
         for ((f, tt), (cf, ctt)) in JET_ANALYSED_THROUGH
             @test any(e -> e[1] === f && e[2] == tt, DISPATCH_MANIFEST)

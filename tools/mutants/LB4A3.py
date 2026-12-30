@@ -89,6 +89,6 @@ MUTANTS = [
     # ── the `home` flag ──
     dict(id="LB4A-C1 the `home` flag names the package directory again, not the home tree (KILL the `home` testset of test_prolog_flag_swipl.jl: h == home_dir())",
          file="src/pl-init.jl", targets=FLAG,
-         old='joinpath(dirname(@__DIR__), "home")',
-         new="dirname(@__DIR__)"),
+         old='joinpath(_package_dir(), "home")',
+         new="_package_dir()"),
 ]

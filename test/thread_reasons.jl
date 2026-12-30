@@ -228,6 +228,24 @@ const THREAD_REASONS = NTuple{4, String}[
         "the text is a value of the call; only the C's static buffer could be shared"
     ),
     (
+        "src/pl-main.jl",
+        "one thread of its own for Julia's event loop",
+        "other",
+        "the title of the setting that gives the loop a thread; no lock is spoken of"
+    ),
+    (
+        "src/pl-main.jl",
+        "depend on no other thread. Here a `Timer`",
+        "other",
+        "what upstream's timed waits need, against Julia's timers"
+    ),
+    (
+        "src/pl-main.jl",
+        "finds the loop elsewhere and makes no second thread",
+        "other",
+        "a second call of start_io_thread, which asks first who runs the loop"
+    ),
+    (
         "src/pl-modul.jl",
         "no other thread has it yet",
         "holds",

@@ -132,10 +132,10 @@ MUTANTS = [
     dict(id="TL-M14 compileClause: the clause is made for the shared definition (KILL tl33 erase, tl32 retract, THR-T14, clause ref files)",
          file=PC, targets=TL + T14 + OTHER,
          old='''    def = getProcDefinition(gd, ld, proc)
-    ci = compileInfo{T}(gd, def.arity, m, proc)
+    b = bufs === nothing ? _take_comp_buffers!(ld) : bufs      # compileInfo _ci; its buffers
 ''',
          new='''    def = proc.definition
-    ci = compileInfo{T}(gd, def.arity, m, proc)
+    b = bufs === nothing ? _take_comp_buffers!(ld) : bufs      # compileInfo _ci; its buffers
 '''),
     dict(id="TL-M15 clause/2 reads the shared definition (KILL tl25 tl26 tl27 tl32 tl33 tl34, nth t15)",
          file=PC, targets=TL + NTH + OTHER,

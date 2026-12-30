@@ -3396,13 +3396,15 @@ const REDO_INT = UInt(0x02)
 # a heap state has a typed pool of its own in the local data: its records are made once and reused,
 # so a redo allocates nothing and reads its state with no dynamic dispatch. The redo context word
 # holds the record's index `i ≥ 1` as upstream's encoding holds the address: `i << FRG_REDO_BITS`.
+# S13THRLOC: `states` and `free` are made by the pool's first `alloc_foreign_state!`, as upstream allocates at the built-in's first
+# call: a new thread makes the pool record alone. Every reader of the two holds an index that `alloc_foreign_state!` gave.
 "The states of one kind of non-deterministic built-in: the records, the free ones, how many are live."
 mutable struct foreign_state_pool{S}
-    states::Vector{S}
-    free::Vector{Int}
     live::Int
+    states::Vector{S}                                   # not set before the first state
+    free::Vector{Int}                                   # not set before the first state
+    foreign_state_pool{S}() where {S} = new{S}(0)
 end
-foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 
 # PORT: pl-incl.h queryFrame
 # DIVERGES: a pool record (see above). Its embedded `choice`, `top_frame` and `frame` are records in
@@ -5520,6 +5522,7 @@ mutable struct PL_thread_info{T}
     stack_limit::Int                                    # stack_limit: stack sizes (0: the default)
     status::Int                                         # status: PL_THREAD_*
     tid::Int                                            # pid: the OS thread id, valid when has_tid (0: not set; THR-A4, see DIVERGES)
+    made_tid::Int                                       # ORIGINAL: what thread_property/2 reports instead of `tid` (0: `tid`; S13UDP1104)
     thread_data::Union{Nothing, AbstractLocalData}      # thread_data: the thread-local data (nothing: see DIVERGES (2))
     class::Union{Nothing, T}                            # class: class of the thread, any atom (nothing: none; `user`, `system`, `console`)
     return_value::Union{Nothing, record{T}}             # return_value: term of thread_exit/1 or the exception (THR-A3; `unify_thread_status`)
@@ -5548,7 +5551,7 @@ mutable struct PL_thread_info{T}
     @atomic backtrace_wanted::Union{Nothing, backtrace_request} # ORIGINAL: the stack signal's request, until the thread serves it (S13FOLD2)
 end
 
-# ORIGINAL: the twelve members of the record that exist since THR-A4, in order; the six of THR-A15, the five of THR-A17
+# ORIGINAL: the twelve members of the record that exist since THR-A4, in order (`made_tid`, S13UDP1104, follows `tid`); the six of THR-A15, the five of THR-A17
 # the one of THR-A18, the two of THR-T8 (`goal`, `module_`) `cancel` (S13GCT7), the two of S13THRC, `mach_port` and `backtrace` take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
 # no task, an empty access block, the C stack not low, no cancel function. The call sites of
 # `initPrologThreads!` and `alloc_thread` keep their argument lists.
@@ -5559,7 +5562,7 @@ function PL_thread_info{T}(
     stats = PL_thread_final_statistics(0.0, UInt64(0))
     return PL_thread_info{T}(
         pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
-        tid, thread_data, class, return_value, false, false, 0, UInt64(0), nothing,
+        tid, 0, thread_data, class, return_value, false, false, 0, UInt64(0), nothing,
         0, stats,
         nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0,
         nothing, 0.0, 0, UInt32(0), nothing

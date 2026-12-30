@@ -11,6 +11,9 @@
 # WHICH JULIA: $LOGICKERNEL_JULIA where it is set (a program, no options). Else, where the `julia` of PATH is juliaup's, the version of
 # tools/WARM_JULIA_VERSION: the installed program itself, or juliaup's channel of that name, which says how to install it. Else the `julia` of PATH.
 # $LOGICKERNEL_JULIA_FLAGS holds more options for Julia (split at blanks), after the ones given here.
+# SYSTEM IMAGE: where <checkout>/.sysimage (or $LOGICKERNEL_SYSIMAGE_DIR) holds one that fits this commit, this Julia and this processor
+# (tools/sysimage/image.sh), Julia starts with it; else the start is as without one, silently. $LOGICKERNEL_SYSIMAGE=off does not
+# look; =say tells on standard error which image is taken, or why none is.
 # THREADS: --threads=4,1, as the test files are run. A Prolog thread is a Julia task: with one Julia thread, a Prolog thread that computes would
 # hold up every other one. The one interactive thread serves Julia's own event loop (timers, sockets, signals) while the four others compute.
 
@@ -49,5 +52,21 @@ command -v "$julia" >/dev/null || fail "Cannot find the Julia program $julia"
   fail "The home directory $root/home is not built.  Run
     julia ${version:++$version }\"$root/tools/build_home.jl\""
 
-exec "$julia" ${version:++$version} --project="$root" --startup-file=no --threads=4,1 $LOGICKERNEL_JULIA_FLAGS \
+image=
+images=${LOGICKERNEL_SYSIMAGE_DIR:-$root/.sysimage}
+if [ "$LOGICKERNEL_SYSIMAGE" != off ]; then
+  if [ -d "$images" ]; then
+    running=`"$julia" ${version:++$version} --version | sed -n 's/^julia version //p'`
+    if [ "$LOGICKERNEL_SYSIMAGE" = say ]; then
+      image=`"$root/tools/sysimage/image.sh" pick "$running"` &&
+        echo "swipl: starting with the system image $image" >&2
+    else
+      image=`"$root/tools/sysimage/image.sh" pick "$running" 2>/dev/null`
+    fi
+  elif [ "$LOGICKERNEL_SYSIMAGE" = say ]; then
+    echo "swipl: there is no folder of system images $images" >&2
+  fi
+fi
+
+exec "$julia" ${version:++$version} ${image:+"--sysimage=$image"} --project="$root" --startup-file=no --threads=4,1 $LOGICKERNEL_JULIA_FLAGS \
   -e 'using LogicKernel; exit(LogicKernel.start_swipl(ARGS[2:end], ARGS[1]))' -- "$me" "$0" "$@"
