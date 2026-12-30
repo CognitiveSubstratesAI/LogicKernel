@@ -458,6 +458,14 @@ D0164_PATH_LINES=(
     'tools/mutants/S13FIXD5.py:    dict(id="A1 the cells upstream refuses take the ball'\''s room (KILL a01, a02, a03: abo''rt)", file=AL,'
     # a fault row of ours
     'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
+    # the name of upstream's own test unit (packages/clib test_udp_sockets.pl, V11.0.4), in a comment of ours
+    'test/core_lang/test_s13udp1104_swipl.jl:# `packages/clib/test_udp_sockets.pl` (restart_after_abo''rt) compares the id of the restarted proxy with the old one'\''s and failed so in CI.'
+    # the exit status 134 of a process that C's abo''rt() ends, in a comment of ours
+    'test/core_lang/test_s13divinit_swipl.jl:    @test halts == [134]                                  # abo''rt()'
+    # the built-in abo''rt/0, one line of the table of all built-ins that the odd-arguments test calls
+    'test/library/s13oddargs_preds.pl:pred(331,abo''rt,0).'
+    # the same built-in, in that test's list of calls that are left out, with the reason
+    'test/library/s13oddargs_rows.pl:skip(abo''rt, unwinds_the_program).'
 )
 # WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".

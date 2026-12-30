@@ -20,6 +20,7 @@
 #   8. `OPTSTART_MASK` is `typemax(UInt32)`: `(uint32_t)PCRE2_SIZE_MAX`.
 #  10. `re_data.pattern` is the atom's text and `serial` the number of the blob (the C: its address).
 #  11. The bare atom `start` (no argument) raises `type_error(integer, start)`: the C reads term reference 0.
+#       Likewise `bsr`, `newline`, `compat` and `capture_type` without argument raise `type_error(atom, Option)`.
 #  12. `%p` of a blob prints its number.
 #  15. The `\K` guard of `unify_match` is kept as the C has it; a PCRE2 that refuses `\K` in a lookaround never reaches it.
 #  16. `re_data.capture_names` is a Vector{re_cap_how} (empty for the C's NULL; a name atom 0 is `nothing`), `code` the C's
@@ -527,6 +528,10 @@ function re_lookup_and_apply_optdef_arg(
     arg::term_t,
     mask::UInt32, options_flags::re_options_flags
 )::Bool where {T}
+    if name == 0                                # an option without argument: see DIVERGES 11
+        PL_error(ld, ERR_TYPE, mk_sym(T, :atom), option_term)
+        return false
+    end
     a = PL_get_atom_ex(ld, name)
     a === nothing && return false
     return re_lookup_and_apply_optdef(

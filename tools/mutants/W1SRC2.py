@@ -28,6 +28,10 @@ TARGETS = [
     "test/db/test_nth_clause_swipl.jl",
     "test/core_lang/test_event_swipl.jl",
 ]
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     # ---- get_module_how
     dict(id="W1-1 a GP_DEFINE qualifier names an existing module only", file=P, targets=TD,
@@ -73,7 +77,7 @@ MUTANTS = [
     dict(id="W1-8 get_functor is not told GP_TYPE_QUIET", file=P, targets=TC,
          old='''descr, 0, h, GF_PROCEDURE | (how & GP_TYPE_QUIET)''',
          new='''descr, 0, h, GF_PROCEDURE'''),
-    dict(id="W1-9 the plain head is not put into h", file=P, targets=TC,
+    dict(id="W1-9 the plain head is not put into h", file=P, targets=BOOT + TC,
          old='''        h != 0 && PL_put_term(ld, h, head)                          # if ( h ) PL_put_term(h, head)''',
          new='''        false && PL_put_term(ld, h, head)                          # if ( h ) PL_put_term(h, head)'''),
     dict(id="W1-10 get_head_functor is not told GP_TYPE_QUIET", file=P, targets=TC,
@@ -92,7 +96,7 @@ MUTANTS = [
     elseif hm == GP_DEFINE''',
          new='''        return isCurrentProcedure(sym_key(name), arity, m)
     elseif hm == GP_DEFINE'''),
-    dict(id="W1-12 GP_DEFINE only looks the procedure up", file=P, targets=TD,
+    dict(id="W1-12 GP_DEFINE only looks the procedure up", file=P, targets=BOOT + TD,
          old='''        return lookupProcedureToDefine(gd, ld, name, arity, m)      # nothing: the permission error is raised''',
          new='''        return isCurrentProcedure(sym_key(name), arity, m)      # nothing: the permission error is raised'''),
     dict(id="W1-13 GP_RESOLVE creates nothing", file=P, targets=TC,

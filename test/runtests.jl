@@ -62,12 +62,22 @@ end
 using Test
 using LogicKernel
 
+# S13IOTHR (experiment, off by default): LOGICKERNEL_IO_THREAD=1 gives Julia's event loop a thread of its own (src/pl-main.jl)
+LogicKernel.start_io_thread() &&
+    println("runtests: LOGICKERNEL_IO_THREAD=1, the event loop has a thread of its own")
+
 include("inert_testset_guard.jl")
 include("term_under_test.jl")         # LK_TERM_IMPLS — the one list of implementations
 include("term_scope.jl")              # the gate split's declarations (ONE extractor)
 
 const LK_TEST_DIR = @__DIR__
-const LK_TEST_FILES = lk_test_files(LK_TEST_DIR)
+# TEST BRANCH ONLY (not to land): test/only_files.txt names the files that this run takes.
+const LK_ONLY_FILES = readlines(joinpath(LK_TEST_DIR, "only_files.txt"))
+const LK_TEST_FILES = filter(
+    f -> relpath(f, LK_TEST_DIR) in LK_ONLY_FILES, lk_test_files(LK_TEST_DIR)
+)
+length(LK_TEST_FILES) == length(LK_ONLY_FILES) ||
+    error("only_files.txt names a file that discovery did not find")
 "Each term-generic file's declaration (test/term_scope.jl); a missing or bad one stops the suite."
 const LK_TERM_SCOPES = lk_term_scopes(LK_TEST_DIR)
 "`all` (every unit: CI, a milestone, a trigger changed) or `chunk` (tools/run_tests.sh)."

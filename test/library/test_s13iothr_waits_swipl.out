@@ -1,0 +1,10 @@
+msg intime
+join intime
+pread intime
+pwrite intime
+pclose intime
+shell intime
+pwait intime
+sleep intime
+limit intime
+order 50

@@ -114,3 +114,22 @@ bs_grow(T, R) :-
     O = o(S, Sub), statistics(globalused, G0), term_factorized(T, S, Sub), statistics(globalused, G1), R is G1 - G0, O = o(_, _).
 t77(R) :- T1 = f(g(h(a)), g(h(a))), T2 = f(a), bs_grow(T1, R1), bs_grow(T2, R2), R is R1 - R2.
 t78(R) :- T1 = f(g(h(a)), g(h(a)), k(h(a))), T2 = f(a), bs_grow(T1, R1), bs_grow(T2, R2), R is R1 - R2.
+
+% edge rows (S13DIVBISIM): attributed variables, special leaves, deep terms, option order, error culprits
+s13_chain(0, X, X) :- !.
+s13_chain(N, X, f(Y)) :- M is N-1, s13_chain(M, X, Y).
+t79(R) :- put_attr(V, foo, bar), term_factorized(f(V, g(V), g(V)), S, Sub), term_attvars(S-Sub, Vs), length(Vs, N), R = r(N, S, Sub).
+t80(R) :- put_attr(V, foo, bar), term_minimal(f(V, g(V), g(V)), M), term_attvars(M, Vs), length(Vs, N), R = r(N).
+t81(R) :- put_attr(V, foo, bar), '$term_canonical_form'(f(V, g(V)), R).
+t82(R) :- put_attr(V, foo, bar), automaton_minimal(automaton(f(2, 2), V), M), term_attvars(M, Vs), length(Vs, N), R = r(N).
+t83(R) :- X is nan, Y is nan, term_factorized(f(g(X), g(Y), -0.0, 0.0, g(-0.0), g(0.0), h("ab", 1r3), h("ab", 1r3)), S, Sub), R = r(S, Sub).
+t84(R) :- X is inf, term_automaton(f(X, -1.5NaN, 1.0e300, g(X)), R).
+t85(R) :- s13_chain(20000, a, T), term_minimal(T, M), ( M == T -> R = same ; R = diff ).
+t86(R) :- s13_chain(10000, a, T), '$term_canonical_form'(T, C), term_size(C, R).
+t87(R) :- s13_chain(20000, X, X), term_minimal(X, M), term_factorized(M, S, Sub), R = r(S, Sub).
+t88(R) :- s13_chain(3, A, A), s13_chain(5, B, B), compare(O, A, B), ( A == B -> E = same ; E = diff ), R = r(O, E).
+t89(R) :- err(term_factorized(f(a), _, _, [minimal(foo)]), R).
+t90(R) :- err(term_factorized(a, _, _, [_|_]), R).
+t91(R) :- T = f(g(a), g(a)), term_factorized(T, S, Sub, [minimal(true), minimal(false), unknown(1)]), R = r(S, Sub).
+t92(R) :- err(term_automaton(_, automaton(f(100000000000000000000), x)), R).
+t93(R) :- compound_name_arguments(F, f, []), term_automaton(T, automaton(F)), compound_name_arity(T, N, A), R = N/A.

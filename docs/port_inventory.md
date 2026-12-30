@@ -393,7 +393,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/os/pl-table.h` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 3 | 2 |
 | swipl-devel `src/os/pl-table.h` | code | `af9e2e7ed0be` | `src/pl-modul.jl` | 1 | 1 |
 | swipl-devel `src/os/pl-table.h` | code | `af9e2e7ed0be` | `src/pl-trie.jl` | 1 | 1 |
-| swipl-devel `src/os/pl-tai.c` | code | `af9e2e7ed0be` | `src/os/pl-tai.jl` | 33 | 22 |
+| swipl-devel `src/os/pl-tai.c` | code | `af9e2e7ed0be` | `src/os/pl-tai.jl` | 33 | 21 |
 | swipl-devel `src/os/pl-text.c` | code | `af9e2e7ed0be` | `src/os/pl-text.jl` | 41 | 29 |
 | swipl-devel `src/os/pl-text.c` | code | `af9e2e7ed0be` | `src/pl-string.jl` | 3 | 2 |
 | swipl-devel `src/os/pl-text.h` | code | `af9e2e7ed0be` | `src/os/pl-text.jl` | 9 | 5 |
@@ -439,7 +439,8 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-builtin.h` | code | `af9e2e7ed0be` | `src/pl-thread.jl` | 1 | 1 |
 | swipl-devel `src/pl-codelist.h` | code | `af9e2e7ed0be` | `src/os/pl-codelist.jl` | 4 | 1 |
 | swipl-devel `src/pl-codetable.c` | code | `af9e2e7ed0be` | `src/pl-vmi.jl` | 1 | 1 |
-| swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 269 | 159 |
+| swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 265 | 157 |
+| swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 4 | 2 |
 | swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 1 | 1 |
 | swipl-devel `src/pl-comp.h` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 4 | 2 |
 | swipl-devel `src/pl-comp.h` | code | `af9e2e7ed0be` | `src/pl-gmp.jl` | 1 | 1 |
@@ -457,7 +458,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-dbref.h` | code | `af9e2e7ed0be` | `src/pl-dbref.jl` | 1 | 1 |
 | swipl-devel `src/pl-dde.c` | code | `af9e2e7ed0be` | `src/pl-dde-win.jl` | 0 | 0 |
 | swipl-devel `src/pl-dde.c` | code | `af9e2e7ed0be` | `src/pl-dde.jl` | 20 | 18 |
-| swipl-devel `src/pl-debug.c` | code | `af9e2e7ed0be` | `src/pl-debug.jl` | 13 | 6 |
+| swipl-devel `src/pl-debug.c` | code | `af9e2e7ed0be` | `src/pl-debug.jl` | 13 | 5 |
 | swipl-devel `src/pl-debug.h` | code | `af9e2e7ed0be` | `src/pl-debug.jl` | 2 | 0 |
 | swipl-devel `src/pl-debug.h` | code | `af9e2e7ed0be` | `src/pl-gcdriver.jl` | 1 | 0 |
 | swipl-devel `src/pl-dict.c` | code | `af9e2e7ed0be` | `src/pl-dict.jl` | 73 | 49 |
@@ -504,7 +505,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-gc.h` | code | `af9e2e7ed0be` | `src/pl-gc.jl` | 1 | 1 |
 | swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/os/pl-file.jl` | 5 | 0 |
 | swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-atom.jl` | 2 | 2 |
-| swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 17 | 14 |
+| swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 18 | 15 |
 | swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 14 | 4 |
 | swipl-devel `src/pl-gmp.c` | code | `af9e2e7ed0be` | `src/pl-arith.jl` | 1 | 0 |
 | swipl-devel `src/pl-gmp.c` | code | `af9e2e7ed0be` | `src/pl-gmp.jl` | 77 | 53 |
@@ -596,7 +597,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-rsort.h` | code | `af9e2e7ed0be` | `src/pl-rsort.jl` | 0 | 0 |
 | swipl-devel `src/pl-segstack.c` | code | `af9e2e7ed0be` | `src/pl-segstack.jl` | 10 | 9 |
 | swipl-devel `src/pl-segstack.h` | code | `af9e2e7ed0be` | `src/pl-segstack.jl` | 14 | 6 |
-| swipl-devel `src/pl-setup.c` | code | `af9e2e7ed0be` | `src/pl-setup.jl` | 72 | 52 |
+| swipl-devel `src/pl-setup.c` | code | `af9e2e7ed0be` | `src/pl-setup.jl` | 73 | 52 |
 | swipl-devel `src/pl-srcfile.c` | code | `af9e2e7ed0be` | `src/pl-srcfile.jl` | 76 | 56 |
 | swipl-devel `src/pl-string.c` | code | `af9e2e7ed0be` | `src/pl-string.jl` | 19 | 12 |
 | swipl-devel `src/pl-supervisor.c` | code | `af9e2e7ed0be` | `src/pl-supervisor.jl` | 27 | 17 |
@@ -923,7 +924,7 @@ checkout is pulled.
 | swipl-devel `src/os/pl-string.c` | `af9e2e7ed0be` | 12 | 12 | 4 | src/os/pl-string.jl |
 | swipl-devel `src/os/pl-table.c` | `af9e2e7ed0be` | 32 | 32 | 9 | src/os/pl-table.jl |
 | swipl-devel `src/os/pl-table.h` | `af9e2e7ed0be` | 2 | 32 | 2 | src/os/pl-table.jl, src/pl-funct.jl, src/pl-incl.jl, src/pl-modul.jl, src/pl-trie.jl |
-| swipl-devel `src/os/pl-tai.c` | `af9e2e7ed0be` | 22 | 22 | 17 | src/os/pl-tai.jl |
+| swipl-devel `src/os/pl-tai.c` | `af9e2e7ed0be` | 22 | 22 | 16 | src/os/pl-tai.jl |
 | swipl-devel `src/os/pl-text.c` | `af9e2e7ed0be` | 39 | 39 | 26 | src/os/pl-text.jl, src/pl-string.jl |
 | swipl-devel `src/os/pl-text.h` | `af9e2e7ed0be` | 3 | 5 | 3 | src/os/pl-text.jl, src/pl-fli.jl, src/pl-string.jl |
 | swipl-devel `src/os/pl-utf8.c` | `af9e2e7ed0be` | 8 | 8 | 3 | src/os/pl-utf8.jl |
@@ -952,7 +953,7 @@ checkout is pulled.
 | swipl-devel `src/pl-builtin.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-incl.jl, src/pl-thread.jl |
 | swipl-devel `src/pl-codelist.h` | `af9e2e7ed0be` | 4 | 4 | 1 | src/os/pl-codelist.jl |
 | swipl-devel `src/pl-codetable.c` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-vmi.jl |
-| swipl-devel `src/pl-comp.c` | `af9e2e7ed0be` | 187 | 195 | 131 | src/pl-comp.jl, src/pl-incl.jl |
+| swipl-devel `src/pl-comp.c` | `af9e2e7ed0be` | 187 | 195 | 131 | src/pl-comp.jl, src/pl-global.jl, src/pl-incl.jl |
 | swipl-devel `src/pl-comp.h` | `af9e2e7ed0be` | 5 | 6 | 3 | src/pl-comp.jl, src/pl-gmp.jl |
 | swipl-devel `src/pl-cont.c` | `af9e2e7ed0be` | 10 | 10 | 10 | src/pl-cont.jl |
 | swipl-devel `src/pl-copyterm.c` | `af9e2e7ed0be` | 28 | 28 | 24 | src/pl-copyterm.jl |
@@ -963,7 +964,7 @@ checkout is pulled.
 | swipl-devel `src/pl-dbref.c` | `af9e2e7ed0be` | 22 | 22 | 19 | src/pl-dbref.jl |
 | swipl-devel `src/pl-dbref.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-dbref.jl |
 | swipl-devel `src/pl-dde.c` | `af9e2e7ed0be` | 19 | 19 | 17 | src/pl-dde-win.jl, src/pl-dde.jl |
-| swipl-devel `src/pl-debug.c` | `af9e2e7ed0be` | 11 | 11 | 5 | src/pl-debug.jl |
+| swipl-devel `src/pl-debug.c` | `af9e2e7ed0be` | 11 | 11 | 4 | src/pl-debug.jl |
 | swipl-devel `src/pl-debug.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-debug.jl, src/pl-gcdriver.jl |
 | swipl-devel `src/pl-dict.c` | `af9e2e7ed0be` | 57 | 58 | 42 | src/pl-dict.jl |
 | swipl-devel `src/pl-dict.h` | `af9e2e7ed0be` | 1 | 2 | 0 | src/pl-dict.jl |
@@ -1023,7 +1024,7 @@ checkout is pulled.
 | swipl-devel `src/pl-rsort.h` | `af9e2e7ed0be` | 0 | 1 | 0 | src/pl-rsort.jl |
 | swipl-devel `src/pl-segstack.c` | `af9e2e7ed0be` | 10 | 10 | 9 | src/pl-segstack.jl |
 | swipl-devel `src/pl-segstack.h` | `af9e2e7ed0be` | 7 | 7 | 2 | src/pl-segstack.jl |
-| swipl-devel `src/pl-setup.c` | `af9e2e7ed0be` | 62 | 63 | 48 | src/pl-setup.jl |
+| swipl-devel `src/pl-setup.c` | `af9e2e7ed0be` | 63 | 63 | 48 | src/pl-setup.jl |
 | swipl-devel `src/pl-srcfile.c` | `af9e2e7ed0be` | 74 | 76 | 55 | src/pl-srcfile.jl |
 | swipl-devel `src/pl-string.c` | `af9e2e7ed0be` | 18 | 18 | 11 | src/pl-string.jl |
 | swipl-devel `src/pl-supervisor.c` | `af9e2e7ed0be` | 25 | 25 | 16 | src/pl-supervisor.jl |
@@ -1077,7 +1078,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `af9e2e7ed0be` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `af9e2e7ed0be` | 16 | 24 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `af9e2e7ed0be` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **8988** | **9594** | **5304** | |
+| **total** | | **8989** | **9594** | **5302** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream

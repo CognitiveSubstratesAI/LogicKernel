@@ -9,6 +9,8 @@
 # analyse their k-th entry only (test/ci_slices.jl `lk_in_slice`). THE EXIT: Julia's, and 2 when the
 # counts file (LOGICKERNEL_SA_COUNTS_OUT) does not name PART as the one part that ran — a part that did
 # not run passes nothing.
+# PART `aqua` IS NOT MINUTES: it is place 1 of `_SA_PARTS`, so k = 1, and the dispatch check's entry 1 is one of the run
+# loop's three (`_SA_LOOP_AT`, test/static_analysis_body.jl): 2140 to 4200 s on top of `Aqua.test_all`. No list uses it.
 set -u
 part="${1:-jet_allowlist}"
 cd "$(dirname "$0")/.." || exit 2

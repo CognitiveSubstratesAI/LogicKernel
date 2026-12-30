@@ -107,6 +107,10 @@ t(t54, L) :- r(( atom_codes('$1$', S), append(S, _, E), crypt(secret, E), length
                  sub_atom(A, 11, 1, _, D) ), N-D, L).
 t(t55, L) :- r(( open_null_stream(N), open_hash_stream(N, O, [algorithm(md5)]), write(O, a), flush_output(O),
                  write(O, b), stream_hash(O, H), close(O) ), H, L).
+% a salt character is an atom whose second byte is NUL (crypt.c: t[1] == '\0')
+t(t56, L) :- r(( atom_codes(Z, [0]), ( catch(crypt(secret, [Z]), F, true) -> X = F ; X = failed ) ), X, L).
+t(t57, L) :- r(( atom_codes(Z, [0,0,121]), ( catch(crypt(secret, [Z]), F, true) -> X = F ; X = failed ) ), X, L).
+t(t58, L) :- r(( atom_codes(Z, [0,121]), catch(crypt(secret, [Z]), error(type_error(T, C), _), true), atom_codes(C, Cs) ), T-Cs, L).
 twice(S) :- write(S, hel), stream_hash(S, H1), stream_hash(S, H2), H1 == H2, write(S, lo).
 middle(S) :- write(S, hel), stream_hash(S, _), write(S, lo).
 salt(X) :- ( X == 0'. ; X == 0'/ ; code_type(X, alnum) ), !.

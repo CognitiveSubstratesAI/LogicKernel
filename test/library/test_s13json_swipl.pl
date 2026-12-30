@@ -28,3 +28,5 @@ t(t13, L) :- line(atom_json_term(' { "a" : "b" , "c" : [ ] } ', T, []), T, L).
 t(t14, L) :- line(( current_output(S), json:json_write_string(S, 12) ), x, L).
 t(t15, L) :- line(atom_json_term('{"a": 12345678901234567890}', T, []), T, L).
 t(t16, L) :- line(atom_json_term('[1,', T, []), T, L).
+t(t17, L) :- line(( with_output_to(string(S), ( write(x), catch(json:json_write_indent(current_output, 8, 0), error(F, context(P, _)), true) )), R = S-F-P ), R, L).
+t(t18, L) :- line(( with_output_to(string(S), ( write(x), catch(json:json_write_indent(current_output, -2147483648, -1), error(F, context(P, _)), true) )), R = S-F-P ), R, L).

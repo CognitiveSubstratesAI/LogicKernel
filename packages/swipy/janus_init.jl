@@ -21,9 +21,10 @@
 # (5) DIVERGES: `PyGILState_Ensure` is called `gc_safe`: a task that waits for the GIL must not hold off Julia's
 #     garbage collector, which the task that has the GIL may be waiting for. The test "janus GIL: the garbage collector
 #     runs while a task waits for the GIL" of test_s13janus11_wb.jl settles it (not run).
-# (6) Python is started by upstream's branch for Python before 3.8 (`Py_SetProgramName`, `Py_InitializeEx`,
-#     `PySys_SetArgv`; `PyConfig` has no stable layout to mirror), with `Py_InitializeEx(0)`: Python installs no signal
-#     handlers over Julia's. That branch has no failure of Python to report.
+# (6) Python is started through `PyConfig` as upstream does (`Argv` is read as Python reads a command line), with two
+#     differences. `PyConfig` has no layout to mirror: the kernel holds it as bytes, of which it writes one field,
+#     `install_signal_handlers = 0` (byte 16, the fifth `int`, in CPython 3.8 to 3.13), so that Python installs no
+#     signal handlers over Julia's. The program name is set by `Py_SetProgramName`, whose value `PyConfig` takes.
 
 # No upstream twin: difference 1.
 "The functions and objects of libpython that initialisation, records and module import use."
@@ -46,8 +47,10 @@ struct janus_init_api_t
     PyGILState_Ensure::Ptr{Cvoid}
     PyGILState_Release::Ptr{Cvoid}
     Py_SetProgramName::Ptr{Cvoid}
-    Py_InitializeEx::Ptr{Cvoid}
-    PySys_SetArgv::Ptr{Cvoid}
+    PyConfig_InitPythonConfig::Ptr{Cvoid}
+    PyConfig_SetArgv::Ptr{Cvoid}
+    Py_InitializeFromConfig::Ptr{Cvoid}
+    PyConfig_Clear::Ptr{Cvoid}
     _Py_NoneStruct::Ptr{Cvoid}              # the object itself
 end
 
@@ -471,6 +474,44 @@ function _py_wchars(ld::PL_local_data, t::term_t)::Union{Nothing, Vector{Cwchar_
     return wide
 end
 
+# ORIGINAL: CPython's `PyStatus`, which its `PyConfig` functions return by value.
+"What a `PyConfig` function reports; `_type` is 0 for success."
+struct py_status_t
+    _type::Cint
+    func::Cstring
+    err_msg::Cstring
+    exitcode::Cint
+end
+
+# ORIGINAL: difference 6; CPython's `PyConfig` has 432 bytes in 3.12.
+const PY_CONFIG_BYTES = 4096
+
+# ORIGINAL: upstream's `PyConfig` block of `py_initialize_`.
+"Initialise Python with the command line `argv` (`PyConfig`); false when Python refuses it."
+function _py_initialize_config(
+    api::janus_init_api_t, argv::Vector{Vector{Cwchar_t}}
+)::Bool
+    config = zeros(UInt8, PY_CONFIG_BYTES)
+    GC.@preserve argv config begin
+        pointers = Ptr{Cwchar_t}[pointer(a) for a in argv]
+        push!(pointers, C_NULL)
+        p = pointer(config)
+        ccall(api.PyConfig_InitPythonConfig, Cvoid, (Ptr{UInt8},), p)
+        unsafe_store!(Ptr{Cint}(p + 16), Cint(0))               # install_signal_handlers
+        status = ccall(
+            api.PyConfig_SetArgv, py_status_t,
+            (Ptr{UInt8}, Cssize_t, Ptr{Ptr{Cwchar_t}}), p, length(argv), pointers
+        )
+        if status._type == 0
+            status = @ccall gc_safe = true $(api.Py_InitializeFromConfig)(
+                p::Ptr{UInt8}
+            )::py_status_t
+        end
+        ccall(api.PyConfig_Clear, Cvoid, (Ptr{UInt8},), p)
+        return status._type == 0
+    end
+end
+
 # PORT: janus.c py_initialize_
 "`py_initialize_(+Program, +Argv, +Options)`: start the Python interpreter; false when it already runs."
 function py_initialize_(
@@ -499,13 +540,9 @@ function py_initialize_(
         py_program_name[] = pname
         janus_statics.api = api.base
         ccall(api.Py_SetProgramName, Cvoid, (Ptr{Cwchar_t},), py_program_name[])
-        @ccall gc_safe = true $(api.Py_InitializeEx)(0::Cint)::Cvoid       # difference 6
-        GC.@preserve argv begin
-            pointers = Ptr{Cwchar_t}[pointer(a) for a in argv]
-            push!(pointers, C_NULL)
-            @ccall gc_safe = true $(api.PySys_SetArgv)(
-                argc::Cint, pointers::Ptr{Ptr{Cwchar_t}}
-            )::Cvoid
+        if !_py_initialize_config(api, argv)
+            PL_warning(_query_gd(ld), ld, "Python initialization failed")
+            return false
         end
         py_yield_first(api.base)
         janus_statics.py_initialize_done = true

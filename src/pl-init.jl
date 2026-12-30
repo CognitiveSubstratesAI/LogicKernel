@@ -11,7 +11,7 @@
 # from R2 LB7, the command line and the start-up of the Prolog part: `parseCommandLineOptions` and its helpers,
 # `usage`, `defaultSystemInitFile`, the option records' defaults (`initDefaultOptions`) and the tail of
 # `PL_initialise` that runs `'$initialise'` (`PL_initialise!`; the database it starts is the booted template's copy).
-# LEFT OUT: `script_argv`, the saved states and the use of the resource database (`openResourceDB` is written, INIT3, and called by nothing).
+# LEFT OUT: `script_argv`, the saved states and the use of the resource database (`openResourceDB` is written, INIT3, and called for a `-x` file only).
 # SURGE-S3 (class A, edit-only): `find_longopt`, `is_boot_session`, `remove_trailing_whitespace`, `match_abi_version` (with the
 # `BAD_HOME_*` answers), `is_hash_bang_file`, `replace_extension`, `getVarFromStream`, `PL_is_initialised`. Still to port: `abi_version`
 # (the signatures are `PL_version_info`'s, not wired here) and `PL_set_resource_db_mem` (needs a zip reader), see evidence/SURGE-S3/handoff.md.
@@ -2306,7 +2306,7 @@ end
 # ORIGINAL: `PLHOME`, which cmake compiles in: the kernel's is the HOME TREE in the package directory (R2 LB4, tools/build_home.jl).
 "The home compiled in (`PLHOME` of pl-init.c): the directory `home` of the package."
 function _plhome()::String
-    home = joinpath(dirname(@__DIR__), "home")
+    home = joinpath(_package_dir(), "home")
     @static if Sys.iswindows()                          # a path Prolog hands out has `/`
         plhome = PrologPath(home)
         plhome === nothing || (home = plhome)
@@ -2617,6 +2617,7 @@ function _boot_session(
 
     setupGNUEmacsInferiorMode(gd, ld)
     apply_options_to_flags!(gd, ld)
+    truePrologFlag(ld, PLFLAG_SIGNALS) || _forget_os_signal_records!(gd.signals_handlers)
     os_signals && initOSSignals!(gd, ld)
     enableThreads(ld, !o.nothreads)
     initialiseForeign(gd, gd.cmdline.os_argv)
@@ -2640,6 +2641,18 @@ function _boot_session(
     return PL_put_string_chars(ld, av, codeunits("Boot compilation has created ~w~n")) &&
            PL_put_string_chars(ld, av + 1, codeunits(rcpath)) &&
            PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, boot_message2, av)
+end
+
+# ORIGINAL (S13DIVINIT): the `-x file` case of `openResourceDB` as `PL_initialise` reaches it (pl-init.c:1530-1531, :1571-1572).
+# DIVERGES: the state of the file is not loaded (the database is the booted template's copy, `PL_initialise_tail!` DIVERGES 1): a file
+# that opens is closed again, and the start goes on. A file that does not open is fatal, as upstream. `is_hash_bang` is always false
+# here: a first argument that is a script ends the options, so no `-x` is read after it.
+"Open the file of `-x` as `openResourceDB` does; false where the start ends here (the fatal error, with the halt seam on)."
+function _open_boot_from!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    z = openResourceDB(gd, ld, something(gd.paths_executable, ""), false, zip_open_archive)
+    z === nothing && return false
+    zip_close_archive(z)
+    return true
 end
 
 """
@@ -2683,6 +2696,9 @@ function PL_initialise!(
     end
     cmd.appl_argv = argvleft                                        # :1591-1592
     gd.bootsession && return PL_initialise_boot!(gd, ld, os_signals)    # -b: ends the process
+    if o.bootFrom !== nothing                                       # :1571 openResourceDB, for a -x file
+        _open_boot_from!(gd, ld) || return false
+    end
     @static if Sys.iswindows()                                      # :1594-1601
         if truePrologFlag(ld, PLFLAG_TTY_CONTROL) && !truePrologFlag(ld, PLFLAG_EPILOG)
             PL_w32_wrap_ansi_console(gd, ld)                        # decode ANSI color sequences (ESC[...m)
@@ -2698,6 +2714,7 @@ function PL_initialise!(
     end
     apply_options_to_flags!(gd, ld)
     o.sigalert >= 0 && _set_sig_alert!(gd.signals_handlers, o.sigalert)    # setupProlog: initSignals, the alert signal of --sigalert=N
+    truePrologFlag(ld, PLFLAG_SIGNALS) || _forget_os_signal_records!(gd.signals_handlers)    # initSignals' test
     os_signals && initOSSignals!(gd, ld)                            # setupProlog: initSignals, the OS half (S13SIGOS)
     enableThreads(ld, !o.nothreads)                                 # :1609, after setupProlog; the answer is not read
     return PL_initialise_tail!(gd, ld)

@@ -702,8 +702,12 @@ LSPEC=(
     'test/core_lang/test_s13rule1o_wb.jl:@testset "a ball without room is the atom abo''rt" begin'
     'tools/mutants/S13FIXD5.py:    dict(id="A1 the cells upstream refuses take the ball'\''s room (KILL a01, a02, a03: abo''rt)", file=AL,'
     'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
+    'test/core_lang/test_s13udp1104_swipl.jl:# `packages/clib/test_udp_sockets.pl` (restart_after_abo''rt) compares the id of the restarted proxy with the old one'\''s and failed so in CI.'
+    'test/core_lang/test_s13divinit_swipl.jl:    @test halts == [134]                                  # abo''rt()'
+    'test/library/s13oddargs_preds.pl:pred(331,abo''rt,0).'
+    'test/library/s13oddargs_rows.pl:skip(abo''rt, unwinds_the_program).'
 )
-LSPEC_N=131
+LSPEC_N=135
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi

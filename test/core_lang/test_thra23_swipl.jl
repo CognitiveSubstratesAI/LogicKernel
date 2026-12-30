@@ -310,6 +310,20 @@ end
     LK.discard_thread(gd, LK.create_thread_handle(gd, iff))
     @test iff.joining_by == 0
     @test iff.status == LK.PL_THREAD_UNUSED && ts.infos[iff.pl_tid] === nothing
+    # a detached thread is never pthread_join'ed (`join` stays false): the record goes while its task still runs
+    ik = _dead_info!(gd)
+    ik.detached = true
+    gate = Channel{Nothing}(1)
+    running = @async take!(gate)
+    ik.task = running
+    hk = LK.create_thread_handle(gd, ik)
+    discarding = @async LK.discard_thread(gd, hk)
+    @test timedwait(() -> istaskdone(discarding), 60.0) === :ok
+    @test !istaskdone(running)
+    @test ik.status == LK.PL_THREAD_UNUSED && ts.infos[ik.pl_tid] === nothing
+    put!(gate, nothing)                                         # let both tasks end, whatever the result was
+    wait(running)
+    wait(discarding)
     # someone joins already: the joiner is kept, and it reclaims the record (11.1.0); the handle lets go of it
     ig = _dead_info!(gd)
     ig.joining_by = 5

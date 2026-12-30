@@ -105,7 +105,7 @@ MUTANTS = [
       "        buf = SubString(spec, 1, prevind(spec, e))\n", "        buf = SubString(spec, 1, e)\n"),
     # ── prolog_debug/1 ──
     m("MISC1-worker-int-is-text (KILL worker type_error 3)", D,
-      "    text = PL_cvt_i_string(ld, t)\n",
+      "    text = PL_get_chars(ld, t, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)\n",
       "    txt = PL_get_text(ld, t, CVT_ATOM | CVT_STRING | CVT_INTEGER | CVT_EXCEPTION)\n    text = txt === nothing || !PL_mb_text(txt, REP_UTF8) ? nothing : txt.text\n"),
     m("MISC1-worker-inverted (KILL worker)", D,
       "    prolog_debug_topic(_query_gd(ld), topic, flag) && return FTRUE\n",
