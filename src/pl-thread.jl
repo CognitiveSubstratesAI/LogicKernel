@@ -956,6 +956,7 @@ PL_current_engine()::Union{Nothing, AbstractLocalData} = GLOBAL_LD()
 function set_system_thread_id(info::PL_thread_info)::Nothing
     info.has_tid = true
     info.tid = Int(gettid())                        # info->pid = gettid()
+    info.made_tid = 0
     @static if Sys.isapple()
         info.mach_port = _mac_thread_port()         # info->tid = pthread_self()
     end
@@ -971,6 +972,33 @@ system_thread_id(info::PL_thread_info)::Int = info.tid
 
 "The OS id of the thread of the calling engine's record, `system_thread_id(NULL)` (pl-thread.c)."
 system_thread_id(ld::PL_local_data)::Int = ld.thread_info.tid
+
+"The first number above every OS thread id of Linux and Windows (32 bits): see `_distinct_os_id!`."
+const SHARED_OS_ID_BASE = Int(typemax(UInt32)) + 1
+
+# ORIGINAL (S13UDP1104): the reader of `made_tid`.
+"What thread_property/2 reports as the `system_thread_id` of `info` (`_distinct_os_id!`)."
+_reported_tid(info::PL_thread_info)::Int = info.made_tid == 0 ? info.tid : info.made_tid
+
+# ORIGINAL (S13UDP1104): upstream's threads are pthreads, so two live ones never have one OS id; `library(udp_broadcast)`'s test compares the
+# id of the proxy that restarts with the id of the one that starts it, which still runs.
+# DIVERGES: R5 (a): the task of a new Prolog thread may start on the OS thread another live Prolog thread started on. It then reports
+# `SHARED_OS_ID_BASE + pl_tid` (`made_tid`), no OS id, for as long as it lives. `info.tid` stays the OS thread's (CPU time, affinity).
+"Keep what thread_property/2 reports as the `system_thread_id` of `info` different from what it reports for every other live thread."
+function _distinct_os_id!(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
+    PL_LOCK(gd, L_THREAD)
+    ts = gd.thread
+    for i in 1:highest_thread_id(ts)
+        other = ts.infos[i]
+        if other !== nothing && other !== info && other.has_tid &&
+            _reported_tid(other) == info.tid
+            info.made_tid = SHARED_OS_ID_BASE + info.pl_tid
+            break
+        end
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
 
 # PORT: pl-thread.c detach_engine
 # DIVERGES: `tid` is upstream's `pid`, `w32id` or `mac_tid`; the `pthread_t` and `c_stack` are not part of `PL_thread_info`.
@@ -1258,6 +1286,7 @@ function PL_thread_attach_engine(
         return -1
     end
     set_system_thread_id(info)
+    _distinct_os_id!(gd, info)
     _keep_cputime_base!(gd, info)
     info.detached || (info.task = current_task())   # what pthread_join(info->tid) waits for
     info.class = mk_sym(
@@ -3541,6 +3570,7 @@ function thread_tid_property(
 )::Bool where {T}
     if info.has_tid
         tid = system_thread_id(info)
+        info.made_tid == 0 || (tid = info.made_tid) # see `_distinct_os_id!`
         if tid != -1
             return PL_unify_integer(ld, prop, tid)
         end
@@ -7788,6 +7818,7 @@ function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool wher
     @assert info.goal !== nothing                       # assert(info->goal)
     set_system_thread_id(info)                          # early to get exit code ok
     _keep_cputime_base!(gd, info)
+    _distinct_os_id!(gd, info)
     initialise_thread(info) || return false
     ld = info.thread_data::PL_local_data{T}
     try
@@ -8082,20 +8113,45 @@ end
 # (see `freePrologThread!`). `unify_thread_status` is THR-A3's. `thread_exit/1` is `pl_thread_exit1_va` (above): THR-T8's `start_thread` opens the goal with
 # `PL_Q_EXCEPT_THREAD_EXIT`, so the ball reaches `set_thread_completion` and the join answers `exited(Term)`.
 
+# ORIGINAL: the one slice of `pthread_timedjoin_np(info->tid, NULL, &deadline)`: the caller wakes when the task ends, or when the time is
+# over. Julia has no timed wait for a task (`Base.timedwait` polls, each 10 ms at the least), so this waits on the condition the task's end
+# notifies (`task.donenotify`, base/task.jl `_wait`, whose own loop tests `istaskdone` again after a wake-up of ours).
+"Wait at most `seconds` for `task` to end; whether it has ended."
+function _task_timedjoin(task::Task, seconds::Float64)::Bool
+    istaskdone(task) && return true
+    ended = task.donenotify::Base.ThreadSynchronizer
+    over = Ref(false)                                   # the Timer ran: the slice is over
+    timer = Timer(seconds) do _
+        lock(ended)
+        try
+            over[] = true
+            notify(ended)
+        finally
+            unlock(ended)
+        end
+    end
+    lock(ended)
+    try
+        while !istaskdone(task) && !over[]
+            wait(ended)
+        end
+    finally
+        unlock(ended)
+        _timer_stop(timer)
+    end
+    return istaskdone(task)
+end
+
 # PORT: pl-thread.c pthread_join_interruptible
 # (pl-thread.c:2888-2910 at the pin)
-# DIVERGES: the thread is a `Task`: the wait is `timedwait` on `istaskdone` in slices of 250 ms (upstream: `pthread_timedjoin_np` in
-# slices), the signals handled between slices. Returns 0 (joined) or `EINTR` where a signal handler failed or raised. A task that ended with
-# a Julia error counts as joined: the status is the one `freePrologThread!` left.
+# DIVERGES: the thread is a `Task`: a slice of 250 ms is `_task_timedjoin` (upstream: `pthread_timedjoin_np`), the signals handled
+# between slices. Returns 0 (joined) or `EINTR` where a signal handler failed or raised. A task that ended with a Julia error counts as
+# joined: the status is the one `freePrologThread!` left.
 "Wait for the task `task` of a thread to end, handling the signals every 250 ms; 0 when it ended, `EINTR` when a signal handler failed (pl-thread.c)."
 function pthread_join_interruptible(ld::PL_local_data{T}, task::Task)::Int where {T}
     while true
-        rc = timedwait(() -> istaskdone(task), 0.25; pollint=0.01)
-        if rc === :timed_out
-            PL_handle_signals(ld) < 0 && return Int(Libc.EINTR)
-        else
-            return 0
-        end
+        _task_timedjoin(task, 0.25) && return 0
+        PL_handle_signals(ld) < 0 && return Int(Libc.EINTR)
     end
 end
 

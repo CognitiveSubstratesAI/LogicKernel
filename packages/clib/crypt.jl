@@ -141,7 +141,7 @@ function pl_crypt2_va(
             push!(salt, i % UInt8)
         else
             t = PL_get_atom_chars(ld, head)
-            if t !== nothing && length(crypt_cstring(t)) == 1
+            if t !== nothing && !isempty(t) && (length(t) == 1 || t[2] == 0x00)    # t[1] == '\0'
                 push!(salt, t[1])
                 flags = PL_CHAR_LIST
             else

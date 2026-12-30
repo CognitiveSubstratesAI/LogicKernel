@@ -1,0 +1,405 @@
+# evidence/S13UPLEFT/files.py; swipl-devel tests/ and packages at the pin of tools/SWIPL_VERSION. measure27dec:
+# run 52122255552 (swipl 10.1.20 files, before 11.1.0 landed), '-' = not in that run.
+group	file	class	blob	held_at	run_by	expectation	named_by	measure27dec
+tests	tests/GC/test_abolish_module.pl	unit	a56f92435102	vendor/swipl-devel/tests/GC/test_abolish_module.pl	test/core_lang/test_s13up_gc2.jl:15	whole	-	-
+tests	tests/GC/test_agc_copyterm.pl	unit	202d29eaf252	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/GC/test_cgc_1.pl	script of test.pl	7287f606b760	NO	-	not run	-	-
+tests	tests/GC/test_cgc_last.pl	unit	b3b72d3aa06c	vendor/swipl-devel/tests/GC/test_cgc_last.pl	test/core_lang/test_s13up_gc1.jl:18	whole	-	-
+tests	tests/GC/test_ch_shift.pl	unit	85e16c6d46b6	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/GC/test_clause_gc.pl	script of test.pl	777b373f2a29	NO	-	not run	-	-
+tests	tests/GC/test_cleanup_shift.pl	unit	8e2dffdc5302	NO	-	not run	-	swipl 12/12 kernel 12/12
+tests	tests/GC/test_functor_gc.pl	unit	bf325a741766	vendor/swipl-devel/tests/GC/test_functor_gc.pl	test/core_lang/test_s13up_gc1.jl:17	whole	-	-
+tests	tests/GC/test_gc_1.pl	script of test.pl	455b1b574576	NO	-	not run	-	-
+tests	tests/GC/test_gc_alt_clause.pl	unit	c4e39c606d0d	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/GC/test_gc_generational.pl	unit	2f7195515bb1	vendor/swipl-devel/tests/GC/test_gc_generational.pl	test/core_lang/test_s13up_gengc.jl:16	whole	-	-
+tests	tests/GC/test_gc_live_vars.pl	unit	0e3f6d4d6d81	vendor/swipl-devel/tests/GC/test_gc_live_vars.pl	test/core_lang/test_s13up_gc1.jl:15	whole	-	-
+tests	tests/GC/test_local_blobs.pl	unit	be92654d246d	vendor/swipl-devel/tests/GC/test_local_blobs.pl	test/core_lang/test_s13up_gc3.jl:16	whole; with also	-	-
+tests	tests/GC/test_module_gc.pl	unit	0acdb93d302b	vendor/swipl-devel/tests/GC/test_module_gc.pl	test/core_lang/test_s13up_gc2.jl:16	whole	-	-
+tests	tests/GC/test_proc_gc.pl	unit	ec831e50ad8f	vendor/swipl-devel/tests/GC/test_proc_gc.pl	test/core_lang/test_s13up_gc2.jl:17	whole	-	-
+tests	tests/GC/test_tmp_module_gc.pl	unit	7ef8c78ac806	vendor/swipl-devel/tests/GC/test_tmp_module_gc.pl	test/core_lang/test_s13up_gc2.jl:18	whole	-	-
+tests	tests/GC/test_trace_gc.pl	unit	0f12075ee9f8	vendor/swipl-devel/tests/GC/test_trace_gc.pl	test/core_lang/test_s13up_gc1.jl:16	whole	-	-
+tests	tests/GC/test_tracer_callback.pl	script of test.pl	89dffe39b02c	NO	-	not run	-	-
+tests	tests/attvar/sendmoney.pl	script of test.pl	b094624f1b30	NO	-	not run	-	-
+tests	tests/attvar/test_attvar.pl	unit	0f6a5c23d9d9	vendor/swipl-devel/tests/attvar/test_attvar.pl	test/core_lang/test_s13up_core.jl:25	whole	-	swipl 9/9 kernel 9/9
+tests	tests/attvar/test_call_residue_vars.pl	unit	692421872ec2	NO	-	not run	-	swipl 18/18 kernel 18/18
+tests	tests/attvar/test_dif.pl	unit	9cac05bf5b8e	NO	-	not run	-	swipl 26/26 kernel 26/26
+tests	tests/attvar/test_dif_random.pl	unit	23c8463ce6f2	NO	-	not run	-	swipl 500/500 kernel 500/500
+tests	tests/charset/utf8_test.pl	script of test.pl	f713cf26df43	NO	-	not run	-	-
+tests	tests/clp/linprog.pl	script of test.pl	12c09e36b908	NO	-	not run	-	-
+tests	tests/compile/test_autoload.pl	unit	2d706b573841	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/compile/test_load_context.pl	unit	19548f45d665	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/core_lang/test_acyclic.pl	unit	655f8cccab5c	NO	-	not run	-	swipl 52/52 kernel 52/52
+tests	tests/core_lang/test_agc_margin.pl	unit	a85254e30af5	vendor/swipl-devel/tests/core_lang/test_agc_margin.pl	test/core_lang/test_s13up_core.jl:15	whole; with also	-	swipl 13/13 kernel 11/13
+tests	tests/core_lang/test_arith.pl	unit	4f2840602f28	vendor/swipl-devel/tests/core_lang/test_arith.pl	test/core_lang/test_s13up_checkout.jl:16	whole	-	swipl 230/233 kernel 230/233
+tests	tests/core_lang/test_bags.pl	unit	a79eaa470963	NO	-	not run	-	swipl 5/5 kernel 5/5
+tests	tests/core_lang/test_bips.pl	unit	56e7c70dff27	vendor/swipl-devel/tests/core_lang/test_bips.pl	test/core_lang/test_s13up_checkout.jl:17	whole	-	swipl 49/58 kernel 49/58
+tests	tests/core_lang/test_bisim.pl	unit	4ce8100659fd	NO	-	not run	-	swipl 409/409 kernel 409/409
+tests	tests/core_lang/test_body_index.pl	unit	0228a84a67a0	NO	-	not run	-	swipl 9/9 kernel 9/9
+tests	tests/core_lang/test_branch_vars.pl	unit	9a31c95c1e09	vendor/swipl-devel/tests/core_lang/test_branch_vars.pl	test/core_lang/test_s13up_core.jl:19	whole	-	-
+tests	tests/core_lang/test_c_conversion.pl	unit	cdcf137a3715	vendor/swipl-devel/tests/core_lang/test_c_conversion.pl	test/core_lang/test_s13up_core.jl:20	whole	-	-
+tests	tests/core_lang/test_call.pl	unit	f39e7ecddf37	NO	-	not run	-	swipl 56/56 kernel 56/56
+tests	tests/core_lang/test_compare_cyclic.pl	unit	5bf027078fcc	NO	-	not run	-	swipl 20/20 kernel 20/20
+tests	tests/core_lang/test_continuation.pl	unit	688c5df22e09	NO	-	not run	-	swipl 52/52 kernel 52/52
+tests	tests/core_lang/test_copy_term.pl	unit	96bdf1c7e472	NO	-	not run	-	swipl 11/11 kernel 11/11
+tests	tests/core_lang/test_coroutining.pl	unit	eeec9e0c3d74	NO	-	not run	-	swipl 12/12 kernel 12/12
+tests	tests/core_lang/test_dcg.pl	unit	5628aec18883	NO	-	not run	-	swipl 41/42 kernel 41/42
+tests	tests/core_lang/test_debug.pl	unit	2dca145cf93c	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/core_lang/test_deep.pl	unit	db7ad544672c	vendor/swipl-devel/tests/core_lang/test_deep.pl	test/core_lang/test_s13up_deep.jl:16	whole	-	-
+tests	tests/core_lang/test_det_decl.pl	unit	e09015afb67b	NO	-	not run	-	swipl 22/22 kernel 22/22
+tests	tests/core_lang/test_dict.pl	unit	d965eb9a6bfe	NO	-	not run	-	swipl 93/93 kernel 93/93
+tests	tests/core_lang/test_env.pl	unit	75665d7834e5	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/core_lang/test_exception.pl	unit	f4bfbb43c79d	NO	-	not run	-	swipl 7/7 kernel 7/7
+tests	tests/core_lang/test_expand.pl	unit	38738a9dc9d1	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/core_lang/test_factorize.pl	unit	93af3cf075e5	NO	-	not run	-	swipl 54/54 kernel 54/54
+tests	tests/core_lang/test_gc.pl	unit	a83ea9e10007	vendor/swipl-devel/tests/core_lang/test_gc.pl	test/core_lang/test_s13up_checkout.jl:18	whole	-	swipl 15/15 kernel 15/15
+tests	tests/core_lang/test_gvar.pl	unit	5e41b2aa9765	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/core_lang/test_hash.pl	unit	97ab6c41be54	vendor/swipl-devel/tests/core_lang/test_hash.pl	test/core_lang/test_s13up_checkout.jl:19	whole	-	swipl 27/27 kernel 27/27
+tests	tests/core_lang/test_inflimit.pl	unit	a5d47fd61459	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/core_lang/test_lco.pl	unit	8f08aa32ede6	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/core_lang/test_limit.pl	unit	43ab95ad5597	vendor/swipl-devel/tests/core_lang/test_limit.pl	test/core_lang/test_s13up_core.jl:21	whole	-	swipl 8/8 kernel 8/8
+tests	tests/core_lang/test_list.pl	unit	2d2c0efb0e08	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/core_lang/test_meta_predicate.pl	unit	2e974e62c488	vendor/swipl-devel/tests/core_lang/test_meta_predicate.pl	test/core_lang/test_s13up_core.jl:22	whole	-	swipl 10/10 kernel 10/10
+tests	tests/core_lang/test_misc.pl	unit	7b00d6ce7186	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/core_lang/test_moved_ubody.pl	unit	2d1c96e81998	NO	-	not run	-	swipl 18/18 kernel 18/18
+tests	tests/core_lang/test_occurs_check.pl	unit	6b38fb0dbc47	NO	-	not run	-	swipl 7/15 kernel 7/15
+tests	tests/core_lang/test_partial_compare.pl	unit	0a7aa0fff756	NO	-	not run	-	swipl 23/23 kernel 23/23
+tests	tests/core_lang/test_prolog_flag.pl	unit	1c38d43f6730	NO	-	not run	-	swipl 38/38 kernel 38/38
+tests	tests/core_lang/test_prolog_listen.pl	unit	35b78beff50b	vendor/swipl-devel/tests/core_lang/test_prolog_listen.pl	test/thread/test_s13thrup_shared1.jl:19	whole, plunit passes 6	-	swipl 6/6 kernel 6/6
+tests	tests/core_lang/test_ptrint.pl	unit	9b885818da0f	vendor/swipl-devel/tests/core_lang/test_ptrint.pl	test/core_lang/test_s13up_core.jl:23	whole	-	-
+tests	tests/core_lang/test_qcall.pl	unit	c3c692389071	NO	-	not run	-	swipl 15/15 kernel 15/15
+tests	tests/core_lang/test_random.pl	unit	de6deb6b0df7	NO	-	not run	-	swipl 15/15 kernel 15/15
+tests	tests/core_lang/test_resource_error.pl	unit	1b7d9ed22c63	NO	-	not run	-	swipl 7/7 kernel 7/7
+tests	tests/core_lang/test_scan_options.pl	unit	6dad9fb6e21c	NO	-	not run	-	swipl 12/12 kernel 12/12
+tests	tests/core_lang/test_signals.pl	unit	5505cb53d772	NO	-	not run	-	swipl 1/1 kernel -/-
+tests	tests/core_lang/test_skip_list.pl	unit	56925b233376	NO	-	not run	-	swipl 9/9 kernel 9/9
+tests	tests/core_lang/test_sort.pl	unit	d8f7ae1ce970	NO	-	not run	-	swipl 36/36 kernel 36/36
+tests	tests/core_lang/test_subsumes.pl	unit	ab76685bb085	NO	-	not run	-	swipl 19/19 kernel 19/19
+tests	tests/core_lang/test_term.pl	unit	aaeaec37c7f1	NO	-	not run	-	swipl 57/57 kernel 57/57
+tests	tests/core_lang/test_time.pl	unit	827c026caa30	NO	-	not run	test/library/test_s13plt_clib.jl	swipl 1/1 kernel 1/1
+tests	tests/core_lang/test_undo.pl	unit	e599b815c5ed	vendor/swipl-devel/tests/core_lang/test_undo.pl	test/core_lang/test_s13up_core.jl:24	whole	-	swipl 5/5 kernel 5/5
+tests	tests/core_lang/test_unify.pl	unit	24a3ddcbe02f	NO	-	not run	-	swipl 12/12 kernel 12/12
+tests	tests/core_lang/test_varprops.pl	unit	170767a911cc	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/core_lang/test_wrap_predicate.pl	unit	8be7e2112d5e	vendor/swipl-devel/tests/core_lang/test_wrap_predicate.pl	test/core_lang/test_s13up_checkout.jl:20	whole	-	swipl 10/10 kernel 10/10
+tests	tests/core_text/test_answer.pl	unit	d2e6ccf490b6	NO	-	not run	-	swipl 14/14 kernel -/-
+tests	tests/core_text/test_blob.pl	unit	0d324da2c538	vendor/swipl-devel/tests/core_text/test_blob.pl	test/core_text/test_s13up_text.jl:15	whole	-	swipl 43/43 kernel 43/43
+tests	tests/core_text/test_code_type.pl	unit	cc5cb517e31b	NO	-	not run	-	swipl 35/35 kernel 35/35
+tests	tests/core_text/test_fastrw.pl	unit	c1d17b516462	vendor/swipl-devel/tests/core_text/test_fastrw.pl	test/core_lang/test_s13up_checkout.jl:21	whole	-	swipl 3/3 kernel 3/3
+tests	tests/core_text/test_format.pl	unit	49b628891fa4	vendor/swipl-devel/tests/core_text/test_format.pl	test/core_text/test_s13up_text.jl:16	whole	-	swipl 26/26 kernel 26/26
+tests	tests/core_text/test_io.pl	unit	7638f6bf4608	vendor/swipl-devel/tests/core_text/test_io.pl	test/core_lang/test_s13up_checkout.jl:22	whole	-	swipl 30/30 kernel 30/30
+tests	tests/core_text/test_locale.pl	unit	9a5196c93499	NO	-	not run	-	swipl 101/101 kernel 101/101
+tests	tests/core_text/test_messages.pl	unit	1f48be6a6069	vendor/swipl-devel/tests/core_text/test_messages.pl	test/core_text/test_s13up_text.jl:17	whole	-	swipl 38/38 kernel 38/38
+tests	tests/core_text/test_op.pl	unit	b7feca482d32	NO	-	not run	-	swipl 12/12 kernel 12/12
+tests	tests/core_text/test_qq.pl	unit	9d712e732af9	vendor/swipl-devel/tests/core_text/test_qq.pl	test/core_text/test_s13up_text.jl:18	whole	-	swipl 2/2 kernel 2/2
+tests	tests/core_text/test_read.pl	unit	dd49e6b121f7	vendor/swipl-devel/tests/core_text/test_read.pl	test/core_text/test_s13up_text.jl:19	whole	-	swipl 55/55 kernel 55/55
+tests	tests/core_text/test_read_attvar.pl	unit	3ab5308c66fd	NO	-	not run	-	swipl 9/9 kernel 9/9
+tests	tests/core_text/test_string.pl	unit	2fbbdc8ec3a7	NO	-	not run	-	swipl 36/36 kernel 36/36
+tests	tests/core_text/test_syntax.pl	unit	0911b398df90	NO	-	not run	-	swipl 47/47 kernel 47/47
+tests	tests/core_text/test_syntax_unicode.pl	unit	9a26a459b3fd	vendor/swipl-devel/tests/core_text/test_syntax_unicode.pl	test/core_text/test_s13up_text.jl:20	whole	-	swipl 138/138 kernel 140/140
+tests	tests/core_text/test_text.pl	unit	85afb66b36df	NO	-	not run	-	swipl 95/95 kernel 95/95
+tests	tests/core_text/test_toplevel_color.pl	unit	1f894307ab37	vendor/swipl-devel/tests/core_text/test_toplevel_color.pl	test/core_text/test_s13up_text.jl:21	whole	-	swipl 31/31 kernel 31/31
+tests	tests/core_text/test_unicode.pl	unit	263a2486aa1e	vendor/swipl-devel/tests/core_text/test_unicode.pl	test/core_text/test_s13up_text.jl:22	whole	-	swipl 9/9 kernel 9/9
+tests	tests/core_text/test_var_prefix.pl	unit	703303139b16	NO	-	not run	-	swipl 34/34 kernel 34/34
+tests	tests/core_text/test_write.pl	unit	b6a223f43ff3	vendor/swipl-devel/tests/core_text/test_write.pl	test/core_lang/test_s13up_checkout.jl:23	whole	-	swipl 110/110 kernel 110/110
+tests	tests/db/test_abolish.pl	unit	bbede328ac34	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/db/test_cgc.pl	unit	0d46cf4eba6e	NO	-	not run	-	swipl 3/3 kernel 3/3
+tests	tests/db/test_db.pl	unit	b446dec07746	vendor/swipl-devel/tests/db/test_db.pl	test/db/test_s13up_db.jl:15	whole	-	swipl 23/27 kernel 23/27
+tests	tests/db/test_dbref.pl	unit	b4a904390eb2	vendor/swipl-devel/tests/db/test_dbref.pl	test/db/test_s13up_db.jl:16	whole	-	swipl 7/7 kernel 7/7
+tests	tests/db/test_jit.pl	unit	0359438f863b	vendor/swipl-devel/tests/db/test_jit.pl	test/db/test_s13up_db.jl:17	whole	-	swipl 25/25 kernel 25/25
+tests	tests/db/test_module.pl	unit	012cbfb4c3ae	vendor/swipl-devel/tests/db/test_module.pl	test/db/test_s13up_db.jl:18	whole	-	swipl 7/7 kernel 7/7
+tests	tests/debug/test_d_break.pl	unit	7983977ee597	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/debug/test_gtrace.pl	script of test.pl	4e4fda2a55f0	NO	-	not run	-	-
+tests	tests/debug/test_interrupt.pl	unit	319756193caf	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/debug/test_singleton.pl	script of test.pl	c2c36ec00e7b	NO	-	not run	-	-
+tests	tests/debug/test_strace.pl	script of test.pl	dfe36ac538c7	NO	-	not run	-	-
+tests	tests/debug/test_trace_redo_abort.pl	unit	e1ac41f349b9	vendor/swipl-devel/tests/debug/test_trace_redo_abort.pl	test/thread/test_s13up_thread3.jl:21	whole	-	-
+tests	tests/eclipse/test_eclipse.pl	script of test.pl	e481e4d3c0bd	NO	-	not run	-	-
+tests	tests/engines/test_engines.pl	unit	cad8ff268462	NO	-	not run	-	swipl 17/17 kernel 17/17
+tests	tests/files/test_file_names.pl	unit	b306d925343b	NO	-	not run	-	swipl 6/6 kernel 6/6
+tests	tests/files/test_files.pl	unit	9cb4796e75c8	vendor/swipl-devel/tests/files/test_files.pl	test/core_lang/test_s13up_checkout.jl:25	whole	-	swipl 16/17 kernel 16/17
+tests	tests/files/test_glob.pl	unit	1bfdb755a4dd	vendor/swipl-devel/tests/files/test_glob.pl	test/files/test_s13up_files.jl:15	whole	-	swipl 33/33 kernel 33/33
+tests	tests/files/test_pipe.pl	unit	6881c903071b	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/library/avl.pl	script of test.pl	dbd854b99f41	NO	-	not run	-	-
+tests	tests/library/data/queens.pl	helper/data (test.pl runs no such directory)	1f3119689434	vendor/swipl-devel/tests/library/data/queens.pl	-	not run	-	-
+tests	tests/library/test_aggregate.pl	unit	d13d7f97996b	NO	-	not run	-	swipl 17/17 kernel 17/17
+tests	tests/library/test_ansi_term.pl	unit	c856bcaeef25	NO	-	not run	-	swipl 9/9 kernel 9/9
+tests	tests/library/test_apply.pl	unit	1799e5c29f7d	NO	-	not run	-	swipl 12/12 kernel 12/12
+tests	tests/library/test_arithfunc.pl	unit	a11413a6969e	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/library/test_assoc.pl	unit	f324434d6f2c	vendor/swipl-devel/tests/library/test_assoc.pl	test/library/test_s13up_library.jl:15	whole	-	swipl 16/16 kernel 16/16
+tests	tests/library/test_csv.pl	unit	fb8973c1f7d4	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/library/test_date.pl	unit	654697ac33ee	NO	-	not run	-	swipl 15/15 kernel 15/15
+tests	tests/library/test_dcg_high_order.pl	unit	57058022c9b3	NO	-	not run	-	swipl 32/32 kernel 32/32
+tests	tests/library/test_edit.pl	unit	4ddc856dd637	vendor/swipl-devel/tests/library/test_edit.pl	test/library/test_s13up_library.jl:16	whole	-	-
+tests	tests/library/test_error.pl	unit	f94c584de606	NO	-	not run	-	swipl 18/18 kernel 18/18
+tests	tests/library/test_evaluable_property.pl	unit	d639ebc652df	NO	-	not run	-	swipl 7/7 kernel 7/7
+tests	tests/library/test_hash_table.pl	unit	6ff21b05f82e	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/library/test_intercept.pl	unit	d45f0ae0a4e0	NO	-	not run	-	swipl 6/6 kernel 6/6
+tests	tests/library/test_lazy_lists.pl	unit	117b5788fd3a	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/library/test_lists.pl	unit	46cea4553ba8	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/library/test_main.pl	unit	3d58498b5fcf	NO	-	not run	-	swipl 48/48 kernel 48/48
+tests	tests/library/test_option.pl	unit	2e1b806644e3	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/library/test_ordsets.pl	unit	a7716c42264a	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/library/test_persistency.pl	unit	c1f516b3fe1c	vendor/swipl-devel/tests/library/test_persistency.pl	test/library/test_s13up_library.jl:17	whole	-	swipl 83/83 kernel 83/83
+tests	tests/library/test_pio.pl	unit	60a63c3a33a4	NO	-	not run	-	swipl 23/23 kernel 23/23
+tests	tests/library/test_predicate_options.pl	unit	bcf0eb6c225a	NO	-	not run	-	swipl 10/10 kernel 10/10
+tests	tests/library/test_profile.pl	unit	e7f00256a867	vendor/swipl-devel/tests/library/test_profile.pl	test/library/test_s13up_library.jl:18	whole	-	swipl 11/11 kernel -/-
+tests	tests/library/test_prolog_clause.pl	unit	672552ea8bbf	NO	-	not run	-	swipl 10/10 kernel 10/10
+tests	tests/library/test_prolog_colour.pl	unit	6c4c80b119f2	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/library/test_prolog_xref.pl	unit	83cd18282acf	vendor/swipl-devel/tests/library/test_prolog_xref.pl	test/library/test_s13up_library.jl:19	whole	-	-
+tests	tests/library/test_rbtrees.pl	unit	bb74bd716519	NO	-	not run	-	swipl 145/145 kernel 145/145
+tests	tests/library/test_record.pl	unit	e9a4b3e68b12	NO	-	not run	-	swipl 18/18 kernel 18/18
+tests	tests/library/test_settings.pl	unit	c3ff54e2f95e	NO	-	not run	-	swipl 5/5 kernel 5/5
+tests	tests/library/test_solution_sequences.pl	unit	cbd0bca2c98b	NO	-	not run	-	swipl 7/7 kernel 7/7
+tests	tests/library/test_source_info.pl	unit	9a4bc5aab0aa	NO	-	not run	-	swipl 10/10 kernel 10/10
+tests	tests/library/test_strings.pl	unit	e6c74d6e92fc	NO	-	not run	-	swipl 56/56 kernel 56/56
+tests	tests/library/test_thread.pl	unit	55ceb2c4aa93	vendor/swipl-devel/tests/library/test_thread.pl	test/thread/test_s13thrup_shared1.jl:20	whole, plunit passes 10	-	swipl 10/10 kernel 10/10
+tests	tests/library/test_thread_pool.pl	unit	4f2ef6a2f063	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/library/test_tmp_module.pl	unit	90d7ea13ea32	vendor/swipl-devel/tests/library/test_tmp_module.pl	test/thread/test_s13thrup_shared1.jl:21	whole, plunit passes 2	-	swipl 2/2 kernel 2/2
+tests	tests/library/test_ugraphs.pl	unit	5d6da0e9effe	NO	-	not run	-	swipl 6/6 kernel 6/6
+tests	tests/library/test_unit.pl	unit	d6721a94209e	NO	-	not run	-	swipl 3/3 kernel 3/3
+tests	tests/library/test_url.pl	script of test.pl	34767862a3e1	NO	-	not run	-	-
+tests	tests/library/test_utf8.pl	unit	f2278472c1c7	NO	-	not run	-	swipl 94/94 kernel 94/94
+tests	tests/library/test_varnumbers.pl	unit	5922e708f9ef	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/library/test_versions.pl	unit	57badca4923b	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/library/test_when.pl	unit	1565ee9d4680	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/library/test_yall.pl	unit	06ac860566d4	NO	-	not run	-	swipl 42/42 kernel 42/42
+tests	tests/library/xref/xref_classes.pl	helper/data (test.pl runs no such directory)	5ee02fded1fd	vendor/swipl-devel/tests/library/xref/xref_classes.pl	-	not run	-	-
+tests	tests/library/xref/xref_cond_imported.pl	helper/data (test.pl runs no such directory)	d4afe3ae3e73	vendor/swipl-devel/tests/library/xref/xref_cond_imported.pl	-	not run	-	-
+tests	tests/library/xref/xref_cond_missing.pl	helper/data (test.pl runs no such directory)	a78e88d7147e	vendor/swipl-devel/tests/library/xref/xref_cond_missing.pl	-	not run	-	-
+tests	tests/library/xref/xref_cond_user.pl	helper/data (test.pl runs no such directory)	a93a9b42722f	vendor/swipl-devel/tests/library/xref/xref_cond_user.pl	-	not run	-	-
+tests	tests/library/xref/xref_loaded.pl	helper/data (test.pl runs no such directory)	ecc8d4927036	vendor/swipl-devel/tests/library/xref/xref_loaded.pl	-	not run	-	-
+tests	tests/rational/test_ieee754.pl	unit	9294ccae8cfe	NO	-	not run	-	swipl 45/45 kernel 45/45
+tests	tests/rational/test_rational.pl	unit	b4e6d3970bfd	NO	-	not run	-	swipl 16/16 kernel 16/16
+tests	tests/rational/test_real.pl	unit	7d820b37e9b6	NO	-	not run	-	swipl 5/5 kernel 5/5
+tests	tests/save/input/data.pl	helper/data (test.pl runs no such directory)	30643b17dc61	vendor/swipl-devel/tests/save/input/data.pl	-	not run	-	-
+tests	tests/save/input/integers.pl	helper/data (test.pl runs no such directory)	425ebff38e50	vendor/swipl-devel/tests/save/input/integers.pl	-	not run	-	-
+tests	tests/save/input/plain.pl	helper/data (test.pl runs no such directory)	6216cfa8b590	vendor/swipl-devel/tests/save/input/plain.pl	-	not run	test/core_lang/test_qlfb.jl test/core_lang/test_qlfb9_load.jl	-
+tests	tests/save/input/unicode.pl	helper/data (test.pl runs no such directory)	44e285bb3bdc	vendor/swipl-devel/tests/save/input/unicode.pl	-	not run	test/library/test_s13utf8_swipl.jl test/test_home_tree.jl	-
+tests	tests/save/test_qlf.pl	unit	70d5674c8c67	vendor/swipl-devel/tests/save/test_qlf.pl	test/db/test_s13up_db.jl:19	whole	-	swipl 22/22 kernel 22/22
+tests	tests/save/test_saved_states.pl	unit	e8437cdd0682	NO	-	not run	-	swipl -/- kernel -/-
+tests	tests/signals/test_bomb.pl	unit	444f4a8eb9e7	NO	-	not run	-	swipl 6/7 kernel 0/7
+tests	tests/signals/test_signal_gc.pl	unit	25ca5be862aa	vendor/swipl-devel/tests/signals/test_signal_gc.pl	test/core_lang/test_s13up_gc3.jl:19	whole	-	-
+tests	tests/tabling/tabling_testlib.pl	script of test.pl	95a478c1a7ed	test/core_lang/tabling_testlib_upstream.pl	-	not run	test/core_lang/test_tabling_tabling_upstream_a_swipl.jl test/core_lang/test_tabling_tabling_upstream_c_swipl.jl	-
+tests	tests/tabling/test_abolish_active_table.pl	script of test.pl	dcde7d54cce0	NO	-	not run	-	-
+tests	tests/tabling/test_abolish_bulk.pl	unit	a5cbdf259fe6	vendor/swipl-devel/tests/tabling/test_abolish_bulk.pl	test/thread/test_s13thrup_tabling.jl:17	whole, plunit passes 8	-	swipl 8/8 kernel 8/8
+tests	tests/tabling/test_abolish_delay_deps.pl	unit	b4ea9cc53f58	NO	-	not run	test/core_lang/test_tabling_abolish_delay_deps_upstream_swipl.jl	swipl 3/3 kernel 3/3
+tests	tests/tabling/test_abolish_depending_table.pl	unit	62b9e3277876	NO	-	not run	test/core_lang/test_tabling_abolish_depending_table_upstream_swipl.jl	swipl 2/2 kernel 2/2
+tests	tests/tabling/test_abstract_completion.pl	unit	ba92a4221d22	NO	-	not run	-	swipl 144/144 kernel 144/144
+tests	tests/tabling/test_answer_discard.pl	unit	4ca0056d0678	vendor/swipl-devel/tests/tabling/test_answer_discard.pl	test/core_lang/test_s13up_tabling.jl:15	whole	-	swipl 23/23 kernel 21/23
+tests	tests/tabling/test_answer_insert.pl	unit	34cc5ceec1bd	vendor/swipl-devel/tests/tabling/test_answer_insert.pl	test/core_lang/test_s13up_tabling.jl:16	whole	-	swipl 11/11 kernel 11/11
+tests	tests/tabling/test_answer_subsumption.pl	unit	d21e221f459a	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/tabling/test_delay_after_simplify.pl	unit	be2819b901dc	NO	-	not run	-	swipl 2/2 kernel 2/2
+tests	tests/tabling/test_drop_intermediate.pl	unit	5fbcf2540d2d	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/tabling/test_idg_sets.pl	unit	b7942bb6d93a	vendor/swipl-devel/tests/tabling/test_idg_sets.pl	test/thread/test_s13thrup_tabling.jl:18	whole, plunit passes 18	-	swipl 18/18 kernel 18/18
+tests	tests/tabling/test_incr_answer_subsumption.pl	unit	0db2eac918c2	NO	-	not run	-	swipl 9/9 kernel 9/9
+tests	tests/tabling/test_incr_dyn_nodes.pl	unit	c502c426dc87	NO	-	not run	test/core_lang/test_tabling_incr_dyn_nodes_upstream_swipl.jl	swipl 4/4 kernel 4/4
+tests	tests/tabling/test_incr_retractall.pl	unit	5f245e638003	NO	-	not run	test/core_lang/test_tabling_incr_retractall_upstream_swipl.jl	swipl 5/5 kernel 5/5
+tests	tests/tabling/test_incr_subsumptive.pl	unit	9b1a18404699	NO	-	not run	test/core_lang/test_tabling_incr_subsumptive_upstream_swipl.jl	swipl 4/4 kernel 4/4
+tests	tests/tabling/test_mono_reuse.pl	unit	410c2f00e007	NO	-	not run	-	swipl 6/6 kernel 6/6
+tests	tests/tabling/test_mono_subsumptive.pl	unit	68f2583859ee	NO	-	not run	-	swipl 15/15 kernel 15/15
+tests	tests/tabling/test_monotonic.pl	unit	e842795579cf	NO	-	not run	-	swipl 10/10 kernel 10/10
+tests	tests/tabling/test_monotonic_lazy.pl	unit	086e29359cb9	NO	-	not run	-	swipl 18/18 kernel 18/18
+tests	tests/tabling/test_reeval.pl	unit	ffe432126d6b	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/tabling/test_reeval_exceptions.pl	script of test.pl	2b8af4d9658b	NO	-	not run	-	-
+tests	tests/tabling/test_reeval_wfs.pl	unit	5cbee639e73e	NO	-	not run	-	swipl 6/6 kernel 6/6
+tests	tests/tabling/test_shared1.pl	script of test.pl	5df9c7d29587	NO	-	not run	-	-
+tests	tests/tabling/test_shared_reeval.pl	script of test.pl	4915204204b9	NO	-	not run	-	-
+tests	tests/tabling/test_shared_units.pl	unit	317041e7131c	vendor/swipl-devel/tests/tabling/test_shared_units.pl	test/thread/test_s13thrup_shared1.jl:17	whole, plunit passes 4	-	swipl 4/4 kernel 4/4
+tests	tests/tabling/test_simplify_completed.pl	unit	429040359e6e	NO	-	not run	test/core_lang/test_tabling_simplify_completed_upstream_swipl.jl	swipl 1/1 kernel 1/1
+tests	tests/tabling/test_table_statistics.pl	unit	7e86a63415ce	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/tabling/test_table_symbols.pl	unit	0c1fcffcb9e6	vendor/swipl-devel/tests/tabling/test_table_symbols.pl	test/thread/test_s13thrup_tabling.jl:19	whole, plunit passes 5	-	swipl 5/5 kernel 5/5
+tests	tests/tabling/test_tabled_shortest_path.pl	unit	b79018ff4da3	NO	-	not run	test/core_lang/test_tabling_tabled_shortest_path_upstream_swipl.jl	swipl 1/1 kernel 1/1
+tests	tests/tabling/test_tabled_supervisor.pl	unit	4cbf4440a2be	vendor/swipl-devel/tests/tabling/test_tabled_supervisor.pl	test/thread/test_s13thrup_tabling.jl:20	whole, plunit passes 33	-	swipl 33/33 kernel 33/33
+tests	tests/tabling/test_tabling.pl	unit	39f1b179fad9	NO	-	not run	-	swipl 37/38 kernel 37/38
+tests	tests/tabling/test_tbl_handles.pl	unit	4fec3c8ffff2	vendor/swipl-devel/tests/tabling/test_tbl_handles.pl	test/core_lang/test_s13up_tabling.jl:17	whole	-	-
+tests	tests/tabling/test_tbl_sdg.pl	unit	4bb33b58c99e	vendor/swipl-devel/tests/tabling/test_tbl_sdg.pl	test/thread/test_s13thrup_tabling.jl:21	whole, plunit passes 19	-	swipl 19/19 kernel -/-
+tests	tests/tabling/test_transact_incr.pl	unit	dfbcc7929ef2	NO	-	not run	-	swipl 6/6 kernel 6/6
+tests	tests/tabling/test_transact_mono.pl	unit	2a1b5c483333	NO	-	not run	-	swipl 7/7 kernel 7/7
+tests	tests/tabling/test_transact_mono_lazy.pl	unit	c0088698f70f	NO	-	not run	-	swipl 13/13 kernel 13/13
+tests	tests/tabling/test_trie.pl	unit	e70496d15eb6	vendor/swipl-devel/tests/tabling/test_trie.pl	test/core_lang/test_s13up_tabling.jl:18	whole	-	swipl 31/32 kernel 31/32
+tests	tests/tabling/test_trie_attvars.pl	unit	a1f08a4b89e9	NO	-	not run	-	swipl 30/30 kernel 30/30
+tests	tests/tabling/test_trie_children.pl	unit	985962ed90ff	vendor/swipl-devel/tests/tabling/test_trie_children.pl	test/core_lang/test_s13up_tabling.jl:19	whole	-	swipl 19/19 kernel 19/19
+tests	tests/tabling/test_trie_index.pl	unit	bc1dee9ad4b0	NO	-	not run	-	swipl 17/17 kernel 17/17
+tests	tests/tabling/test_wfs.pl	unit	7508844a610d	NO	-	not run	test/core_lang/test_tabling_wfs_upstream_swipl.jl	swipl 8/8 kernel 8/8
+tests	tests/tabling/test_wfs_stale_delay.pl	unit	59339fdb8646	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/test.pl	runner	1bbf2d427085	NO	-	not run	test/library/test_s13ex3_swipl.jl	-
+tests	tests/thread/agc.pl	script of test.pl	fd14cd38dd84	NO	-	not run	-	-
+tests	tests/thread/agc2.pl	script of test.pl	244c28501017	NO	-	not run	-	-
+tests	tests/thread/agc3.pl	script of test.pl	eb32809a1d5c	vendor/swipl-devel/tests/thread/agc3.pl	test/thread/test_s13thrup_thread3.jl:17	whole, script: the goal succeeds	-	-
+tests	tests/thread/assert_abolish_race.pl	unit	29f95bec070d	vendor/swipl-devel/tests/thread/assert_abolish_race.pl	test/thread/test_s13up_thread1.jl:17	whole	-	-
+tests	tests/thread/assert_retract_race.pl	script of test.pl	8a4fbaadfbc6	vendor/swipl-devel/tests/thread/assert_retract_race.pl	test/thread/test_s13up_thread1.jl:18	whole, script: the goal succeeds	-	-
+tests	tests/thread/autoimport_assert_race.pl	unit	0755c43ad2c7	vendor/swipl-devel/tests/thread/autoimport_assert_race.pl	test/thread/test_s13up_thread1.jl:19	whole	-	-
+tests	tests/thread/functor_create_race.pl	script of test.pl	102da43e4323	vendor/swipl-devel/tests/thread/functor_create_race.pl	test/thread/test_s13up_thread1.jl:20	whole, script: the goal succeeds	-	-
+tests	tests/thread/mutex_destroy_race.pl	script of test.pl	59b11338c6d8	vendor/swipl-devel/tests/thread/mutex_destroy_race.pl	test/thread/test_s13up_thread1.jl:21	whole, script: the goal succeeds	-	-
+tests	tests/thread/pooltest.pl	script of test.pl	89641814819e	NO	-	not run	-	-
+tests	tests/thread/qpattern.pl	script of test.pl	5eb9afdc2ffb	vendor/swipl-devel/tests/thread/qpattern.pl	test/thread/test_s13thrup_thread2.jl:17	whole, script: the goal succeeds	-	-
+tests	tests/thread/queue_create.pl	script of test.pl	0d43d6c71c42	NO	-	not run	-	-
+tests	tests/thread/queue_destroy_race.pl	script of test.pl	f48c27b220b5	vendor/swipl-devel/tests/thread/queue_destroy_race.pl	test/thread/test_s13up_thread1.jl:22	whole, script: the goal succeeds	-	-
+tests	tests/thread/queue_gc.pl	unit	a6b3b246939b	NO	-	not run	-	swipl 8/8 kernel 8/8
+tests	tests/thread/queue_max_size.pl	script of test.pl	74229727e7c0	vendor/swipl-devel/tests/thread/queue_max_size.pl	test/thread/test_s13up_thread2.jl:17	whole, script: the goal succeeds	-	-
+tests	tests/thread/queue_race.pl	script of test.pl	318b75ab3aac	NO	-	not run	-	-
+tests	tests/thread/queue_resource.pl	script of test.pl	35d532197265	NO	-	not run	-	-
+tests	tests/thread/queue_select.pl	unit	04f741aedd1a	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/thread/queue_send.pl	script of test.pl	244fe5e3e49a	vendor/swipl-devel/tests/thread/queue_send.pl	test/thread/test_s13thrup_thread2.jl:18	whole, script: the goal succeeds	-	-
+tests	tests/thread/queue_timeout.pl	unit	6a4301da8a3f	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/thread/queue_wakeup.pl	script of test.pl	c3abcaa45bad	vendor/swipl-devel/tests/thread/queue_wakeup.pl	test/thread/test_s13up_thread2.jl:18	whole, script: the goal succeeds	-	-
+tests	tests/thread/set_base_race.pl	unit	f13e51af92e1	vendor/swipl-devel/tests/thread/set_base_race.pl	test/thread/test_s13up_thread1.jl:23	whole	-	-
+tests	tests/thread/test_agc_callback.pl	script of test.pl	0813175cc03f	NO	-	not run	-	-
+tests	tests/thread/test_agc_deadlock.pl	script of test.pl	ecd978c927fd	NO	-	not run	-	-
+tests	tests/thread/test_clean_local.pl	script of test.pl	329e2ed64cc0	NO	-	not run	-	-
+tests	tests/thread/test_dynamic.pl	unit	9a8072e83f55	vendor/swipl-devel/tests/thread/test_dynamic.pl	test/thread/test_s13thrup_thread2.jl:19	whole, plunit passes 1	-	swipl 1/1 kernel 1/1
+tests	tests/thread/test_gc_thread_startup.pl	script of test.pl	c1feb2e26cbf	vendor/swipl-devel/tests/thread/test_gc_thread_startup.pl	test/thread/test_s13thrup_thread3.jl:18	whole, script: the goal succeeds	-	-
+tests	tests/thread/test_libthread.pl	unit	1af50834a8ce	vendor/swipl-devel/tests/thread/test_libthread.pl	test/thread/test_s13thrup_thread2.jl:20	whole, plunit passes 5	-	swipl 5/5 kernel 5/5
+tests	tests/thread/test_rwlocks.pl	unit	f11c497ef407	vendor/swipl-devel/tests/thread/test_rwlocks.pl	test/thread/test_s13thrup_thread2.jl:21	whole, plunit passes 5	-	swipl 5/5 kernel 5/5
+tests	tests/thread/test_shared_dynamic.pl	script of test.pl	766a542874e3	vendor/swipl-devel/tests/thread/test_shared_dynamic.pl	test/thread/test_s13thrup_thread1.jl:18	whole, script: the goal succeeds	-	-
+tests	tests/thread/test_signal.pl	script of test.pl	690cd222c391	vendor/swipl-devel/tests/thread/test_signal.pl	test/thread/test_s13thrup_thread3.jl:19	whole, script: the goal succeeds	-	-
+tests	tests/thread/test_signal_wait.pl	unit	c85ae718ec7b	NO	-	not run	-	swipl 4/4 kernel 4/4
+tests	tests/thread/test_thread_exit.pl	unit	f823cc4ab9f3	NO	-	not run	-	swipl -/- kernel 0/1
+tests	tests/thread/test_thread_handle_gc.pl	unit	985c2ab5d613	vendor/swipl-devel/tests/thread/test_thread_handle_gc.pl	test/thread/test_s13up_thread3.jl:18	whole	-	-
+tests	tests/thread/test_thread_profile.pl	unit	3c629e83f441	vendor/swipl-devel/tests/thread/test_thread_profile.pl	test/thread/test_s13up_thread2.jl:19	whole	-	swipl 1/1 kernel 1/1
+tests	tests/thread/test_thread_property.pl	script of test.pl	af0cda2db0fe	vendor/swipl-devel/tests/thread/test_thread_property.pl	test/thread/test_s13up_thread2.jl:20	whole, script: the goal succeeds	-	-
+tests	tests/thread/test_threads.pl	unit	06b7a2d8da3c	vendor/swipl-devel/tests/thread/test_threads.pl	test/thread/test_s13thrup_thread1.jl:19	whole, plunit passes 25	-	swipl 25/25 kernel 25/25
+tests	tests/thread/thr_local_1.pl	script of test.pl	d131be5e2bcf	vendor/swipl-devel/tests/thread/thr_local_1.pl	test/thread/test_s13thrup_thread1.jl:20	whole, script: the goal succeeds	-	-
+tests	tests/thread/thread_agc.pl	script of test.pl	f9d66ee3b0c2	NO	-	not run	-	-
+tests	tests/thread/thread_agc_findall.pl	script of test.pl	3f3ee3058892	NO	-	not run	-	-
+tests	tests/thread/thread_agc_queue.pl	script of test.pl	1b356d48da0b	NO	-	not run	-	-
+tests	tests/thread/thread_create.pl	script of test.pl	4079a782a6af	vendor/swipl-devel/tests/thread/thread_create.pl	test/thread/test_s13thrup_thread1.jl:21	whole, script: the goal succeeds	-	-
+tests	tests/thread/thread_lifecycle_race.pl	script of test.pl	4ada0ff9d093	vendor/swipl-devel/tests/thread/thread_lifecycle_race.pl	test/thread/test_s13up_thread3.jl:19	whole, script: the goal succeeds	-	-
+tests	tests/thread/thread_property_race.pl	unit	9ff902b56f52	vendor/swipl-devel/tests/thread/thread_property_race.pl	test/thread/test_s13up_thread3.jl:20	whole	-	-
+tests	tests/thread_wait/test_functor_cache.pl	unit	f6dd5e7b0433	vendor/swipl-devel/tests/thread_wait/test_functor_cache.pl	test/thread/test_s13thrup_thread1.jl:17	whole, plunit passes 1	-	swipl 1/1 kernel 1/1
+tests	tests/thread_wait/test_thread_signals.pl	unit	f01607543e2d	NO	-	not run	-	swipl 17/17 kernel 17/17
+tests	tests/thread_wait/test_thread_wait.pl	unit	57c8815205de	vendor/swipl-devel/tests/thread_wait/test_thread_wait.pl	test/thread/test_s13up_thread2.jl:21	whole	-	swipl 4/10 kernel 4/10
+tests	tests/transaction/test_transaction_constraints.pl	script of test.pl	88d7ff49387c	NO	-	not run	-	-
+tests	tests/transaction/test_transaction_deadlock.pl	unit	fefb97e68642	NO	-	not run	-	swipl 1/1 kernel 1/1
+tests	tests/transaction/test_transaction_tabling.pl	unit	ce1442ad6848	NO	-	not run	-	swipl 3/3 kernel 3/3
+tests	tests/transaction/test_transactions.pl	unit	8ecf9c211b0d	vendor/swipl-devel/tests/transaction/test_transactions.pl	test/thread/test_s13thrup_shared1.jl:18	whole, plunit passes 23	-	swipl 23/23 kernel 23/23
+tests	tests/unprotected/reload/add_attr_end.pl	helper/data (test.pl runs no such directory)	74d37d346b43	vendor/swipl-devel/tests/unprotected/reload/add_attr_end.pl	-	not run	-	-
+tests	tests/unprotected/reload/add_clause.pl	helper/data (test.pl runs no such directory)	19ef45a08edf	vendor/swipl-devel/tests/unprotected/reload/add_clause.pl	-	not run	-	-
+tests	tests/unprotected/reload/add_clause_running.pl	helper/data (test.pl runs no such directory)	be85d82d9b88	vendor/swipl-devel/tests/unprotected/reload/add_clause_running.pl	-	not run	-	-
+tests	tests/unprotected/reload/add_meta_predicate.pl	helper/data (test.pl runs no such directory)	4a66ae82b280	vendor/swipl-devel/tests/unprotected/reload/add_meta_predicate.pl	-	not run	-	-
+tests	tests/unprotected/reload/add_pred.pl	helper/data (test.pl runs no such directory)	014809ee26e6	vendor/swipl-devel/tests/unprotected/reload/add_pred.pl	-	not run	-	-
+tests	tests/unprotected/reload/add_thread_local.pl	helper/data (test.pl runs no such directory)	b02a2ceea9ee	vendor/swipl-devel/tests/unprotected/reload/add_thread_local.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_attr_end.pl	helper/data (test.pl runs no such directory)	f6cae02d1b6e	vendor/swipl-devel/tests/unprotected/reload/del_attr_end.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_clause.pl	helper/data (test.pl runs no such directory)	f250b4a30b50	vendor/swipl-devel/tests/unprotected/reload/del_clause.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_clause_a.pl	helper/data (test.pl runs no such directory)	7c061014032f	vendor/swipl-devel/tests/unprotected/reload/del_clause_a.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_clause_indexed.pl	helper/data (test.pl runs no such directory)	815199df8089	vendor/swipl-devel/tests/unprotected/reload/del_clause_indexed.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_clause_meta.pl	helper/data (test.pl runs no such directory)	1e5595fe0dd0	vendor/swipl-devel/tests/unprotected/reload/del_clause_meta.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_clause_z.pl	helper/data (test.pl runs no such directory)	64eaec803c1c	vendor/swipl-devel/tests/unprotected/reload/del_clause_z.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_det.pl	helper/data (test.pl runs no such directory)	978d78cb388a	vendor/swipl-devel/tests/unprotected/reload/del_det.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_discontiguous.pl	helper/data (test.pl runs no such directory)	dd0c7ae4f55c	vendor/swipl-devel/tests/unprotected/reload/del_discontiguous.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_dynamic.pl	helper/data (test.pl runs no such directory)	d7d22756436c	vendor/swipl-devel/tests/unprotected/reload/del_dynamic.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_export.pl	helper/data (test.pl runs no such directory)	473215d67ff4	vendor/swipl-devel/tests/unprotected/reload/del_export.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_meta_predicate.pl	helper/data (test.pl runs no such directory)	fff2dd5f0cb6	vendor/swipl-devel/tests/unprotected/reload/del_meta_predicate.pl	-	not run	-	-
+tests	tests/unprotected/reload/del_pred.pl	helper/data (test.pl runs no such directory)	c4eca71cf629	vendor/swipl-devel/tests/unprotected/reload/del_pred.pl	-	not run	-	-
+tests	tests/unprotected/reload/goal_expansion.pl	helper/data (test.pl runs no such directory)	021114afcac5	vendor/swipl-devel/tests/unprotected/reload/goal_expansion.pl	-	not run	-	-
+tests	tests/unprotected/reload/keep_tabling.pl	helper/data (test.pl runs no such directory)	d0adc24d8e39	vendor/swipl-devel/tests/unprotected/reload/keep_tabling.pl	-	not run	-	-
+tests	tests/unprotected/reload/keep_thread_local.pl	helper/data (test.pl runs no such directory)	cdedacd2012d	vendor/swipl-devel/tests/unprotected/reload/keep_thread_local.pl	-	not run	-	-
+tests	tests/unprotected/reload/mod_dynamic.pl	helper/data (test.pl runs no such directory)	4251c496fc30	vendor/swipl-devel/tests/unprotected/reload/mod_dynamic.pl	-	not run	-	-
+tests	tests/unprotected/reload/reload_maplist.pl	helper/data (test.pl runs no such directory)	880c4e21575a	vendor/swipl-devel/tests/unprotected/reload/reload_maplist.pl	-	not run	-	-
+tests	tests/unprotected/reload/replace_clause.pl	helper/data (test.pl runs no such directory)	965039e4b01f	vendor/swipl-devel/tests/unprotected/reload/replace_clause.pl	-	not run	-	-
+tests	tests/unprotected/reload/simple.pl	helper/data (test.pl runs no such directory)	1cc57cfcc199	vendor/swipl-devel/tests/unprotected/reload/simple.pl	-	not run	-	-
+tests	tests/unprotected/test_reload.pl	unit	70e647fe22f6	vendor/swipl-devel/tests/unprotected/test_reload.pl	test/files/test_s13up_files.jl:16	whole	-	swipl 22/22 kernel 22/22
+tests	tests/unprotected/test_sandbox.pl	unit	6c5e91f6621d	vendor/swipl-devel/tests/unprotected/test_sandbox.pl	test/files/test_s13up_files.jl:17	whole	-	swipl 15/15 kernel 15/15
+tests	tests/xsb/ai_tests/xsb_test_ai.pl	script of test.pl	fbe9e06e13af	NO	-	not run	-	-
+tests	tests/xsb/attv_tests/xsb_test_attv.pl	script of test.pl	70f8b716b364	NO	-	not run	-	-
+tests	tests/xsb/basic_tests/xsb_test_basics.pl	script of test.pl	7f864170d393	NO	-	not run	-	-
+tests	tests/xsb/delay_tests/xsb_test_delay.pl	script of test.pl	bc6d65a8a216	NO	-	not run	-	-
+tests	tests/xsb/incremental_tests/xsb_test_incremental.pl	script of test.pl	f84efe0c2b3b	NO	-	not run	-	-
+tests	tests/xsb/neg_tests/xsb_test_neg.pl	script of test.pl	ae43a205dabc	NO	-	not run	-	-
+tests	tests/xsb/nonmt_tests/xsb_test_nonmt.pl	script of test.pl	5b9fd0f15213	NO	-	not run	-	-
+tests	tests/xsb/ptq/xsb_test_ptq.pl	script of test.pl	fae07fd9c948	NO	-	not run	-	-
+tests	tests/xsb/sub_tests/xsb_test_sub.pl	script of test.pl	b3bd2bf0ba2f	NO	-	not run	-	-
+tests	tests/xsb/table_tests/xsb_test_tables.pl	script of test.pl	527b7db515a7	NO	-	not run	-	-
+tests	tests/xsb/wfs_tests/xsb_test_wfs.pl	script of test.pl	ada2cfdf0216	NO	-	not run	-	-
+tests	tests/xsb/xsb_test.pl	helper/data (test.pl runs no such directory)	1581b084b873	NO	-	not run	-	-
+package	packages/RDF/test_rdf.pl	-	532d3bcc1011	packages/RDF/test_rdf.pl	test/library/s13plpk_upstream.pl; test/library/test_s13plt_rdf.jl:14	whole; whole, script: the goal succeeds	-	-
+package	packages/RDF/test_write.pl	-	8f7e1794d6f7	packages/RDF/test_write.pl	test/library/s13plpk_upstream.pl; test/library/test_s13plt_rdf.jl:18	whole	-	-
+package	packages/archive/test_archive.pl	-	68226b1b9726	packages/archive/test_archive.pl	test/library/test_s13plt_archive.jl:34	whole; with prelude	-	-
+package	packages/bdb/test_bdb.pl	-	856e1e1f0ca5	packages/bdb/test_bdb.pl	test/library/test_s13plt_bdb.jl:13	whole	-	-
+package	packages/chr/test_chr.pl	-	2511ce2e7cd9	packages/chr/test_chr.pl	-	not run	test/library/test_s13plt_chr.jl	-
+package	packages/clib/test_af_unix.pl	-	374e7b67a3a1	packages/clib/test_af_unix.pl	test/library/test_s13plt_clib.jl:14	whole, script: the goal succeeds	-	-
+package	packages/clib/test_cgi.pl	-	41367cb7d2c1	packages/clib/test_cgi.pl	test/library/test_s13plt_clib.jl:18	whole	-	-
+package	packages/clib/test_crypt.pl	-	d9fb3d324315	packages/clib/test_crypt.pl	test/library/test_s13plt_clib.jl:22	whole	-	-
+package	packages/clib/test_desktop.pl	-	19a743bb391f	packages/clib/test_desktop.pl	test/library/test_s13plt_clib.jl:26	whole	-	-
+package	packages/clib/test_filesex.pl	-	79454af11e54	packages/clib/test_filesex.pl	test/library/test_s13plt_clib.jl:30	whole	-	-
+package	packages/clib/test_memfile.pl	-	6c7c0a5f4d96	packages/clib/test_memfile.pl	test/library/test_s13plt_clib.jl:34	whole	-	-
+package	packages/clib/test_process.pl	-	df9ad149cbce	packages/clib/test_process.pl	test/library/test_s13plt_clib.jl:39	whole	-	-
+package	packages/clib/test_readutil.pl	-	94394d02c902	packages/clib/test_readutil.pl	test/library/test_s13plt_clib.jl:45	whole	-	-
+package	packages/clib/test_socket.pl	-	888c944051b4	packages/clib/test_socket.pl	test/library/test_s13plt_clib.jl:49	whole	-	-
+package	packages/clib/test_stream.pl	-	e50eda886c19	packages/clib/test_stream.pl	test/library/test_s13plt_clib.jl:53	whole	-	-
+package	packages/clib/test_time.pl	-	4043b2bbc444	packages/clib/test_time.pl	test/library/test_s13plt_clib.jl:57	whole	-	-
+package	packages/clib/test_udp_sockets.pl	-	2343bedd0fcb	packages/clib/test_udp_sockets.pl	test/library/test_s13plt_clib.jl:61	whole	-	-
+package	packages/clib/test_uri.pl	-	849f090a83f8	packages/clib/test_uri.pl	test/library/test_s13plt_clib.jl:65	whole	-	-
+package	packages/clib/test_uuid.pl	-	5f92ec22af4f	packages/clib/test_uuid.pl	test/library/test_s13plt_clib.jl:69	whole	-	-
+package	packages/clpqr/test_clpq.pl	-	eb8c45dd9454	packages/clpqr/test_clpq.pl	test/library/test_s13plt_clpqr.jl:14	whole	-	-
+package	packages/clpqr/test_clpr.pl	-	916c947e0cbf	packages/clpqr/test_clpr.pl	test/library/test_s13plt_clpqr.jl:19	whole	-	-
+package	packages/cpp/test_cpp.pl	-	463ff0c7a09e	packages/cpp/test_cpp.pl	test/library/test_s13cppt_cpp_upstream.jl:15	whole	-	-
+package	packages/cpp/test_ffi.pl	-	e707006433a3	packages/cpp/test_ffi.pl	-	not run	test/library/test_s13cppx_ffi.jl	-
+package	packages/graphviz/test_graphviz.pl	-	61f1e45cbbde	packages/graphviz/test_graphviz.pl	test/library/test_s13plt_graphviz.jl:18	whole	-	-
+package	packages/http/test_cgi_stream.pl	-	9b57a895f7b2	packages/http/test_cgi_stream.pl	test/library/test_s13plt_http.jl:17	whole	-	-
+package	packages/http/test_graphql.pl	-	cdcd8bd4114e	packages/http/test_graphql.pl	test/library/test_s13plt_http.jl:21	whole	-	-
+package	packages/http/test_http.pl	-	e284c43407ae	packages/http/test_http.pl	test/library/test_s13plt_http.jl:26	whole	-	-
+package	packages/http/test_multipart.pl	-	09eb8c325fc7	packages/http/test_multipart.pl	test/library/test_s13plt_http.jl:30	whole	-	-
+package	packages/http/test_proxy.pl	-	f57e2a09fc10	packages/http/test_proxy.pl	test/library/test_s13plt_http_proxy.jl:32	whole	-	-
+package	packages/http/test_sse.pl	-	2f9a9536c1ea	packages/http/test_sse.pl	test/library/test_s13plt_http.jl:35; test/library/test_s13plt_http.jl:37	UNITS ONLY :sse_format; whole	-	-
+package	packages/http/test_term_html.pl	-	0ce663eddba6	packages/http/test_term_html.pl	test/library/test_s13plt_http.jl:42	whole	-	-
+package	packages/http/test_websocket.pl	-	4587794422fa	packages/http/test_websocket.pl	test/library/test_s13plt_http.jl:47; test/library/test_s13plt_http.jl:49	UNITS ONLY :serialization; whole	-	-
+package	packages/inclpr/test_inclpr.pl	-	33fb6306152a	packages/inclpr/test_inclpr.pl	-	not run	test/library/test_s13ex3_swipl.jl	-
+package	packages/jpl/src/examples/java/test/test.pl	-	52ab4f6ba19e	packages/jpl/src/examples/java/test/test.pl	-	not run	test/library/test_s13ex3_swipl.jl	-
+package	packages/jpl/src/examples/java/testGC/test.pl	-	f25cd665e892	packages/jpl/src/examples/java/testGC/test.pl	-	not run	test/library/test_s13ex3_swipl.jl	-
+package	packages/jpl/src/test/java/org/jpl7/standalone/Versions.pl	-	e69de29bb2d1	packages/jpl/src/test/java/org/jpl7/standalone/Versions.pl	-	not run	-	-
+package	packages/jpl/src/test/java/org/jpl7/standalone/family.pl	-	7b0680fbc49d	packages/jpl/src/test/java/org/jpl7/standalone/family.pl	-	not run	-	-
+package	packages/jpl/src/test/java/org/jpl7/test.pl	-	a54720644074	packages/jpl/src/test/java/org/jpl7/test.pl	-	not run	test/library/test_s13ex3_swipl.jl	-
+package	packages/jpl/src/test/java/org/jpl7/test_quoted_module.pl	-	78b9f97f48ea	packages/jpl/src/test/java/org/jpl7/test_quoted_module.pl	-	not run	-	-
+package	packages/jpl/src/test/java/org/jpl7/test_singleton.pl	-	c3d06fae2760	packages/jpl/src/test/java/org/jpl7/test_singleton.pl	-	not run	-	-
+package	packages/jpl/test_jpl.pl	-	65e02f334a37	packages/jpl/test_jpl.pl	test/library/test_s13plt_jpl.jl:41; test/library/test_s13plt_jpl.jl:57; test/library/test_s13plt_jpl.jl:69	whole; whole; goal pk_jpl_threads; with prelude; whole; goal pk_jpl_without_threads; with prelude	-	-
+package	packages/json/test_json.pl	-	869fa1b9f2d2	packages/json/test_json.pl	test/library/test_s13plt_json.jl:14; test/library/test_s13plt_json.jl:16	UNITS ONLY :json_read, :json_write, :json_convert; whole	-	-
+package	packages/json/test_json_rpc.pl	-	33d0d19eeac4	packages/json/test_json_rpc.pl	test/library/test_s13plt_json.jl:25	whole	-	-
+package	packages/json/test_json_schema.pl	-	79d0d8307d4a	packages/json/test_json_schema.pl	test/library/test_s13plt_json.jl:34	whole, script: the goal succeeds	-	-
+package	packages/mqi/test_mqi.pl	-	98a86b65761c	packages/mqi/test_mqi.pl	test/library/test_s13plpk_mqi_upstream.jl:16	whole; with prelude	-	-
+package	packages/nlp/test_nlp.pl	-	a5be2a38d4cf	packages/nlp/test_nlp.pl	test/library/test_s13plt_nlp.jl:13	whole	-	-
+package	packages/odbc/test_odbc.pl	-	ab807bdd306d	packages/odbc/test_odbc.pl	test/library/test_s13plt_odbc.jl:27	whole	-	-
+package	packages/paxos/test/nodes.pl	-	8bb2c6d7e3cb	packages/paxos/test/nodes.pl	-	not run	-	-
+package	packages/paxos/test/paxos_node.pl	-	10fab2d9d760	packages/paxos/test/paxos_node.pl	-	not run	-	-
+package	packages/paxos/test/poor_udp.pl	-	e50eab4b8800	packages/paxos/test/poor_udp.pl	-	not run	-	-
+package	packages/paxos/test/scenario.pl	-	3b08b4cc4a80	packages/paxos/test/scenario.pl	-	not run	-	-
+package	packages/pcre/test_pcre.pl	-	08d6c68ee609	packages/pcre/test_pcre.pl	test/library/test_s13plt_pcre.jl:13	whole	-	-
+package	packages/pengines/test_js.pl	-	e09f5f664b9e	packages/pengines/test_js.pl	-	not run	test/library/test_s13ex2_read.jl	-
+package	packages/pengines/test_pengines.pl	-	f2b7ac7926a6	packages/pengines/test_pengines.pl	test/library/s13plpk_upstream.pl	whole	-	-
+package	packages/pldoc/test_doc_access.pl	-	024ca44f0fe4	packages/pldoc/test_doc_access.pl	test/library/test_s13plt_pldoc.jl:21	whole	-	-
+package	packages/pldoc/test_man_links.pl	-	b06c1caa8f87	packages/pldoc/test_man_links.pl	test/library/test_s13plt_pldoc.jl:16	whole	-	-
+package	packages/pldoc/test_wiki.pl	-	8bb7aa2274bb	packages/pldoc/test_wiki.pl	-	not a test: a demo web server, initialization(server(4040), main); not in test_libs()	-	-
+package	packages/plunit/test_wizard.pl	-	0b7bb40c9c6e	packages/plunit/test_wizard.pl	-	not a test: a library of plunit (CMakeLists.txt PL_LIBS); not in any test_libs()	-	-
+package	packages/protobufs/bootstrap/tests.pl	-	443d772ceabd	packages/protobufs/bootstrap/tests.pl	-	not run	test/library/test_s13plt_protobufs.jl	-
+package	packages/protobufs/interop/test_interop.pl	-	f1298969ba9d	packages/protobufs/interop/test_interop.pl	-	not run	-	-
+package	packages/protobufs/interop/test_templates.pl	-	f22ff3302235	packages/protobufs/interop/test_templates.pl	-	not run	-	-
+package	packages/protobufs/test_protobufs.pl	-	ea341acde4d8	packages/protobufs/test_protobufs.pl	test/library/test_s13plt_protobufs.jl:13	whole	-	-
+package	packages/redis/test_redis.pl	-	7ba5ec492c6b	packages/redis/test_redis.pl	test/library/test_s13plt_redis.jl:15	whole	-	-
+package	packages/semweb/Tests/lit.pl	-	55b6602decf8	packages/semweb/Tests/lit.pl	-	not run	-	-
+package	packages/semweb/Tests/subprop.pl	-	a2a3f6c6c7a3	packages/semweb/Tests/subprop.pl	-	not run	-	-
+package	packages/semweb/test_con.pl	-	1b2cde89ee7d	packages/semweb/test_con.pl	test/library/test_s13plt_semweb.jl:20	whole, script: the goal succeeds; with also	-	-
+package	packages/semweb/test_litmap.pl	-	1cdef3059d40	packages/semweb/test_litmap.pl	test/library/test_s13plt_semweb.jl:31	whole, script: the goal succeeds	-	-
+package	packages/semweb/test_load.pl	-	e917b77f1c36	packages/semweb/test_load.pl	test/library/test_s13plt_semweb.jl:35	whole	-	-
+package	packages/semweb/test_ntriples.pl	-	0a26c1f18927	packages/semweb/test_ntriples.pl	test/library/test_s13plt_semweb.jl:39	whole	-	-
+package	packages/semweb/test_rdf11.pl	-	6ed55c7795d0	packages/semweb/test_rdf11.pl	test/library/test_s13plt_semweb.jl:43	whole	-	-
+package	packages/semweb/test_rdf_db.pl	-	227d3339f9eb	packages/semweb/test_rdf_db.pl	test/library/test_s13plt_semweb.jl:55	whole	-	-
+package	packages/semweb/test_rdfa.pl	-	804638de822f	packages/semweb/test_rdfa.pl	-	cannot run here: needs rdfql(sparql) (not part of swipl-devel) and the suite of rdfa.info (network); not in semweb's test_libs(), swipl's CTest does not run it	test/library/test_s13semwt_swipl.jl	-
+package	packages/semweb/test_subprop.pl	-	a2d17329d923	packages/semweb/test_subprop.pl	test/library/test_s13plt_semweb_subprop.jl:17	whole, script: the goal succeeds	-	-
+package	packages/semweb/test_turtle.pl	-	bcae95967220	packages/semweb/test_turtle.pl	test/library/test_s13plt_semweb.jl:47	whole, script: the goal succeeds	-	-
+package	packages/semweb/test_turtle2.pl	-	f8cbd1cf66b7	packages/semweb/test_turtle2.pl	test/library/test_s13plt_semweb.jl:51	whole, script: the goal succeeds	-	-
+package	packages/sgml/test_c14n.pl	-	36fce4b45b0e	packages/sgml/test_c14n.pl	test/library/test_s13plt_sgml.jl:34	whole	-	-
+package	packages/sgml/test_sgml.pl	-	7e4d2a542d73	packages/sgml/test_sgml.pl	test/library/test_s13plt_sgml.jl:13	whole, script: the goal succeeds	-	-
+package	packages/sgml/test_sgml_write.pl	-	fd00da8a8c21	packages/sgml/test_sgml_write.pl	test/library/test_s13plt_sgml.jl:20; test/library/test_s13plt_sgml.jl:24	UNITS ONLY :sgml_write_escape; whole, script: the goal succeeds; goal sgml_write_raises; with also+prelude	-	-
+package	packages/sgml/test_xsd.pl	-	f654edbc3f35	packages/sgml/test_xsd.pl	test/library/test_s13plt_sgml.jl:30	whole	-	-
+package	packages/ssl/test_ssl.pl	-	f47d95effaef	NO	test/library/test_s13plt_ssl.jl:75	whole	-	-
+package	packages/stomp/test_stomp.pl	-	0f17e1cb38ae	packages/stomp/test_stomp.pl	test/library/test_s13plt_stomp.jl:14	whole	-	-
+package	packages/swipy/test_janus.pl	-	c652d86ce17f	packages/swipy/test_janus.pl	test/library/test_s13plt_janus.jl:28	whole; with prelude	-	-
+package	packages/swipy/test_xsb_janus.pl	-	1632e968f12e	packages/swipy/test_xsb_janus.pl	test/library/test_s13plt_xsb_janus.jl:15	whole	-	-
+package	packages/swipy/tests/bench.pl	-	9492312f3234	packages/swipy/tests/bench.pl	-	not run	-	-
+package	packages/swipy/tests/russel.pl	-	19879da0d359	packages/swipy/tests/russel.pl	-	not run	-	-
+package	packages/swipy/xsb_tests/test_stress.pl	-	cc20c9d354f8	packages/swipy/xsb_tests/test_stress.pl	test/library/test_s13plt_xsb_stress.jl:20	whole, script: the goal succeeds; goal stress_raises; with also+prelude	-	-
+package	packages/table/test.pl	-	e1b087a245a8	packages/table/test.pl	-	not run	test/library/test_s13ex3_swipl.jl	-
+package	packages/utf8proc/test_uniname.pl	-	31e99789966b	packages/utf8proc/test_uniname.pl	test/library/test_s13plt_utf8proc.jl:13	whole	-	-
+package	packages/utf8proc/test_utf8proc.pl	-	bd7969820c57	packages/utf8proc/test_utf8proc.pl	test/library/test_s13plt_utf8proc.jl:17	whole	-	-
+package	packages/utf8proc/test_uts39.pl	-	b8cfcefdd6ab	packages/utf8proc/test_uts39.pl	test/library/test_s13plt_utf8proc.jl:21	whole	-	-
+package	packages/yaml/test_yaml.pl	-	3e6e8877233d	packages/yaml/test_yaml.pl	test/library/test_s13plt_yaml.jl:13	whole	-	-
+package	packages/zlib/test_zlib.pl	-	64b705222ac1	packages/zlib/test_zlib.pl	test/library/test_s13plt_zlib.jl:13	whole	-	-

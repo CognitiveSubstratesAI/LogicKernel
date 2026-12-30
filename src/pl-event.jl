@@ -492,7 +492,8 @@ function _event_function(gd::PL_global_data, i::Int)::event_function
 end
 
 # PORT: pl-event.c call_event_list
-# DIVERGES: the callbacks are a SNAPSHOT of the vector (a listener may call `prolog_unlisten/2`); a C function (`function_ != 0`,
+# DIVERGES: the callbacks are a vector: `ev->next` is found by the identity of `ev` (`_next_callback`; upstream reads the link of a
+# callback that a listener deleted, after its `free`); a C function (`function_ != 0`,
 # registered by `register_event_function`, `PL_thread_at_exit`'s) is the Julia callable of `gd.event_hook.functions[function_]`, called
 # with `(gd, ld, closure[, argv+1[, argv+2]])` (see `event_function`); upstream's `assert(0)` for an unsupported `argc` is `@assert`;
 # a callback's module is its index.
@@ -506,7 +507,10 @@ function call_event_list(
 
     if list !== nothing
         @lock list.lock begin                   # LOCK_LIST(list), held over the calls
-            for ev in copy(list.callbacks)
+            cbs = list.callbacks
+            ev = isempty(cbs) ? nothing : first(cbs)
+            while ev !== nothing
+                rest = cbs[(findfirst(Base.Fix2(===, ev), cbs)::Int + 1):end]    # ev->next, … (a closure over `ev` boxes it)
                 if ev.function_ != 0
                     # `functions` holds `event_function{F, C}` of every `F`, `C` (upstream's `(*function)(closure)`): the callable is `Any` here and
                     # `invokelatest` is the call on it, no runtime dispatch of this method (JET)
@@ -562,11 +566,24 @@ function call_event_list(
                 if !rc && PL_exception(ld, 0) != 0
                     break
                 end
+                ev = _next_callback(cbs, ev, rest)          # ev = ev->next
             end
         end
     end
 
     return rc
+end
+
+"Upstream's `ev->next` after `ev` was called; `rest` followed it before the call, which counts when the call deleted `ev`."
+function _next_callback(cbs::Vector{C}, ev::C, rest::Vector{C})::Union{Nothing, C} where {C}
+    i = findfirst(x -> x === ev, cbs)
+    if i !== nothing
+        return i < length(cbs) ? cbs[i + 1] : nothing
+    end
+    for r in rest
+        any(x -> x === r, cbs) && return r
+    end
+    return nothing
 end
 
 # The values of an event are a tuple (upstream's `va_arg`s), read by `event_arg`: a value of another type is an error (a

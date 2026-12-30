@@ -15,7 +15,7 @@
 const WM_SIGNALLED = 0x0400 + 4201
 
 # PORT: pl-thread.c PL_w32thread_raise
-# DIVERGES: `post(id, message)` is `PostThreadMessage(id, message, 0, 0)`; there is no `LD->signal.forced`: a signal that is pending stays so.
+# DIVERGES: `post(id, message)` is `PostThreadMessage(id, message, 0, 0)`.
 "Raise the signal `sig` in the thread with the Windows id `id`: false for no signal number or no such thread (pl-thread.c)."
 function PL_w32thread_raise(
     post::F, gd::PL_global_data{T}, id::Int, sig::Int
@@ -35,7 +35,12 @@ function PL_w32thread_raise(
         PL_UNLOCK(gd, L_THREAD)
     end
     found === nothing && return false                           # can't find thread
-    raiseSignal(found::PL_local_data{T}, sig)
+    ld = found::PL_local_data{T}
+    if pendingSignal(ld, sig) != 0
+        @atomic ld.gc.sig_forced = sig                          # LD->signal.forced = sig
+    else
+        raiseSignal(ld, sig)
+    end
     post(id, WM_SIGNALLED)
     return true
 end

@@ -57,3 +57,35 @@ t(t31, L) :- r(double_metaphone(smith, "SM0", S), S, L).
 % 10.1.21: a text with a 0 code is refused
 t(t32, L) :- r(double_metaphone('ab\0\CD', P, S), P-S, L).
 t(t33, L) :- r(double_metaphone('x\0\', P), P, L).
+% S13DIVPKG3: every letter group the C tests for, at the start of a word, after a vowel, inside a word and after "van "
+cores(['a', 'ach', 'aggi', 'ai', 'alle', 'am', 'archit', 'as', 'au', 'b', 'bacher', 'c', 'caesar', 
+    'cc', 'ce', 'cg', 'ch', 'chae', 'chia', 'chore', 'ci', 'cia', 'cie', 'cio', 'ck', 'cq', 'cy', 
+    'cz', 'd', 'danger', 'dd', 'dg', 'dt', 'e', 'eau', 'eb', 'ed', 'ei', 'el', 'em', 'en', 'ep', 
+    'er', 'es', 'et', 'ewski', 'ewsky', 'ey', 'f', 'fx', 'g', 'gn', 'h', 'harac', 'haris', 'heim', 
+    'hem', 'hia', 'hoek', 'holm', 'holz', 'hor', 'hu', 'hym', 'i', 'iau', 'ib', 'ie', 'il', 'illa', 
+    'illo', 'in', 'isl', 'j', 'jose', 'k', 'kl', 'kn', 'ks', 'l', 'li', 'm', 'ma', 'macher', 
+    'manger', 'mc', 'me', 'n', 'o', 'oggi', 'ogy', 'oi', 'om', 'oo', 'orches', 'orchid', 'os', 'ou', 
+    'owski', 'owsky', 'p', 'pn', 'ps', 'q', 'r', 'ranger', 'rgy', 's', 'sc', 'sch', 'sh', 'sia', 
+    'sian', 'sio', 'sk', 'sugar', 't', 'tch', 'th', 'tia', 'tion', 'tk', 'ts', 'tth', 'u', 'uccee', 
+    'ucces', 'umb', 'uy', 'v', 'w', 'wh', 'wicz', 'witz', 'wr', 'x', 'y', 'ysl', 'z', 'za', 'zi', 
+    'zo']).
+words(Prefix, Suffix, Codes) :-
+    cores(Cs),
+    findall(P-S, ( member(C, Cs), atomic_list_concat([Prefix, C, Suffix], W), double_metaphone(W, P, S) ), Codes).
+
+t(t34, L) :- r(words('', '', S), S, L).
+t(t35, L) :- r(words('', e, S), S, L).
+t(t36, L) :- r(words('', a, S), S, L).
+t(t37, L) :- r(words('', isz, S), S, L).
+t(t38, L) :- r(words(a, '', S), S, L).
+t(t39, L) :- r(words(a, e, S), S, L).
+t(t40, L) :- r(words(a, a, S), S, L).
+t(t41, L) :- r(words(a, isz, S), S, L).
+t(t42, L) :- r(words(ma, '', S), S, L).
+t(t43, L) :- r(words(ma, e, S), S, L).
+t(t44, L) :- r(words(ma, a, S), S, L).
+t(t45, L) :- r(words(ma, isz, S), S, L).
+t(t46, L) :- r(words('van ', '', S), S, L).
+t(t47, L) :- r(words('van ', e, S), S, L).
+t(t48, L) :- r(words('van ', a, S), S, L).
+t(t49, L) :- r(words('van ', isz, S), S, L).
