@@ -1065,3 +1065,18 @@ thread/test_s13thrup_thread2.jl	89.0
 thread/test_s13thrup_thread3.jl	345.0
 thread/test_th1b_locks.jl	20.0
 thread/test_thread_signal_main_swipl.jl	5.2
+# S13ODDTOP, ESTIMATED: whole sessions, 5 s each, at most 60 a file.
+library/test_s13oddtop_1b_swipl.jl	300
+library/test_s13oddtop_1_swipl.jl	300
+library/test_s13oddtop_2b_swipl.jl	300
+library/test_s13oddtop_2_swipl.jl	300
+library/test_s13oddtop_3b_swipl.jl	300
+library/test_s13oddtop_3_swipl.jl	300
+library/test_s13oddtop_4b_swipl.jl	300
+library/test_s13oddtop_4_swipl.jl	300
+library/test_s13oddtop_5b_swipl.jl	300
+library/test_s13oddtop_5_swipl.jl	300
+library/test_s13oddtop_6b_swipl.jl	300
+library/test_s13oddtop_6c_swipl.jl	300
+library/test_s13oddtop_6_swipl.jl	300
+library/test_s13oddtop_7_swipl.jl	300

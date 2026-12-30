@@ -1,0 +1,114 @@
+consult-1	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X]\n
+consult-2	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X,Y]\n
+consult-3	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [Y,Z]\n
+consult-4	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [A,C]\n
+consult-5	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-6	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [H,T]\n
+consult-7	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:3:\nWarning:    Clauses of p/1 are not together in the source-file\nWarning:    Earlier definition at user://1:1\nWarning:    Current predicate: q/1\nWarning:    Use :- discontiguous p/1. to suppress this message\n
+consult-8	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:4:\nWarning:    Clauses of p/1 are not together in the source-file\nWarning:    Earlier definition at user://1:1\nWarning:    Current predicate: q/0\nWarning:    Use :- discontiguous p/1. to suppress this message\n
+consult-9	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nERROR: user://1:1:\nERROR:    No permission to modify static procedure atom/1\n
+consult-10	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-11	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X]\nWarning: user://1:1:\nWarning:    Singleton variable in \\+: X\n
+consult-12	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-13	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:4:\nWarning:    Clauses of d/1 are not together in the source-file\nWarning:    Earlier definition at user://1:2\nWarning:    Current predicate: e/0\nWarning:    Use :- discontiguous d/1. to suppress this message\n
+consult-14	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-15	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Goal (directive) failed: user:fail\n
+consult-16	0	\n\n	\nERROR: user://1:1:\nERROR:    Unhandled exception: Unknown message: oops\n
+consult-17	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X]\nERROR: user://1:1:\nERROR:    atom_length/2: Arguments are not sufficiently instantiated\nWarning: user://1:1:\nWarning:    Goal (directive) failed: user:atom_length(_N,_N)\n
+consult-18	0	directive\n\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-19	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X]\n
+consult-20	0	a\nb\n\ntrue.\n\ndone\ntrue.\n\n\n	Warning: user://1:1:\nWarning:    Goal (directive) failed: user:(member(_N,[a,b]),writeln(_N),fail)\n
+consult-21	0	init\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-22	0	true.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1: Initialization goal failed\n
+consult-23	0	x\n\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-24	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nERROR: user://1:1:\nERROR:    No permission to modify static procedure (',')/2\nERROR:    Defined at <home>/boot/init.pl:400\n
+consult-25	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nERROR: user://1:1:\nERROR:    No permission to modify static procedure (;)/2\nERROR:    Defined at <home>/boot/init.pl:398\n
+consult-26	0	true.\n\ndone\ntrue.\n\n\n	\nERROR: Exported procedure m:z/0 is not defined\n
+consult-27	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [Y]\nWarning: user://1:1:\nWarning:    Test is always false: X==Y\n
+consult-28	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X]\n
+consult-29	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-30	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nERROR: user://1:1:\nERROR:    source_sink `library(nope)' does not exist\nWarning: user://1:1:\nWarning:    Goal (directive) failed: user:use_module(library(nope))\n
+consult-31	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nERROR: user://1:1:\nERROR:    source_sink `nofile' does not exist\nWarning: user://1:1:\nWarning:    Goal (directive) failed: user:ensure_loaded(nofile)\n
+consult-32	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [A]\n
+consult-33	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [Y]\n
+consult-34	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-35	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-36	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-37	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-38	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-39	0	\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-40	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [Y]\nWarning: user://1:1:\nWarning:    Singleton variable in branch: Y\n
+consult-41	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X,Zs]\n
+consult-42	0	main\ntrue.\n\ndone\ntrue.\n\n\n	
+consult-43	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nWarning: user://1:1:\nWarning:    Singleton variables: [X]\nERROR: user://1:1:\nERROR:    (/)/2: Arithmetic: evaluation error: `zero_divisor'\nWarning: user://1:1:\nWarning:    Goal (directive) failed: user:(_N is 1/0)\n
+consult-44	0	\ntrue.\n\ndone\ntrue.\n\n\n	\nERROR: user://1:1:\nERROR:    catch/3: Unknown procedure: nope_directive/0\nWarning: user://1:1:\nWarning:    Goal (directive) failed: user:nope_directive\n
+unknown-45	0	\ntrue.\n\np(a).\np(b).\n\ntrue.\n\ndone\ntrue.\n\n\n	
+unknown-46	0	\ntrue.\n\nfalse.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: p/2\nERROR:     However, there are definitions for:\nERROR:         p/1 [user]\n
+unknown-47	0	\ntrue.\n\nfalse.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: q/0\nERROR:     However, there are definitions for:\nERROR:         q/1 [user]\n
+unknown-48	0	\ntrue.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: r/1 (DWIM could not correct goal)\n
+unknown-49	0	\ntrue.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: pp/1 (DWIM could not correct goal)\n
+unknown-50	0	\ntrue.\n\np(a).\np(b).\n\nP = p.\n\ndone\ntrue.\n\n\n	
+unknown-54	4	\ntrue.\n\n	ERROR: prolog_stack/1: procedure `nothing' does not exist (DWIM could not correct goal)\n^  Exception: (14) call_cleanup(prolog_listing:listing_(user:nothing, []), prolog_listing:close_sources) ? ^  Exception: (14) call_cleanup(prolog_listing:listing_(user:nothing, []), prolog_listing:close_sources) ? EOF: exit (status 4)\n
+unknown-55	0	\ntrue.\n\na(A, _, A).\ntrue.\n\ndone\ntrue.\n\n\n	
+unknown-56	0	done\ntrue.\n\n\n	ERROR: Unknown procedure: foo/2 (DWIM could not correct goal)\n
+unknown-57	0	Correct to: "write(a)"? \n	Please answer 'y' or 'n'? \nERROR: Type error: `character_code' expected, found `-1' (an integer)\nERROR: In:\nERROR:   [13] char_code(_N,-1)\nERROR:   [12] '$in_reply'(-1,'yYjJ \\n') at <home>/boot/init.pl:1052\nERROR:   [11] '$confirm'(dwim_correct("write(a)")) at <home>/boot/init.pl:1040\nERROR:   [10] correct_literal(user:writ(a),[],[system: ...],user:write(a)) at <home>/boot/dwim.pl:185\nERROR:    [8] correct_goal(writ(a),user,[],_N) at <home>/boot/dwim.pl:83\nERROR: \nERROR: Note: some frames are missing due to last-call optimization.\nERROR: Re-run your program in debug mode (:- debug.) to get more detail.\n
+unknown-58	0	Correct to: "write(a)"? \n	Please answer 'y' or 'n'? \nERROR: Type error: `character_code' expected, found `-1' (an integer)\nERROR: In:\nERROR:   [13] char_code(_N,-1)\nERROR:   [12] '$in_reply'(-1,'yYjJ \\n') at <home>/boot/init.pl:1052\nERROR:   [11] '$confirm'(dwim_correct("write(a)")) at <home>/boot/init.pl:1040\nERROR:   [10] correct_literal(user:writel(a),[],[system: ...],user:write(a)) at <home>/boot/dwim.pl:185\nERROR:    [8] correct_goal(writel(a),user,[],_N) at <home>/boot/dwim.pl:83\nERROR: \nERROR: Note: some frames are missing due to last-call optimization.\nERROR: Re-run your program in debug mode (:- debug.) to get more detail.\n
+unknown-59	0	Correct to: "atom_length(a,N)"? \n	Please answer 'y' or 'n'? \nERROR: Type error: `character_code' expected, found `-1' (an integer)\nERROR: In:\nERROR:   [12] char_code(_N,-1)\nERROR:   [11] '$in_reply'(-1,'yYjJ \\n') at <home>/boot/init.pl:1052\nERROR:   [10] '$confirm'(dwim_correct("atom_length(a,N)")) at <home>/boot/init.pl:1040\nERROR:    [9] correct_literal(user:atom_lenght(a,_N),['N'=_N],[system: ...],user:atom_length(a,_N)) at <home>/boot/dwim.pl:185\nERROR:    [8] correct_goal(atom_lenght(a,_N),user,['N'=_N],_N) at <home>/boot/dwim.pl:83\n
+unknown-60	0	false.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: lists:appen/3\nERROR:     However, there are definitions for:\nERROR:         append/1 [built-in]\n
+unknown-61	0	false.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: apend/3\nERROR:     However, there are definitions for:\nERROR:         append/1 [built-in]\n
+unknown-62	0	false.\n\ndone\ntrue.\n\n\n	ERROR: Unknown procedure: foo:bar/0\nERROR:     However, there are definitions for:\nERROR:         var/1 [ISO]\n
+unknown-63	0	done\ntrue.\n\n\n	ERROR: Unknown procedure: nomodule:nothing/1 (DWIM could not correct goal)\n
+unknown-64	0	Correct to: "length([],N)"? \n	Please answer 'y' or 'n'? \nERROR: Type error: `character_code' expected, found `-1' (an integer)\nERROR: In:\nERROR:   [12] char_code(_N,-1)\nERROR:   [11] '$in_reply'(-1,'yYjJ \\n') at <home>/boot/init.pl:1052\nERROR:   [10] '$confirm'(dwim_correct("length([],N)")) at <home>/boot/init.pl:1040\nERROR:    [9] correct_literal(user:lenght([],_N),['N'=_N],[system: ...],user:length([],_N)) at <home>/boot/dwim.pl:185\nERROR:    [8] correct_goal(lenght([],_N),user,['N'=_N],_N) at <home>/boot/dwim.pl:83\n
+unknown-65	0	Correct to: "memberchk(a,[a])"? \n	Please answer 'y' or 'n'? \nERROR: Type error: `character_code' expected, found `-1' (an integer)\nERROR: In:\nERROR:   [12] char_code(_N,-1)\nERROR:   [11] '$in_reply'(-1,'yYjJ \\n') at <home>/boot/init.pl:1052\nERROR:   [10] '$confirm'(dwim_correct("memberchk(a,[a])")) at <home>/boot/init.pl:1040\nERROR:    [9] correct_literal(user:memberchk_(a,...),[],[system: ...],user:memberchk(a,...)) at <home>/boot/dwim.pl:185\nERROR:    [8] correct_goal(memberchk_(a,[a]),user,[],_N) at <home>/boot/dwim.pl:83\n
+flags-66	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-67	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-68	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-69	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-70	0	true.\n\nX = f($VAR(X)).\n\ndone\ntrue.\n\n\n	
+flags-71	0	true.\n\ndif($VAR(X),a).\n\ndone\ntrue.\n\n\n	
+flags-72	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-73	0	true.\n\ndif($VAR(X),a).\n\ndone\ntrue.\n\n\n	
+flags-74	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-75	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-76	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-77	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-78	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-79	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-80	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-81	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-82	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-83	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-84	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-85	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-86	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-87	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-88	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-89	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-90	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	Warning: Using a non-error value for unknown in the global module\nWarning: causes most of the development environment to stop working.\nWarning: Please use :- dynamic or limit usage of unknown to a module.\nWarning: See https://www.swi-prolog.org/howto/database.html\n
+flags-91	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	Warning: Using a non-error value for unknown in the global module\nWarning: causes most of the development environment to stop working.\nWarning: Please use :- dynamic or limit usage of unknown to a module.\nWarning: See https://www.swi-prolog.org/howto/database.html\n
+flags-92	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-93	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-94	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-95	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-96	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-97	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-98	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-99	0	true.\n\nX = f(X).\n\ndone\ntrue.\n\n\n	
+flags-100	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-101	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-102	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-103	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-104	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-105	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-106	0	true.\n\nX = f(_A, `s`, 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-107	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-108	0	X = f(X).\n\ndone\ntrue.\n\n\n	ERROR: No permission to modify flag `bounded'\nERROR: In:\nERROR:   [12] set_prolog_flag(bounded,true)\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+flags-109	0	X = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	ERROR: No permission to modify flag `bounded'\nERROR: In:\nERROR:   [12] set_prolog_flag(bounded,true)\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+flags-110	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-111	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-112	0	false.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-113	0	false.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	
+flags-114	0	true.\n\nfalse.\n\ndone\ntrue.\n\n\n	
+flags-115	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-116	0	true.\n\ndif(X, a).\n\ndone\ntrue.\n\n\n	
+flags-117	0	true.\n\nX = f(_A, "s", 'B', [1, 2, 3, 4, 5, 6, 7, 8|…]).\n\ndone\ntrue.\n\n\n	

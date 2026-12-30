@@ -1,0 +1,324 @@
+=syntax-1		
+|foo(
+|writeln(after).
+=syntax-2		
+|a b.
+|writeln(after).
+=syntax-3		
+|X = )
+|writeln(after).
+=syntax-4		
+|X = 'abc
+|writeln(after).
+=syntax-5		
+|X = "abc
+|writeln(after).
+=syntax-6		
+|f(a,).
+|writeln(after).
+=syntax-7		
+|[a|b|c].
+|writeln(after).
+=syntax-8		
+|X = 0'.
+|writeln(after).
+=syntax-9		
+|a :- :- b.
+|writeln(after).
+=syntax-10		
+|. 
+|writeln(after).
+=syntax-11		
+|X = `a
+|writeln(after).
+=syntax-12		
+|f(a))).
+|writeln(after).
+=syntax-13		
+|X = 1e.
+|writeln(after).
+=syntax-14		
+|X = 16'zz.
+|writeln(after).
+=syntax-15		
+|{a.
+|writeln(after).
+=syntax-16		
+|X = [a,b.
+|writeln(after).
+=syntax-17		
+|X = a = b.
+|writeln(after).
+=syntax-18		
+|- - .
+|writeln(after).
+=syntax-19		
+|X = /* oops
+|writeln(after).
+=syntax-20		
+|a --> b --> c.
+|writeln(after).
+=syntax-21		
+|X = 'a\qb'.
+|writeln(after).
+=syntax-22		
+|X = 2'3.
+|writeln(after).
+=syntax-23		
+|p(a) q.
+|writeln(after).
+=syntax-24		
+|X = f(a | b).
+|writeln(after).
+=syntax-25		
+|A = (,).
+|writeln(after).
+=syntax-26		
+|x(y)(z).
+|writeln(after).
+=syntax-27		
+|X = #!.
+|writeln(after).
+=syntax-28		
+|foo:.
+|writeln(after).
+=syntax-29		
+|X = {|x||y|}.
+|writeln(after).
+=syntax-30		
+|1a.
+|writeln(after).
+=uncaught-31		
+|atom_length(X, Y).
+|writeln(after).
+=uncaught-32		
+|atom_length(1, a).
+|writeln(after).
+=uncaught-33		
+|X is foo + 1.
+|writeln(after).
+=uncaught-34		
+|X is 1 / 0.
+|writeln(after).
+=uncaught-35		
+|X is a.
+|writeln(after).
+=uncaught-36		
+|nope(1, 2).
+|writeln(after).
+=uncaught-37		
+|atom_codes(X, Y).
+|writeln(after).
+=uncaught-38		
+|throw(foo).
+|writeln(after).
+=uncaught-39		
+|throw(error(type_error(integer, x), _)).
+|writeln(after).
+=uncaught-40		
+|throw("s").
+|writeln(after).
+=uncaught-41		
+|throw(f(A, B, A)).
+|writeln(after).
+=uncaught-42		
+|X is 1 << -1.0.
+|writeln(after).
+=uncaught-43		
+|succ(X, 0).
+|writeln(after).
+=uncaught-44		
+|arg(x, f(a), A).
+|writeln(after).
+=uncaught-45		
+|assertz(foo:-1).
+|writeln(after).
+=uncaught-46		
+|assertz(atom(x)).
+|writeln(after).
+=uncaught-47		
+|msort(a, X).
+|writeln(after).
+=uncaught-48		
+|number_codes("3x", N).
+|writeln(after).
+=uncaught-49		
+|atom_to_term('a b', T, B).
+|writeln(after).
+=uncaught-50		
+|format("~q ~d", [a, b]).
+|writeln(after).
+=uncaught-51		
+|format("~y", [1]).
+|writeln(after).
+=uncaught-52		
+|open('/no/such', read, S).
+|writeln(after).
+=uncaught-53		
+|call(1).
+|writeln(after).
+=uncaught-54		
+|call((fail, 1)).
+|writeln(after).
+=uncaught-55		
+|X = f(X), atom_length(X, N).
+|writeln(after).
+=uncaught-56		
+|length(L, -1).
+|writeln(after).
+=uncaught-57		
+|length(a, N).
+|writeln(after).
+=uncaught-58		
+|atom_chars(X, [a|_]).
+|writeln(after).
+=uncaught-59		
+|throw(time_limit_exceeded).
+|writeln(after).
+=uncaught-60		
+|throw(unwind(halt(3))).
+|writeln(after).
+=uncaught-61		
+|abort.
+|writeln(after).
+=uncaught-62		
+|char_code(X, -1).
+|writeln(after).
+=uncaught-63		
+|sub_atom(f(a), B, L, A, S).
+|writeln(after).
+=uncaught-64		
+|throw(error(evaluation_error(undefined), context(foo/2, 'msg'))).
+|writeln(after).
+=syntax-65		
+|:- X = 1.
+|foo(
+|end_of_file.
+=syntax-66		
+|[user].
+|p(a).
+|foo(
+|q.
+|end_of_file.
+|p(X).
+=syntax-67		
+|:- X = 1.
+|a b.
+|end_of_file.
+=syntax-68		
+|[user].
+|p(a).
+|a b.
+|q.
+|end_of_file.
+|p(X).
+=syntax-69		
+|:- X = 1.
+|X = )
+|end_of_file.
+=syntax-70		
+|[user].
+|p(a).
+|X = )
+|q.
+|end_of_file.
+|p(X).
+=syntax-71		
+|:- X = 1.
+|X = 'abc
+|end_of_file.
+=syntax-72		
+|[user].
+|p(a).
+|X = 'abc
+|q.
+|end_of_file.
+|p(X).
+=syntax-73		
+|:- X = 1.
+|X = "abc
+|end_of_file.
+=syntax-74		
+|[user].
+|p(a).
+|X = "abc
+|q.
+|end_of_file.
+|p(X).
+=syntax-75		
+|:- X = 1.
+|f(a,).
+|end_of_file.
+=syntax-76		
+|[user].
+|p(a).
+|f(a,).
+|q.
+|end_of_file.
+|p(X).
+=syntax-77		
+|:- X = 1.
+|[a|b|c].
+|end_of_file.
+=syntax-78		
+|[user].
+|p(a).
+|[a|b|c].
+|q.
+|end_of_file.
+|p(X).
+=syntax-79		
+|:- X = 1.
+|X = 0'.
+|end_of_file.
+=syntax-80		
+|[user].
+|p(a).
+|X = 0'.
+|q.
+|end_of_file.
+|p(X).
+=syntax-81		
+|:- X = 1.
+|a :- :- b.
+|end_of_file.
+=syntax-82		
+|[user].
+|p(a).
+|a :- :- b.
+|q.
+|end_of_file.
+|p(X).
+=syntax-83		
+|:- X = 1.
+|. 
+|end_of_file.
+=syntax-84		
+|[user].
+|p(a).
+|. 
+|q.
+|end_of_file.
+|p(X).
+=syntax-85		
+|:- X = 1.
+|X = `a
+|end_of_file.
+=syntax-86		
+|[user].
+|p(a).
+|X = `a
+|q.
+|end_of_file.
+|p(X).
+=syntax-87		
+|:- X = 1.
+|f(a))).
+|end_of_file.
+=syntax-88		
+|[user].
+|p(a).
+|f(a))).
+|q.
+|end_of_file.
+|p(X).

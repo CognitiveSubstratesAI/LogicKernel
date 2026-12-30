@@ -1,0 +1,54 @@
+e1 -('$VAR'(0),[]) yes
+e2  no
+e3  no
+e4 -(type_error(bool,foo),context(:(system,/(term_factorized,4)),'$VAR'(0))) yes
+e5 -(type_error(list,foo),context(:(system,/(term_factorized,4)),'$VAR'(0))) yes
+e6 -(instantiation_error,context(:(system,/(term_factorized,4)),'$VAR'(0))) yes
+e7  yes
+e8 -(f('$VAR'(0),'$VAR'(0)),[=('$VAR'(0),g(a))]) yes
+e9 -(f('$VAR'(0),'$VAR'(0)),[=('$VAR'(0),g(a))]) yes
+e10 -(f('$VAR'(0),'$VAR'(0)),[=('$VAR'(0),g(a))]) yes
+e11 -(f(g(a),g(a)),[]) yes
+a1 -(1,f('$VAR'(0),'$VAR'(1),'$VAR'(1))) yes
+a2 1 yes
+a3 [f('$VAR'(1),2),g('$VAR'(1))] yes
+a4 1 yes
+a5 1 yes
+d1  yes
+d2  yes
+d3 500000 yes
+d4 -('$VAR'(0),[=('$VAR'(0),f('$VAR'(0)))]) yes
+d5 = yes
+d6 = yes
+d7 = yes
+d8 /(automaton,100001) yes
+o1  no
+o2 "s" yes
+o3 123456789012345678901234567890 yes
+c1  yes
+c2 '$VAR'(0) yes
+t1  yes
+t2 -(type_error(compound,a),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t3  yes
+t4 cyc yes
+t5 -(type_error(integer,1.0),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t6 -(existence_error(state,100000000000000000000),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t7 -(existence_error(state,0),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t8 -(existence_error(state,-1),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t9 -(type_error(compound,automaton),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t10 -(domain_error(automaton,automaton()),context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+t11 f('$VAR'(0)) yes
+t12 f() yes
+t13 -(instantiation_error,context(:(system,/(term_automaton,2)),'$VAR'(0))) yes
+m1 -(instantiation_error,context(:(system,/(automaton_minimal,2)),'$VAR'(0))) yes
+m2 -(type_error(compound,a),context(:(system,/(automaton_minimal,2)),'$VAR'(0))) yes
+m3 -(type_error(compound,automaton),context(:(system,/(automaton_minimal,2)),'$VAR'(0))) yes
+m4 -(domain_error(automaton,automaton()),context(:(system,/(automaton_minimal,3)),'$VAR'(0))) yes
+m5 -(type_error(integer,x),context(:(system,/(automaton_minimal,3)),'$VAR'(0))) yes
+m6 -(existence_error(state,3),context(:(system,/(automaton_minimal,2)),'$VAR'(0))) yes
+m7 -(automaton(a),map(1,1,1)) yes
+m8  no
+m9 -(automaton(1),map(1)) yes
+r1  yes
+n1 -(f('$VAR'(0),'$VAR'(0),-0.0,0.0,g(-0.0),g(0.0),'$VAR'(1),'$VAR'(1)),[=('$VAR'(0),g(1.5NaN)),=('$VAR'(1),h("ab",1r3))]) yes
+n2 automaton(f(3,4,5,2),g(3),1.0Inf,1.5NaN,1.0e+300) yes

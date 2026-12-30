@@ -664,7 +664,7 @@ function do_read(
             rc = Int(@ccall read(fd::Cint, buf::Ptr{UInt8}, size::Csize_t)::Cssize_t)
             break
         end
-        Base.process_events()                           # libedit's signals are noted in a turn of the event loop,
+        uv_turn!()                           # libedit's signals are noted in a turn of the event loop,
         os_signals_turn!(ld, true)                      # and so are the kernel's
         if el_run_signals(_query_gd(ld), ld) || is_signalled(ld)
             Libc.errno(EL_EINTR)
@@ -1695,7 +1695,7 @@ end
 # ORIGINAL (S13EDSIG): `restore_signals(el_signals)` of `el_siggets`, after the signals of this read are served.
 "Take the signals of libedit that still wait for a turn of the event loop, then give their actions back."
 function el_leave_signals(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
-    Base.process_events()
+    uv_turn!()
     el_run_signals(gd, ld)
     restore_signals(el_signals)
     return nothing

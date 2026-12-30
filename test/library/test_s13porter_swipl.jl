@@ -15,7 +15,7 @@ const _PORTER = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigI
 
 const _PORTER_PL = joinpath(@__DIR__, "test_s13porter_swipl.pl")
 const _PORTER_OUT = joinpath(@__DIR__, "test_s13porter_swipl.out")
-const _PORTER_NROWS = 49
+const _PORTER_NROWS = 60
 
 "Load the program into a fresh database: its engine."
 function _porter_load(::Type{T}) where {T}
