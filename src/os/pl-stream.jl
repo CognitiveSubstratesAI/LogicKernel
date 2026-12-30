@@ -2152,6 +2152,7 @@ function Snew(
         s.encoding = initEncoding(e)
         s.unicode_atoms = initUnicodeAtoms(e)
     end
+    initStreamLocale(ld::PL_local_data, s)          # pl-stream.c Snew: a new stream gets the current locale
     return s
 end
 
@@ -3060,6 +3061,7 @@ function Sopenmem(
         s.encoding = initEncoding(e)
         s.unicode_atoms = initUnicodeAtoms(e)
     end
+    initStreamLocale(ld::PL_local_data, s)          # pl-stream.c Snew, which Sopenmem calls
     return s
 end
 

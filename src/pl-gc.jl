@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-gc.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-proc.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-fli.h @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
@@ -40,6 +41,7 @@ function is_pointer_like(ptr::Int)::Bool
     end
     return ptr != 0 && (ptr & mask) == 0
 end
+# PORT: pl-proc.c is_pointer_like_def as is_pointer_like
 is_pointer_like(ptr::Union{Nothing, Definition})::Bool = ptr !== nothing
 
 # ORIGINAL: upstream's plain store of a frame's generation and its re-check of the global one may pass each other in the processor

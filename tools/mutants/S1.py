@@ -50,8 +50,8 @@ MUTANTS = [
          new='''            nothing
             delete!(gd.stream_context_flags, s.context)'''),
     dict(id="S1-6 a blob's read and write fields are swapped", file=F, targets=T,
-         old='''    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)''',
-         new='''    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(0, ctx) : stream_ref(ctx, 0)'''),
+         old='''    (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)''',
+         new='''    (s.flags & SIO_INPUT) != 0 ? stream_ref(0, ctx) : stream_ref(ctx, 0)'''),
     dict(id="S1-7 an alias is not entered in the alias table", file=F, targets=T,
          old='''    gd.stream_aliases[sym_key(name)] = s            # addNewHTableWP(streamAliases, name, s)''',
          new='''    nothing                                         # addNewHTableWP(streamAliases, name, s)'''),

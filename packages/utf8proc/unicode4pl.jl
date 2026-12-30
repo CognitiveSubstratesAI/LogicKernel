@@ -511,11 +511,15 @@ const unicode4pl_extension = (
     )
 )
 
+# PORT: unicode4pl.c utf8proc_normalize_cb
+# The kernel has one hook type: the hook is its `_normalize_hook` (src/pl-atom.jl), NFC of the same library (utf8proc,
+# `STABLE|COMPOSE`), which returns a new string where the C writes into `out` and answers -1 on an error.
+const utf8proc_normalize_cb = _normalize_hook
+
 # PORT: unicode4pl.c install_unicode4pl
 # (SYNC: 10.1.21 2e5d937, e6db83e: `utf8proc_normalize_cb` may give a text longer than its input; `_normalize_hook` returns a
 # new string, so its length was never bounded by the input's)
-# DIVERGES: (2), (3). The hook that upstream installs is `utf8proc_normalize_cb` (utf8proc's NFC, `STABLE|COMPOSE`); the kernel
-# has one hook type, and its `_normalize_hook` (src/pl-atom.jl) is that same NFC of the same library, so it is the one installed.
+# DIVERGES: (2), (3).
 # C's static `old_hook` is a field of the database's atom table (`unicode4pl_old_hook`).
 "Register the predicates of unicode4pl.c in the module `m`, and the atom normalisation hook."
 function install_unicode4pl(
@@ -526,7 +530,7 @@ function install_unicode4pl(
             gd, ld, m, e.predicate_name, e.arity, _EXT_UNICODE4PL_FIRST + k, e.flags
         )
     end
-    gd.atoms.unicode4pl_old_hook = PL_atom_normalize_hook(gd, ld, _normalize_hook)
+    gd.atoms.unicode4pl_old_hook = PL_atom_normalize_hook(gd, ld, utf8proc_normalize_cb)
     return nothing
 end
 

@@ -19,6 +19,12 @@
 #     memory fault needs that same stack: an overflow there ends the process without a word. A level of the engine takes some 6 times the C
 #     stack upstream's takes, so 1280 kB is too little: the VM is given the size the stack has (`jpl_stack_option`), and the end it leaves is noted
 #     for `stack_avail` (`_note_c_stack_floor!`, src/os/pl-cstack.jl), also where the program chose a smaller `-Xss`.
+# (8) on Linux the VM puts its own handler of the memory fault in the place of Julia's and hands Julia's faults on to the action it found, which it
+#     keeps in memory of its own. Julia stops its threads by such a fault, at each collection and once more when the process ends
+#     (`jl_atexit_hook`: `jl_safepoint_suspend_all_threads`), and `exit` runs the destructor of that memory (libjvm.so of JDK 17:
+#     `~SavedSignalHandlers`): a thread still at work was then sent to a freed address and the process ended by signal 11 without a word.
+#     The action the VM found is put back when the process begins to end (`jpl_restore_at_exit`). Nothing in jpl.c answers to it: upstream
+#     has no thread that is stopped by a fault. A Java thread whose own code meets a memory fault after that moment is no longer served by the VM.
 
 # ORIGINAL (S13JPL4): <jni.h> `JavaVMOption`.
 struct JavaVMOption
@@ -141,8 +147,27 @@ function jpl_stack_option()::String
     return string("-Xss", size ÷ 1024, "k")
 end
 
+# ORIGINAL (S13EXITSEG): see (8).
+"The action the system has for the memory-fault signal now (`sigaction` with a NULL new action); the all-zero action when the call fails."
+function jpl_fault_action()::SigAction
+    old = Ref(SigAction())
+    ccall(
+        (:sigaction, LIBC), Cint, (Cint, Ptr{Cvoid}, Ref{SigAction}),
+        SIG_MEMFAULT, C_NULL, old
+    )
+    return old[]
+end
+
+# ORIGINAL (S13EXITSEG): see (8). `atexit` runs before the runtime stops the other threads and before the destructors of libjvm.
+"Put the memory-fault action `found` back when the process ends, if another one has taken its place; whether that is so."
+function jpl_restore_at_exit(found::SigAction)::Bool
+    jpl_fault_action().handler == found.handler && return false
+    atexit(() -> (_c_sigaction(SIG_MEMFAULT, Ref(found), Ref(SigAction())); nothing))
+    return true
+end
+
 # PORT: jpl.c jni_create_jvm_c
-# DIVERGES: (1), (2), (3)
+# DIVERGES: (1), (2), (3), (8)
 "Find the running Java VM (2) or create one (0); a negative JNI error code otherwise."
 function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::jint
     lib = jpl_load_libjvm()
@@ -170,6 +195,7 @@ function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::
     end
 
     env = Ref{Ptr{Cvoid}}(C_NULL)
+    found = Sys.islinux() ? jpl_fault_action() : SigAction()
     r = GC.@preserve opt begin
         options = JavaVMOption[JavaVMOption(pointer(o), C_NULL) for o in opt]
         GC.@preserve options begin
@@ -186,6 +212,7 @@ function jni_create_jvm_c(jpl::jpl_statics, classpath::Union{Nothing, String})::
         end
     end
     _note_c_stack_floor!()                              # (7)
+    Sys.islinux() && jpl_restore_at_exit(found)         # (8)
     jpl.jvm = r == 0 ? jvm[] : C_NULL                   # -ve, i.e. some create error
     return r
 end

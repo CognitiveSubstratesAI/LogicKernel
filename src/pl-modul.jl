@@ -1125,7 +1125,7 @@ function pl_current_module2_va(
     return FFALSE
 end
 
-# PORT: pl-modul.c current_typein_module as pl_current_typein_module1_va
+# PORT: pl-modul.c $current_typein_module as pl_current_typein_module1_va
 # (PRED_IMPL("$current_typein_module", 1, current_typein_module, 0))
 "`'\$current_typein_module'(-Module)` (pl-modul.c)."
 function pl_current_typein_module1_va(
@@ -1135,7 +1135,7 @@ function pl_current_typein_module1_va(
     return PL_unify_atom(ld, PL__t0, gd.modules[ld.modules_typein].atom) ? FTRUE : FFALSE
 end
 
-# PORT: pl-modul.c set_typein_module as pl_set_typein_module1_va
+# PORT: pl-modul.c $set_typein_module as pl_set_typein_module1_va
 # (PRED_IMPL("$set_typein_module", 1, set_typein_module, 0))
 "`'\$set_typein_module'(+Module)`: make `Module` the typein module, creating it (pl-modul.c)."
 function pl_set_typein_module1_va(
@@ -1149,7 +1149,7 @@ function pl_set_typein_module1_va(
     return FTRUE
 end
 
-# PORT: pl-modul.c current_source_module as pl_current_source_module1_va
+# PORT: pl-modul.c $current_source_module as pl_current_source_module1_va
 # (PRED_IMPL("$current_source_module", 1, current_source_module, 0))
 "`'\$current_source_module'(-Module)` (pl-modul.c)."
 function pl_current_source_module1_va(
@@ -1159,7 +1159,7 @@ function pl_current_source_module1_va(
     return PL_unify_atom(ld, PL__t0, gd.modules[ld.modules_source].atom) ? FTRUE : FFALSE
 end
 
-# PORT: pl-modul.c set_source_module as pl_set_source_module1_va
+# PORT: pl-modul.c $set_source_module as pl_set_source_module1_va
 # (PRED_IMPL("$set_source_module", 1, set_source_module, 0))
 "`'\$set_source_module'(+Module)`: make `Module` the source module, creating it (pl-modul.c)."
 function pl_set_source_module1_va(
@@ -1316,7 +1316,7 @@ function pl_export1_va(
     return export_pi(gd, ld, PL__t0, 0, 0) ? FTRUE : FFALSE     # Module module = NULL
 end
 
-# PORT: pl-modul.c undefined_export as pl_undefined_export2_va
+# PORT: pl-modul.c $undefined_export as pl_undefined_export2_va
 # (PRED_IMPL("$undefined_export", 2, undefined_export, 0))
 # DIVERGES: the public table is walked in the order its keys were added (`public_order`), where upstream's follows
 # its hash table (D-0149 item 1).
@@ -2351,7 +2351,7 @@ function destroyTemporaryModule(
     return rc
 end
 
-# PORT: pl-modul.c destroy_module as pl_destroy_module1_va
+# PORT: pl-modul.c $destroy_module as pl_destroy_module1_va
 # (PRED_IMPL("\$destroy_module", 1, destroy_module, 0))
 "`'\$destroy_module'(+Module)`: destroy a temporary module; no module of that name succeeds (pl-modul.c)."
 function pl_destroy_module1_va(
@@ -2384,7 +2384,7 @@ function pl_destroy_module1_va(
     return FTRUE                                        # non-existing
 end
 
-# PORT: pl-modul.c abolish_module as pl_abolish_module1_va
+# PORT: pl-modul.c $abolish_module as pl_abolish_module1_va
 # SYNC: 11.1.0 534ec274c
 # (PRED_IMPL("\$abolish_module", 1, abolish_module, 0))
 "`'\$abolish_module'(+Module)`: abolish a module (see `abolishModule`); does nothing if the module does not exist (pl-modul.c)."
@@ -2585,7 +2585,7 @@ function declareModule(
     return rc
 end
 
-# PORT: pl-modul.c declare_module as pl_declare_module6_va
+# PORT: pl-modul.c $declare_module as pl_declare_module6_va
 # (PRED_IMPL("\$declare_module", 6, declare_module, 0))
 "`'\$declare_module'(+Module, +Class, +Super, +File, +Line, +Redefine)`: start a new (source-)module (pl-modul.c)."
 function pl_declare_module6_va(

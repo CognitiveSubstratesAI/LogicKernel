@@ -3,7 +3,8 @@
 # remove_alarm/1, current_alarm/4 through ONE program (test_s13ctime_swipl.pl: row(Name, Line)). The expected lines
 # below are swipl 10.1.20's answers, k22 to k27 those of the clib C of 10.1.21 (packages-clib 5ff56f1) (2026-12-22; k18-k20: S13PAUSE, an interruptible sleep/1 and on_alarm); an alarm's printed address is left out of the rows. The times are
 # short: k18 and k19 compare a duration with a wide bound; a loop row ends only when its alarm fires. In k20 the
-# first goal's exception is gone once the second goal calls a foreign predicate (swipl warns "did not clear").
+# first goal's exception is gone once the second goal calls a foreign predicate (swipl warns "did not clear");
+# the rare answer 0-first of both engines is tried again in the program (see there).
 #
 # NOT RUN when written (edit-only, S13CTIME).
 

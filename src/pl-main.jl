@@ -27,6 +27,64 @@ force_malloc_dependency()::Ptr{Cvoid} = Libc.malloc(1)
 "The options AddressSanitizer is given by default: no leak detection (pl-main.c)."
 __asan_default_options()::String = "detect_leaks=0"
 
+# ── S13IOTHR (EXPERIMENT, OFF BY DEFAULT): one thread of its own for Julia's event loop ──
+# Upstream's timed waits (`pthread_cond_timedwait`, `nanosleep`, `waitpid`) depend on no other thread. Here a `Timer`, a `sleep` and a
+# `wait(::Process)` end when the event loop has turned, and outside a threaded region only the thread `io_loop_tid` runs it, thread 1 unless
+# it is moved (Julia 1.13.5, src/threading.c:938, src/scheduler.c:508-535): another thread's wait is late while thread 1 is inside a C call.
+# The waits of the kernel that need the loop: the timeout of `cv_timedwait` (thread_get_message/3 and the like) and of `thread_join`
+# (src/pl-thread.jl), a read or a write on a terminal or pipe and `pclose` (src/os/pl-stream.jl), `shell` (src/os/pl-os.jl) and
+# `process_wait` (packages/clib/process.jl). `sleep/1` and the alarms have a clock thread of their own and do not need it.
+# `Base.Experimental.make_io_thread` (base/experimental.jl:485-506) moves it to a thread that does nothing else. It is process-wide and there is no
+# call to end the thread, so only a process of the kernel's own asks for it: `main`, and the test runner (test/runtests.jl).
+
+# ORIGINAL: S13IOTHR, no counterpart in swipl-devel (see above).
+"The environment variable that asks for an event loop thread, with the value `1`."
+const IO_THREAD_SETTING = "LOGICKERNEL_IO_THREAD"
+
+# ORIGINAL: S13IOTHR. `make_io_thread` does not wait until the new thread has the loop and Julia exports no way to ask, so a timer tells it:
+# the calling thread (thread 1, the loop's owner at the start) stays inside a C call and does not yield, so only another thread can fire it.
+"Whether a thread other than the calling one runs the event loop, asked for at most `limit` seconds; call it on thread 1."
+function io_loop_elsewhere(limit::Float64)::Bool
+    timer = Timer(_ -> nothing, 0.001)
+    start = time_ns()
+    fired = false
+    while !fired && (time_ns() - start) / 1.0e9 < limit
+        @ccall gc_safe = true usleep(500::Cuint)::Cint
+        fired = @atomic timer.set
+    end
+    _timer_stop(timer)
+    return fired
+end
+
+# ORIGINAL: S13IOTHR. A new thread of the system takes the signal mask of the thread that makes it. The start command leaves the four
+# signals of `OS_SIGNALS_LISTENED` unblocked in thread 1 while the kernel boots (`start_swipl`); the loop's thread is to block them as
+# Julia's own threads do, so that such a signal to the process is taken by thread 1 or by Julia's listener and by no third thread.
+"`Base.Experimental.make_io_thread` with the signals of `OS_SIGNALS_LISTENED` blocked in the new thread; thread 1 keeps its mask."
+function _make_io_thread_masked()::Nothing
+    blocked = map(sig -> _os_sigmask(0, sig), OS_SIGNALS_LISTENED)      # block; whether each was blocked before
+    try
+        Base.Experimental.make_io_thread()
+    finally
+        for i in eachindex(OS_SIGNALS_LISTENED)
+            blocked[i] || _os_sigmask(1, OS_SIGNALS_LISTENED[i])
+        end
+    end
+    return nothing
+end
+
+# ORIGINAL: S13IOTHR. Not while a package image is written (the thread would be one more that must end first), and only from thread 1.
+# A second call finds the loop elsewhere and makes no second thread.
+"""Give Julia's event loop a thread of its own when the environment asks for it (`LOGICKERNEL_IO_THREAD=1`); whether such a thread runs it.
+Off by default. For a process of the kernel's own only, at its start and before the OS signal handlers are installed."""
+function start_io_thread()::Bool
+    get(ENV, IO_THREAD_SETTING, "") == "1" || return false
+    (Sys.iswindows() || Threads.threadid() != 1) && return false
+    ccall(:jl_generating_output, Cint, ()) == 0 || return false
+    io_loop_elsewhere(0.02) && return true
+    _make_io_thread_masked()
+    return io_loop_elsewhere(10.0)
+end
+
 # PORT: pl-main.c main
 # DIVERGES: the database and the local data are arguments (upstream's globals), and the process arguments are `argv` (the
 # program name first); with `--traditional` among them the database is one of `traditional_global_data`; `SWIPL_EPILOG` (a build flag of the `swipl-win` executable) is the keyword `epilog`, false for `swipl`.
@@ -46,6 +104,8 @@ function main(
     if epilog
         PL_set_prolog_flag(gd, ld, "epilog", true)
     end
+
+    gd.halt_exit && start_io_thread()               # S13IOTHR: off unless the environment asks; never in an embedded kernel
 
     ok = PL_initialise!(gd, ld, argv; os_signals)
     _main_ended(gd) && return gd.halt_exited[1]
@@ -94,6 +154,23 @@ function _swipl_engine(
     return (gd, PL_local_data{T}(gd))
 end
 
+# ORIGINAL: the directory of the package at run time. Julia folds `@__DIR__` when the package is compiled, so a system image built on
+# another machine (tools/build_sysimage.jl) would name that machine's folder; upstream's installed tree may move the same way, which
+# its `findHome` finds beside the executable.
+"The directory of the checkout the program runs: that of the project `project` (`Base.active_project()`) when it holds this
+package's sources, else `built`, the folder the module was compiled from."
+function _package_dir(project::Union{Nothing, String}, built::String)::String
+    if project !== nothing
+        dir = dirname(project)
+        isfile(joinpath(dir, "src", "LogicKernel.jl")) && return dir
+    end
+    return built
+end
+
+# ORIGINAL: `_package_dir` of this module.
+"The directory of this package at run time."
+_package_dir()::String = _package_dir(Base.active_project(), dirname(@__DIR__))
+
 # ORIGINAL: the entry of `julia -m LogicKernel [args]` and of the Pkg app `swipl`; the program that starts the kernel again is the start command.
 (@main)(args::Vector{String})::Cint =
-    start_swipl(String["swipl"; args], joinpath(dirname(@__DIR__), "bin", "swipl"))
+    start_swipl(String["swipl"; args], joinpath(_package_dir(), "bin", "swipl"))

@@ -902,6 +902,8 @@ end
 _HASH_str!(state::sha1_state, s::String)::Nothing =
     _HASH_bytes!(state, Vector{UInt8}(codeunits(s)))
 
+# PORT: pl-termhash.c le64 as _HASH_word!
+# DIVERGES: the word is written byte by byte, low byte first, on a machine of either order: the swap is not a function of its own.
 "`HASH(&w, sizeof(w))`: the 8 bytes of a word, little-endian."
 function _HASH_word!(state::sha1_state, w::UInt64)::Nothing
     for j in 1:8
@@ -921,12 +923,19 @@ end
 
 # PORT: pl-termhash.c hash_text
 # SYNC: 10.1.21
-# DIVERGES: one function with `hash_wide_text`: `s` holds the bytes of the `len` characters, one or four (little-endian) each.
+# DIVERGES: `s` holds the bytes of the `len` characters, one or four (little-endian) each: an atom's wide text comes here too.
 "Add a text: its length in characters, then the characters (pl-termhash.c)."
 function hash_text!(state::sha1_state, s::Vector{UInt8}, len::Int)::Nothing
     _HASH_word!(state, UInt64(len))
     return _HASH_bytes!(state, s)
 end
+
+# PORT: pl-termhash.c hash_wide_text as hash_wide_text!
+# DIVERGES: the text is its bytes, four little-endian ones a character: upstream's arm for `wchar_t` of 4 bytes on a
+# little-endian machine.
+"Add a wide text: its length in characters, then the code points (pl-termhash.c)."
+hash_wide_text!(state::sha1_state, s::Vector{UInt8})::Nothing =
+    hash_text!(state, s, length(s) ÷ 4)
 
 # PORT: pl-termhash.c hash_atom_text
 # SYNC: 10.1.21
@@ -968,7 +977,11 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
             if nk === NUM_STRING
                 bytes, wide = _atom_text_bytes(string_value(p))
                 _HASH_char!(state, 'S')
-                hash_text!(state, bytes, wide ? length(bytes) ÷ 4 : length(bytes))
+                if wide
+                    hash_wide_text!(state, bytes)
+                else
+                    hash_text!(state, bytes, length(bytes))
+                end
             elseif nk === NUM_INTEGER || nk === NUM_RATIONAL || nk === NUM_FLOAT
                 b = UInt8[]
                 val = number_hash_data(p, b)

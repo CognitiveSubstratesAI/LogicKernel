@@ -43,7 +43,9 @@ MUTANTS = [
          old='            message = "predicate is thread-local"\n',
          new='            return true\n'),
     dict(id='TH1AA-M10 setThreadLocalDefinition! answers false for a new thread-local predicate (KILL tl01)',
-         file=V, targets=TARGETS,
+         # run 52652629287: INVALID (the test process gave no test result); the boot in a child process first, as for the other boot rows
+         file=V, targets=['test/core_lang/test_boot_child.jl', *TARGETS],
          old='            def.codes_crefs = supervisor_table(def.codes, ClauseRef{T}[])\n            return true\n',
          new='            def.codes_crefs = supervisor_table(def.codes, ClauseRef{T}[])\n            return false\n'),
 ]
+TARGETS = list(dict.fromkeys([*TARGETS, 'test/core_lang/test_boot_child.jl']))

@@ -401,12 +401,13 @@ function PL_prolog_nodebug(gd::PL_global_data, topic::AbstractString)::Bool
 end
 
 # PORT: pl-debug.c prolog_debug
-# DIVERGES: `PL_get_chars(CVT_ATOM|CVT_STRING|CVT_EXCEPTION)` is `PL_cvt_i_string`.
+# The text is ISO Latin-1 (`PL_get_chars` without a `REP_` flag): a wider character is `representation_error(encoding)`, a 0 code
+# `representation_error(nul_terminated_string(Topic))`.
 "`prolog_debug/1` and `prolog_nodebug/1`: the topic in term reference `t`, `domain_error(debug_topic, t)` if unknown (pl-debug.c)."
 function prolog_debug(
     ld::PL_local_data{T}, t::term_t, flag::Bool
 )::foreign_t where {T}
-    text = PL_cvt_i_string(ld, t)
+    text = PL_get_chars(ld, t, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)
     text === nothing && return FFALSE
     topic = String(copy(text))
 

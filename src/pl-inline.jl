@@ -1591,13 +1591,23 @@ end
 "Is a signal pending (pl-inline.h `is_signalled`)?"
 is_signalled(ld::PL_local_data)::Bool = (@atomic :monotonic ld.gc.sig_pending) != 0
 
+# ORIGINAL: the test `LD->signal.forced == SIGINT` of `is_signalled_unblocked` and `handleSigInt`, both Windows only; 2 is SIGINT.
+"Was a pending SIGINT raised again (`LD->signal.forced == SIGINT`)?"
+sigint_forced(ld::PL_local_data)::Bool = (@atomic :monotonic ld.gc.sig_forced) == 2
+
 # PORT: pl-inline.h is_signalled_unblocked
-# (pl-inline.h:625-634 at the pin; THR-T1)
-# DIVERGES: the local data is an argument (`ld`); the Unix branch only (`is_signalled() && !LD->critical`).
-"Is a signal pending while the thread is not in a critical region (pl-inline.h `is_signalled_unblocked`)?"
+# (pl-inline.h:712-721; THR-T1)
+# DIVERGES: the local data is an argument (`ld`).
+"Is a signal pending that may be handled: none in a critical region, but on Windows a forced SIGINT (pl-inline.h)?"
 function is_signalled_unblocked(ld::PL_local_data)::Bool
     # DIVERGES (S13UP8): the walks over a term that ask every 32768 cells (pl-prims.c, pl-comp.c) neither allocate nor call the runtime, and
     # Julia's collector waits for each thread at a safepoint, so a collection another thread starts would stop every thread until the walk ends
     GC.safepoint()
-    return is_signalled(ld) && ld.critical == 0
+    is_signalled(ld) || return false
+    ld.critical == 0 && return true
+    @static if Sys.iswindows()                      # #ifndef __unix__
+        return sigint_forced(ld)
+    else
+        return false
+    end
 end

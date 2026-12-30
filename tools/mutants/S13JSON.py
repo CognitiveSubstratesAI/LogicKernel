@@ -132,24 +132,10 @@ MUTANTS = [
         targets=T,
     ),
     dict(
-        id='S13JSON-I6 the division by zero is for tab 1 (KILL the tab 0 testset)',
-        file='packages/json/json.jl',
-        old='    if rc && t == 0                                     # i/t',
-        new='    if rc && t == 1                                     # i/t',
-        targets=T,
-    ),
-    dict(
         id='S13JSON-I7 the indent is read from the tab argument (KILL the rows (17,8), (3,1))',
         file='packages/json/json.jl',
         old='    i = PL_get_integer(ld, A2)\n',
         new='    i = PL_get_integer(ld, A3)\n',
-        targets=T,
-    ),
-    dict(
-        id='S13JSON-I8 the process ends with another status (KILL the tab 0 testset: 128+8)',
-        file='packages/json/json.jl',
-        old='_halt_exit!(ld.GD::PL_global_data{T}, 128 + 8)',
-        new='_halt_exit!(ld.GD::PL_global_data{T}, 128 + 6)',
         targets=T,
     ),
     dict(

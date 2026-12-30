@@ -15,8 +15,8 @@
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) no `free_charbuf`, `PL_STRINGS_MARK` or `PL_free`: Julia's GC owns the buffers;
 #   (5) the flag table is a constant built once, where upstream fills it on first use (`flags_done`);
-#   (6) `base_ranges` parses the base on every call: no per-thread cache (speed only),
-#       so `myBase`, `free_base_cache` and the `pthread_key_delete` of `uninstall_uri` have nothing to do.
+#   (6) `myBase`'s thread-specific value is an entry of the task's local storage; `free_base_cache` and the
+#       `pthread_key_delete` of `uninstall_uri` have nothing to do: the collector takes the cache with its task.
 
 # ── escaping ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -1187,15 +1187,48 @@ function ranges_in_charbuf(cb::charbuf, ranges::uri_component_ranges)::Nothing
     return nothing
 end
 
+# PORT: uri.c base_cache
+"The last base URI of this thread and its parts (uri.c)."
+mutable struct base_cache
+    text::Union{Nothing, Vector{UInt32}}
+    ranges::Union{Nothing, uri_component_ranges}
+end
+
+# PORT: uri.c myBase
+# DIVERGES: (6).
+"This thread's `base_cache`, made at first use (uri.c)."
+function myBase()::base_cache
+    return get!(
+        () -> base_cache(nothing, nothing), task_local_storage(), :uri_base_cache
+    )::base_cache
+end
+
+"`wcscmp(a, b) == 0`: equal up to the first character of code zero."
+function _wcscmp_eq(a::Vector{UInt32}, b::Vector{UInt32})::Bool
+    i = 0
+    while true
+        c = _uri_at(a, i)
+        c == _uri_at(b, i) || return false
+        c == 0 && return true
+        i += 1
+    end
+end
+
 # PORT: uri.c base_ranges
-# DIVERGES: (6); NULL is `nothing`.
-"The parts of the base URI `t` (uri.c)."
+# DIVERGES: NULL is `nothing`.
+"The parts of the base URI `t`; the last base of the thread is not parsed again (uri.c)."
 function base_ranges(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, uri_component_ranges} where {T}
     s = PL_get_wchars(ld, t, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)
     s === nothing && return nothing
-    return parse_uri(s)
+    base = myBase()
+    last = base.text
+    if last === nothing || !_wcscmp_eq(last, s)
+        base.text = s
+        base.ranges = parse_uri(s)
+    end
+    return base.ranges
 end
 
 # PORT: uri.c resolve_guarded

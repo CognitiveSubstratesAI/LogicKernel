@@ -782,13 +782,21 @@ function freeProfileNode(ld::PL_local_data{T}, ptr::Int)::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-prof.c free_prof_index
+# DIVERGES: the index is the collector's once nothing holds it; the field that holds it is emptied.
+"Drop the index of the profiler's nodes by handle (pl-prof.c `free_prof_index`)."
+function free_prof_index(ld::PL_local_data{T})::Nothing where {T}
+    ld.profile.index = nothing
+    return nothing
+end
+
 # PORT: pl-prof.c freeProfileData
 "Free the whole call tree (pl-prof.c)."
 function freeProfileData(ld::PL_local_data{T})::Nothing where {T}
     n = ld.profile.roots
     ld.profile.roots = 0
     ld.profile.current = 0
-    ld.profile.index = nothing                          # free_prof_index(LD->profile.index)
+    free_prof_index(ld)                                 # free_prof_index(LD->profile.index)
 
     while n != 0
         nxt = (prof_node_at(ld, n)::call_node{T}).next
