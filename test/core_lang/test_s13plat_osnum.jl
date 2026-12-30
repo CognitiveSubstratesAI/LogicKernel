@@ -122,3 +122,22 @@ end
     @test posted == [(info.tid, 5225)] && LK.pendingSignal(ld, 2) == 1      # WM_USER+4201
     @test LK._filetime_seconds(0x00000001, 0x00989680) == 4294967296 * 1.0e-7 + 1.0
 end
+
+# pl-thread.c:1872-1875: a signal that is raised while pending sets `LD->signal.forced`; pl-setup.c:1286-1307 and pl-inline.h:712-721 read it.
+@testset "a forced SIGINT (S13WINNAMES)" begin
+    gd = LK.PL_global_data{_UT}()
+    ld = LK.PL_local_data{_UT}(gd)
+    LK._set_main_engine!(gd, ld)
+    info = gd.thread.infos[1]
+    post(id, msg) = nothing
+    @test LK.PL_w32thread_raise(post, gd, info.tid, 2) && !LK.sigint_forced(ld)
+    @test LK.handleSigInt(ld) == 0 && LK.pendingSignal(ld, 2) == 1         # pending, not forced
+    @test LK.PL_w32thread_raise(post, gd, info.tid, 2) && LK.sigint_forced(ld)
+    ld.critical = 1
+    @test LK.is_signalled_unblocked(ld) == Sys.iswindows()                # #ifndef __unix__
+    ld.critical = 0
+    @test LK.handleSigInt(ld) == 1
+    @test LK.pendingSignal(ld, 2) == 0 && !LK.sigint_forced(ld)
+    @atomic ld.gc.sig_forced = 2
+    @test LK.handleSigInt(ld) == 0 && LK.sigint_forced(ld)                # forced, not pending
+end

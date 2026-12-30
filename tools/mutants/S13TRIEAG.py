@@ -15,11 +15,13 @@ TARGETS = [
     "test/core_lang/test_s13trierows2_wb.jl",
     "test/core_lang/test_s13trierows5_wb.jl",
 ]
+TARGETS = TARGETS + ['test/core_lang/test_s13trieagb_wb.jl']
 F = "src/pl-trie.jl"
 
 MUTANTS = [
+    # only the B half's test releases a node of a tabled (variant) trie: it observes the `ld` this row drops
     dict(id='S13TRIEAG-1 release_node: tbl_release_node without ld',
-         file=F, targets=TARGETS, old='        tbl_release_node(gd, tr, nid, ld)\n',
+         file=F, targets=['test/core_lang/test_s13trieagb_wb.jl'] + TARGETS, old='        tbl_release_node(gd, tr, nid, ld)\n',
          new='        tbl_release_node(gd, tr, nid)\n'),
     dict(id='S13TRIEAG-2 release_trie_value: PL_unregister_atom without ld',
          file=F, targets=TARGETS, old='        PL_unregister_atom(gd.atoms, symbol, ld)             # PL_unregister_atom(symbol)\n',

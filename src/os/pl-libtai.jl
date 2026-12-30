@@ -59,7 +59,7 @@ const _MONTAB = (0, 31, 61, 92, 122, 153, 184, 214, 245, 275, 306, 337)
 "The Modified Julian Day number of the calendar date `cd` (libtai caldate_mjd.c); C `/` and `%` truncate, `÷` and `%` do the same."
 function caldate_mjd(cd::caldate)::Int
     d = cd.day - 678882
-    m = cd.month - 1
+    m = Int((cd.month - 1) % Int32)                         # `int` arithmetic, then a `long`
     y = cd.year
     d += 146097 * (y ÷ 400)
     y %= 400
@@ -205,7 +205,7 @@ end
 "The TAI second count of the calendar time `ct`, leap seconds from `leapsecs` (libtai caltime_tai.c); the sum wraps as the C `uint64_t` one does."
 function caltime_tai(ct::caltime, leapsecs::Vector{UInt64})::UInt64
     day = caldate_mjd(ct.date)
-    s = ct.hour * 60 + ct.minute
+    s = Int((ct.hour * 60 + ct.minute) % Int32)            # `int` arithmetic, then a `long`
     s = (s - ct.offset) * 60 + ct.second
     x = (day % UInt64) * UInt64(86400) + UInt64(4611686014920671114) + (s % UInt64)
     return leapsecs_add(leapsecs, x, ct.second == 60)

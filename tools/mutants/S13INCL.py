@@ -10,6 +10,12 @@ L = "src/pl-load.jl"
 B = "tools/build_home.jl"
 
 MUTANTS = [
+    dict(id="IC-M2 ia_sum/3 leaves its last mode set", file=F, targets=T,
+         old='        i3 = ia_sum(i1, i2)\n        return c_to_p(ld, i3, PL__t0 + 2) ? FTRUE : FFALSE\n    finally\n        fesetround(mode)\n',
+         new='        i3 = ia_sum(i1, i2)\n        return c_to_p(ld, i3, PL__t0 + 2) ? FTRUE : FFALSE\n    finally\n        mode\n'),
+    dict(id="IC-M3 ia_split/4 ends to nearest, not in the mode found", file=F, targets=T,
+         old='        i3, i4 = ia_split(i1, factor)\n        return c_to_p(ld, i3, PL__t0 + 2) && c_to_p(ld, i4, PL__t0 + 3) ? FTRUE : FFALSE\n    finally\n        fesetround(mode)\n',
+         new='        i3, i4 = ia_split(i1, factor)\n        return c_to_p(ld, i3, PL__t0 + 2) && c_to_p(ld, i4, PL__t0 + 3) ? FTRUE : FFALSE\n    finally\n        fesetround(FE_TONEAREST)\n'),
     dict(id="IC-L1 inclpr is no static extension", file=L, targets=T,
          old='("inclpr", install_inclpr)', new='("no_inclpr", install_inclpr)'),
     dict(id="IC-F1 no call through libm pins an operation", file=F, targets=T,

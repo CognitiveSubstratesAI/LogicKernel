@@ -6,7 +6,8 @@
 # UTILITIES (pl-util.c), as far as the kernel's callers need them: `isUserSystemPredicate` (written in src/pl-proc.jl), the test that the text
 # of a predicate in a message (`predicateName`; its kernel forms are `_autoload_predicate_name` in src/pl-proc.jl and
 # `_cont_predicate_name` in src/pl-cont.jl) is built on, and `notImplemented`, the error of a predicate the kernel does
-# not provide. `clauseNo` and `setInteger` are ported on the PROC-TRACE line (src/pl-trace.jl there).
+# not provide. `procedureName`, `keyName`, `sourceFileName`, `generationName`, `clauseNo` and `setInteger` are in src/pl-proc.jl, the
+# summaries in src/pl-modul.jl.
 
 # PORT: pl-util.c notImplemented
 # DIVERGES: `ld` is an argument; the result is the `Bool` of `PL_error` (false), where upstream returns its `int`.

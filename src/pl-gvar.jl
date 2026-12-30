@@ -444,7 +444,7 @@ function pl_nb_current2_va(
         (val != 0 && is_gval(ld, val)) || continue
         tmp = PL_new_term_ref(ld)
         ld.slots[tmp + 1] = val                     # unify_ptrs(valTermRef(A2), &val, 0)
-        if PL_unify_atom(ld, A1, _atom_value(ld, name)) && PL_unify(ld, A2, tmp)
+        if PL_unify(ld, A2, tmp) && PL_unify_atom(ld, A1, _atom_value(ld, name))
             PL_close_foreign_frame(ld, fid)
             return PL_retry_address(idx)            # ForeignRedoPtr(e)
         else
