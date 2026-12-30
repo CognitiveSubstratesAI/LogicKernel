@@ -1,13 +1,12 @@
 # ORIGINAL: INIT2 — pl-init.c `PL_is_initialised` (:1394-1406) with its field `GD->initialised` (set at :1668, cleared at :989, read at
 # the head of `PL_initialise` :1488), and pl-prologflag.c `initPrologFlags` defining `agc_margin` from `GD->atoms.margin` (:2612).
 # test/core_lang/test_init_small.jl — on every term type. Expected values are hand-derived from the C (swipl has no Prolog-visible
-# `PL_is_initialised`, and its `agc_margin` flag is 10000 only because `initAtoms` sets `GD->atoms.margin = 10000` under O_ATOMGC; KNOWN
-# DIFFERENCE: the kernel's margin is 0, step S13G1B sets 10000):
+# `PL_is_initialised`, and its `agc_margin` flag is 10000 because `initAtoms` sets `GD->atoms.margin = 10000` under O_ATOMGC):
 #   * a new database is not initialised: `PL_is_initialised` answers false (:1396 else branch: `return false`), `argc` 0 and no argv here;
 #   * after `PL_initialise!` (the tail sets the field :1668) it answers true, `argc` the number of the arguments (`os_argc`, :1501-1503)
 #     and `argv` the vector (`os_argv`, the same vector C hands out);
 #   * a second `PL_initialise!` on the same database answers true at once (:1488-1489) and keeps the first arguments;
-#   * `initPrologFlags!` defines `agc_margin` from the margin of the table (default 0; a margin set before it is the flag's value).
+#   * `initPrologFlags!` defines `agc_margin` from the margin of the table (default 10000; a margin set before it is the flag's value).
 # UNVERIFIED on the kernel when this file was written: gate decides (re-running `initPrologFlags!` on a booted copy is the one test
 # setup no earlier file uses).
 using Test, LogicKernel
@@ -66,8 +65,8 @@ end
 
 @testset "agc_margin is gd.atoms.margin" begin
     gd, _ = _is_db(_IS)
-    @test gd.atoms.margin == 0                                       # initAtoms (pl-atom.c, O_ATOMGC: 10000; S13G1B)
-    @test _is_int_flag(gd, "agc_margin") == 0                        # pl-prologflag.c:2612 reads GD->atoms.margin
+    @test gd.atoms.margin == 10000                                   # initAtoms (pl-atom.c, O_ATOMGC)
+    @test _is_int_flag(gd, "agc_margin") == 10000                    # pl-prologflag.c:2612 reads GD->atoms.margin
     gd.atoms.margin = 4242                                           # a margin that is not the constant
     LK.initPrologFlags!(gd)
     @test _is_int_flag(gd, "agc_margin") == 4242

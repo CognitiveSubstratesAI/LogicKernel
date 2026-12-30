@@ -36,3 +36,11 @@ MUTANTS = [
     m("S13PIN8-4 gc_walk_start_of_vmi!: H_SMALLINTW reads no argument (KILL walk)", GCD,
       " || op == H_PTRINT ||\n            op == H_SMALLINTW\n", " || op == H_PTRINT\n"),
 ]
+
+# Read in evidence/S13R1110D (S13FAULTTAB): no program and no test can tell these faults from the code.
+_EQUIVALENT = {
+    "S13PIN8-1": "src/pl-wam.jl:6925 B_UNIFY_VV: under the other occurs_check values the slow path answers the same (widened_survivors.md, run 52377845791)",
+}
+for _m in MUTANTS:
+    if _m["id"].split()[0] in _EQUIVALENT:
+        _m["equivalent"] = _EQUIVALENT[_m["id"].split()[0]]

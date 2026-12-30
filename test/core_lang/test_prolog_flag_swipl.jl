@@ -227,14 +227,6 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
     "toplevel_thread" => _REPL_PL
 )
 
-# KNOWN DIFFERENCE (step S13G1B removes it): the default of `agc_margin` is 10000 in swipl and 0 here, no atom collection starts by itself.
-# The key and the start of its answer as the program writes them; the .out beside the program stays swipl's.
-const _PF_AGC_MARGIN = "a[97,103,99,95,109,97,114,103,105,110],c[114]/3("
-# The .out is swipl 11.1.0's.
-"The kernel's line for swipl's line `l`: the same, but for the default of `agc_margin`."
-function _pf_kernel_line(l::AbstractString)::String
-    return replace(l, _PF_AGC_MARGIN * "i10000," => _PF_AGC_MARGIN * "i0,")
-end
 
 @testset "current_prolog_flag/2, '\$current_prolog_flag'/5 == live swipl, through a program; no state leaked" begin
     if _SWIPL === nothing
@@ -246,10 +238,8 @@ end
         @test length(sw) == length(names) + 1 && sw[1] == "ok"
         @test length(kl) == length(sw) && kl[1] == "ok"
         for i in eachindex(names)
-            @test (names[i], kl[i + 1]) == (names[i], _pf_kernel_line(sw[i + 1]))
+            @test (names[i], kl[i + 1]) == (names[i], sw[i + 1])
         end
-        @test [first(split(l, ' ')) for l in sw if _pf_kernel_line(l) != l] ==
-            ["t_defaults"]
         # not a vacuous agreement: swipl's own lines hold the kinds of answer the rows ask for (one extractor, on swipl's lines)
         @test count(l -> startswith(l, "t_defaults "), sw) == 1
         @test length(first(filter(l -> startswith(l, "t_defaults "), sw))) > 5000               # one answer per portable flag
@@ -885,7 +875,7 @@ end
     @test LK.PL_current_prolog_flag(gd, _tls("iso"), :bool) === false
     @test LK.PL_current_prolog_flag(gd, _tls("gc"), :bool) === true
     @test LK.PL_current_prolog_flag(gd, _tls("iso"), :atom) === nothing
-    @test LK.PL_current_prolog_flag(gd, _tls("agc_margin"), :integer) == 0    # 10000 in swipl (S13G1B)
+    @test LK.PL_current_prolog_flag(gd, _tls("agc_margin"), :integer) == 10000
     @test LK.PL_current_prolog_flag(gd, _tls("agc_margin"), :float) === nothing
     @test LK.PL_current_prolog_flag(gd, _tls("halt_grace_time"), :float) == 1.0
     @test sym_text(LK.PL_current_prolog_flag(gd, _tls("unknown_option"), :atom)) == "ignore"

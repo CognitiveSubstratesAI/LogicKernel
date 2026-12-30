@@ -1334,7 +1334,7 @@ function unify_src_file_time(
     return PL_unify_integer(ld, t, 0)
 end
 
-# PORT: pl-srcfile.c source_file as pl_source_file2_va
+# PORT: pl-srcfile.c $source_file as pl_source_file2_va
 # (PRED_IMPL("$source_file", 2, source_file, PL_FA_TRANSPARENT); the TABLE says 0 — `PRED_DEF`'s flags
 # win over `PRED_IMPL`'s, so the predicate is NOT transparent: an unqualified head is looked up in
 # `system`, measured on the oracle.) pl-srcfile.c:586-605
@@ -1399,7 +1399,7 @@ function pl_source_file_predicates2_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-srcfile.c time_source_file as pl_time_source_file3_va
+# PORT: pl-srcfile.c $time_source_file as pl_time_source_file3_va
 # SYNC: 11.1.0 6db40cf64
 # (PRED_IMPL("$time_source_file", 3, time_source_file, PL_FA_NONDETERMINISTIC)) — pl-srcfile.c:655-699;
 # `ForeignRedoInt(index+1)` is `PL_retry(index + 1)` after closing the frame.
@@ -1440,7 +1440,7 @@ function pl_time_source_file3_va(
     return FFALSE
 end
 
-# PORT: pl-srcfile.c source_file_property as pl_source_file_property3_va
+# PORT: pl-srcfile.c $source_file_property as pl_source_file_property3_va
 # (PRED_IMPL("$source_file_property", 3, source_file_property, 0)) — pl-srcfile.c:702-733
 # `reloading` reads `sf.reload` (upstream `sf ? sf->reload != NULL : 0`). `loaded` of a file that is not known: c6087acb (swipl 10.1.20,
 # `sf && sf->ltime != 0.0 ? unify : false`) fails there, as does `sf === nothing || sf.ltime == 0.0` here (H10, 10.1.19 read
@@ -1669,7 +1669,7 @@ function pl_unload_file1_va(
     return FTRUE
 end
 
-# PORT: pl-srcfile.c start_consult as pl_start_consult2_va
+# PORT: pl-srcfile.c $start_consult as pl_start_consult2_va
 # (PRED_IMPL("$start_consult", 2, start_consult, 0)) — pl-srcfile.c:1726-1757
 "`'\$start_consult'(+Id, +Modified)` (pl-srcfile.c): start consulting `Id`; `Modified` is 0 or the file's time."
 function pl_start_consult2_va(
@@ -1718,7 +1718,7 @@ function pl_fixup_reconsult1_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-srcfile.c end_consult as pl_end_consult1_va
+# PORT: pl-srcfile.c $end_consult as pl_end_consult1_va
 # (PRED_IMPL("$end_consult", 1, end_consult, 0)) — pl-srcfile.c:1792-1808; `endConsult` releases the
 # reference `startConsult` took, this the one the lookup took.
 "`'\$end_consult'(+Id)` (pl-srcfile.c): end consulting `Id`."

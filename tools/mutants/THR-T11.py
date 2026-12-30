@@ -43,6 +43,8 @@ MUTANTS = [
         file=W,
         old='(dc_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)',
         new='false && inference_safepoint(ld)',
+        # run 52658231576: cut at the job limit after many files; the file that names the row first
+        targets=['test/core_lang/test_thr_t11_class_a_swipl.jl', *[t for t in TARGETS if not t.endswith('t11_class_a_swipl.jl')]],
     ),
     dict(
         id='T11-M3 the clause-retry site never calls the safepoint (KILL b16 sweep: the crossing on a retry)',

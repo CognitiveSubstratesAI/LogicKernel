@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-comp.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-comp.h @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-proc.c @ af9e2e7ed0be
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -168,28 +169,6 @@ struct c_warning{T}
 end
 
 # ── compiler state (pl-comp.c) ──────────────────────────────────────────────────────────────────
-# PORT: pl-comp.c vardef as VarDef
-# DIVERGES: what the analysis needs of upstream's record — the slot, the occurrence count, the
-# flags and the name. A variable is found by its `var_key` in `compileInfo.vardefs` where upstream
-# overwrites the variable's cell with a reference to the record, so there is no `address` or
-# `saved`: the variable of a slot is rebuilt from its key (`analyse_variables!`). `arg_value`, the
-# term moved, is kept in `compileInfo.arg_value` by the argument's slot (this record has no term
-# type); `arg_pos` identifies the `=/2` goal moved (see `annotate_unify!`). `name` is the atom's
-# name as a `Symbol` (`nothing`: upstream's 0).
-# DIVERGES: (pl-comp.c resetVars) upstream's `resetVars()` undoes the analysis' marks, `*vd->address = vd->saved` for
-# the `filledVars` records, giving the variables their cells back; this record has no `address` or `saved` and the
-# analysis writes nothing into the term, so there is nothing to restore (the call sites say so: `getTargetModule!`).
-"The analysis of one variable of a clause (pl-comp.c `vardef`)."
-mutable struct VarDef
-    index::Int          # slot assigned by the analysis
-    offset::Int         # offset in environment frame
-    times::Int          # occurrences
-    flags::UInt32       # VD_*
-    arg_pos::Int        # the ordinal of the =/2 goal moved into the head (VD_ARGUMENT)
-    name::Union{Nothing, Symbol}    # name (if available)
-    an_node::Int        # Branch node (see an_node); 10.1.21
-    an_last::Int        # Last node it was seen in (10.1.21)
-end
 
 # PORT: pl-comp.c VD_MAYBE_SINGLETON
 "`VarDef` flag: used once in a branch of `;`, not yet seen after it (pl-comp.c)."
@@ -213,50 +192,6 @@ const VD_ARGUMENT_DONE = UInt32(0x20)
 # PORT: pl-comp.c VD_NOSHARE
 "`VarDef` flag: cannot share its slot — it occurs in more than one branch node (pl-comp.c; 10.1.21)."
 const VD_NOSHARE = UInt32(0x40)
-
-# PORT: pl-comp.c an_node
-# (10.1.21) Branch-local slot sharing. The body is seen as a tree of branch nodes. Node 0 is the clause. Each alternative of a
-# disjunction ((A;B), (C->T;E), (C*->T;E)) is a node whose parent is the node holding the disjunction. A variable whose occurrences are all in
-# the same branch node (other than the clause) is "branch-local". Branch-local variables of different alternatives of the same disjunction can
-# share a slot because alternatives never run concurrently: the next alternative starts only after the previous one has no more solutions.
-# Different disjunctions in the same node use disjoint slots: backtracking into an earlier disjunction may resume code that reads its
-# variables. Branch-local variables are given the slots from `clause.shared_base`. The decompiler uses this to create a new variable for
-# such slots when it enters an alternative (see `decompileBodyIter!`).
-# DIVERGES: nodes and disjunctions are numbered as upstream (0-based, node 0 the clause; `ci.an_nodes[n + 1]`), the sizes are `Int` where
-# upstream's are `clsize_t`; the `tmp_buffer`s are Vectors (no MEMORY_OVERFLOW).
-"A node of the branch tree of a clause body (pl-comp.c `an_node`)."
-mutable struct an_node
-    parent::Int         # Node holding the disjunction
-    disj::Int           # Disjunction I am an alternative of
-    own::Int            # # branch-local variables
-    acc::Int            # Size of nested disjunctions
-    size::Int           # own + acc
-    own_next::Int       # Next slot for own variables
-    disj_next::Int      # Next slot for nested disjunctions
-    slots::Int          # Offset in ci.an_slots (0-based; 10.1.21)
-    nslots::Int         # # slots used in the subtree (10.1.21)
-end
-an_node(parent::Int, disj::Int) = an_node(parent, disj, 0, 0, 0, 0, 0, 0, 0)
-
-# PORT: pl-comp.c an_disj
-"A disjunction of the branch tree of a clause body (pl-comp.c `an_disj`)."
-mutable struct an_disj{T}
-    parent::Int         # Node holding the disjunction
-    first::Int          # First alternative node
-    second::Int         # Second alternative node (10.1.21)
-    size::Int           # Max size of the alternatives
-    start::Int          # First slot
-    placed::Bool        # start is assigned
-    term::T             # The (A;B) term (10.1.21; upstream's `Word term`, here the compound itself, found by `===`)
-end
-an_disj{T}(parent::Int, term::T) where {T} = an_disj{T}(parent, 0, 0, 0, 0, false, term)
-
-# PORT: pl-comp.c an_occ
-"An occurrence of a variable in a branch node (pl-comp.c `an_occ`; 10.1.21)."
-struct an_occ
-    node::Int           # Node the variable appears in
-    vd::VarDef          # The variable
-end
 
 # PORT: pl-comp.c slot_set
 # DIVERGES: upstream's `slots` is a pointer into `ci->an_slots`; here that vector and the 0-based offset into it.
@@ -283,26 +218,6 @@ struct cutInfo
     instruction::code       # Instruction to use: C_CUT/C_LCUT
 end
 
-# ── the compiler's view of a clause on the cells (L1f f3a, audit D-0044) ─────────────────────────────
-# ORIGINAL: upstream's compiler reads the clause's CELLS (`Word`s); the kernel's takes VALUES (the L1 design
-# keeps the compiler on values; upstream compiles from the cells). `export_cells` makes that value
-# straight from the cells. ONE `cell_export` per clause: the same unbound cell is the same
-# variable across head, body and `$variable_names`, each a fresh kernel key (`fresh_var_keys!`: no stamp,
-# no cell, no binding); `cells` maps it back, so what the compiler hands back to Prolog (its warnings,
-# whose variables `$variable_names` names) is the clause's own cells (`import_cells!`). A compound met
-# twice is exported once (`done`); a value has no identity, so a CYCLE has no value — the callers test
-# `is_acyclic_cells` first (representation_error(cyclic_term), as upstream's analysis raises), and the
-# export throws on one.
-"One clause's export from the cells (L1f f3a): its variables both ways, its compounds once."
-struct cell_export{T}
-    vars::Dict{Int, T}                  # an unbound cell's position → its variable
-    cells::Dict{UInt64, Int}            # … the variable's key → the cell's position
-    done::Dict{Int, T}                  # a compound's functor position → its value
-    attvars::Set{UInt64}                # the keys of the variables whose cell is an attributed variable
-end
-cell_export{T}() where {T} = cell_export{T}(
-    Dict{Int, T}(), Dict{UInt64, Int}(), Dict{Int, T}(), Set{UInt64}()
-)
 
 # PORT: pl-comp.c target_module_type
 "What the `Module` of a `Module:Goal` (or `Goal@Module`) body is: none, a module, a variable (pl-comp.c; MOD3a)."
@@ -415,23 +330,64 @@ A fresh compilation, into module `m`, of a clause of procedure `proc`, whose pre
 arguments (pl-comp.c `compileClause`).
 """
 compileInfo{T}(
-    gd::PL_global_data{T}, arity::Int, m::module_t{T}, proc::Procedure{T}
+    gd::PL_global_data{T}, arity::Int, m::module_t{T}, proc::Procedure{T},
+    b::comp_buffers{T}=comp_buffers{T}()
 ) where {T} =
     compileInfo{T}(
-        m, proc, arity, code[], Dict{UInt64, VarDef}(), falses(0), nothing, 0, T[],
-        Procedure{T}[], nothing, cutInfo(0, 0, code(0)),         # ci->cut.var = 0 (c:2068)
-        0, false, UInt32(0), 0, 0, Dict{Int, T}(),              # head_unify: compileClause's
+        m, proc, arity, b.codes, b.vardefs, b.used_var, nothing, 0, b.literals,
+        b.procedures, nothing, cutInfo(0, 0, code(0)),           # ci->cut.var = 0 (c:2068)
+        0, false, UInt32(0), 0, 0, b.arg_value,                 # head_unify: compileClause's
         0, 0, 0, nothing, nothing, nothing,                     # no style checks, no warnings, no export
         false, false, 0, 0, nothing, 0, nothing,                # not a goal clause
         TARGET_MODULE_NONE,                                     # ci->colon_context.type = TM_NONE (c:2047)
         TARGET_MODULE_NONE,                                     # ci->at_context.type = TM_NONE (c:2049)
         0, nothing,                                             # no progress; LD: set by the compiling caller
-        an_node[an_node(-1, -1)], an_disj{T}[], 0, 0,            # node 0 (the clause): `analyseVariables2!` called alone sees it, as upstream's analyse_variables makes it
-        an_occ[], Int[], IdDict{T, Tuple{Int, Int}}(), false,   # no slot sets yet (`an_slot_sets!`)
-        false, word[], word[],                                  # ci->local_atoms: compileClause's; nothing held
-        Procedure{T}[],                                         # initBuffer(&ci->procs)
+        b.an_nodes, b.an_disjs, 0, 0,                           # (an_nodes holds node 0: comp_buffers)
+        b.an_occs, b.an_slots, b.an_index, false,               # no slot sets yet (`an_slot_sets!`)
+        false, b.held_atoms, b.held_functors,                   # ci->local_atoms: compileClause's; nothing held
+        b.procs,                                                # initBuffer(&ci->procs)
         gd
     )
+
+# ORIGINAL (S13BENCHW): see `comp_buffers` (src/pl-global.jl).
+"Take the kept compile buffers of `ld`, or new ones when they are in use or were not yet made."
+function _take_comp_buffers!(ld::PL_local_data{T})::comp_buffers{T} where {T}
+    b = ld.comp_buffers
+    b === nothing && return comp_buffers{T}()
+    ld.comp_buffers = nothing
+    return b
+end
+
+# ORIGINAL (S13BENCHW): as upstream's `discardBuffer`, which frees what a large clause took, a large record is dropped.
+"Empty the compile buffers `b`, so that they hold nothing of the clause, and keep them in `ld`."
+function _give_comp_buffers!(ld::PL_local_data{T}, b::comp_buffers{T})::Nothing where {T}
+    (length(b.codes) > 4096 || length(b.vardefs) > 512) && return nothing
+    empty!(b.codes)
+    empty!(b.vardefs)
+    empty!(b.used_var)
+    empty!(b.literals)
+    empty!(b.procedures)
+    empty!(b.arg_value)
+    resize!(b.an_nodes, 1)
+    n = b.an_nodes[1]                                       # node 0 again, as `an_node(-1, -1)`
+    n.parent, n.disj = -1, -1
+    n.own = n.acc = n.size = n.own_next = n.disj_next = n.slots = n.nslots = 0
+    empty!(b.an_disjs)
+    empty!(b.an_occs)
+    empty!(b.an_slots)
+    isempty(b.an_index) || empty!(b.an_index)               # (an empty! of an IdDict makes a new table)
+    empty!(b.held_atoms)
+    empty!(b.held_functors)
+    empty!(b.procs)
+    empty!(b.ex.vars)
+    empty!(b.ex.cells)
+    empty!(b.ex.done)
+    empty!(b.ex.attvars)
+    empty!(b.ex.stack)
+    empty!(b.ex.on_path)
+    ld.comp_buffers = b
+    return nothing
+end
 
 # PORT: pl-comp.c getTargetModule as getTargetModule!
 # (pl-comp.c:1752-1784 at the pin:
@@ -711,15 +667,18 @@ function export_cells(ld::PL_local_data{T}, ex::cell_export{T}, loc::Int)::T whe
     d = _deref_loc(ld, loc)
     v = _export_leaf!(ld, ex, d)
     v === nothing || return v
-    stack = Tuple{Int, Vector{T}}[]                         # (functor position, children so far)
-    on_path = Set{Int}()                                    # the compounds being exported
+    stack, on_path = ex.stack, ex.on_path
+    empty!(stack)                                           # (a cycle's throw leaves them)
+    empty!(on_path)
     q = valPtr(d[2])
     while true
         if q != 0                                           # start compound q
             q in on_path && throw(ArgumentError("export_cells: a cyclic term has no value"))
             push!(on_path, q)
             name = nameFunctor(ld.functors, ld.gstack[q])
-            push!(stack, (q, name == ld.atom_dexpr ? T[] : T[_atom_value(ld, name)]))
+            kids0 = name == ld.atom_dexpr ? T[] : T[_atom_value(ld, name)]
+            sizehint!(kids0, arityFunctor(ld.functors, ld.gstack[q]) + 1)   # one buffer: the size is the functor's
+            push!(stack, (q, kids0))
             q = 0
         end
         f, kids = stack[end]
@@ -1721,7 +1680,7 @@ function analyse_variables!(
     ci.an_disjs = an_disj{T}[]
     ci.an_occs = an_occ[]                                      # initBuffer(&ci->an_occs), (&ci->an_slots); an_index = NULL
     ci.an_slots = Int[]
-    ci.an_index = IdDict{T, Tuple{Int, Int}}()
+    isempty(ci.an_index) || empty!(ci.an_index)
     ci.an_valid = false
     an_new_node!(ci, -1, -1)                                   # node 0: the clause
     nvars = head === nothing ? 0 : analyseVariables2!(gd, ci, head, 0, -1, false)
@@ -1798,7 +1757,8 @@ function analyse_variables!(
     # (NOMEM: `resetVars(); discardBuffer(&ci->codes); PL_error(ERR_NOMEM)`), freed with `tmp_free` at the finish and at `exit_fail`, so that
     # a thread with a small C stack survives a clause with many variables. The kernel's var table is a Julia BitVector owned by the garbage
     # collector: no C stack, no allocation failure, nothing to free; the three upstream sites (start, finish, `exit_fail`) have no counterpart.
-    ci.used_var = falses(ci.islocal ? 0 : nv)                  # vartablesize; islocal: NULL (see above)
+    resize!(ci.used_var, ci.islocal ? 0 : nv)                  # vartablesize; islocal: NULL (see above)
+    fill!(ci.used_var, false)                                  # clearVarTable(ci)
     return nv
 end
 
@@ -3014,7 +2974,7 @@ end
 function _arith_char(ld::PL_local_data{T}, ci::compileInfo{T}, x::T)::Int where {T}
     if kind(x) === GND && _gnd_code(x, A_BODY) in (B_SMALLINT, B_PTRINT) # isTaggedInt(*p)
         chr = int64_value(x)
-        0 <= chr <= 0x10ffff && return Int(chr)                # VALID_CODE_POINT(chr)
+        VALID_CODE_POINT(chr) && return Int(chr)               # VALID_CODE_POINT(chr)
     elseif kind(x) === SYM                                     # isAtom(*p)
         chr = charCode(x)
         chr >= 0 && return chr
@@ -4292,10 +4252,12 @@ when a signal is pending at the analysis' test: the caller serves it and compile
 function compileClause(
     gd::PL_global_data{T}, ld::PL_local_data{T}, head::T, body::Union{Nothing, T},
     proc::Procedure{T}, m::module_t{T}, warnings::term_t, flags::UInt32=UInt32(0);
-    ex::Union{Nothing, cell_export{T}}=nothing
+    ex::Union{Nothing, cell_export{T}}=nothing,
+    bufs::Union{Nothing, comp_buffers{T}}=nothing
 )::Union{Nothing, Clause{T}, boolex_t} where {T}
     def = getProcDefinition(gd, ld, proc)
-    ci = compileInfo{T}(gd, def.arity, m, proc)
+    b = bufs === nothing ? _take_comp_buffers!(ld) : bufs      # compileInfo _ci; its buffers
+    ci = compileInfo{T}(gd, def.arity, m, proc, b)
     ci.ld = ld                                                 # (LD: the analysis' signal test, G1-C)
     ci.styleCheck = ld.debugstatus_styleCheck                  # (debugstatus.styleCheck)
     ci.warning_list = warnings
@@ -4325,6 +4287,7 @@ function compileClause(
     cl = _compileClause!(gd, ld, ci, def, head, body, flags)
     _ci_release_symbols!(ci)                                   # the clause has its own references, or there is none
     release_compile_procs(ci)                                  # after registering (SYNC: 11.1.0 ff01f74d8)
+    bufs === nothing && _give_comp_buffers!(ld, b)             # discardBuffer(&ci->codes)
     return cl
 end
 
@@ -4398,9 +4361,10 @@ function _compileClause!(
     end
     ATOMIC_ADD(pm, Val(:code_size), clsize)                                     # ATOMIC_ADD(&m->code_size, clsize)
     cl = Clause{T}(
-        def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags, ci.codes,
-        ci.literals,
-        ci.procedures, UInt32(0), UInt32(0), UInt32(0),    # line_no, source_no, owner_no
+        def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags,
+        copy(ci.codes),
+        copy(ci.literals),                                     # (the clause's own: ci's are the kept buffers)
+        copy(ci.procedures), UInt32(0), UInt32(0), UInt32(0),  # line_no, source_no, owner_no
         clsize_t(ci.shared_base)                           # cl->shared_base (10.1.21)
     )
     register_clause_symbols(gd, cl, ci.local_atoms, ld)
@@ -5894,10 +5858,14 @@ function assert_proc!(
     # The export is redone with each pass, as upstream reads the cells again: a collection moves them.
     local clause::Clause{T}
     while true
-        ex = cell_export{T}()                                   # (L1f f3a: off the cells, one map)
+        bufs = _take_comp_buffers!(ld)                          # (compileClause's compileInfo, and the map)
+        ex = bufs.ex                                            # (L1f f3a: off the cells, one map)
         h = export_cells(ld, ex, -(head + 1))
         b = export_cells(ld, ex, -(body + 1))
-        rc = compileClause(gd, ld, h, b, proc, gd.modules[module_], warnings, hflags; ex=ex)
+        rc = compileClause(
+            gd, ld, h, b, proc, gd.modules[module_], warnings, hflags; ex, bufs
+        )
+        _give_comp_buffers!(ld, bufs)
         if rc isa boolex_t                                      # if ( rc == CHECK_INTERRUPT )
             @assert rc == CHECK_INTERRUPT
             PL_handle_signals(ld) < 0 && return nothing         # if ( PL_handle_signals() < 0 ) return NULL;
@@ -6120,7 +6088,7 @@ function pl_record_clause4_va(
     return record_clause(ld, A1, A2, A3, A4) ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c start_aux as pl_start_aux2_va
+# PORT: pl-comp.c $start_aux as pl_start_aux2_va
 # (PRED_IMPL("$start_aux", 2, start_aux, 0)) — pl-comp.c:5197-5214
 # DIVERGES: `unify_definition(NULL, …)` has no context module, but GP_QUALIFY never consults it, so the kernel passes `user`;
 # `unify_definition` wants an unbound head (its assertion), so a caller's bound `CurrentPred` is unified with a fresh
@@ -6145,7 +6113,7 @@ function pl_start_aux2_va(
     return PL_unify_nil(ld, A2) ? FTRUE : FFALSE
 end
 
-# PORT: pl-comp.c end_aux as pl_end_aux2_va
+# PORT: pl-comp.c $end_aux as pl_end_aux2_va
 # (PRED_IMPL("$end_aux", 2, end_aux, 0)) — pl-comp.c:5217-5240
 # DIVERGES: `get_procedure(A2, &proc, 0, GP_NAMEARITY)` is `get_procedure_find_namearity` (src/pl-proc.jl); upstream drops two
 # references (the lookup's and `$start_aux`'s) even when A2 is no procedure: so does this.
@@ -8976,8 +8944,9 @@ function arg1Key(gd::PL_global_data{T}, PC::Code{T})::Tuple{Bool, word} where {T
 end
 
 # ── clause/2 (pl-comp.c) ────────────────────────────────────────────────────────────────────────
-# ORIGINAL: upstream's `argv` for a clause search from a head (pl-proc.c retract, since 11.1.0 its `head_arguments`; pl-comp.c clause:
-# `argTermP(*p, 0)` of the dereferenced head) — the argument CELLS of the head's compound.
+# PORT: pl-proc.c head_arguments as _head_argv
+# DIVERGES: upstream returns the pointer `argTermP(*p, 0)`, or NULL for an atom; here the argument cells of the compound (`argv_cells`; an atom
+# gives cells nobody reads, and a predicate of arity above 0 whose head is no compound raises). pl-comp.c clause takes them the same way.
 "The arguments of the head term reference `head` holds, for `firstClause!`/`nextClause!` on `def`."
 function _head_argv(
     ld::PL_local_data{T}, def::Definition{T}, head::term_t

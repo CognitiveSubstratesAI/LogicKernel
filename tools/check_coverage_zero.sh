@@ -34,9 +34,14 @@
 #        precompile_workload.jl) say so with LOGICKERNEL_COVZERO_ACK="src/x.jl ..." (exactly those files).
 #        This is a heuristic with false positives by design (fail closed), the one thing it cannot do is
 #        see whether the code was run.
-#     NOT covered by the proxy: a new or changed file that is loaded but whose code no test runs (CI's
-#     "is at 0%" for a loaded file), and a listed file newly covered by a push that does not change it
-#     (tests only). Those are CI's alone; run with --lcov to catch them.
+#     4. a src/ file this push ADDS, loaded and not listed, that defines functions but none of those
+#        outside `if Sys.iswindows()` is called (`name(`) by a line of test/ (the static-analysis files,
+#        which only name methods, left out) -> CI: "is at 0%" (CI runs on Linux; 29 Dec:
+#        src/os/windows/pl-ntconsole-win.jl). A file NAMED in a test is not a tested one. A heuristic:
+#        a function reached only through Prolog goals is not seen; say so with LOGICKERNEL_COVZERO_ACK.
+#     NOT covered by the proxy: a changed file that is loaded but whose code no test runs, and a listed
+#     file newly covered by a push that does not change it (tests only). Those are CI's alone; run with
+#     --lcov to catch them.
 set -uo pipefail
 
 lcov=${LOGICKERNEL_COVZERO_LCOV:-}
@@ -127,6 +132,68 @@ else
                 fail "$f" "no include(\"...$bn\") loads it, so CI counts it at 0%" "include it, or (audited) add it to $KNOWN"
         fi
     done <<< "$changed"
+    # 4. an added, loaded, unlisted file: a test calls one of its functions that exists on Linux
+    added=$(g diff --name-only --no-renames --diff-filter=A "$mb" "$rev" -- src | grep -E '\.jl$' || true)
+    uncalled=$(python3 -I - "$top" "$rev" "$added" << 'PY'
+import re, subprocess, sys
+
+top, rev, added = sys.argv[1], sys.argv[2], [f for f in sys.argv[3].split("\n") if f]
+
+
+def git(*args):
+    p = subprocess.run(["git", "-C", top, *args], capture_output=True, text=True, errors="replace")
+    if p.returncode not in (0, 1) or (p.returncode == 1 and args[0] != "grep"):
+        sys.exit(2)
+    return p.stdout
+
+
+def definitions(text):
+    """(every function name the file defines, those outside an `if Sys.iswindows()` branch). By indentation."""
+    every, linux, windows, doc = set(), set(), None, False
+    for line in text.split("\n"):
+        quotes = line.count('"""')
+        if doc or quotes:
+            doc = doc != (quotes % 2 == 1)
+            continue
+        indent = len(line) - len(line.lstrip())
+        if windows is not None and indent == windows and re.match(r"\s*(end|else|elseif)\b", line):
+            windows = None
+            continue
+        if windows is None and re.match(r"\s*(@static\s+)?if\s+Sys\.iswindows\(\)\s*(#.*)?$", line):
+            windows = indent
+            continue
+        m = re.match(r"\s*(?:@\w+\s+)*function\s+([^\W\d][\w!]*)\s*[({]", line) or re.match(
+            r"([^\W\d][\w!]*)(?:\{[^()]*\})?\(", line) or re.match(     # an indented short form
+            r"\s+([^\W\d][\w!]*)(?:\{[^()]*\})?\(.*\)(?:\s*::[^=]+|\s+where\s[^=]+)?\s*=(?!=)", line)
+        if m:
+            every.add(m[1])
+            if windows is None:
+                linux.add(m[1])
+    return every, linux
+
+
+tests = "\n".join(
+    l for l in git("grep", "-h", "-I", "-e", "(", rev, "--", "test/*.jl", ":!test/static_analysis*").split("\n")
+    if not l.lstrip().startswith("#"))
+called = set(re.findall(r"(?<![\w!])([^\W\d][\w!]*)\(", tests))
+for f in added:
+    every, linux = definitions(git("show", f"{rev}:{f}"))
+    if every and not linux & called:
+        print(f)
+PY
+    ) || { echo "check_coverage_zero: no verdict — the test-call check failed to run" >&2; exit 2; }
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        in_list "$f" "$known" && continue
+        [ "$f" = "$root_file" ] && continue
+        case "$ack" in
+            *" $f "*) continue ;;
+        esac
+        # check 2 has spoken for a file nothing loads
+        re=$(basename "$f" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+        g grep -q -E "include\(\"([^\"]*/)?$re\"\)" "$rev" -- src || continue
+        fail "$f" "no test calls a function of it that exists on Linux, so CI counts it at 0%" "call one in test/, list it in $KNOWN, or LOGICKERNEL_COVZERO_ACK"
+    done <<< "$uncalled"
     mode="static proxy — CI measures real coverage; --lcov gives its verdict"
 fi
 

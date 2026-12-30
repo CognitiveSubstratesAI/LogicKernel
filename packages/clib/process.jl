@@ -1023,10 +1023,19 @@ function _ttyname(fd::Cint)::Union{Nothing, Vector{UInt8}}
     return buf[1:(findfirst(==(0x00), buf)::Int)]
 end
 
+# PORT: process.c dup_to
+# The child's `dup2` is a file action; glibc's child clears close-on-exec where `fd` is `target`, which upstream does by
+# hand (`fcntl(fd, F_SETFD, 0)`).
+"Give the child the descriptor `fd` as `target`; 0, or the error number (process.c)."
+function dup_to(fa::Vector{UInt64}, fd::Cint, target::Int)::Cint
+    return ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
+        (Ptr{UInt64}, Cint, Cint), fa, fd, target)
+end
+
 # PORT: process.c spawn_std_stream as _spawn_stream!
 # SYNC: 11.1.0. Here it is also the `switch` on the type of one standard stream in the child of `do_create_process_fork` (4).
 # DIVERGES: a descriptor that is at its target already gets an `adddup2` too, where upstream makes none: glibc's child then clears its
-# close-on-exec flag, which is what `dup_to` does in upstream's fork child (`fcntl(fd, F_SETFD, 0)`), so `dup_to` has no code.
+# close-on-exec flag, which is what `dup_to` does in upstream's fork child.
 "Add to the file actions `fa` what gives the child its descriptor `n` (0..2); 0, or the error number (process.c `spawn_std_stream`)."
 function _spawn_stream!(
     ld::PL_local_data{T}, fa::Vector{UInt64}, p::p_stream, n::Int
@@ -1036,8 +1045,7 @@ function _spawn_stream!(
         mine = n == 0 ? p.fd0 : p.fd1
         other = n == 0 ? p.fd1 : p.fd0
         # posix_spawn_file_actions_adddup2(&file_actions, info->streams[n].fd[..], n)
-        rc = ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
-            (Ptr{UInt64}, Cint, Cint), fa, mine, n)
+        rc = dup_to(fa, mine, n)
         if rc == 0 && p.type == std_pipe && !p.cloexec
             # posix_spawn_file_actions_addclose(&file_actions, info->streams[n].fd[..])
             rc = ccall((:posix_spawn_file_actions_addclose, LIBC), Cint,

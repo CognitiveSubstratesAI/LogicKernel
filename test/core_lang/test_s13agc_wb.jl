@@ -1,6 +1,5 @@
 # ORIGINAL: S13AGC — white-box: what a new atom table starts with (pl-atom.c do_init_atoms), and the check mode's report of a reference
-# taken on a freed atom. The margin upstream starts with is 10000 (pl-atom.c:2083 at the pin 18168e629eab); it stays 0 here until the
-# check-mode run of the test files is clean. NOT RUN when written (edit-only).
+# taken on a freed atom. The margin upstream starts with is 10000 (pl-atom.c:3373 at af9e2e7e), and so does ours.
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -9,19 +8,21 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _AGC = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-@testset "KNOWN DIFFERENCE: a new atom table has the margin 0 (swipl: 10000), the check mode off ($LK_TERM_IMPL)" begin
-    @test LK._AGC_MARGIN == 0                                       # swipl: 10000
-    @test LK._atom_gc_settings() === (0, false)
+@testset "a new atom table has swipl's margin 10000, the check mode off ($LK_TERM_IMPL)" begin
+    @test LK._AGC_MARGIN == 10000
+    @test LK._atom_gc_settings() === (10000, false)
     atoms = LK.do_init_atoms!(LK.atoms_t())
-    @test atoms.initialised && atoms.margin == 0 && !atoms.check_freed
+    @test atoms.initialised && atoms.margin == 10000 && !atoms.check_freed
     gd = LK.PL_global_data{_AGC}()
-    @test gd.atoms.margin == 0 && !gd.atoms.check_freed
-    # so nothing asks for a collection, however many atoms are dropped
+    @test gd.atoms.margin == 10000 && !gd.atoms.check_freed
+    # that many dropped atoms ask for a collection; margin 0 disables it
     atoms.non_garbage = 0
-    @atomic atoms.unregistered = 1_000_000
+    @atomic atoms.unregistered = 9_999
     @test !LK.AGC_wanted(atoms) && !LK.considerAGC(atoms, nothing)
-    atoms.margin = 10_000                                           # the switch itself: with upstream's value one is asked for
-    @test LK.AGC_wanted(atoms)
+    @atomic atoms.unregistered = 10_000
+    @test LK.AGC_wanted(atoms) && LK.considerAGC(atoms, nothing)
+    atoms.margin = 0
+    @test !LK.AGC_wanted(atoms) && !LK.considerAGC(atoms, nothing)
 end
 
 "The text of the exception `f()` raises, \"\" for none."

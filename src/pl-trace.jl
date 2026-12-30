@@ -1749,9 +1749,9 @@ function alternatives(ld::PL_local_data{T}, ch::Int)::Nothing where {T}
 end
 
 # PORT: pl-trace.c messageToString
-# DIVERGES: the engine is the argument; the text is a `String` (UTF-8: `PL_get_chars(..., CVT_ALL|BUF_STACK)` with no `REP_*` flag
-# upstream refuses a wide-character text, here it is recoded) or `nothing` for upstream's NULL; the `BUF_STACK` buffer of upstream
-# outlives the foreign frame, a `String` is its own. `PL_predicate("message_to_string", 2, "$messages")` is `lookupProcedure` in
+# DIVERGES: the engine is the argument; the text is a `String` (UTF-8) or `nothing` for upstream's NULL (also for a text with a code
+# above 255, which `PL_get_chars` without a `REP_*` flag refuses); the `BUF_STACK` buffer of upstream outlives the foreign frame, a
+# `String` is its own. `PL_predicate("message_to_string", 2, "$messages")` is `lookupProcedure` in
 # the `$messages` module. Needs `$messages:message_to_string/2` of a BOOTED database (boot/messages.pl); without one the call raises
 # and the answer is `nothing`.
 "The text `\$messages:message_to_string/2` makes of the message term `msg`, or `nothing` when it fails (pl-trace.c)."
@@ -1775,6 +1775,7 @@ function messageToString(
                 PL_mb_text(txt, REP_UTF8) &&
                 nul_terminated_text(ld, av + 1, txt, CVT_ALL)
                 s = String(copy(txt.text))
+                any(>('\u00ff'), s) && (s = nothing)         # ISO Latin-1 only: PL_get_chars with no REP_* flag
             end
         end
         PL_discard_foreign_frame(ld, fid)

@@ -4,8 +4,7 @@
 #     the kernel's lines equal swipl's live (when `swipl` is on PATH) and equal the pinned lines below.
 #   * WHITE-BOX, no swipl: the table's margin after the flag is set (gd.atoms.margin).
 # UNVERIFIED on the kernel: gate decides (nothing was run when these rows were written): every kernel answer.
-# KNOWN DIFFERENCE (pinned, not hidden): swipl lowers `statistics(agc, _)` after a margin is spent; the kernel's agc statistic stays 0 (no collector),
-# so no row here asks for a collection to happen.
+# No row here asks for a collection to happen: `statistics(agc, _)` is read in test_s13g1a_wb.jl and test_s13g1b_swipl.jl.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -23,7 +22,7 @@ _ag_catch(g::_R, r::Int=1) =
 _ag_row(n::Int, body::_R) = (_rf("ag$n", _rv(1)), body)
 
 const _AG_CLAUSES = Tuple{_R, Union{Nothing, _R}}[
-    # ag1: the default, from the atom table's margin (pl-atom.c initAtoms: 10000; KNOWN DIFFERENCE: 0 here, step S13G1B)
+    # ag1: the default, from the atom table's margin (pl-atom.c initAtoms: 10000)
     _ag_row(1, _ag_cur(_rv(1))),
     # ag2: a set value is read back (GD->atoms.margin = i); the flag is restored
     _ag_row(2, _rconj(_ag_set(_rg(5)), _ag_cur(_rv(1)), _ag_set(_rg(10000)))),
@@ -46,7 +45,7 @@ const _AG_CLAUSES = Tuple{_R, Union{Nothing, _R}}[
 const _AG_GOALS = _R[_rf("ag$n", _rv(1)) for n in 1:7]
 # swipl 10.1.20 (probed): 10000; 5; representation_error(size_t); 10000 (after the refused -1); 0; type_error(integer,a); 123456
 const _AG_PINNED_SCALARS = Dict(
-    1 => "ag1(0) det", 2 => "ag2(5) det", 5 => "ag5(0) det", 7 => "ag7(123456) det"
+    1 => "ag1(10000) det", 2 => "ag2(5) det", 5 => "ag5(0) det", 7 => "ag7(123456) det"
 )
 
 @testset "ATOMGC: agc_margin is settable and read back (pl-prologflag.c set_flag_value)" begin
@@ -65,8 +64,8 @@ const _AG_PINNED_SCALARS = Dict(
     else
         sl = _rswipl(_AG_CLAUSES, _AG_GOALS)
         @test !isempty(sl)
-        @test sl[1] == "ag1(10000) det"                       # the default margin, the known difference
-        live = setdiff(2:length(sl), 5)                       # ag3 changed in 10.1.21
+        @test sl[1] == "ag1(10000) det"                       # the default margin
+        live = setdiff(1:length(sl), 5)                       # ag3 changed in 10.1.21
         @test length(sl) == length(kl) && sl[live] == kl[live]
     end
 end
@@ -74,7 +73,7 @@ end
 @testset "ATOMGC: set_prolog_flag(agc_margin) stores GD->atoms.margin" begin
     db = _rdb(_AG_CLAUSES)
     gd = db.gd
-    @test gd.atoms.margin == 0
+    @test gd.atoms.margin == 10000
     kl = _rlines(db, _R[_rf("ag8", _rv(1))])
     @test kl == ["ag8(ok) det", "end"]
     @test gd.atoms.margin == 77                         # the table's margin, not only the flag's record

@@ -17,7 +17,8 @@ MUTANTS = [
          old="        unshareDefinition(def)\n        n += 1\n", new="        n += 1\n"),
     # S13RUN4: the first stacks of a thread below its limit; the message queues of the boot's loads
     dict(id="S13RUN4-1 the limit counts the stacks a thread starts with", file="src/pl-wam.jl", targets=T3,
-         old="> max(ld.stacks_limit, STACKS_INITIAL) &&", new="> ld.stacks_limit &&"),
+         old="> max(ld.stacks_limit, STACKS_INITIAL) &&", new="> ld.stacks_limit &&",
+         equivalent="src/pl-wam.jl:7784: the size test is only the quick one, `_stacks_over_limit` decides and takes max(ld.stacks_limit, STACKS_INITIAL) itself (src/pl-alloc.jl:646-648); without the term it is asked more often, with the same answer"),
     dict(id="S13RUN4-2 the template keeps the queues' slots", file=Q, targets=QLF[:1],
          old="    empty!(ts.queue_refs)\n", new=""),
     dict(id="S13RUN4-3 the template keeps the queue table", file=Q, targets=QLF[:1],

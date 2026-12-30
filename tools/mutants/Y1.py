@@ -74,8 +74,12 @@ MUTANTS = [
          old='''(Cstring, Cstring, Cint), name, value, 1)''',
          new='''(Cstring, Cstring, Cint), name, value, 0)'''),
     dict(id="Y1-14 a failed setenv is not reported", file=O, targets=T,
-         old='''    if rc != 0''',
-         new='''    if false'''),
+         old='''value, 1)
+    end
+    if rc != 0''',
+         new='''value, 1)
+    end
+    if false'''),
     dict(id="Y1-15 a failed unsetenv is not reported", file=O, targets=T,
          old='''    if rc < 0''',
          new='''    if false'''),

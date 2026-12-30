@@ -69,7 +69,7 @@ MUTANTS = [
     m("SYC-H7 the length of a wide atom is in bytes (KILL vs03)",
       TH, T_TH, "    return (b, tname, wide ? length(b) ÷ 4 : length(b))\n", "    return (b, tname, length(b))\n"),
     m("SYC-H8 the length of a wide string is in bytes (KILL vs04, vs26, vh20)",
-      TH, T_TH, "hash_text!(state, bytes, wide ? length(bytes) ÷ 4 : length(bytes))", "hash_text!(state, bytes, length(bytes))"),
+      TH, T_TH, "hash_text!(state, s, length(s) ÷ 4)", "hash_text!(state, s, length(s))"),
     m("SYC-H9 a text's length is not hashed (KILL vs01, vs02, vs21)",
       TH, T_TH, "    _HASH_word!(state, UInt64(len))\n    return _HASH_bytes!(state, s)\n", "    return _HASH_bytes!(state, s)\n"),
     m("SYC-H10 a float has the tag of an integer (KILL vs12)",

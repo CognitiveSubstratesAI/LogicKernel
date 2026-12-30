@@ -1565,6 +1565,7 @@ function PL_record_az(
     copy = compileTermToHeap(ld, term, UInt32(0))                          # compileTermToHeap(term, 0)
     r = RecordRef{T}(copy)                                      # r = allocHeapOrHalt(…); r->record = copy
     if ref != 0 && !PL_unify_recref(gd, ld, ref, r)
+        freeRecord(ld, copy)                                    # PL_erase(copy): its atom references go back
         return false
     end
 

@@ -16,7 +16,7 @@ const _REDIS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _REDIS_PL = joinpath(@__DIR__, "test_s13redis_swipl.pl")
 const _REDIS_OUT = joinpath(@__DIR__, "test_s13redis_swipl.out")
-const _REDIS_NROWS = 102
+const _REDIS_NROWS = 110
 
 "Load the program into a fresh database: its engine."
 function _redis_load(::Type{T}) where {T}

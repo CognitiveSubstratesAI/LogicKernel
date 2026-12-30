@@ -15,7 +15,7 @@ const _JS = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _JS_PL = joinpath(@__DIR__, "test_s13json_swipl.pl")
 const _JS_OUT = joinpath(@__DIR__, "test_s13json_swipl.out")
-const _JS_NROWS = 16
+const _JS_NROWS = 18
 
 "The kernel's lines `NAME ANSWER` of the rows."
 function _js_kernel(::Type{T}) where {T}

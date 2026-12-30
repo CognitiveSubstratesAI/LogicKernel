@@ -208,6 +208,13 @@ end
     @test !ok && _formal(ld) == ["existence_error", "thread", "e1"] &&
         lk_lock_free(gd, LK.L_THREAD)
     @test info.thread_data === nothing                           # free_prolog_thread: an ended thread has no local data, so nothing is queued
+    # a record that is not alive and still holds an engine: the status alone refuses it (pl-thread.c:3897 `is_alive`), nothing is queued
+    info.thread_data = ld
+    head = ld.thread_sig_head
+    ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rs("true"))
+    @test !ok && _formal(ld) == ["existence_error", "thread", "e1"] &&
+        ld.thread_sig_head === head
+    info.thread_data = nothing
     ok, _ = _call(ld, _JOIN, _rs("e1"), _ref_var(ld))
     @test ok && lk_lock_free(gd, LK.L_THREAD)
 end

@@ -600,6 +600,7 @@ function open_memory_file4(
         encoding != ENC_OCTET && (flags |= SIO_TEXT)
 
         fd = Snew(m, UInt32(flags), Sfilterfunctions)
+        initStreamLocale(ld, fd)                    # pl-stream.c Snew
 
         rc = PL_unify_stream(ld, stream, fd)
         if rc

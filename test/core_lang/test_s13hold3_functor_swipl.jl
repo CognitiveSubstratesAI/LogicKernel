@@ -175,6 +175,16 @@ end
     LK.unallocDefinition!(gd, loser, ld)
     @test _hf_count(gd, def) == 1 && !_hf_permanent(gd, def)
     @test _hf_predicates(gd) == p0 && (@atomic user.definitions) == d0
+    # freeUnpublishedProcedure (pl-proc.c:360-378): the code size and the definition go back and the record is marked destroyed
+    lost = LK.Procedure{_HF}(
+        LK.newDefinition(name, 3, user, false), LK.PROC_VOLATILE | LK.PROC_CANDIDATE,
+        UInt32(0), UInt32(0)
+    )
+    size0 = user.code_size
+    LK.ATOMIC_ADD(user, Val(:code_size), LK.SIZEOF_PROC)
+    LK.freeUnpublishedProcedure!(gd, ld, lost, user)
+    @test user.code_size == size0 && (@atomic lost.flags) == LK.PROC_DESTROY
+    @test _hf_count(gd, def) == 1 && _hf_predicates(gd) == p0
     # a lookup that does not count the procedure pins it
     @test LK.lookupProcedure(name, 3, user) === proc
     @test _hf_permanent(gd, def) && def.functor_ref

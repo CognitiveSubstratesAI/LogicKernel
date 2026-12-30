@@ -522,7 +522,7 @@ function _py_forget_objects!()::Nothing
     lock(janus_statics.delayed_lock) do
         empty!(janus_statics.delayed)
     end
-    empty!(janus_statics.py_module_table)               # py_free_hashmap
+    py_free_hashmap(janus_statics.py_module_table)
     return nothing
 end
 
@@ -735,6 +735,6 @@ end
 # Difference 4.
 "Forget the imported modules."
 function uninstall_janus()::Nothing
-    empty!(janus_statics.py_module_table)           # py_free_hashmap
+    py_free_hashmap(janus_statics.py_module_table)
     return nothing
 end

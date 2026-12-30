@@ -735,8 +735,32 @@ function pl_arg_values_ffi5_va(
     return _ffi_rc(rc && PL_unify_nil(ld, vt))
 end
 
+# PORT: test_ffi.c slice_elem
+"Append `Index-Elem` to the list `tail`; stops at the atom `stop` (test_ffi.c)."
+function slice_elem(
+    ld::PL_local_data{T}, elem::term_t, index::Int, tail::term_t, head::term_t
+)::Bool where {T}
+    a = PL_get_atom(ld, elem)
+    if a !== nothing
+        _dl_atom_is(T, a, :stop) && return false
+        _dl_atom_is(T, a, :throw) && return PL_domain_error(ld, "no_throw", elem)
+        if _dl_atom_is(T, a, :gc) &&
+            !PL_call_predicate(
+            _query_gd(ld), ld, nothing, PL_Q_PASS_EXCEPTION,
+            PL_predicate(ld, "garbage_collect", 0, "system"), 0
+        )
+            return false
+        end
+    end
+    return PL_unify_list(ld, tail, head, tail) &&
+           PL_unify_term(
+        _query_gd(ld), ld, head, PL_FUNCTOR_CHARS, codeunits("-"), 2,
+        PL_INT64, index, PL_TERM, elem
+    )
+end
+
 # PORT: test_ffi.c list_slice_ffi as pl_list_slice_ffi6_va
-# (test_ffi.c's `slice_closure` and `slice_elem` are the closure below)
+# (test_ffi.c's `slice_closure` is what the closure below captures)
 # The C's closure struct is what the Julia closure below captures.
 "`list_slice_ffi(+List, +Start, +Length, +Flags, -Elems, -Count)`: `PL_get_list_slice()`."
 function pl_list_slice_ffi6_va(
@@ -751,25 +775,7 @@ function pl_list_slice_ffi6_va(
     !PL_is_variable(ld, t0 + 3) && !PL_get_nil(ld, t0 + 3) && (flags = CVT_EXCEPTION)
     tail = PL_copy_term_ref(ld, t0 + 4)
     head = PL_new_term_ref(ld)
-    func = function (elem::term_t, index::Int)
-        a = PL_get_atom(ld, elem)
-        if a !== nothing
-            _dl_atom_is(T, a, :stop) && return false
-            _dl_atom_is(T, a, :throw) && return PL_domain_error(ld, "no_throw", elem)
-            if _dl_atom_is(T, a, :gc) &&
-                !PL_call_predicate(
-                _query_gd(ld), ld, nothing, PL_Q_PASS_EXCEPTION,
-                PL_predicate(ld, "garbage_collect", 0, "system"), 0
-            )
-                return false
-            end
-        end
-        return PL_unify_list(ld, tail, head, tail) &&
-               PL_unify_term(
-            _query_gd(ld), ld, head, PL_FUNCTOR_CHARS, codeunits("-"), 2,
-            PL_INT64, index, PL_TERM, elem
-        )
-    end
+    func = (elem::term_t, index::Int) -> slice_elem(ld, elem, index, tail, head)
     rc, count = PL_get_list_slice(ld, t0, start, len, func, flags)
     return _ffi_rc(
         rc && PL_unify_nil(ld, tail) && PL_unify_uint64(ld, t0 + 5, UInt64(count))

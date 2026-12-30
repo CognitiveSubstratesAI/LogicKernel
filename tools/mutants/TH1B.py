@@ -15,6 +15,10 @@ I = "src/pl-incl.jl"
 S = "src/pl-setup.jl"
 LOCK_LINE = "    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id + 1])\n"
 UNLOCK_LINE = "    (id == L_THREAD || gd.thread_enabled) && countingMutexUnlock(gd.mutexes[id + 1])\n"
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     # the ids and the table
     dict(id="TH1B-M1 L_MUTEX is 23 (aimed by r01)",
@@ -47,7 +51,7 @@ MUTANTS = [
          old="    cm.count += UInt64(1)\n",
          new="    cm.count += UInt64(2)\n"),
     dict(id="TH1B-M8 a lock does not open a hold: lock_count stays (aimed by r04, r05, r08)",
-         file=T, targets=TARGETS,
+         file=T, targets=BOOT + TARGETS,
          old="    cm.lock_count += UInt32(1)\n",
          new=""),
     dict(id="TH1B-M9 a collision is not counted (aimed by r08)",
@@ -88,7 +92,7 @@ MUTANTS = [
          old=LOCK_LINE,
          new="    gd.thread_enabled && countingMutexLock(gd.mutexes[id + 1])\n"),
     dict(id="TH1B-M18 PL_LOCK takes entry id, not id + 1 (aimed by r04, r05)",
-         file=T, targets=TARGETS,
+         file=T, targets=BOOT + TARGETS,
          old=LOCK_LINE,
          new="    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id])\n"),
     dict(id="TH1B-M19 PL_UNLOCK always releases the mutex: IF_MT is gone (aimed by r09)",
@@ -161,10 +165,13 @@ MUTANTS = [
          file=S, targets=TARGETS,
          old="        true,                                   # thread_enabled:",
          new="        false,                                  # thread_enabled:"),
+    # The constructor's literal in src/pl-setup.jl (`1,  # statistics_threads_created:`) has no row: it is equivalent by the code, since
+    # `initPrologThreads!` (called by the same constructor, at its end) writes the field again (src/pl-thread.jl, `gd.statistics_threads_created = 1`)
+    # before anything reads it. The fault is planted at that write (run 52653132205: the literal's row survived).
     dict(id="TH1B-M36 a new database starts with threads_created 2 (aimed by r03, r10)",
-         file=S, targets=TARGETS,
-         old="        1,                                      # statistics_threads_created:",
-         new="        2,                                      # statistics_threads_created:"),
+         file=T, targets=TARGETS,
+         old="        gd.statistics_threads_created = 1               # GD->statistics.threads_created = 1",
+         new="        gd.statistics_threads_created = 2               # GD->statistics.threads_created = 1"),
     dict(id="TH1B-M37 a new database starts with threads_finished 1 (aimed by r03, r10)",
          file=S, targets=TARGETS,
          old="        0,                                      # statistics_threads_finished:",

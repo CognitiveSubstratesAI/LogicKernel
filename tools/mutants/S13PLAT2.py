@@ -43,6 +43,6 @@ MUTANTS = [
     m('N3', N, '(word_size == 64 ? "-3-x64" : "-3")', '"-3-x64"', T1),
     m('R1', R, '0x0400 + 4201', '0x0400 + 4200', T1),
     m('R2', R, 'info.has_tid && info.tid == id || continue', '', T1),
-    m('R3', R, '    raiseSignal(found::PL_local_data{T}, sig)\n', '', T1),
+    m('R3', R, '        raiseSignal(ld, sig)\n', '', T1),
     m('R4', R, 'Float64(hi) * (4294967296.0', 'Float64(hi) * (4294967295.0', T1),
 ]

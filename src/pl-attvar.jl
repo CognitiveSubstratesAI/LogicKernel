@@ -765,7 +765,7 @@ function pl_del_attrs1_va(
     return FTRUE
 end
 
-# PORT: pl-attvar.c attv_unify as pl_attv_unify2_va
+# PORT: pl-attvar.c $attv_unify as pl_attv_unify2_va
 # DIVERGES: at the pin cbf4e189 plus upstream's fix d4621369 (the marker line is port_check's strict form).
 # `ensureStackSpace(0, 0)` is `ensureGlobalSpace(ld, 0)` (one limit over the three stacks, src/pl-alloc.jl); `linkValG` is `_link_val_loc!`, which gives a variable in a
 # slot a global cell (S13LV1). `PL_unify` of a plain variable with an
@@ -797,7 +797,7 @@ function pl_attv_unify2_va(
 end
 
 # ── freeze (AV7) ─────────────────────────────────────────────────────────────────────────────────
-# PORT: pl-attvar.c freeze as pl_dfreeze2_va
+# PORT: pl-attvar.c $freeze as pl_dfreeze2_va
 # DIVERGES: positions; the cells from `allocGlobalCells!` (upstream's `gTop += 3` / `+= 4`), allocated
 # before they are written. Upstream's `*goal` (the goal's dereferenced word) is `_link_val_loc!(goal)`:
 # the same word for every goal freeze/2 passes (a `:`-qualified compound, boot/attvar.pl:109-116), a slot's
@@ -978,7 +978,7 @@ function when_condition(
     return (E_DOMAIN_ERROR, word(0))
 end
 
-# PORT: pl-attvar.c eval_when_condition as pl_deval_when_condition2_va
+# PORT: pl-attvar.c $eval_when_condition as pl_deval_when_condition2_va
 # DIVERGES: no `retry:` (E_NOSPACE never arises, see the constants); `gTop = state.gSave` resets `ld.gTop`.
 "`\$eval_when_condition/2` (pl-attvar.c): simplify a when/2 condition; `true` when nothing is left to wait for."
 function pl_deval_when_condition2_va(
@@ -1014,7 +1014,7 @@ function _suspend_call_word!(
     return consPtr(t, TAG_COMPOUND | STG_GLOBAL)
 end
 
-# PORT: pl-attvar.c suspend as pl_dsuspend3_va
+# PORT: pl-attvar.c $suspend as pl_dsuspend3_va
 # DIVERGES: `g` dereferenced (upstream tests the term reference's word); the context module (since MOD2;
 # `user` before) is the environment frame's, the module an index into the query's database;
 # `call(Goal)` takes 2 cells
@@ -1156,7 +1156,7 @@ function scan_trail(ld::PL_local_data, ch::Int, set::Bool)::Nothing
     return nothing
 end
 
-# PORT: pl-attvar.c attvars_after_choicepoint as pl_dattvars_after_choicepoint2_va
+# PORT: pl-attvar.c $attvars_after_choicepoint as pl_dattvars_after_choicepoint2_va
 # (PRED_IMPL("$attvars_after_choicepoint", 2, attvars_after_choicepoint, 0))
 # DIVERGES: `Chp` is the choice point's local-stack POSITION (`PL_unify_choice`, src/pl-trace.jl), so
 # `ch = (Choice)((Word)lBase+off)` is `existingChoice(ld, off)` (src/pl-wam.jl), which returns the
@@ -1216,7 +1216,7 @@ function pl_dattvars_after_choicepoint2_va(
     end
 end
 
-# PORT: pl-attvar.c call_residue_vars_start as pl_dcall_residue_vars_start0_va
+# PORT: pl-attvar.c $call_residue_vars_start as pl_dcall_residue_vars_start0_va
 # (PRED_IMPL("$call_residue_vars_start", 0, call_residue_vars_start, 0))
 "`'\$call_residue_vars_start'/0` (pl-attvar.c): from now on, trail the creation of attributed variables."
 function pl_dcall_residue_vars_start0_va(
@@ -1226,7 +1226,7 @@ function pl_dcall_residue_vars_start0_va(
     return FTRUE
 end
 
-# PORT: pl-attvar.c call_residue_vars_end as pl_dcall_residue_vars_end0_va
+# PORT: pl-attvar.c $call_residue_vars_end as pl_dcall_residue_vars_end0_va
 # (PRED_IMPL("$call_residue_vars_end", 0, call_residue_vars_end, 0))
 "`'\$call_residue_vars_end'/0` (pl-attvar.c): end one `'\$call_residue_vars_start'/0`."
 function pl_dcall_residue_vars_end0_va(

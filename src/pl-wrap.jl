@@ -598,7 +598,10 @@ function pl_wrapped_implementation3_va(
     if found !== nothing
         codes, _, i = found
         aref = _atom_value(ld, codes[i + 2])                    # atom_t aref = codes[2]
-        # arity > 0: p[0] = lookupFunctorDef(aref, arity), the head's arguments linked; else PL_unify_atom(A3, aref)
+        if def.arity == 0                                       # the atom, also for the head `name()`
+            return PL_unify_atom(ld, A3, aref) ? FTRUE : FFALSE
+        end
+        # arity > 0: p[0] = lookupFunctorDef(aref, arity), the head's arguments linked
         return unify_wrapped(ld, A3, aref, head) ? FTRUE : FFALSE
     end
 
