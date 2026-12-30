@@ -168,8 +168,10 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         ". sym_first_byte also reads byte 2, only after byte 1 was C0 (the character 0 is stored C0 80), so inside the name"
     ),
     "os/pl-os.jl @ccall" => (
-        1,
-        "setRandom: GetTickCount, no argument, a number back; behind `Sys.iswindows()`"
+        3,
+        "setRandom: GetTickCount, no argument, a number back; behind `Sys.iswindows()`. " *
+        "_pause_clock (ORIGINAL, S13SLEEP): uv_thread_create with a Ref for the id, a C function made by @cfunction and the " *
+        "address of a mutable record that a global holds for as long as the thread runs, and uv_thread_detach of that id"
     ),
     "os/pl-os.jl ccall" => (
         23,
@@ -227,8 +229,16 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_set_sighandler_nt (ORIGINAL): the C pointer of the closure `@cfunction` that `os.callbacks` holds as long as the record lives; " *
         "behind `Sys.iswindows()`"
     ),
+    "pl-main.jl @ccall" => (
+        1,
+        "io_loop_elsewhere (ORIGINAL, S13IOTHR): `usleep` of 500 microseconds, an integer in; `gc_safe`, so a collection does not wait for it"
+    ),
+    "pl-main.jl ccall" => (
+        1,
+        "start_io_thread (ORIGINAL, S13IOTHR): `jl_generating_output()` of Julia's runtime, no argument, returns an integer"
+    ),
     "pl-setup.jl ccall" => (
-        29,
+        34,
         "_os_kill_default (the end of sigCrashHandler, os/pl-cstack.c): signal(sig, SIG_DFL) and kill(pid, sig), integers and a NULL. " *
         "_set_sighandler_nt: signal of the C runtime (Windows), a number and a function pointer. The number of signal(2) in set_sighandler " *
         "is counted with sigaction's. " *
@@ -244,7 +254,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "values its callers leave. ORIGINAL, the libuv and mask half: `uv_handle_size` of UV_SIGNAL (16), an integer; " *
         "`uv_signal_init` and `uv_signal_start` on a malloc'ed handle of that size, both NULL and the init result tested, under " *
         "the iolock; `uv_close` of a handle taken out of `os.handles` first, freed by libc `free` in the callback; " *
-        "`jl_process_events` on thread 1; `sigemptyset`, `sigaddset`, `pthread_sigmask`, `sigismember` on two 128-byte vectors " *
+        "uv_turn! (S13IOTHR): `getenv` of one literal name, the result only compared with NULL; `jl_process_events` without it, else `jl_iolock_begin`, `jl_global_event_loop`, `uv_run` with UV_RUN_NOWAIT on that loop and `jl_iolock_end`; `sigemptyset`, `sigaddset`, `pthread_sigmask`, `sigismember` on two 128-byte vectors " *
         "(sigset_t) with `sig` in 1:31. _uv_hrtime (ORIGINAL): `uv_hrtime()`, the clock of `time_ns`; takes nothing, returns an integer"
     ),
     "os/pl-os.jl unsafe_load" => (

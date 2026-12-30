@@ -2797,7 +2797,7 @@ function set_libswipl(gd::PL_global_data{T})::Nothing where {T}
         gd,
         "libswipl",
         FT_ATOM,
-        joinpath(dirname(dirname(@__DIR__)), "lib", "libswipl." * SO_EXT)
+        joinpath(_package_dir(), "lib", "libswipl." * SO_EXT)
     )
     return nothing
 end

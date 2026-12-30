@@ -3813,7 +3813,16 @@ const _AGC_MARGIN = 0
 # check-mode run of the test files can define it anew (`(10000, true)`) before the first database is made, without another build and
 # without a setting a program could reach.
 "The `agc_margin` and the check mode a new atom table starts with."
-_atom_gc_settings()::Tuple{Int, Bool} = (_AGC_MARGIN, false)
+_atom_gc_settings()::Tuple{Int, Bool} = (10000, true)
+
+# ORIGINAL: AGC run of audit D-1704 item 2, NOT TO BE MERGED. A line per event is appended to the file LK_AGC_LOG names (set by
+# test/runtests.jl and inherited by its children): `C <atoms dropped>` for a collection, `L <atoms dropped>` for a local sweep,
+# `R <report>` for a use of a freed atom.
+function _agc_note(kind::String, what::String)::Nothing
+    path = get(ENV, "LK_AGC_LOG", "")::String
+    isempty(path) || open(io -> println(io, kind, ' ', what), path, "a")
+    return nothing
+end
 
 # PORT: pl-atom.c do_init_atoms
 # DIVERGES: once per database, on its own table (upstream: once per process, under
@@ -4070,12 +4079,14 @@ end
 
 # ORIGINAL: a report of the check mode, which upstream has not: a Julia error, with the first line of a system error's report.
 "Raise that the atom `a`, freed by an atom collection, is used again."
-@noinline _freed_atom_error(a::atom) = error(
-    string(
-        "ERROR: system error: atom ", indexAtom(a.atom), " ('", _freed_atom_name(a),
+@noinline function _freed_atom_error(a::atom)
+    text = string(
+        "atom ", indexAtom(a.atom), " ('", _freed_atom_name(a),
         "') is used after an atom collection has freed it"
     )
-)
+    _agc_note("R", text)
+    error("ERROR: system error: " * text)
+end
 
 # PORT: pl-atom.c atomBucketInUse
 # SYNC: 10.1.21
@@ -4209,6 +4220,7 @@ function collectAtoms(
         r.non_garbage = @atomic r.unregistered
     end
 
+    _agc_note("C", string(reclaimed))
     return reclaimed
 end
 
@@ -5108,6 +5120,7 @@ function collectLocalAtoms(ld::L)::Int where {L}
     returnEmptyLocalChunks(atoms, al.threshold, ld)
     al.collected += reclaimed
     al.sweeps += 1
+    _agc_note("L", string(reclaimed))
 
     return reclaimed
 end

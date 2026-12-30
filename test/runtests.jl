@@ -62,6 +62,10 @@ end
 using Test
 using LogicKernel
 
+# S13IOTHR (experiment, off by default): LOGICKERNEL_IO_THREAD=1 gives Julia's event loop a thread of its own (src/pl-main.jl)
+LogicKernel.start_io_thread() &&
+    println("runtests: LOGICKERNEL_IO_THREAD=1, the event loop has a thread of its own")
+
 include("inert_testset_guard.jl")
 include("term_under_test.jl")         # LK_TERM_IMPLS — the one list of implementations
 include("term_scope.jl")              # the gate split's declarations (ONE extractor)
@@ -264,6 +268,10 @@ Test.@with_testset LK_TS begin
     Base.cumulative_compile_timing(true)
     ran_rows = Tuple{String, Int, Int, Float64}[]      # (label, passed, broken, seconds): UNITS_OUT
     handed_over = Ref(false)                               # …and another child runs the units left
+    # AGC run of audit D-1704 item 2, NOT TO BE MERGED: this process's own log, which its children inherit
+    agc_log = tempname()
+    ENV["LK_AGC_LOG"] = agc_log
+    agc_seen = 0
     for (i, (f, impl, label)) in enumerate(LK_RUN)
         LK_SHARD && !lk_claim(i) && continue                   # another shard took it
         label in LK_FINISHED && continue                       # an earlier child of this group ran it (test/ci_resume.jl)
@@ -301,6 +309,22 @@ Test.@with_testset LK_TS begin
             "  [unit] ", label, "  ", round(secs; digits=1), " s  (compiling ",
             round(csecs; digits=1), " s)  ", npass, " passed, ", nbroken, " broken, ",
             lk_resident() ÷ 2^20, " MB resident"
+        )
+        agc_lines = isfile(agc_log) ? readlines(agc_log) : String[]
+        agc_new = agc_lines[(agc_seen + 1):end]
+        agc_seen = length(agc_lines)
+        agc_count(k) = count(startswith(k), agc_new)
+        agc_sum(k) = sum(
+            Int[parse(Int, l[3:end]) for l in agc_new if startswith(l, k)]; init=0
+        )
+        println(
+            "  [agc] ", label, "  collections=", agc_count("C "), " dropped=",
+            agc_sum("C "),
+            " local_sweeps=", agc_count("L "), " local_dropped=", agc_sum("L "),
+            " reports=", agc_count("R ")
+        )
+        foreach(
+            l -> startswith(l, "R ") && println("  [agc-report] ", label, "  ", l), agc_new
         )
         push!(ran_rows, (label, npass, nbroken, secs))
         LK_SHARD && open(

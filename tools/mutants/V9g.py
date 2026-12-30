@@ -45,9 +45,13 @@ T_DET = ["test/core_lang/test_det_swipl.jl"]
 # pieces 1-2); they keep their old narrow `targets` (D-0238 stays). Their kills are unproven and the analog may
 # not mean what the old mutant meant. Owner: the next step that touches pl-rec.jl / pl-copyterm.jl writes the
 # real byte-code mutants; until then the eight are listed DEFERRED in evidence/MUTREFIT/deleted_mutants.tsv.
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     # ── V9g-a: I_CALLCLEANUP, I_EXITCLEANUP ──
-    dict(id="MG1 I_CALLCLEANUP does not mark the frame FR_CLEANUP", file=W, targets=T_CLEAN,
+    dict(id="MG1 I_CALLCLEANUP does not mark the frame FR_CLEANUP", file=W, targets=BOOT + T_CLEAN,
          old='''    icc_f.flags |= FR_CLEANUP                       # set(FR, FR_CLEANUP)''',
          new='''    nothing'''),
     dict(id="MG2 I_CALLCLEANUP pushes no CHP_CATCH choice point", file=W, targets=T_CLEAN,

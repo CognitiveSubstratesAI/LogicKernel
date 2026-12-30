@@ -21,6 +21,31 @@ const _M3 = Term{Vector{Float64}}
 
 const LK = LogicKernel
 
+# A FUNCTION THAT RETURNS A LONG TUPLE OF ROWS is one huge method to compile (`_manifest_index`, 5,400 lines: 188 s in each
+# static-analysis job, `--trace-compile-timing`, 29 Dec). `@_manifest_rows (rows...)` builds the same rows in order as a
+# `Vector{Any}`, by one closure per 64 items, so each compiled function is small; a row is pushed without specialising on it.
+_manifest_row!(v::Vector{Any}, @nospecialize(row)) = (push!(v, row); nothing)
+"Append the items a row list splats (`rows...`), in order."
+function _manifest_splat!(v::Vector{Any}, @nospecialize(rows))::Nothing
+    for row in rows
+        push!(v, row)
+    end
+    return nothing
+end
+macro _manifest_rows(t)
+    Meta.isexpr(t, :tuple) || error("@_manifest_rows: a tuple of rows")
+    v = gensym(:rows)
+    items = Any[
+        if Meta.isexpr(x, :...)
+            :(_manifest_splat!($v, $(x.args[1])))
+        else
+            :(_manifest_row!($v, $x))
+        end for x in t.args
+    ]
+    chunks = [:((() -> $(Expr(:block, c...)))()) for c in Iterators.partition(items, 64)]
+    return esc(Expr(:block, :(local $v = Any[]), chunks..., v))
+end
+
 # The client of the program `sgml` and the printer of `dtd2pl`, both over two streams in memory (the rows of packages/sgml).
 const _SgmlProgram_IO = LK.sgml_program{IOBuffer, IOBuffer}
 const _Dtd2plPrinter_IO = LK.dtd2pl_printer{IOBuffer, IOBuffer}
@@ -578,7 +603,7 @@ function _manifest_index(T)
     AC = LK.argv_cells{LK.PL_local_data{T}}                   # a compound's argument cells (L1c-5)
     ARGP, ASE = LK.argp_t{T}, LK.argstack_entry{T}
     VIEW = typeof(view(UInt8[], 1:0))
-    return (
+    return @_manifest_rows (
         # src/pl-comp.jl — the head compiler, its literal table and the code readers
         (LK.PC, Tuple{CInfo}, true), (LK.initMerge!, Tuple{CInfo}, true),
         (LK.mergeInstructions!, Tuple{CInfo, NTuple{6, LK.vmi_merge}, UInt64}, false),
@@ -1200,6 +1225,8 @@ function _manifest_index(T)
         # THR-A4 — system_thread_id, thread_property/2 and is_thread/1 (src/pl-thread.jl)
         (LK.system_thread_id, Tuple{LK.PL_thread_info{T}}, false),
         (LK.system_thread_id, Tuple{LD}, false),
+        (LK._distinct_os_id!, Tuple{LK.PL_global_data{T}, LK.PL_thread_info{T}}, false),
+        (LK._reported_tid, Tuple{LK.PL_thread_info{T}}, false),
         (LK.thread_tid_property, Tuple{LD, LK.PL_thread_info{T}, Int}, false),
         (LK.sizeof_thread, Tuple{LD, LK.PL_thread_info{T}}, false),
         (LK.thread_size_property, Tuple{LD, LK.PL_thread_info{T}, Int}, false),
@@ -1432,6 +1459,7 @@ function _manifest_index(T)
         (LK._create_thread_task, Tuple{GD, LK.PL_thread_info{T}, UInt}, false),
         (LK.pl_thread_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # THR-T9 — thread_join/2, thread_detach/1, unify_thread_status, exitPrologThreads (src/pl-thread.jl)
+        (LK._task_timedjoin, Tuple{Task, Float64}, false),
         (LK.pthread_join_interruptible, Tuple{LD, Task}, false),
         (LK.pl_thread_join2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_thread_detach1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -3060,6 +3088,7 @@ function _manifest_index(T)
         (LK.unprepareSignal!, Tuple{Vector{LK.sig_handler{T}}, Int}, false),
         (LK._signal_install!, Tuple{Vector{LK.sig_handler{T}}, Int, Int, Int}, false),
         (LK.initSignals!, Tuple{Type{T}}, false),
+        (LK._forget_os_signal_records!, Tuple{Vector{LK.sig_handler{T}}}, false),
         # V9g-b — the bags: recorded terms (src/pl-rec.jl), findall/3's bag (src/pl-bag.jl), the
         # sorts and '$length'/2 (src/pl-list.jl), what bagof/3 and setof/3 call of pl-prims.c, the
         # list and functor unifiers (src/pl-fli.jl), the boot clauses (src/pl-ext.jl)
@@ -4625,6 +4654,9 @@ function _manifest_index(T)
         (LK._alert_broadcast, Tuple{Threads.Condition, Bool}, false),
         (LK._cv_wake, Tuple{Threads.Condition, Bool}, false),
         (LK._timer_stop, Tuple{Timer}, false),
+        (LK.io_loop_elsewhere, Tuple{Float64}, false),
+        (LK.start_io_thread, Tuple{}, false),
+        (LK._make_io_thread_masked, Tuple{}, false),
         (LK._stack_limit_bytes, Tuple{LD}, false),
         (
             LK.cv_timedwait,
@@ -4952,6 +4984,15 @@ function _manifest_index(T)
         (
             LK.call_event_list,
             Tuple{GD, LD, Union{Nothing, LK.event_list{T, D}}, Int, Int},
+            false
+        ),
+        (
+            LK._next_callback,
+            Tuple{
+                Vector{LK.event_callback{T, D}},
+                LK.event_callback{T, D},
+                Vector{LK.event_callback{T, D}}
+            },
             false
         ),
         (LK.delayEvent, Tuple{LD, Int, C, Int}, false),
@@ -9142,6 +9183,7 @@ const _MANIFEST_PKG_FREE = (
     (LK.janus_init_load_api, Tuple{}, false),
     (LK.janus_init_api, Tuple{}, false),
     (LK.py_term_constructor, Tuple{LK.janus_init_api_t}, false),
+    (LK._py_initialize_config, Tuple{LK.janus_init_api_t, Vector{Vector{Cwchar_t}}}, false),
     (LK.py_halt, Tuple{Cint, Ptr{Cvoid}}, false),
     (LK.py_gil_release, Tuple{LK.py_gil_state}, false),
     # S13JANUS — packages/swipy/janus_run.jl
@@ -9183,7 +9225,7 @@ _manifest_filesex(T) = begin
     LD = LK.PL_local_data{T}
     MOD = LK.module_t{T}
     W = LK.word
-    (
+    @_manifest_rows (
         (LK.pl_error, Tuple{LD, Int, Int, String, String, Int}, false),
         # packages/clib/error.jl: the keyword methods (`pred`, `arity`)
         (
@@ -14069,6 +14111,11 @@ function _manifest_s13mrow(::Type{T}) where {T}
         (LK._os_signals_raise!, Tuple{GD, LD, LK.os_signals_t, Bool}, false),
         (LK._os_signals_wait, Tuple{GD, LD, LK.os_signals_t}, false),
         (LK.os_signals_turn!, Tuple{LD, Bool}, false),
+        (LK.handleSigInt, Tuple{LD}, false),
+        (LK.sigint_forced, Tuple{LD}, true),
+        # src/pl-comp.jl: the compile buffers a thread keeps
+        (LK._take_comp_buffers!, Tuple{LD}, false),
+        (LK._give_comp_buffers!, Tuple{LD, LK.comp_buffers{T}}, false),
         (LK.os_signals_due, Tuple{LD}, true),       # S13SPAN: the run loop makes this test itself
         # src/pl-fli.jl, src/pl-alloc.jl
         (LK._record_atom_symbol!, Tuple{LD, UInt64, LK.PL_chars_t}, false),
@@ -14250,11 +14297,17 @@ const _MANIFEST_S13MROW_FREE = (
     (LK.start_swipl, Tuple{Vector{String}, String}, false),
     (LK._start_swipl, Tuple{Vector{String}, String}, false),
     (LK._swipl_engine, Tuple{Vector{String}, String}, false),
+    (LK._package_dir, Tuple{Union{Nothing, String}, String}, false),
+    (LK._package_dir, Tuple{}, false),
     (LK._precompile_start, Tuple{}, false),             # S13START: src/precompile_workload.jl
     (LK._WorkloadState, Tuple{}, false),
     (LK._restore!, Tuple{LK._WorkloadState}, false),
     (LK.main, Tuple{Vector{String}}, false),
     (LK._os_signal_cb, Tuple{Ptr{Cvoid}, Cint}, false),
+    (LK.uv_turn!, Tuple{}, false),
+    (LK._pause_clock, Tuple{}, false),                  # S13SLEEP: src/os/pl-os.jl, the clock of sleep/1
+    (LK._pause_clock_thread, Tuple{LK.pause_clock}, false),
+    (LK._pause_wait, Tuple{Threads.Condition, Float64}, false),
     (LK._os_signal_size, Tuple{}, false),
     (LK._uv_hrtime, Tuple{}, true),             # S13SPAN: the clock of `os_signals_due`
     (LK._scheduler_turn, Tuple{}, false),       # S13SPAN: a task switch (src/pl-wam.jl)
@@ -20015,10 +20068,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._c_strftime, Tuple{String, LK.CTm}, false),
     (LK._c_asctime_r, Tuple{LK.CTm}, false),
     (LK._c_mbstowcs, Tuple{Vector{UInt8}, Int}, false),
-    (LK.do_tzset, Tuple{}, false),
-    (LK.tz_offset, Tuple{}, false),
-    (LK.tz_name, Tuple{Int}, false),
-    (LK.tz_name_as_atom, Tuple{Int}, false),
+    (LK.gd_date, Tuple{}, false),
+    (LK.do_tzset, Tuple{LK.gd_date}, false),
+    (LK.tz_offset, Tuple{LK.gd_date}, false),
+    (LK.tz_name, Tuple{LK.gd_date, Int}, false),
+    (LK.tz_name_as_atom, Tuple{LK.gd_date, Int}, false),
     (LK._c_int64, Tuple{Float64}, false),
     (LK._c_int32, Tuple{Float64}, false),
     # TAI1 — format_time/3,4: the ISO week arithmetic, the output macros, the libc strftime path (no term type)

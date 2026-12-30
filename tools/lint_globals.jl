@@ -189,6 +189,11 @@ const LINT_ALLOWLIST = (
     "LogicKernel.SETLOCALE_LOCK" =>
         "held while `_fill_locale_setlocale!` (src/os/pl-locale.jl) changes the process's LC_NUMERIC and sets it back " *
         "(pl-locale.c, the branch without `newlocale`): the locale is the process's, so is the lock. It carries no state.",
+    "LogicKernel._PAUSE_CLOCK" =>
+        "the one clock thread of the process that ends the waits of sleep/1 (src/os/pl-os.jl, S13SLEEP): upstream's clock is the " *
+        "kernel of the system, one for every engine too. It holds a time and a condition per sleeper, no behaviour; `pid` makes a " *
+        "forked child, or a process that loads an image, start its own.",
+    "LogicKernel._PAUSE_CLOCK_LOCK" => "guards `_PAUSE_CLOCK` while the first sleep makes the clock. It carries no state.",
     "LogicKernel.win_processes" =>
         "process.c's process-wide list `processes` of the Windows arm (packages/clib/process-win.jl): the children " *
         "that have a handle, whichever engine started them; empty on another system.",
