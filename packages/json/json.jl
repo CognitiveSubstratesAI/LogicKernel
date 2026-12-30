@@ -13,8 +13,10 @@
 #   (3) no text buffer: `json_read_number/3` collects the characters in a `Vector{UInt8}` where upstream's `text` is a
 #       growing C buffer (`init_text` and `free_text` have nothing to do), so there is no `PL_resource_error("memory")`.
 #       `wchar_t` is 4 bytes (`utf16_decode` is under `SIZEOF_WCHAR_T == 2`);
-#   (4) `json_write_indent/3` with tab 0: json.c divides by zero after the newline and the processor's SIGFPE
-#       ends the process; the port ends it through the halt seam (`_halt_exit!`, 128+8). A negative tab or indent follows C's truncating `/` and `%` (`÷`, `rem`).
+#   (4) `json_write_indent/3` with tab 0, or INT_MIN and -1: json.c's int division is a processor fault, which swipl
+#       11.1.0 raises as `error(signal(fpe,8), context(json_write_indent/3, _))` after the newline; the port tests for
+#       the two cases and raises that term, and releases the stream (the C is left by a long jump over the release).
+#       A negative tab or indent follows C's truncating `/` and `%` (`÷`, `rem`).
 
 # PORT: json.c put_byte
 # DIVERGES: (3), so never -1.
@@ -239,8 +241,8 @@ function pl_json_write_indent3_va(
     if pos === nothing || pos.linepos > 0
         Sputcode(Int('\n'), out) < 0 && (rc = false)
     end
-    if rc && t == 0                                     # i/t: SIGFPE (4)
-        _halt_exit!(ld.GD::PL_global_data{T}, 128 + 8)
+    if rc && (t == 0 || (t == -1 && i == typemin(Int32)))   # i/t: the processor's SIGFPE (4)
+        PL_error(ld, "json_write_indent", 3, "", ERR_SIGNALLED, 8, signal_name(8))
         rc = false
     end
     if rc

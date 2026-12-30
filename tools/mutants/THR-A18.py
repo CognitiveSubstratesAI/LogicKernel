@@ -34,6 +34,10 @@ TS = "AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_loc
 GCT = "        lock(ts.gc_mutex)\n        try\n            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT(&GC_starting, false, true)\n                ts.gc_starting = true\n                won = true\n            end\n        finally\n            unlock(ts.gc_mutex)\n        end\n"
 SYM = 'Symbol("abort")'   # the atom, spelled so that the D-0164 whole-token filter accepts it
 WAIT = "        if (req & GCREQUEST_ABORT) != 0\n            action = mk_sym(T, " + SYM + ")\n        elseif (req & GCREQUEST_AGC) != 0\n            action = mk_sym(T, :garbage_collect_atoms)\n        elseif (req & GCREQUEST_CGC) != 0\n            action = mk_sym(T, :garbage_collect_clauses)\n"
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     dict(id="A18-CF1 PL_cleanup_fork leaves the signal mask (KILL r11)", file=TH, targets=["test/core_lang/test_thr_a18_swipl.jl"],
          old="    resetSignalMask()\n", new=""),
@@ -189,7 +193,7 @@ MUTANTS = [
     dict(id="A18-M84 the queue numbers are forgotten (KILL r10)", file=TH, targets=TARGETS,
          old="        ts.queue_table = nothing\n    end\n    mt = ts.mutex_table", new="        ts.queue_table = nothing\n        empty!(ts.queue_refs)\n    end\n    mt = ts.mutex_table"),
     # ---- stack_avail, require_c_stack, clear_low_c_stack (r12) ----
-    dict(id="A18-M88 the C stack has no room (KILL r12)", file=TH, targets=TARGETS,
+    dict(id="A18-M88 the C stack has no room (KILL r12)", file=TH, targets=BOOT + TARGETS,
          old="    avail == typemax(UInt) && return avail\n", new="    avail == typemax(UInt) || return UInt(0)\n"),
     dict(id="A18-M90 a request is met when it is smaller than the room (KILL r12: the mark goes up and the error is raised)", file=TH, targets=TARGETS,
          old="    if !info.c_stack_low && needed > stack_avail(ld)", new="    if !info.c_stack_low && needed < stack_avail(ld)"),

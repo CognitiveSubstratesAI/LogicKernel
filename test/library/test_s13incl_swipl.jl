@@ -13,7 +13,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _INCL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _INCL_PL = joinpath(@__DIR__, "test_s13incl_swipl.pl")
 const _INCL_OUT = joinpath(@__DIR__, "test_s13incl_swipl.out")
-const _INCL_NROWS = 68
+const _INCL_NROWS = 74
 
 # Rows whose bounds are NOT the installed swipl's (DIVERGES (2), (3) of packages/inclpr/inclpr.jl). Each bound here is
 # the directed rounding of the exact result. Each row's comment names the pin it follows (swipl 18168e62, inclpr
@@ -156,6 +156,28 @@ end
             ]
         )
         @test LK.fegetround() == LK.FE_TONEAREST
+    end
+end
+
+# The processor's mode, not the flag (audit D-1796 item 1, DIVERGES (2)): a mode other than to nearest, set before a call
+# of each group (test_s13incl_swipl.pl `group/1`), is the mode found after it. swipl's inclpr leaves its own last mode.
+@testset "S13INCL: each group of predicates leaves the processor's rounding mode as it found it" begin
+    ld = _incl_load(_INCL, _INCL_PL)
+    for name in ("g1", "g2", "g3", "g4", "g5", "g6")
+        g = LK.mk_expr(_INCL, _INCL[lk_sym(_INCL, :group), lk_sym(_INCL, Symbol(name))])
+        for mode in (LK.FE_UPWARD, LK.FE_DOWNWARD, LK.FE_TOWARDZERO)
+            n, after = 0, LK.FE_TONEAREST
+            try
+                LK.fesetround(mode)
+                for _ in LK.query_answers(ld, _incl_qualified(_INCL, :user, g))
+                    n += 1
+                end
+                after = LK.fegetround()
+            finally
+                LK.fesetround(LK.FE_TONEAREST)
+            end
+            @test (name, n, after) == (name, 1, mode)
+        end
     end
 end
 

@@ -4492,6 +4492,10 @@ end
 "A state record of `pool` for a new enumeration: its index (≥ 1); the record keeps its old values."
 function alloc_foreign_state!(pool::foreign_state_pool{S})::Int where {S}
     pool.live += 1
+    if !isdefined(pool, :states)                        # the pool's first state
+        pool.free = Int[]
+        pool.states = S[]
+    end
     isempty(pool.free) || return pop!(pool.free)
     push!(pool.states, S())
     return length(pool.states)

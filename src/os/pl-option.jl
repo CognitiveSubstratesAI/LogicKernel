@@ -10,7 +10,7 @@
 # table of specifications (`PL_option_t`, src/SWI-Prolog.jl), with upstream's errors: a non-list
 # `type_error(list, L)`, a bad item `type_error(option, O)`, a bad value its type's error, an
 # unknown option ignored, warned about or a `domain_error`, as the flags or the `unknown_option`
-# flag say (swipl 10.1.16's default: `ignore`); since SMALL5 also a DICT of options (`dict_options`,
+# flag say (the flag's default: `ignore`); since SMALL5 also a DICT of options (`dict_options`,
 # `dict_option`: a key is an option name, its value the option's value; an unknown key as an unknown option of a list).
 # Still without code: the option type no specification uses yet (`OPT_UINT64`) — reaching it is an assertion, as upstream's
 # `assert(0)` for an unknown type. `OPT_LOCALE` (the `locale` option of open/4) answers the term, checked to name a locale. `OPT_DOUBLE` since THR-T5 (the `timeout` and `deadline` options of
@@ -154,7 +154,7 @@ end
 # per specification, `nothing` for an option the list does not give — where upstream writes each
 # through a pointer passed in its variable arguments (the caller's defaults stay where nothing was
 # written: the caller applies them to `nothing`); `nothing` for upstream's false. A dict is read by
-# `dict_options`. ISO mode is off (the `iso` flag's default; the kernel has no `set_prolog_flag`).
+# `dict_options`. The `iso` flag is read as upstream reads it: with it set a bare `Name` is a `type_error(option, Name)`.
 """
     PL_scan_options(ld, options, flags, opttype, specs) -> values or nothing
 
