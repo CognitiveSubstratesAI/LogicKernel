@@ -213,3 +213,11 @@ MUTANTS = [
          old="        if (def.flags & SPY_ME) != 0\n            clear(def, SPY_ME)\n",
          new="        if true\n            clear(def, SPY_ME)\n"),
 ]
+
+# Read in evidence/S13R1110D (S13FAULTTAB): no program and no test can tell these faults from the code.
+_EQUIVALENT = {
+    "WM-S16": "src/pl-setup.jl:1466-1470 unprepareSignal! has cleared the handler; one is stored only together with PLSIG_PREPARED",
+}
+for _m in MUTANTS:
+    if _m["id"].split()[0] in _EQUIVALENT:
+        _m["equivalent"] = _EQUIVALENT[_m["id"].split()[0]]

@@ -1,0 +1,1000 @@
+3001 term_to_atom(f(A,'A',abc,"b c",B,A),'f(_N,\'A\',abc,"b c",_N,_N)')
+3002 all(code_type(-1,to_lower(A)),[])
+3003 all(sub_string("-12.5e3",A,B,C,D),[sub_string("-12.5e3",0,0,7,""),sub_string("-12.5e3",0,1,6,"-"),sub_string("-12.5e3",0,2,5,"-1"),sub_string("-12.5e3",0,3,4,"-12"),sub_string("-12.5e3",0,4,3,"-12."),sub_string("-12.5e3",0,5,2,"-12.5"),sub_string("-12.5e3",0,6,1,"-12.5e"),sub_string("-12.5e3",0,7,0,"-12.5e3"),sub_string("-12.5e3",1,0,6,""),sub_string("-12.5e3",1,1,5,"1"),sub_string("-12.5e3",1,2,4,"12"),sub_string("-12.5e3",1,3,3,"12."),sub_string("-12.5e3",1,4,2,"12.5"),sub_string("-12.5e3",1,5,1,"12.5e"),sub_string("-12.5e3",1,6,0,"12.5e3"),sub_string("-12.5e3",2,0,5,""),sub_string("-12.5e3",2,1,4,"2"),sub_string("-12.5e3",2,2,3,"2."),sub_string("-12.5e3",2,3,2,"2.5"),sub_string("-12.5e3",2,4,1,"2.5e"),sub_string("-12.5e3",2,5,0,"2.5e3"),sub_string("-12.5e3",3,0,4,""),sub_string("-12.5e3",3,1,3,"."),sub_string("-12.5e3",3,2,2,".5"),sub_string("-12.5e3",3,3,1,".5e"),sub_string("-12.5e3",3,4,0,".5e3"),sub_string("-12.5e3",4,0,3,""),sub_string("-12.5e3",4,1,2,"5"),sub_string("-12.5e3",4,2,1,"5e"),sub_string("-12.5e3",4,3,0,"5e3")])
+3004 collation_key('-12.5e3',"ŘřŜƎŚ\u0001\u001D\u001D\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0002\u0002\u0001\u0001㵧\u0001屯\u0001崭\u0001㵨\u0001庲\u0001憊\u0001嶼")
+3005 ex(text_concat('\'1Ⅰ',A,'É\n\0\'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3006 ex(format_atom_('~50f',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3007 term_to_atom(f(A,'A','\t\\Ab\\Z',"b c",B,A),'f(_N,\'A\',\'\\t\\\\Ab\\\\Z\',"b c",_N,_N)')
+3008 all(string_concat('f(X, "y")',1r3,-7),[])
+3009 ex(number_codes(A,"12."),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3010 no(string_lower("",a))
+3011 ex(string_concat(A,B,[39,113,39]),error(type_error(string,[39,113,39]),context(system:string_concat/3,C)))
+3012 all(atom_concat('́٠1\0\Ａ',A,'0bA'),[])
+3013 ex(string_codes(A,'İbµKǅ😀ﬁ'),error(type_error(list,'İbµKǅ😀ﬁ'),context(system:string_codes/2,B)))
+3014 split_string([64257,8232],"","",["ﬁ "])
+3015 split_string('a.\n\n ',",","",["a.\n\n "])
+3016 ex(sub_string(".b\\",3,-1,3,A),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3017 format_atom_('~w-~q',[1,A],'1-_N')
+3018 atom_number('12',12)
+3019 term_string(a1,'a1\n')
+3020 ex(split_string(A," ","ab",B),error(instantiation_error,context(system:split_string/4,C)))
+3021 all(char_type(' ',lower),[])
+3022 number_codes(99999999999999999999,[57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57])
+3023 split_string([10,48,48,46,39],"f(X, \"y\")"," \t\n",["00.'"])
+3024 ex(term_string(A,'f(,)',[variable_names(B)]),error(syntax_error(quoted_punctuation),string("f(,) . ",1)))
+3025 ex(sub_string([1114112],1,-1,-1,1),error(type_error(string,[1114112]),context(system:sub_string/5,A)))
+3026 number_string(1r2,"2r4")
+3027 atomic_list_concat(['-12.5e3'],' ','-12.5e3')
+3028 no(upcase_atom('éÿé\\Z٠',a))
+3029 compare(>,'ﬁ b',A)
+3030 all(char_type(𩾘,alnum),[char_type(𩾘,alnum)])
+3031 all(sub_atom(99999999999999999999,5,0,5,A),[])
+3032 atom_length("1\nb",3)
+3033 term_to_atom(- 1,'- (1)')
+3034 ex(atomic_list_concat(A,".",[98,49,98,32,65,32,39]),error(type_error(string,[98,49,98,32,65,32,39]),context(system:atomic_list_concat/3,B)))
+3035 ex(format_atom_('~8r',["xy",[quoted(true)],99999999999999999999],A),error(type_error(character,"xy"),context(system:format/3,'"x" must hold one character')))
+3036 split_string(abab,"1"," \t\n",["abab"])
+3037 format_atom_('~p',[3.5],'3.5')
+3038 ex(sub_string(',',-1,5,1,A),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3039 ex(atom_to_term('foo(',A,B),error(syntax_error(end_of_clause),string("foo( . ",4)))
+3040 all(char_type(ⅰ,alpha),[char_type(ⅰ,alpha)])
+3041 atom_codes(1.5,[49,46,53])
+3042 ex(atomic_list_concat([[97,98,97,98]],-,A),error(type_error(text,[97,98,97,98]),context(system:atomic_list_concat/3,B)))
+3043 ex(split_string(1r3,"."," ",A),error(type_error(string,1r3),context(system:split_string/4,B)))
+3044 all(code_type(19968,prolog_symbol),[])
+3045 compare(=,1.5,1.5)
+3046 all(sub_atom('hello world',3,1,5,A),[])
+3047 ex(format_atom_('~z',[1r3,"xy"],A),error(existence_error(format_character,z),context(format/2,B)))
+3048 ex(atomic_list_concat(["1",A],B),error(instantiation_error,context(system:atomic_list_concat/2,C)))
+3049 all(code_type(65343,graph),[code_type(65343,graph)])
+3050 term_string(f(D,123,- 1,- 1,[a|A]),"f('$VAR'(3),123,- 1,- 1,[a|_N])")
+3051 ex(text_concat("中b\u0085K-Z",'Z b\'.b',"b\\ \\\n1"),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,A)))
+3052 name('A b',"A b")
+3053 term_string(f(D,' 0',- 1,- 1,[a|A]),"f('$VAR'(3),' 0',- 1,- 1,[a|_N])")
+3054 ex(text_concat("a.b.c",[49],A),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3055 split_string([],"/","",[""])
+3056 ex(collation_key(1.5,A),error(type_error(string,1.5),context(system:collation_key/2,B)))
+3057 all(sub_atom('\'\n .A A',A,B,C,D),[sub_atom('\'\n .A A',0,0,7,''),sub_atom('\'\n .A A',0,1,6,'\''),sub_atom('\'\n .A A',0,2,5,'\'\n'),sub_atom('\'\n .A A',0,3,4,'\'\n '),sub_atom('\'\n .A A',0,4,3,'\'\n .'),sub_atom('\'\n .A A',0,5,2,'\'\n .A'),sub_atom('\'\n .A A',0,6,1,'\'\n .A '),sub_atom('\'\n .A A',0,7,0,'\'\n .A A'),sub_atom('\'\n .A A',1,0,6,''),sub_atom('\'\n .A A',1,1,5,'\n'),sub_atom('\'\n .A A',1,2,4,'\n '),sub_atom('\'\n .A A',1,3,3,'\n .'),sub_atom('\'\n .A A',1,4,2,'\n .A'),sub_atom('\'\n .A A',1,5,1,'\n .A '),sub_atom('\'\n .A A',1,6,0,'\n .A A'),sub_atom('\'\n .A A',2,0,5,''),sub_atom('\'\n .A A',2,1,4,' '),sub_atom('\'\n .A A',2,2,3,' .'),sub_atom('\'\n .A A',2,3,2,' .A'),sub_atom('\'\n .A A',2,4,1,' .A '),sub_atom('\'\n .A A',2,5,0,' .A A'),sub_atom('\'\n .A A',3,0,4,''),sub_atom('\'\n .A A',3,1,3,'.'),sub_atom('\'\n .A A',3,2,2,'.A'),sub_atom('\'\n .A A',3,3,1,'.A '),sub_atom('\'\n .A A',3,4,0,'.A A'),sub_atom('\'\n .A A',4,0,3,''),sub_atom('\'\n .A A',4,1,2,'A'),sub_atom('\'\n .A A',4,2,1,'A '),sub_atom('\'\n .A A',4,3,0,'A A')])
+3058 collation_key('a.b.c',"šŮŹ\u0001\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0001\u0001悝\u0001㵨\u0001惹\u0001㵨\u0001愝")
+3059 ex(string_concat([32,97,95],A,""),error(type_error(string,[32,97,95]),context(system:string_concat/3,B)))
+3060 ex(split_string(99999999999999999999,A," ",B),error(type_error(string,99999999999999999999),context(system:split_string/4,C)))
+3061 ex(format_atom_('~c',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3062 all(code_type(a,prolog_identifier_continue),[code_type(a,prolog_identifier_continue)])
+3063 term_to_atom(f(A,'A',abc,"b c",B,A),'f(_N,\'A\',abc,"b c",_N,_N)')
+3064 collation_key(" ","\u0001\u0001\u0001\u0001㵼")
+3065 string_upper('\t\t\t1ZA',"\t\t\t1ZA")
+3066 atomic_list_concat(['Σﬁ'],',','Σﬁ')
+3067 split_string("A\\","/","",["A\\"])
+3068 ex(format_atom_('~3e',[1r3,1r3],A),error(format('too many arguments'),context(system:format/3,B)))
+3069 ex(sub_string(['\'',q,'\''],A,B,C,D),error(type_error(string,['\'',q,'\'']),context(system:sub_string/5,E)))
+3070 all(sub_atom("/path/to/x.pl",A,B,C,""),[sub_atom("/path/to/x.pl",0,0,13,""),sub_atom("/path/to/x.pl",1,0,12,""),sub_atom("/path/to/x.pl",2,0,11,""),sub_atom("/path/to/x.pl",3,0,10,""),sub_atom("/path/to/x.pl",4,0,9,""),sub_atom("/path/to/x.pl",5,0,8,""),sub_atom("/path/to/x.pl",6,0,7,""),sub_atom("/path/to/x.pl",7,0,6,""),sub_atom("/path/to/x.pl",8,0,5,""),sub_atom("/path/to/x.pl",9,0,4,""),sub_atom("/path/to/x.pl",10,0,3,""),sub_atom("/path/to/x.pl",11,0,2,""),sub_atom("/path/to/x.pl",12,0,1,""),sub_atom("/path/to/x.pl",13,0,0,"")])
+3071 ex(string_concat(-7,[128512,304,10,10,931,92,65],'-bb\nÉ\'\n'),error(type_error(string,[128512,304,10,10,931,92,65]),context(system:string_concat/3,A)))
+3072 term_to_atom(3,'/**/3')
+3073 all(atom_concat('\t',1r3,'Z00\n.\''),[])
+3074 term_to_atom(f(A,'A','É .中',"b c",B,A),'f(_N,\'A\',\'É .中\',"b c",_N,_N)')
+3075 ex(number_codes(A,"-  3"),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3076 ex(atom_number(A,B),error(instantiation_error,context(system:atom_number/2,C)))
+3077 name('f(X, "y")',"f(X, \"y\")")
+3078 all(char_type('①',graph),[char_type('①',graph)])
+3079 collation_key('İ',"ǅ\u0001\u001D+\u0001\a\u0002\u0001\u0001枪")
+3080 all(code_type(120120,digit),[])
+3081 term_string("str"-97,'"str" - 0\'a',[variable_names([])])
+3082 ex(sub_atom('[]',-1,1,0,a),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,A)))
+3083 all(char_type('ϒ',paren(A)),[])
+3084 all(code_type(5760,csymf),[])
+3085 ex(sub_atom("Z",2,A,-1,'0'),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,B)))
+3086 split_string([a,b,a,b],"\\\t","ab",[""])
+3087 ex(read_term_from_atom('\\K',A,B),error(instantiation_error,context(system:read_term_from_atom/3,C)))
+3088 all(string_concat(A,abab,abc),[])
+3089 string("X_1")
+3090 all(code_type(123,prolog_symbol),[])
+3091 no(number_string(A,"abc"))
+3092 all(char_type(𣊺,upper(A)),[])
+3093 compare(<,"ſ-+éß ",'\t\t')
+3094 all(char_type(à,graph),[char_type(à,graph)])
+3095 all(sub_string("aaa",1,100,3,A),[])
+3096 atomic_list_concat(['.\n\\ '],1,'.\n\\ ')
+3097 atomic_list_concat([1],'1')
+3098 all(sub_atom(abab,5,100,0,A),[])
+3099 atom_chars(1.0e+10,['1','.','0',e,+,'1','0'])
+3100 ex(read_term_from_atom('-12.5e3',A,B),error(instantiation_error,context(system:read_term_from_atom/3,C)))
+3101 ex(format_atom_('~*c',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3102 all(code_type(920,quote),[])
+3103 all(sub_atom('Z  ',2,0,5,A),[])
+3104 all(code_type(710,upper(A)),[])
+3105 term_string([1,2|A],'[1,2|T]')
+3106 compare(<,"  A\t__A",'.A.\'A')
+3107 ex(text_concat(A,"'q'",[]),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3108 compare(<,1.5,abab)
+3109 term_string([1,2|A],'[1,2|T]',[variable_names(['T'=A])])
+3110 ex(char_type(ab,prolog_atom_start),error(type_error(character,ab),context(system:char_type/2,A)))
+3111 all(string_concat(A,"X_1",'0a'),[])
+3112 ex(format_atom_('~3c',[99999999999999999999,中,'A b'],A),error(format_argument_type(c,99999999999999999999),context(system:format/3,B)))
+3113 no(atom_length(['Z',' '],3))
+3114 atomic_list_concat(['-12','5e3'],".","-12.5e3")
+3115 no(upcase_atom(1.5,a))
+3116 term_to_atom(f(A,'A',"\nZ","b c",B,A),'f(_N,\'A\',"\\nZ","b c",_N,_N)')
+3117 all(sub_string(1.5,1,5,2,A),[])
+3118 all(code_type(95045,prolog_var_start),[])
+3119 compare(>,[1114112],[])
+3120 atomic_list_concat([{}],' ',{})
+3121 ex(atomic_list_concat(A,ab,[1,a]),error(type_error(string,[1,a]),context(system:atomic_list_concat/3,B)))
+3122 ex(sub_string('0',0,2,-1,'1A\''),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,A)))
+3123 atom_number('12',12)
+3124 collation_key("\n.a'","š\u0001\u001D\u0001\u0002\u0001\u0001㵗\u0001㵨\u0001悝\u0001㵡")
+3125 all(code_type(8233,newline),[])
+3126 atomic_list_concat([1,"0x1A",1],'10x1A1')
+3127 split_string('1Z\t',","," ",["1Z\t"])
+3128 atom_to_term('{x,y}',{x,y},[])
+3129 term_to_atom(1.5NaN,'-1.5NaN')
+3130 ex(collation_key([-1],A),error(type_error(string,[-1]),context(system:collation_key/2,B)))
+3131 all(sub_atom('\'',2,A,5,B),[])
+3132 compare(>,"b A",123)
+3133 term_to_atom({x,y},'{x,y}')
+3134 all(char_type(Ⓐ,cntrl),[])
+3135 ex(atomic_list_concat([f(x),A,f(x),f(x)],B),error(type_error(text,f(x)),context(system:atomic_list_concat/2,C)))
+3136 ex(format_atom_('~a',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3137 all(char_type(117717,upper),[])
+3138 name('ZbaAb1 ',"ZbaAb1 ")
+3139 upcase_atom("abab",'ABAB')
+3140 atomic_list_concat(['  pad  '],ab,"  pad  ")
+3141 collation_key('b\t1 ',"ŮŘ\u0001\u001D\u001D\u0001\u0002\u0002\u0001\u0001惹\u0001㵖\u0001屯\u0001㵛")
+3142 atomic_list_concat(['\'q\''],".",'\'q\'')
+3143 all(char_type('０',alpha),[])
+3144 char_code('᠎',6158)
+3145 ex(term_string(A,'f(,)'),error(syntax_error(quoted_punctuation),string("f(,) . ",1)))
+3146 split_string("","ab","",[""])
+3147 ex(downcase_atom([a,b,c],A),error(type_error(string,[a,b,c]),context(system:downcase_atom/2,B)))
+3148 ex(format_atom_('~t~2f~t~9||',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3149 downcase_atom(" \n\\\\Z",' \n\\\\z')
+3150 term_string(f(D,'[]',- 1,- 1,[a|A]),"f('$VAR'(3),'[]',- 1,- 1,[a|_N])")
+3151 all(char_type(斜,alpha),[char_type(斜,alpha)])
+3152 all(code_type(57,alpha),[])
+3153 all(char_type(𡖋,to_lower(A)),[char_type(𡖋,to_lower(𡖋))])
+3154 split_string("0Ⅰ٠Ⅰ -"," ","abab",["0Ⅰ٠Ⅰ -"])
+3155 ex(string_concat(abab,[Ⅰ],A),error(type_error(string,[Ⅰ]),context(system:string_concat/3,B)))
+3156 split_string(['Z','\n','1','\''],"/","",["Z\n1'"])
+3157 compare(>,'0aZ','')
+3158 all(code_type('Ǆ',digit(16)),[])
+3159 all(sub_atom('-12.5e3',0,0,100,1),[])
+3160 compare(<,'A ',abc)
+3161 split_string(ǅAǅ,"."," ",["ǅAǅ"])
+3162 atomic_list_concat(['-12.5e3',1],'Ａ','-12.5e3Ａ1')
+3163 string_upper(123,"123")
+3164 all(code_type(8203,to_lower(A)),[code_type(8203,to_lower(8203))])
+3165 all(code_type(12295,graph),[code_type(12295,graph)])
+3166 atom_to_term('_G1+_',A+B,['_G1'=A])
+3167 all(char_type('«',alpha),[])
+3168 atom_to_term('a + b * c',a+b*c,[])
+3169 number_string(123456789012345678901234567890,"123456789012345678901234567890")
+3170 atomic_list_concat([a],aaa,a)
+3171 split_string([32,32,112,97,100,32,32],"ab","",["  p","d  "])
+3172 ex(format_atom_('~i~a',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3173 compare(<,"hello world","Ⅰ. Σ")
+3174 all(char_type('_',end_of_line),[])
+3175 ex(format_atom_(~,[99999999999999999999,1,1r3],A),error(existence_error(format_character,'\0\'),context(format/2,B)))
+3176 ex(atomic_list_concat([A,1,[32,32,112,97,100,32,32],f(x)],'',B),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,C)))
+3177 all(sub_string("hello world",5,A,3,'ﬁ\\ÿ'),[])
+3178 ex(number_codes(A,"/**/3"),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3179 ex(string_lower(['٠',µ,😀],abc),error(type_error(string,['٠',µ,😀]),context(system:string_lower/2,A)))
+3180 ex(atom_number(A,B),error(instantiation_error,context(system:atom_number/2,C)))
+3181 all(string_concat(-7,"aaa",'-12.5e3'),[])
+3182 split_string('ß +éＡ+'," ","ab",["ß","+éＡ+"])
+3183 all(atom_concat(A,B,'\'q\''),[atom_concat('','\'q\'','\'q\''),atom_concat('\'','q\'','\'q\''),atom_concat('\'q','\'','\'q\''),atom_concat('\'q\'','','\'q\'')])
+3184 ex(atomic_list_concat([f(x),f(x)],A),error(type_error(text,f(x)),context(system:atomic_list_concat/2,B)))
+3185 all(sub_string("",A,B,C,D),[sub_string("",0,0,0,"")])
+3186 all(string_concat({},"abab",A),[string_concat({},"abab","{}abab")])
+3187 ex(text_concat('  pad  ','\nb ',[201,931,1632,383]),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,A)))
+3188 atomic_list_concat(['\\b'],1,"\\b")
+3189 all(sub_atom("  pad  ",0,3,1,A),[])
+3190 ex(term_string(A,'foo(',[variable_names(B)]),error(syntax_error(end_of_clause),string("foo( . ",4)))
+3191 collation_key("0'","ŗ\u0001\u001D\u0001\u0002\u0001\u0001尦\u0001㵡")
+3192 ex(format_atom_('~8r',[write(z),1r3,99999999999999999999],A),error(type_error(evaluable,z/0),context(system:format/3,B)))
+3193 all(code_type(170,prolog_atom_start),[code_type(170,prolog_atom_start)])
+3194 all(char_type('ͅ',to_lower(A)),[char_type('ͅ',to_lower('Ι'))])
+3195 ex(atomic_list_concat([A],'',B),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,C)))
+3196 ex(split_string('\'Z0Z',A," \t\n",B),error(instantiation_error,context(system:split_string/4,C)))
+3197 ex(char_type('﻿',thousands_sep),error(type_error(char_type,thousands_sep),context(char_type/2,A)))
+3198 atomic_list_concat(['\nZ.\\'],' ','\nZ.\\')
+3199 all(string_code(100,"",A),[])
+3200 ex(upcase_atom([],a),error(type_error(string,[]),context(system:upcase_atom/2,A)))
+3201 string_lower('\'q\'',"'q'")
+3202 all(code_type(688,alpha),[code_type(688,alpha)])
+3203 split_string([48,223,45,383,769],",","",["0ß-ſ́"])
+3204 ex(term_to_atom(A,'foo('),error(syntax_error(end_of_clause),string("foo( . ",4)))
+3205 ex(atomic_list_concat([f(x)],-,A),error(type_error(text,f(x)),context(system:atomic_list_concat/3,B)))
+3206 all(code_type(247,alpha),[])
+3207 all(code_type(920,prolog_atom_start),[])
+3208 ex(sub_atom([39,98,92,48],5,A,0,ǅ),error(type_error(atom,[39,98,92,48]),context(system:sub_atom/5,B)))
+3209 compare(<,123,[1,a])
+3210 all(char_type('｟',space),[])
+3211 all(sub_string("0x1A",A,100,2,B),[])
+3212 atomic_list_concat(['A\na\'b'],' ','A\na\'b')
+3213 split_string('hello world',"ab"," \t\n",["hello world"])
+3214 ex(collation_key([181,1632],A),error(type_error(string,[181,1632]),context(system:collation_key/2,B)))
+3215 atomics_to_string([99999999999999999999,"0+ 中\u0085"],"999999999999999999990+ 中\u0085")
+3216 ex(atomic_list_concat(A,".",[223,48,49,98,44,92,383]),error(type_error(string,[223,48,49,98,44,92,383]),context(system:atomic_list_concat/3,B)))
+3217 ex(atomic_list_concat(["1",[181],f(x),f(x)],'a.b.c',A),error(type_error(text,[181]),context(system:atomic_list_concat/3,B)))
+3218 atomic_list_concat([],-,'')
+3219 split_string([h,e,l,l,o,' ',w,o,r,l,d],"ab","\tZ",["hello world"])
+3220 ex(sub_atom('_ ',-1,100,-1,A),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,B)))
+3221 ex(text_concat(A,B,[10,10,9]),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,C)))
+3222 split_string([49],"/"," \t\n",["1"])
+3223 compare(<,"A'_A\\",['A',a,'K','\t','٠',ς,'\''])
+3224 all(code_type('[',alpha),[])
+3225 all(code_type(44,digit(10)),[])
+3226 ex(split_string(A,B," ",C),error(instantiation_error,context(system:split_string/4,D)))
+3227 compare(<,1.0e+10,[97,44,98,44,44,99])
+3228 ex(atomic_list_concat(["aaa",a,a,[97,44,98,44,44,99]],A),error(type_error(text,[97,44,98,44,44,99]),context(system:atomic_list_concat/2,B)))
+3229 all(char_type(©,csymf),[])
+3230 atomic_list_concat(['+\\\'bÿZ'],'X_1','+\\\'bÿZ')
+3231 ex(char_type(ab,lower),error(type_error(character,ab),context(system:char_type/2,A)))
+3232 ex(string_concat('á',[1114112],A),error(type_error(string,[1114112]),context(system:string_concat/3,B)))
+3233 ex(string_concat(123,['X','_','1'],aaa),error(type_error(string,['X','_','1']),context(system:string_concat/3,A)))
+3234 ex(code_type(55296,prolog_var_start),error(type_error(character_code,55296),context(system:code_type/2,A)))
+3235 all(char_type(z,punct),[])
+3236 all(sub_atom("0ab .'",A,B,C,D),[sub_atom("0ab .'",0,0,6,''),sub_atom("0ab .'",0,1,5,'0'),sub_atom("0ab .'",0,2,4,'0a'),sub_atom("0ab .'",0,3,3,'0ab'),sub_atom("0ab .'",0,4,2,'0ab '),sub_atom("0ab .'",0,5,1,'0ab .'),sub_atom("0ab .'",0,6,0,'0ab .\''),sub_atom("0ab .'",1,0,5,''),sub_atom("0ab .'",1,1,4,a),sub_atom("0ab .'",1,2,3,ab),sub_atom("0ab .'",1,3,2,'ab '),sub_atom("0ab .'",1,4,1,'ab .'),sub_atom("0ab .'",1,5,0,'ab .\''),sub_atom("0ab .'",2,0,4,''),sub_atom("0ab .'",2,1,3,b),sub_atom("0ab .'",2,2,2,'b '),sub_atom("0ab .'",2,3,1,'b .'),sub_atom("0ab .'",2,4,0,'b .\''),sub_atom("0ab .'",3,0,3,''),sub_atom("0ab .'",3,1,2,' '),sub_atom("0ab .'",3,2,1,' .'),sub_atom("0ab .'",3,3,0,' .\''),sub_atom("0ab .'",4,0,2,''),sub_atom("0ab .'",4,1,1,'.'),sub_atom("0ab .'",4,2,0,'.\''),sub_atom("0ab .'",5,0,1,''),sub_atom("0ab .'",5,1,0,'\''),sub_atom("0ab .'",6,0,0,'')])
+3237 ex(format_atom_('~t~2f~t~9||',[中,1],A),error(type_error(evaluable,中/0),context(system:format/3,B)))
+3238 ex(format_atom_('~`-t~8||',["xy"],A),error(format('too many arguments'),context(system:format/3,B)))
+3239 compare(<,123,'  pad  ')
+3240 no(string_lower('\\0a\\\t\\',abc))
+3241 number_string(12,"12")
+3242 all(atom_concat(A,'\nAA\ta','A'),[])
+3243 no(number_string(A,"1.8e308"))
+3244 ex(format_atom_('~*c',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3245 ex(sub_string('',-1,A,B,a),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,C)))
+3246 all(char_type(8232,white),[])
+3247 ex(term_to_atom(A,'foo('),error(syntax_error(end_of_clause),string("foo( . ",4)))
+3248 ex(format_atom_(~?,[3.5,3,a],A),error(existence_error(format_character,?),context(format/2,B)))
+3249 atomic_list_concat(['1r3'],'1 ',1r3)
+3250 no(string_upper('  pad  ',3))
+3251 all(code_type(-1,newline),[])
+3252 all(code_type(8287,graph),[])
+3253 compare(<,"A_+é́ſ","f(X, \"y\")")
+3254 number_codes(12,[49,50])
+3255 atomic_list_concat(['1','0e+10'],".",1.0e+10)
+3256 ex(atom_length('  pad  ',a),error(type_error(integer,a),context(system:atom_length/2,A)))
+3257 all(char_type('𯸼',xdigit(A)),[])
+3258 term_to_atom(a,'a. b')
+3259 all(code_type(1024,lower),[])
+3260 split_string('\'q\'',","," \t\n",["'q'"])
+3261 ex(code_type(58,decimal_point),error(type_error(char_type,decimal_point),context(char_type/2,A)))
+3262 all(sub_atom('a.Z',A,B,C,"1'"),[])
+3263 atom_number('1.5',1.5)
+3264 all(sub_atom('[]',100,1,3,1),[])
+3265 ex(char_code(A,a),error(type_error(integer,a),context(system:char_code/2,B)))
+3266 all(code_type(768,alpha),[])
+3267 term_to_atom(f(A,'A',[],"b c",B,A),'f(_N,\'A\',[],"b c",_N,_N)')
+3268 compare(>,'_\n ',"")
+3269 all(char_type(ÿ,csymf),[])
+3270 ex(format_atom_('~8r',["xy",1r3,3],A),error(type_error(character,"xy"),context(system:format/3,'"x" must hold one character')))
+3271 ex(sub_atom(bÿbµ,0,-1,-1,1),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,A)))
+3272 ex(atom_length([-1],A),error(type_error(character_code,-1),context(system:atom_length/2,B)))
+3273 ex(atom_concat({},[a|A],"0x1A"),error(type_error(string,[a|B]),context(system:atom_concat/3,C)))
+3274 all(char_type('‌',digit(16)),[])
+3275 split_string("éZ"," ","",["éZ"])
+3276 all(sub_atom('\'q\'',A,B,C,"٠"),[])
+3277 number_codes(1r3,[49,114,51])
+3278 all(sub_string(' A',1,1,2,A),[])
+3279 ex(atom_number(A,a),error(type_error(number,a),context(system:atom_number/2,B)))
+3280 all(char_type('०',quote),[])
+3281 no(upcase_atom(1r3,3))
+3282 all(atom_concat(A,B,"1'_ "),[atom_concat('','1\'_ ',"1'_ "),atom_concat('1','\'_ ',"1'_ "),atom_concat('1\'','_ ',"1'_ "),atom_concat('1\'_',' ',"1'_ "),atom_concat('1\'_ ','',"1'_ ")])
+3283 all(char_type(🄰,upper(A)),[char_type(🄰,upper(🄰))])
+3284 ex(atomic_list_concat([a,1,A],B),error(instantiation_error,context(system:atomic_list_concat/2,C)))
+3285 upcase_atom('\\中中ǅÉİ','\\中中ǄÉİ')
+3286 split_string(',bǅa\u0085É ',""," ",[",bǅa\u0085É "])
+3287 compare(>,[39,113,39],'0x1A')
+3288 all(code_type(-1,prolog_symbol),[])
+3289 ex(split_string(1.0e+10," ","",A),error(type_error(string,1.0e+10),context(system:split_string/4,B)))
+3290 ex(format_atom_('~t~a~t~11+|',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3291 all(atom_concat(ſﬁﬁǅſ٠,A," '.  '"),[])
+3292 all(sub_atom('a.b.c',1,2,A,B),[sub_atom('a.b.c',1,2,2,'.b')])
+3293 ex(read_term_from_atom('\'',A,B),error(instantiation_error,context(system:read_term_from_atom/3,C)))
+3294 ex(format_atom_('~`-t~8||',[3,3.5],A),error(format('too many arguments'),context(system:format/3,B)))
+3295 ex(format_atom_('~W',[A,3.5,[104,105]],B),error(type_error(list,3.5),context(system:format/3,C)))
+3296 term_string(f(D,'a.b.c',- 1,- 1,[a|A]),"f('$VAR'(3),'a.b.c',- 1,- 1,[a|_N])")
+3297 ex(code_type(962,decimal_point),error(type_error(char_type,decimal_point),context(char_type/2,A)))
+3298 compare(>,[+,b,' ',-,' '],'Éb  ')
+3299 all(code_type('(',prolog_var_start),[])
+3300 ex(atom_concat('',A,[µ,Ⅰ,😀,Ⅰ]),error(type_error(string,[µ,Ⅰ,😀,Ⅰ]),context(system:atom_concat/3,B)))
+3301 ex(text_concat(f(a),A,"É中\\"),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3302 ex(split_string(123," ","ab",A),error(type_error(string,123),context(system:split_string/4,B)))
+3303 no(number_string(A,"16'FF'"))
+3304 ex(char_code(A,a),error(type_error(integer,a),context(system:char_code/2,B)))
+3305 ex(sub_atom([48,64257,304,201,255,32],5,1,5,a),error(type_error(atom,[48,64257,304,201,255,32]),context(system:sub_atom/5,A)))
+3306 ex(collation_key([1,a],A),error(type_error(string,[1,a]),context(system:collation_key/2,B)))
+3307 split_string("é\t́-Ａ","."," ",["é\t́-Ａ"])
+3308 number_codes(1.0e+05,"1e5")
+3309 no(string_lower("  pad  ",a))
+3310 ex(atomic_list_concat(A,'',[1114112]),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,B)))
+3311 all(string_code(100,[],A),[])
+3312 all(sub_atom(-7,1,100,A,B),[])
+3313 ex(code_type(둨,digit(A,16)),error(type_error(char_type,digit(B,16)),context(char_type/2,C)))
+3314 ex(atom_chars(f(a),A),error(type_error(atom,f(a)),context(atom_chars/2,B)))
+3315 all(code_type(224,lower),[code_type(224,lower)])
+3316 compare(>,[-1],"")
+3317 term_to_atom(12,'12.')
+3318 atomic_list_concat(['','23'],1,123)
+3319 split_string(' Z',"","",[" Z"])
+3320 ex(format_atom_('~r',[-1234567,"xy",3.5],A),error(format('too many arguments'),context(system:format/3,B)))
+3321 ex(upcase_atom([1114112],A),error(type_error(string,[1114112]),context(system:upcase_atom/2,B)))
+3322 ex(sub_atom(' ',3,2,-1,' ς'),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,A)))
+3323 split_string('a.b.c',","," \t\n",["a.b.c"])
+3324 all(sub_atom('[]',2,3,2,A),[])
+3325 term_string(f(A,B,A),'f(X, Y, X)')
+3326 ex(sub_string('  pad  ',-1,0,A,B),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,C)))
+3327 compare(<,'/path/to/x.pl',aaa)
+3328 ex(atomic_list_concat([A],-,B),error(instantiation_error,context(system:atomic_list_concat/3,C)))
+3329 ex(normalize_space(atom(A),[+,ÿ,' ']),error(type_error(string,[+,ÿ,' ']),context(system:normalize_space/2,B)))
+3330 ex(split_string([-1],A,"",B),error(type_error(character_code,-1),context(system:split_string/4,C)))
+3331 ex(atomic_list_concat([1,f(x)],A),error(type_error(text,f(x)),context(system:atomic_list_concat/2,B)))
+3332 split_string('Z',"ab","hello world",["Z"])
+3333 no(string_upper('́\0\',a))
+3334 all(char_type('¹',digit(10)),[])
+3335 atomic_list_concat(['µ😀'],1,"µ😀")
+3336 ex(string_concat(A,B,[' ',a,'Z',a,'_','\t']),error(type_error(string,[' ',a,'Z',a,'_','\t']),context(system:string_concat/3,C)))
+3337 all(string_concat({},A,-7),[])
+3338 ex(collation_key(123,A),error(type_error(string,123),context(system:collation_key/2,B)))
+3339 ex(sub_string(' \0\ÿ\\0A0',0,-1,2,A),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3340 ex(format_atom_('~16R',[a,[104,105]],A),error(type_error(evaluable,a/0),context(system:format/3,B)))
+3341 ex(string_length('',abc),error(type_error(integer,abc),context(system:string_length/2,A)))
+3342 ex(atomic_list_concat([A,B,C],D),error(instantiation_error,context(system:atomic_list_concat/2,E)))
+3343 ex(text_concat(A,"\nb\n\\1''",'-12.5e3'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3344 all(char_type(à,csymf),[])
+3345 ex(format_atom_('~t~w~10||',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3346 all(sub_atom('a\n\'',A,B,C,"aaa"),[])
+3347 format_atom_('~16R',[99999999999999999999],'56BC75E2D630FFFFF')
+3348 string_length([ﬁ,' ',',',é,' ',' '],6)
+3349 ex(format_atom_('~t~2f~t~9||',[3,中],A),error(format('too many arguments'),context(system:format/3,B)))
+3350 term_to_atom(15,'0o17')
+3351 all(code_type(127280,prolog_atom_start),[])
+3352 compare(<,1r3,[a|A])
+3353 all(char_type(🄰,prolog_var_start),[])
+3354 split_string([' ',' ',p,a,d,' ',' '],"/"," \t\n",["pad"])
+3355 term_to_atom(1r3,'1r3')
+3356 atom_to_term('f(X, Y, X)',f(A,B,A),['X'=A,'Y'=B])
+3357 ex(text_concat("'\t","",A),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3358 all(char_type('​',upper),[])
+3359 compare(<,'a.b.c',[a|A])
+3360 split_string(' 1.\tAa',"ab","ab",[" 1.\tA"])
+3361 term_to_atom(f(A,'A','ﬁbǅZ ',"b c",B,A),'f(_N,\'A\',\'ﬁbǅZ \',"b c",_N,_N)')
+3362 atom_number('-0.0',-0.0)
+3363 ex(text_concat(99999999999999999999,{},A),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3364 ex(sub_atom(['K','0','́',\],-1,0,A,a),error(type_error(atom,['K','0','́',\]),context(system:sub_atom/5,B)))
+3365 atomic_list_concat([],'1','')
+3366 ex(text_concat(A,'\n..\n\\0',1r3),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3367 no(atom_number('3 foo',A))
+3368 ex(text_concat('1',[ſ,'0'],' .K \t'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,A)))
+3369 ex(format_atom_('~d',[-1234567,中,[104,105]],A),error(format('too many arguments'),context(system:format/3,B)))
+3370 term_string(f(D,-7,- 1,- 1,[a|A]),"f('$VAR'(3),-7,- 1,- 1,[a|_N])")
+3371 term_string(f(D,A,- 1,- 1,[a|B]),"f('$VAR'(3),_N,- 1,- 1,[a|_N])")
+3372 split_string("abab","."," ",["abab"])
+3373 ex(number_codes(A,B),error(instantiation_error,context(system:number_codes/2,C)))
+3374 ex(atomic_list_concat(A,'',abab),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,B)))
+3375 ex(char_type(ab,lower),error(type_error(character,ab),context(system:char_type/2,A)))
+3376 all(char_type(ﬀ,lower(A)),[char_type(ﬀ,lower(ﬀ))])
+3377 string_lower('',"")
+3378 ex(atomic_list_concat(A,'','µ1Z µéÉ'),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,B)))
+3379 split_string([\,b,'_',µ,ﬁ,ſ],"/","ab",["\\b_µﬁſ"])
+3380 all(atom_concat(A,B,"٠中"),[atom_concat('','٠中',"٠中"),atom_concat('٠',中,"٠中"),atom_concat('٠中','',"٠中")])
+3381 all(atom_concat("abab",A,"bZ A\\ab"),[])
+3382 ex(format_atom_('~50f',[[quoted(true)],a,A],B),error(type_error(character,quoted(true)),context(system:format/3,C)))
+3383 ex(atomic_list_concat([a,a,A,B],C),error(instantiation_error,context(system:atomic_list_concat/2,D)))
+3384 split_string('_Z\ta',".","ab",["_Z\t"])
+3385 atomic_list_concat(["1 bb",a],-,'1 bb-a')
+3386 atomic_list_concat(['hello world'],',','hello world')
+3387 number_codes(99999999999999999999,[57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57,57])
+3388 ex(atom_concat(' \t ','É\0\1',[a|A]),error(type_error(string,[a|B]),context(system:atom_concat/3,C)))
+3389 all(code_type(174602,prolog_identifier_continue),[code_type(174602,prolog_identifier_continue)])
+3390 ex(atom_concat(A,[44,92,160],[a|B]),error(type_error(string,[44,92,160]),context(system:atom_concat/3,C)))
+3391 all(char_type(玵,digit(A)),[])
+3392 all(code_type(710,paren(A)),[])
+3393 atomic_list_concat(['99999999999999999999'],ab,99999999999999999999)
+3394 number_string(1.0e+05,"1e5")
+3395 string_chars(\,[\])
+3396 all(sub_string(99999999999999999999,A,B,C,a),[])
+3397 split_string('ß-Á中A',"/"," ",["ß-Á中A"])
+3398 term_to_atom(f(A,'A',"0 0","b c",B,A),'f(_N,\'A\',"0 0","b c",_N,_N)')
+3399 term_to_atom(f(A,'A',1.0e+10,"b c",B,A),'f(_N,\'A\',1.0e+10,"b c",_N,_N)')
+3400 split_string('ſⅠ\\ς\0\',"ab","Z",["ſⅠ\\ς"])
+3401 ex(atomic_list_concat(A,' ',[1,a]),error(type_error(string,[1,a]),context(system:atomic_list_concat/3,B)))
+3402 all(sub_string('',3,100,2,A),[])
+3403 ex(atom_concat("0x1A",[1,a],A),error(type_error(string,[1,a]),context(system:atom_concat/3,B)))
+3404 all(string_concat('',A,'́'),[string_concat('',"́",'́')])
+3405 ex(text_concat(A,[a,'.',b,'.',c],'f(X, "y")'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3406 ex(sub_string(1.5,3,-1,A,a),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3407 ex(sub_atom([],A,B,C,'X_1'),error(type_error(atom,[]),context(system:sub_atom/5,D)))
+3408 all(sub_atom("hello world",0,100,100,A),[])
+3409 compare(<,"😀',KAÿİ",' ǅ\'ΣZKß')
+3410 all(sub_atom("",A,B,C,D),[sub_atom("",0,0,0,'')])
+3411 ex(code_type(8287,thousands_sep),error(type_error(char_type,thousands_sep),context(char_type/2,A)))
+3412 split_string('\\.\\b.',"/","0x1A",["\\.\\b."])
+3413 split_string('\t\tA.',""," ",["\t\tA."])
+3414 all(code_type(66303,newline),[])
+3415 ex(char_code(A,a),error(type_error(integer,a),context(system:char_code/2,B)))
+3416 atomics_to_string(['  pad  ',''],"  pad  ")
+3417 ex(sub_string({},-1,-1,A,''),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3418 split_string('[]',"ς\u0085","ab",["[]"])
+3419 ex(string_lower([-1],A),error(type_error(string,[-1]),context(system:string_lower/2,B)))
+3420 split_string('-12.5e3',"/","",["-12.5e3"])
+3421 ex(collation_key(['0',x,'1','A'],A),error(type_error(string,['0',x,'1','A']),context(system:collation_key/2,B)))
+3422 split_string(['.']," "," ",["."])
+3423 ex(split_string(-7,"","",A),error(type_error(string,-7),context(system:split_string/4,B)))
+3424 atom_to_term('"str" - 0\'a',"str"-97,[])
+3425 ex(sub_string([102,40,88,44,32,34,121,34,41],-1,0,-1,"a.b.c"),error(type_error(string,[102,40,88,44,32,34,121,34,41]),context(system:sub_string/5,A)))
+3426 split_string("a.\n",""," ",["a.\n"])
+3427 term_to_atom(A='A b',"X = 'A b'")
+3428 all(atom_concat('',A,""),[atom_concat('','',"")])
+3429 ex(code_type(96,code(A)),error(type_error(char_type,code(B)),context(char_type/2,C)))
+3430 atom_to_term('f(X, Y, X)',f(A,B,A),['X'=A,'Y'=B])
+3431 all(char_type('Ǆ',ascii),[])
+3432 ex(split_string(A,".","Z",B),error(instantiation_error,context(system:split_string/4,C)))
+3433 ex(format_atom_('~3c',["xy",[104,105]],A),error(format_argument_type(c,"xy"),context(system:format/3,B)))
+3434 atomic_list_concat(['  pad  '],ab,'  pad  ')
+3435 ex(collation_key([ς],A),error(type_error(string,[ς]),context(system:collation_key/2,B)))
+3436 ex(format_atom_('~f',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3437 number_codes(1.0e-10,[49,46,48,101,45,49,48])
+3438 atomic_list_concat(['Z\t bb\n_'],'Z\t bb\n_')
+3439 ex(format_atom_('~W',[write(z),1],A),error(type_error(list,1),context(system:format/3,B)))
+3440 compare(<,[97,46,98,46,99],[181,1632])
+3441 ex(text_concat(A,99999999999999999999,"a,b,,c"),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3442 ex(format_atom_(~@,['A b',[quoted(true)]],A),error(existence_error(procedure,'A b'/0),context(system:'$c_call_prolog'/0,B)))
+3443 all(string_concat(A,'\'q\'',99999999999999999999),[])
+3444 atom_to_term('- (1)',- 1,[])
+3445 ex(sub_atom('a.b.c',A,-1,3,1),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,B)))
+3446 all(char_type('',lower(A)),[])
+3447 ex(atom_number(A,B),error(instantiation_error,context(system:atom_number/2,C)))
+3448 all(atom_concat('bA .',A,"\t"),[])
+3449 compare(<,'',[97,49,49,90,90,48])
+3450 term_to_atom("str"-97,'"str" - 0\'a')
+3451 ex(format_atom_('~g',[[quoted(true)]],A),error(type_error(character,quoted(true)),context(system:format/3,B)))
+3452 split_string([64257,98,95,8544,769],"/","ab",["ﬁb_Ⅰ́"])
+3453 split_string('a,b,,c'," ","ab",[",b,,c"])
+3454 number_codes(-0.0,[45,48,46,48])
+3455 atom_chars("'q'",['\'',q,'\''])
+3456 all(code_type(118146,digit(16)),[])
+3457 ex(char_code(A,-1),error(type_error(character_code,-1),context(system:char_code/2,B)))
+3458 ex(format_atom_('~t~a~t~11+|',[1],A),error(format_argument_type(a,1),context(system:format/3,B)))
+3459 all(string_concat('K\u0085b.','/path/to/x.pl',''),[])
+3460 term_string(f(D,'́__b中Σ-',- 1,- 1,[a|A]),"f('$VAR'(3),'́__b中Σ-',- 1,- 1,[a|_N])")
+3461 split_string('',"","f(X, \"y\")",[""])
+3462 all(sub_string(ÿ,A,B,C,1),[])
+3463 term_string(f(D,[1,a],- 1,- 1,[a|A]),"f('$VAR'(3),[1,a],- 1,- 1,[a|_N])")
+3464 ex(code_type(128512,decimal_point),error(type_error(char_type,decimal_point),context(char_type/2,A)))
+3465 ex(split_string(99999999999999999999,","," \t\n",A),error(type_error(string,99999999999999999999),context(system:split_string/4,B)))
+3466 ex(split_string("ǅß٠A\tK",A," \t\n",B),error(instantiation_error,context(system:split_string/4,C)))
+3467 name('\\Z 0  ',"\\Z 0  ")
+3468 ex(string_codes(A,abab),error(type_error(list,abab),context(system:string_codes/2,B)))
+3469 all(char_type('٠',digit(16)),[])
+3470 all(char_type(159,upper(A)),[])
+3471 no(string_lower("0x1A",abc))
+3472 ex(atom_concat(A,'İ',[b,'\t']),error(type_error(string,[b,'\t']),context(system:atom_concat/3,B)))
+3473 ex(atom_concat(-7,'',[97,10,65,49]),error(type_error(string,[97,10,65,49]),context(system:atom_concat/3,A)))
+3474 atomic_list_concat(['1r3'],' ',1r3)
+3475 all(char_type('𐐀',cntrl),[])
+3476 ex(format_atom_('~s',[1,3.5,[104,105]],A),error(format_argument_type(s,1),context(system:format/3,B)))
+3477 ex(char_type(ab,csymf),error(type_error(character,ab),context(system:char_type/2,A)))
+3478 atom_codes("'A\t_\\0\n",[39,65,9,95,92,48,10])
+3479 ex(sub_string([a,'\u0085',中],-1,0,3,abc),error(type_error(string,[a,'\u0085',中]),context(system:sub_string/5,A)))
+3480 ex(text_to_string([-1],A),error(type_error(character_code,-1),context(system:text_to_string/2,B)))
+3481 ex(format_atom_('~d',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3482 atomic_list_concat(['[]'],ab,'[]')
+3483 all(sub_string('',A,5,2,'b\''),[])
+3484 split_string('Ａ中bÿςb'," ","",["Ａ中bÿςb"])
+3485 ex(sub_string(1.5,100,3,-1,1),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,A)))
+3486 downcase_atom("\u0085",'\u0085')
+3487 all(sub_atom("''ba\tZ1",A,B,C,'_'),[])
+3488 split_string("a,b,,c","."," \t\n",["a,b,,c"])
+3489 split_string('0.\\\t\t',"/","abc",["0.\\\t\t"])
+3490 collation_key('',"")
+3491 all(string_concat(-7,'a,b,,c',A),[string_concat(-7,'a,b,,c',"-7a,b,,c")])
+3492 ex(string_concat('_\n\t_',A,[b,+,' ']),error(type_error(string,[b,+,' ']),context(system:string_concat/3,B)))
+3493 all(sub_atom('b0 1',A,B,C,a),[])
+3494 compare(>,[],"0")
+3495 ex(char_type(95742,digit(A,16)),error(type_error(char_type,digit(B,16)),context(char_type/2,C)))
+3496 ex(format_atom_('~z',[1],A),error(existence_error(format_character,z),context(format/2,B)))
+3497 no(string(''))
+3498 term_string({x,y},'{x,y}')
+3499 collation_key('_\'ǅŹZ',"Ƃʦʦʦ\u0001\u001D\u001D%\u001D!\u001D\u0001\t\u0004\u0004\a\u0002\a\u0001\u0001㵵\u0001㵡\u0001曷\u0001槧\u0001姊\u0001槧")
+3500 all(code_type(' ',prolog_atom_start),[])
+3501 ex(atomic_list_concat([1,f(x),f(x)],A),error(type_error(text,f(x)),context(system:atomic_list_concat/2,B)))
+3502 collation_key('hello world',"ƺƎǠǠȍʒȍȼǠƂ\u0001\u001D\u001D\u001D\u001D\u001D\u001D\u001D\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0002\u0002\u0002\u0002\u0002\u0002\u0002\u0001\u0001戮\u0001憊\u0001拵\u0001拵\u0001掯\u0001㵛\u0001斎\u0001掯\u0001摚\u0001拵\u0001慏")
+3503 no(upcase_atom(abab,a))
+3504 ex(atomic_list_concat(A,".",[1,a]),error(type_error(string,[1,a]),context(system:atomic_list_concat/3,B)))
+3505 compare(<,'01b ','ÿß٠.+')
+3506 all(char_type('᠎',xdigit(A)),[])
+3507 atomic_list_concat(['😀b'],',',"😀b")
+3508 compare(<,'a,b,,c',[-1])
+3509 ex(text_concat('😀中µaK',[102,40,88,44,32,34,121,34,41],[]),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,A)))
+3510 ex(format_atom_('~c',['A b','A b'],A),error(format_argument_type(c,'A b'),context(system:format/3,B)))
+3511 ex(split_string("0x1A",A,"ab",B),error(instantiation_error,context(system:split_string/4,C)))
+3512 term_to_atom(f(A,'A','\nⅠＡ ',"b c",B,A),'f(_N,\'A\',\'\\nⅠＡ \',"b c",_N,_N)')
+3513 all(sub_string(abc,A,B,C,D),[sub_string(abc,0,0,3,""),sub_string(abc,0,1,2,"a"),sub_string(abc,0,2,1,"ab"),sub_string(abc,0,3,0,"abc"),sub_string(abc,1,0,2,""),sub_string(abc,1,1,1,"b"),sub_string(abc,1,2,0,"bc"),sub_string(abc,2,0,1,""),sub_string(abc,2,1,0,"c"),sub_string(abc,3,0,0,"")])
+3514 ex(collation_key([😀,-,ς,' ','A',' ','Ａ'],A),error(type_error(string,[😀,-,ς,' ','A',' ','Ａ']),context(system:collation_key/2,B)))
+3515 ex(sub_string(['_','.'],0,5,1,a),error(type_error(string,['_','.']),context(system:sub_string/5,A)))
+3516 all(char_type(65343,prolog_var_start),[])
+3517 ex(format_atom_('~D',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3518 no(upcase_atom("a.b.c",3))
+3519 all(sub_string('Ka\t\u0085ÿ',100,3,5," \t"),[])
+3520 atomic_list_concat([''],',',"")
+3521 compare(<,'_ςß a',abc)
+3522 ex(collation_key(1.5,A),error(type_error(string,1.5),context(system:collation_key/2,B)))
+3523 split_string('-12.5e3',"abab","",["-12.5e3"])
+3524 all(char_type('0',paren(A)),[])
+3525 ex(read_term_from_atom('',A,B),error(instantiation_error,context(system:read_term_from_atom/3,C)))
+3526 ex(char_code(A,-1),error(type_error(character_code,-1),context(system:char_code/2,B)))
+3527 ex(split_string([],A,"ab",B),error(instantiation_error,context(system:split_string/4,C)))
+3528 ex(collation_key(1r3,A),error(type_error(string,1r3),context(system:collation_key/2,B)))
+3529 upcase_atom("",'')
+3530 ex(atom_concat(A,B,[1114112]),error(type_error(string,[1114112]),context(system:atom_concat/3,C)))
+3531 ex(format_atom_('~~~n',[[104,105]],A),error(format('too many arguments'),context(system:format/3,B)))
+3532 split_string("bA\nb ","","",["bA\nb "])
+3533 term_to_atom(1.0Inf,'1.0Inf')
+3534 upcase_atom(' ٠ éKé+',' ٠ ÉKÉ+')
+3535 all(string_concat(A,B,'+é'),[string_concat("","+é",'+é'),string_concat("+","é",'+é'),string_concat("+é","",'+é')])
+3536 term_to_atom(A='A b',"X = 'A b'")
+3537 all(sub_atom("abab",A,B,C,a),[sub_atom("abab",0,1,3,a),sub_atom("abab",2,1,1,a)])
+3538 all(sub_atom('[]',2,1,3,''),[])
+3539 atom_codes('X_1',[88,95,49])
+3540 all(code_type(452,newline),[])
+3541 number_codes(12,"+12")
+3542 ex(format_atom_('~W',[3.5,write(z),"xy"],A),error(type_error(list,write(z)),context(system:format/3,B)))
+3543 atomic_list_concat([1r3],'1r3')
+3544 ex(sub_string("\u0085ﬁ",5,-1,100,A),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3545 term_string("str"-97,'"str" - 0\'a',[variable_names([])])
+3546 ex(char_type(' ',digit(A,16)),error(type_error(char_type,digit(B,16)),context(char_type/2,C)))
+3547 split_string('1A'," ","ab",["1A"])
+3548 term_to_atom(A+B,'_G1+_')
+3549 atom_number('+12',12)
+3550 term_to_atom(f(A,'A','Zſßé\t',"b c",B,A),'f(_N,\'A\',\'Zſßé\\t\',"b c",_N,_N)')
+3551 split_string([],"/"," ",[""])
+3552 number_string(1000,"1 000")
+3553 term_string(f(D,[-1],- 1,- 1,[a|A]),"f('$VAR'(3),[-1],- 1,- 1,[a|_N])")
+3554 all(atom_concat("/path/to/x.pl",'Ⅰς ÿ',A),[atom_concat("/path/to/x.pl",'Ⅰς ÿ','/path/to/x.plⅠς ÿ')])
+3555 ex(atomic_list_concat([[-1],A,-7],B),error(type_error(text,[-1]),context(system:atomic_list_concat/2,C)))
+3556 ex(text_to_string(f(a),A),error(type_error(text,f(a)),context(system:text_to_string/2,B)))
+3557 ex(term_string(A,"b' -"),error(syntax_error(end_of_file_in_quoted('\'')),string("b' -",1)))
+3558 atomic_list_concat(['hello world'],'-12.5e3',"hello world")
+3559 all(sub_string("/path/to/x.pl",A,2,3,a),[])
+3560 ex(atomic_list_concat([[-1],f(x),1],A),error(type_error(text,[-1]),context(system:atomic_list_concat/2,B)))
+3561 split_string([90,98]," ","a.b.c",["Z"])
+3562 atomic_list_concat([],'')
+3563 ex(atom_concat(A,[1114112],'0x1A'),error(type_error(string,[1114112]),context(system:atom_concat/3,B)))
+3564 all(sub_string(99999999999999999999,1,1,A,""),[])
+3565 ex(collation_key(1.0e+10,A),error(type_error(string,1.0e+10),context(system:collation_key/2,B)))
+3566 normalize_space(atom('1.0e+10'),1.0e+10)
+3567 split_string('   .',"ab","́",["   ."])
+3568 ex(sub_atom([],A,B,C,''),error(type_error(atom,[]),context(system:sub_atom/5,D)))
+3569 ex(code_type(688,code(A)),error(type_error(char_type,code(B)),context(char_type/2,C)))
+3570 text_to_string("","")
+3571 split_string('[]',"ab","ab",["[]"])
+3572 ex(code_type(1114109,digit(A,16)),error(type_error(char_type,digit(B,16)),context(char_type/2,C)))
+3573 all(code_type(' ',lower(A)),[])
+3574 ex(format_atom_('~s',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3575 all(code_type(65533,alnum),[])
+3576 format_atom_(~@,[write(z)],z)
+3577 ex(format_atom_('~3e',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3578 all(code_type(-1,prolog_symbol),[])
+3579 ex(atom_concat('_Ⅰ中́ÉＡ',[],A),error(type_error(string,[]),context(system:atom_concat/3,B)))
+3580 compare(<,"ZZ 0 \n",'́K.')
+3581 atom_number('-0.0',-0.0)
+3582 ex(string_concat(A,[46,160],1r3),error(type_error(string,[46,160]),context(system:string_concat/3,B)))
+3583 ex(sub_atom([],A,B,C,'\n '),error(type_error(atom,[]),context(system:sub_atom/5,D)))
+3584 all(char_type('󠄀',prolog_symbol),[])
+3585 atom_codes(1.5,[49,46,53])
+3586 ex(atomics_to_string([[97,98,99],[a,b,a,b]],A),error(type_error(text,[97,98,99]),context(system:atomics_to_string/2,B)))
+3587 term_string(f(A,"y"),'f(X, "y")',[variable_names(['X'=A])])
+3588 all(sub_atom(1.5,A,B,C,'a,b,,c'),[])
+3589 atomic_list_concat(['f(X, "y")'],".",'f(X, "y")')
+3590 all(sub_string(99999999999999999999,2,5,5,A),[])
+3591 atom_number('0x1F',31)
+3592 no(upcase_atom(' ',abc))
+3593 atom_to_term('_G1+_',A+B,['_G1'=A])
+3594 ex(text_concat("\0\_",[a|A],abc),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3595 term_to_atom(a+b*c,'a + b * c')
+3596 all(string_concat(A,B,"\\_'\\b"),[string_concat("","\\_'\\b","\\_'\\b"),string_concat("\\","_'\\b","\\_'\\b"),string_concat("\\_","'\\b","\\_'\\b"),string_concat("\\_'","\\b","\\_'\\b"),string_concat("\\_'\\","b","\\_'\\b"),string_concat("\\_'\\b","","\\_'\\b")])
+3597 split_string([a,'.',b,'.',c],".","ab",["","","c"])
+3598 ex(name(['X','_','1'],A),error(type_error(atomic,['X','_','1']),context(name/2,B)))
+3599 ex(char_code(A,a),error(type_error(integer,a),context(system:char_code/2,B)))
+3600 all(char_type('　',space),[char_type('　',space)])
+3601 ex(sub_atom([48,120,49,65],100,1,0,"ﬁ"),error(type_error(atom,[48,120,49,65]),context(system:sub_atom/5,A)))
+3602 ex(sub_atom('/path/to/x.pl',2,100,-1,"  "),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,A)))
+3603 all(char_type(䍟,space),[])
+3604 all(sub_atom('0x1A',A,B,C,a),[])
+3605 no(number_string(A,"0b102"))
+3606 number_codes(1r2,"2r4")
+3607 no(atom_number(' 12',A))
+3608 number_codes(1.0e-10,[49,46,48,101,45,49,48])
+3609 atom_to_term("aaa",aaa,[])
+3610 ex(atomic_list_concat([1,a,[32,32],a],A),error(type_error(text,[32,32]),context(system:atomic_list_concat/2,B)))
+3611 format_atom_('~D',[-1234567],'-1,234,567')
+3612 atom_number('1.5',1.5)
+3613 all(sub_atom('',2,0,A,B),[])
+3614 ex(text_concat(A,[\,'Z',é,'K','Σ','Σ'],''),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3615 all(code_type(43264,end_of_line),[])
+3616 ex(format_atom_('~t~a~t~11+|',[[104,105],-1234567,a],A),error(format_argument_type(a,[104,105]),context(system:format/3,B)))
+3617 ex(char_type(ab,lower(A)),error(type_error(character,ab),context(system:char_type/2,B)))
+3618 no(string_lower(',😀',3))
+3619 ex(string_codes(A,[1114112]),error(type_error(character_code,1114112),context(system:string_codes/2,B)))
+3620 ex(read_term_from_atom('',A,B),error(instantiation_error,context(system:read_term_from_atom/3,C)))
+3621 ex(format_atom_('~~~n',[a,-1234567],A),error(format('too many arguments'),context(system:format/3,B)))
+3622 compare(>,éa٠,'\\Z  ')
+3623 ex(sub_string('a.b.c',-1,0,A,a),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3624 term_string(f(D,"\ta ",- 1,- 1,[a|A]),"f('$VAR'(3),\"\\ta \",- 1,- 1,[a|_N])")
+3625 ex(atom_to_term('f(,)',A,B),error(syntax_error(quoted_punctuation),string("f(,) . ",1)))
+3626 split_string([45,49,50,46,53,101,51],",","",["-12.5e3"])
+3627 atomic_list_concat([],-,'')
+3628 all(sub_string('́Ａ́中',A,B,C,1),[])
+3629 collation_key('0 ΣZ\'',"ŗ̂ʦ\u0001\u001D\u001D\u001D\u0001\u0002\a\a\u0001\u0001尦\u0001㵛\u0001毥\u0001槧\u0001㵡")
+3630 atom_to_term('- (1)',- 1,[])
+3631 number_string(15,"0o17")
+3632 ex(number_codes(A,"-  3"),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3633 atom_to_term('f(X, Y, X)',f(A,B,A),['X'=A,'Y'=B])
+3634 all(sub_atom(99999999999999999999,A,B,C,D),[sub_atom(99999999999999999999,0,0,20,''),sub_atom(99999999999999999999,0,1,19,'9'),sub_atom(99999999999999999999,0,2,18,'99'),sub_atom(99999999999999999999,0,3,17,'999'),sub_atom(99999999999999999999,0,4,16,'9999'),sub_atom(99999999999999999999,0,5,15,'99999'),sub_atom(99999999999999999999,0,6,14,'999999'),sub_atom(99999999999999999999,0,7,13,'9999999'),sub_atom(99999999999999999999,0,8,12,'99999999'),sub_atom(99999999999999999999,0,9,11,'999999999'),sub_atom(99999999999999999999,0,10,10,'9999999999'),sub_atom(99999999999999999999,0,11,9,'99999999999'),sub_atom(99999999999999999999,0,12,8,'999999999999'),sub_atom(99999999999999999999,0,13,7,'9999999999999'),sub_atom(99999999999999999999,0,14,6,'99999999999999'),sub_atom(99999999999999999999,0,15,5,'999999999999999'),sub_atom(99999999999999999999,0,16,4,'9999999999999999'),sub_atom(99999999999999999999,0,17,3,'99999999999999999'),sub_atom(99999999999999999999,0,18,2,'999999999999999999'),sub_atom(99999999999999999999,0,19,1,'9999999999999999999'),sub_atom(99999999999999999999,0,20,0,'99999999999999999999'),sub_atom(99999999999999999999,1,0,19,''),sub_atom(99999999999999999999,1,1,18,'9'),sub_atom(99999999999999999999,1,2,17,'99'),sub_atom(99999999999999999999,1,3,16,'999'),sub_atom(99999999999999999999,1,4,15,'9999'),sub_atom(99999999999999999999,1,5,14,'99999'),sub_atom(99999999999999999999,1,6,13,'999999'),sub_atom(99999999999999999999,1,7,12,'9999999'),sub_atom(99999999999999999999,1,8,11,'99999999')])
+3635 atomic_list_concat([],'')
+3636 all(char_type(z,paren(A)),[])
+3637 all(atom_concat(A,B,"ZZΣǅ中"),[atom_concat('','ZZΣǅ中',"ZZΣǅ中"),atom_concat('Z','ZΣǅ中',"ZZΣǅ中"),atom_concat('ZZ','Σǅ中',"ZZΣǅ中"),atom_concat('ZZΣ',ǅ中,"ZZΣǅ中"),atom_concat('ZZΣǅ',中,"ZZΣǅ中"),atom_concat('ZZΣǅ中','',"ZZΣǅ中")])
+3638 all(code_type(ς,csymf),[])
+3639 ex(atom_concat(A,f(a),1.0e+10),error(type_error(string,f(a)),context(system:atom_concat/3,B)))
+3640 ex(read_term_from_atom(abab,A,B),error(instantiation_error,context(system:read_term_from_atom/3,C)))
+3641 format_atom_('~a',["xy"],xy)
+3642 ex(format_atom_('~W',["xy"],A),error(format('not enough arguments'),context(system:format/3,B)))
+3643 ex(number_codes(A,"/**/3"),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3644 all(sub_atom("a.b.c",A,B,C,'  pad  '),[])
+3645 ex(text_concat(A,[\,'\0\','0',' ',+],'X_1'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3646 ex(split_string(1.0e+10,""," ",A),error(type_error(string,1.0e+10),context(system:split_string/4,B)))
+3647 atomic_list_concat([1],'1')
+3648 ex(split_string("a,b,,c",A,"",B),error(instantiation_error,context(system:split_string/4,C)))
+3649 ex(format_atom_('~2d',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3650 split_string("\t\tb\t  \n",".","",["\t\tb\t  \n"])
+3651 all(char_type('￿',alnum),[])
+3652 collation_key(abab,"šŮšŮ\u0001\u001D\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0002\u0001\u0001悝\u0001惹\u0001悝\u0001惹")
+3653 atomic_list_concat([''],' ',"")
+3654 ex(number_codes(A,"1.8e308"),error(syntax_error(float_overflow),context(number_codes/2,B)))
+3655 ex(split_string(1.5,","," \t\n",A),error(type_error(string,1.5),context(system:split_string/4,B)))
+3656 ex(atomic_list_concat([a,f(x)],'',A),error(type_error(text,f(x)),context(system:atomic_list_concat/3,B)))
+3657 all(char_type(ゝ,lower),[])
+3658 all(code_type(65533,digit(10)),[])
+3659 all(char_type('[',end_of_line),[])
+3660 ex(format_atom_('~W',[a,A],B),error(instantiation_error,context(system:format/3,C)))
+3661 all(sub_string("hello world",A,B,C,"'q'"),[])
+3662 ex(format_atom_('~50f',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3663 all(code_type(152559,prolog_identifier_continue),[code_type(152559,prolog_identifier_continue)])
+3664 atomic_list_concat([a],',',a)
+3665 ex(split_string(1r3,"ab"," \t\n",A),error(type_error(string,1r3),context(system:split_string/4,B)))
+3666 all(sub_atom({},3,5,0,A),[])
+3667 atomic_list_concat([-],ab,-)
+3668 ex(sub_string([+,'0',',','Z',a],A,-1,2,B),error(type_error(string,[+,'0',',','Z',a]),context(system:sub_string/5,C)))
+3669 ex(format_atom_('~D',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3670 ex(string_codes(A,b),error(type_error(list,b),context(system:string_codes/2,B)))
+3671 ex(split_string([1,a],"/"," ",A),error(type_error(character_code,a),context(system:split_string/4,B)))
+3672 no(upcase_atom('.ÿςⅠΣ1',abc))
+3673 ex(string_concat(A,['X','_','1'],' \\'),error(type_error(string,['X','_','1']),context(system:string_concat/3,B)))
+3674 all(code_type(192,quote),[])
+3675 all(string_concat(A,B,"0b1"),[string_concat("","0b1","0b1"),string_concat("0","b1","0b1"),string_concat("0b","1","0b1"),string_concat("0b1","","0b1")])
+3676 ex(atomic_list_concat(A,'\'q\'',[45,49,50,46,53,101,51]),error(type_error(string,[45,49,50,46,53,101,51]),context(system:atomic_list_concat/3,B)))
+3677 format_atom_('~+~w~+',[3.5],'        3.5     ')
+3678 name('\\1 _',"\\1 _")
+3679 ex(format_atom_(~?,[A,1r3,3],B),error(existence_error(format_character,?),context(format/2,C)))
+3680 ex(number_codes(A,"0b102"),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3681 all(string_code(2,aaa,A),[string_code(2,aaa,97)])
+3682 term_string({x,y},'{x,y}')
+3683 split_string([a,b,c]," "," ",["abc"])
+3684 ex(format_atom_('~d',['A b',[104,105]],A),error(type_error(evaluable,'A b'/0),context(system:format/3,B)))
+3685 ex(atomic_list_concat(A,B,[88,95,49]),error(instantiation_error,context(system:atomic_list_concat/3,C)))
+3686 compare(<,"ßﬁÿ😀",'')
+3687 atom_to_term('f(X, Y, X)',f(A,B,A),['X'=A,'Y'=B])
+3688 ex(atom_codes([97,44,98,44,44,99],A),error(type_error(atom,[97,44,98,44,44,99]),context(atom_codes/2,B)))
+3689 collation_key('-12.5e3',"ŘřŜƎŚ\u0001\u001D\u001D\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0002\u0002\u0001\u0001㵧\u0001屯\u0001崭\u0001㵨\u0001庲\u0001憊\u0001嶼")
+3690 ex(sub_string([102,40,88,44,32,34,121,34,41],A,B,C,1),error(type_error(string,[102,40,88,44,32,34,121,34,41]),context(system:sub_string/5,D)))
+3691 all(sub_atom(😀,2,A,0,B),[])
+3692 collation_key('',"")
+3693 term_string(f(D,"",- 1,- 1,[a|A]),"f('$VAR'(3),\"\",- 1,- 1,[a|_N])")
+3694 all(code_type(454,ascii),[])
+3695 ex(sub_atom([39,113,39],1,3,100,A),error(type_error(atom,[39,113,39]),context(system:sub_atom/5,B)))
+3696 all(code_type(95,upper),[])
+3697 ex(string_concat(A,[1114112],\.),error(type_error(string,[1114112]),context(system:string_concat/3,B)))
+3698 number_codes(1r3,[49,114,51])
+3699 ex(collation_key([],A),error(type_error(string,[]),context(system:collation_key/2,B)))
+3700 ex(format_atom_('~i~a',['A b',1r3,-1234567],A),error(format_argument_type(a,1r3),context(system:format/3,B)))
+3701 all(code_type(-1,prolog_atom_start),[])
+3702 all(sub_atom(µ1ſﬁ,A,B,C,'A'),[])
+3703 compare(<,"",'\\1bΣ ́İ')
+3704 all(sub_string(99999999999999999999,0,5,3,a),[])
+3705 atom_to_term("abab",abab,[])
+3706 atom_length("ß'-0ß",5)
+3707 atomic_list_concat(['a,b,,c'],' ',"a,b,,c")
+3708 term_to_atom(a+b*c,'a + b * c')
+3709 ex(term_string(A,'f(,)',[variable_names(B)]),error(syntax_error(quoted_punctuation),string("f(,) . ",1)))
+3710 split_string('0x1A',"","",["0x1A"])
+3711 all(char_type(𠀀,lower(A)),[])
+3712 ex(text_concat(A,B,[1114112]),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,C)))
+3713 ex(string_concat([128512,160,8544,769,233,32],'[]',A),error(type_error(string,[128512,160,8544,769,233,32]),context(system:string_concat/3,B)))
+3714 compare(>,'Ⅰ  ́\u0085😀',"")
+3715 all(sub_atom('hello world',3,2,1,'A'),[])
+3716 all(char_type(ǆ,upper),[])
+3717 ex(term_to_atom(A,'٣'),error(syntax_error(illegal_character),string("٣ . ",0)))
+3718 ex(term_string(A,'foo('),error(syntax_error(end_of_clause),string("foo( . ",4)))
+3719 ex(format_atom_(~?,[[104,105]],A),error(existence_error(format_character,?),context(format/2,B)))
+3720 no(upcase_atom(abab,abc))
+3721 all(atom_concat(A,B,''),[atom_concat('','','')])
+3722 ex(text_concat("",[],A),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3723 ex(collation_key([1114112],A),error(type_error(string,[1114112]),context(system:collation_key/2,B)))
+3724 no(string('\u0085K,  '))
+3725 compare(<,"/path/to/x.pl",[b,'\u0085','٠'])
+3726 ex(format_atom_('~`-t~8||',[中,[quoted(true)]],A),error(format('too many arguments'),context(system:format/3,B)))
+3727 ex(atomic_list_concat(A,B,"\\Z'\t"),error(instantiation_error,context(system:atomic_list_concat/3,C)))
+3728 all(code_type(8203,print),[])
+3729 all(sub_string("'aK.ǅ",0,0,2,a),[])
+3730 ex(sub_string("1Z",0,-1,-1,1),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,A)))
+3731 all(char_type('̀',lower(A)),[])
+3732 compare(<,'.\t',[98,97,9,92])
+3733 split_string('\\Z\nZ'," ","",["\\Z\nZ"])
+3734 split_string('a,b,,c',"","",["a,b,,c"])
+3735 ex(format_atom_('~+~w~+',[[104,105],99999999999999999999,[104,105]],A),error(format('too many arguments'),context(system:format/3,B)))
+3736 compare(<,'  ',['_','.',\,'1','\'','.'])
+3737 term_string(f(A,B,A),'f(X, Y, X)')
+3738 ex(sub_string([1114112],2,2,-1,A),error(type_error(string,[1114112]),context(system:sub_string/5,B)))
+3739 all(sub_atom('-12.5e3',A,B,C,abc),[])
+3740 ex(text_concat([],A,{}),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3741 ex(collation_key([1,a],A),error(type_error(string,[1,a]),context(system:collation_key/2,B)))
+3742 name('',"")
+3743 all(string_code(100,['1',\],A),[])
+3744 all(char_type(9312,prolog_atom_start),[])
+3745 ex(atomic_list_concat(A,' ',[-1]),error(type_error(string,[-1]),context(system:atomic_list_concat/3,B)))
+3746 format_atom_(~@,[[104,105]],'')
+3747 all(char_type(≠,paren(A)),[])
+3748 all(string_concat(' .',"\n Zµ 1",A),[string_concat(' .',"\n Zµ 1"," .\n Zµ 1")])
+3749 ex(format_atom_('~f',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3750 all(atom_concat("",99999999999999999999,A),[atom_concat("",99999999999999999999,'99999999999999999999')])
+3751 all(sub_atom('',A,2,3,1),[])
+3752 all(code_type(65,prolog_identifier_continue),[code_type(65,prolog_identifier_continue)])
+3753 compare(>,f(a),{})
+3754 ex(term_string(A,'foo(',[variable_names(B)]),error(syntax_error(end_of_clause),string("foo( . ",4)))
+3755 collation_key("  pad  ","ȪšƂ\u0001\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0001\u0001㵛\u0001㵛\u0001搒\u0001悝\u0001慏\u0001㵛\u0001㵛")
+3756 all(code_type(-1,csym),[])
+3757 ex(split_string('10Z \'b',A," \t\n",B),error(instantiation_error,context(system:split_string/4,C)))
+3758 ex(atom_length(['\'','_','A',\,'.'],abc),error(type_error(integer,abc),context(system:atom_length/2,A)))
+3759 all(code_type(12295,graph),[code_type(12295,graph)])
+3760 ex(collation_key([10,90,95],A),error(type_error(string,[10,90,95]),context(system:collation_key/2,B)))
+3761 ex(string_lower([92,95,92,39],A),error(type_error(string,[92,95,92,39]),context(system:string_lower/2,B)))
+3762 ex(split_string(1.0e+10,"0\\","ab",A),error(type_error(string,1.0e+10),context(system:split_string/4,B)))
+3763 format_atom_('~i~a',[1,'A b'],'A b')
+3764 number_string(1000,"1_000")
+3765 ex(sub_string(['\n','1'],A,B,C,a),error(type_error(string,['\n','1']),context(system:sub_string/5,D)))
+3766 all(string_concat('\nΣ́0',A,'b\' 😀_'),[])
+3767 all(string_concat('ςﬁ́','0x1A',A),[string_concat('ςﬁ́','0x1A',"ςﬁ́0x1A")])
+3768 all(char_type(65313,white),[])
+3769 ex(sub_atom('µ .',-1,1,-1,1),error(domain_error(not_less_than_zero,-1),context(system:sub_atom/5,A)))
+3770 term_to_atom(f(A,'A',[1114112],"b c",B,A),'f(_N,\'A\',[1114112],"b c",_N,_N)')
+3771 all(code_type(305,newline),[])
+3772 all(code_type(1114111,digit(10)),[])
+3773 ex(format_atom_('~*c',[write(z)],A),error(type_error(evaluable,z/0),context(system:format/3,B)))
+3774 no(number_string(A,"1.8e308"))
+3775 ex(sub_string("\\",3,A,-1,1),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3776 ex(atom_concat(A,'',[1,a]),error(type_error(string,[1,a]),context(system:atom_concat/3,B)))
+3777 ex(char_type(91,decimal_point),error(type_error(char_type,decimal_point),context(char_type/2,A)))
+3778 ex(format_atom_('~*c',[3,[quoted(true)],中],A),error(format_argument_type(c,[quoted(true)]),context(system:format/3,B)))
+3779 ex(sub_atom(f(a),A,B,C,'AＡＡ'),error(type_error(atom,f(a)),context(system:sub_atom/5,D)))
+3780 term_string("str"-97,'"str" - 0\'a')
+3781 all(sub_atom('\n\n\'bb',A,B,C,a),[])
+3782 all(atom_concat('',A,abc),[atom_concat('',abc,abc)])
+3783 all(sub_string(1r3,A,B,C,a),[])
+3784 all(sub_string("0x1A",A,B,C,'-12.5e3'),[])
+3785 atom_number('٣',3)
+3786 ex(sub_atom([1114112],100,100,A,1),error(type_error(atom,[1114112]),context(system:sub_atom/5,B)))
+3787 ex(format_atom_('~*c',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3788 ex(sub_atom([92,64257,95,32,160,20013,201],100,3,0,A),error(type_error(atom,[92,64257,95,32,160,20013,201]),context(system:sub_atom/5,B)))
+3789 collation_key("","")
+3790 compare(<,"\\é\n😀éςµ",' aa\'\'A')
+3791 split_string(abc,",","  pad  ",["bc"])
+3792 atomic_list_concat(['+ 0́中\n'],ab,'+ 0́中\n')
+3793 atomic_list_concat([],'-12.5e3','')
+3794 atomics_to_string(['ÿ µⅠ',1.0e+10],"ÿ µⅠ1.0e+10")
+3795 all(code_type(-1,digit(A,16)),[])
+3796 ex(number_codes(A,"36'ZZ'"),error(syntax_error(illegal_number),context(number_codes/2,B)))
+3797 ex(atom_concat(' ZÉb',[],A),error(type_error(string,[]),context(system:atom_concat/3,B)))
+3798 all(sub_atom('\nǅ-Ⅰ+bÿ',A,B,C,D),[sub_atom('\nǅ-Ⅰ+bÿ',0,0,7,''),sub_atom('\nǅ-Ⅰ+bÿ',0,1,6,'\n'),sub_atom('\nǅ-Ⅰ+bÿ',0,2,5,'\nǅ'),sub_atom('\nǅ-Ⅰ+bÿ',0,3,4,'\nǅ-'),sub_atom('\nǅ-Ⅰ+bÿ',0,4,3,'\nǅ-Ⅰ'),sub_atom('\nǅ-Ⅰ+bÿ',0,5,2,'\nǅ-Ⅰ+'),sub_atom('\nǅ-Ⅰ+bÿ',0,6,1,'\nǅ-Ⅰ+b'),sub_atom('\nǅ-Ⅰ+bÿ',0,7,0,'\nǅ-Ⅰ+bÿ'),sub_atom('\nǅ-Ⅰ+bÿ',1,0,6,''),sub_atom('\nǅ-Ⅰ+bÿ',1,1,5,ǅ),sub_atom('\nǅ-Ⅰ+bÿ',1,2,4,'ǅ-'),sub_atom('\nǅ-Ⅰ+bÿ',1,3,3,'ǅ-Ⅰ'),sub_atom('\nǅ-Ⅰ+bÿ',1,4,2,'ǅ-Ⅰ+'),sub_atom('\nǅ-Ⅰ+bÿ',1,5,1,'ǅ-Ⅰ+b'),sub_atom('\nǅ-Ⅰ+bÿ',1,6,0,'ǅ-Ⅰ+bÿ'),sub_atom('\nǅ-Ⅰ+bÿ',2,0,5,''),sub_atom('\nǅ-Ⅰ+bÿ',2,1,4,-),sub_atom('\nǅ-Ⅰ+bÿ',2,2,3,'-Ⅰ'),sub_atom('\nǅ-Ⅰ+bÿ',2,3,2,'-Ⅰ+'),sub_atom('\nǅ-Ⅰ+bÿ',2,4,1,'-Ⅰ+b'),sub_atom('\nǅ-Ⅰ+bÿ',2,5,0,'-Ⅰ+bÿ'),sub_atom('\nǅ-Ⅰ+bÿ',3,0,4,''),sub_atom('\nǅ-Ⅰ+bÿ',3,1,3,Ⅰ),sub_atom('\nǅ-Ⅰ+bÿ',3,2,2,'Ⅰ+'),sub_atom('\nǅ-Ⅰ+bÿ',3,3,1,'Ⅰ+b'),sub_atom('\nǅ-Ⅰ+bÿ',3,4,0,'Ⅰ+bÿ'),sub_atom('\nǅ-Ⅰ+bÿ',4,0,3,''),sub_atom('\nǅ-Ⅰ+bÿ',4,1,2,+),sub_atom('\nǅ-Ⅰ+bÿ',4,2,1,'+b'),sub_atom('\nǅ-Ⅰ+bÿ',4,3,0,'+bÿ')])
+3799 atom_length('İⅠ  ',4)
+3800 ex(string_codes(A,1r3),error(type_error(list,1r3),context(system:string_codes/2,B)))
+3801 ex(term_to_atom(A,'٣'),error(syntax_error(illegal_character),string("٣ . ",0)))
+3802 atomic_list_concat([''],aaa,"")
+3803 term_string(a,'a. b')
+3804 term_to_atom({x,y},'{x,y}')
+3805 ex(atom_concat([97,97,97],"  pad  ",99999999999999999999),error(type_error(string,[97,97,97]),context(system:atom_concat/3,A)))
+3806 compare(<,{},'ß́_')
+3807 ex(atom_number(A,B),error(instantiation_error,context(system:atom_number/2,C)))
+3808 all(code_type(192,period),[])
+3809 term_string(f(A,B,A),'f(X, Y, X)',[variable_names(['X'=A,'Y'=B])])
+3810 all(code_type(12295,graph),[code_type(12295,graph)])
+3811 no(downcase_atom('0😀\\Z.',a))
+3812 all(char_type(§,lower),[])
+3813 split_string(''," ","/path/to/x.pl",[""])
+3814 term_string(f(A,B,A),'f(X, Y, X)',[variable_names(['X'=A,'Y'=B])])
+3815 compare(<,"'q'",'')
+3816 compare(>,"  pad  ",1.5)
+3817 atomic_list_concat([a],a)
+3818 all(code_type(a,digit),[])
+3819 all(char_type('𐐀',graph),[char_type('𐐀',graph)])
+3820 text_to_string("\t Z'A\\A","\t Z'A\\A")
+3821 all(sub_atom('',5,1,3,a),[])
+3822 ex(collation_key(-7,A),error(type_error(string,-7),context(system:collation_key/2,B)))
+3823 atomic_list_concat([''],'٠',"")
+3824 term_string(a+b*c,'a + b * c')
+3825 ex(collation_key(['\n','1','.'],A),error(type_error(string,['\n','1','.']),context(system:collation_key/2,B)))
+3826 atomic_list_concat(['bb\\1_\ta'],-,'bb\\1_\ta')
+3827 upcase_atom(99999999999999999999,'99999999999999999999')
+3828 number_codes(1.0e+22,[49,46,48,101,43,50,50])
+3829 all(code_type(255,digit(10)),[])
+3830 ex(string_code(5,-7,A),error(type_error(string,-7),context(system:string_code/3,B)))
+3831 compare(>,a,1.5)
+3832 all(sub_atom(abab,2,5,A,B),[])
+3833 ex(term_string(A,"ǅⅠ\\ÿ,Ⅰ\n"),error(syntax_error(operator_expected),string("ǅⅠ\\ÿ,Ⅰ\n. ",1)))
+3834 term_string(f(D,1.5,- 1,- 1,[a|A]),"f('$VAR'(3),1.5,- 1,- 1,[a|_N])")
+3835 all(sub_atom("a,b,,c",2,100,1,a),[])
+3836 compare(>,'Z\\   \t',"")
+3837 split_string('hello world',".","",["hello world"])
+3838 no(atom_number('0b102',A))
+3839 compare(<,'Z\\',[1,a])
+3840 ex(char_type(ab,digit),error(type_error(character,ab),context(system:char_type/2,A)))
+3841 atom_chars('',[])
+3842 ex(text_concat(A,",́ßa ,",'X_1'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3843 collation_key('\u0085٠Ḱ.ǅ',"ŗǗƂʦ\u0001\u001D\u001D!\u001D\u001D%\u0001\u0002\a\u0002\t\u0004\u0004\u0001\u0001㵻\u0001尧\u0001柒\u0001姊\u0001㵨\u0001曷")
+3844 all(char_type(' ',upper(A)),[])
+3845 all(char_type(𒀪,digit(16)),[])
+3846 no(atom_number('%c\n3',A))
+3847 ex(sub_string(1.5,-1,2,A,a),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3848 no(string_upper(' a\'b',3))
+3849 split_string("hello world",",","",["hello world"])
+3850 string_lower('\n\\',"\n\\")
+3851 all(char_type(�,upper),[])
+3852 number_string(0.0,"0.0e-400")
+3853 atom_number('1e5',1.0e+05)
+3854 no(string_upper('/path/to/x.pl',abc))
+3855 ex(format_atom_('~*c',[a],A),error(type_error(evaluable,a/0),context(system:format/3,B)))
+3856 collation_key("'_Na","Řš\u0001\u001D\u001D\u0001\u0002\u0002\u0001\u0001㵡\u0001㵵\u0001屯\u0001悝")
+3857 all(char_type(‿,space),[])
+3858 ex(format_atom_('~50f',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3859 ex(sub_string([92,39,45,32,160,8490],2,1,2,"X_1"),error(type_error(string,[92,39,45,32,160,8490]),context(system:sub_string/5,A)))
+3860 ex(atom_length('. K',a),error(type_error(integer,a),context(system:atom_length/2,A)))
+3861 atomic_list_concat([aΣ1_],".",aΣ1_)
+3862 ex(format_atom_('~D',[1,中],A),error(format('too many arguments'),context(system:format/3,B)))
+3863 format_atom_('~s',[[104,105]],hi)
+3864 ex(text_concat("A\t\\Z\t.",'[]',A),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3865 no(number_string(A,"- 3"))
+3866 split_string('\t1 _',",","  pad  ",["\t1 _"])
+3867 ex(format_atom_('~r',[1r3,[104,105],write(z)],A),error(format_argument_type(r,1r3),context(system:format/3,B)))
+3868 all(sub_string("b😀.a",2,2,3,A),[])
+3869 term_string(f(D,'a.b.c',- 1,- 1,[a|A]),"f('$VAR'(3),'a.b.c',- 1,- 1,[a|_N])")
+3870 collation_key('',"")
+3871 number_codes(39,"0''")
+3872 term_to_atom(f(A,'A','Z0_.\\_',"b c",B,A),'f(_N,\'A\',\'Z0_.\\\\_\',"b c",_N,_N)')
+3873 all(sub_string('1',2,3,0,A),[])
+3874 atomic_list_concat(['abA\\\nZ',''],' ','abA\\\nZ ')
+3875 string_length(['A','Ａ',ﬁ],3)
+3876 ex(term_string(A,'f(,)',[variable_names(B)]),error(syntax_error(quoted_punctuation),string("f(,) . ",1)))
+3877 ex(string_length('[]',abc),error(type_error(integer,abc),context(system:string_length/2,A)))
+3878 ex(atom_number(A,B),error(instantiation_error,context(system:atom_number/2,C)))
+3879 collation_key('0ς\\ς',"ŗ̂̂\u0001\u001D\u001D\u001D\u0001\u0002\u0018\u0018\u0001\u0001尦\u0001毬\u0001㵲\u0001毬")
+3880 ex(text_concat('ﬁ٠😀ﬁ',['X','_','1'],'\n\n\t_'),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,A)))
+3881 all(sub_string('İΣé́',5,0,5,1),[])
+3882 no(downcase_atom(ǅ,abc))
+3883 all(sub_atom(99999999999999999999,A,B,C,a),[])
+3884 ex(text_concat(A,"abc",'   '),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3885 all(char_type('K',upper),[char_type('K',upper)])
+3886 no(downcase_atom("a,b,,c",a))
+3887 ex(string_concat("",[98,32],[1,a]),error(type_error(string,[98,32]),context(system:string_concat/3,A)))
+3888 ex(split_string("",A," \t\n",B),error(instantiation_error,context(system:split_string/4,C)))
+3889 ex(string_lower(['0',x,'1','A'],abc),error(type_error(string,['0',x,'1','A']),context(system:string_lower/2,A)))
+3890 ex(format_atom_(~@,[[104,105],1r3,中],A),error(format('too many arguments'),context(system:format/3,B)))
+3891 all(char_type(' ',csym),[])
+3892 split_string(aA_,"",".ǅ",["aA_"])
+3893 all(code_type(178,digit(16)),[])
+3894 string_lower('hello world',"hello world")
+3895 ex(text_concat(A,'f(X, "y")',[1114112]),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,B)))
+3896 split_string('\'\tA',"/"," \t\n",["'\tA"])
+3897 atom_codes(123,[49,50,51])
+3898 all(string_concat(A,B,1.5),[string_concat("","1.5",1.5),string_concat("1",".5",1.5),string_concat("1.","5",1.5),string_concat("1.5","",1.5)])
+3899 ex(sub_atom([8544,97,233,32,769],0,100,3,A),error(type_error(atom,[8544,97,233,32,769]),context(system:sub_atom/5,B)))
+3900 all(char_type('‌',prolog_identifier_continue),[char_type('‌',prolog_identifier_continue)])
+3901 name(1.5,[49,46,53])
+3902 atom_number('12',12)
+3903 ex(atomic_list_concat(A,'',"\t"),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,B)))
+3904 split_string('',"1\n","ÉK",[""])
+3905 split_string([32,95,95],"ab","ab",[" __"])
+3906 all(code_type(133,upper(A)),[])
+3907 all(char_type(炘,end_of_line),[])
+3908 ex(sub_string('\0\.',-1,5,A,'X_1'),error(domain_error(not_less_than_zero,-1),context(system:sub_string/5,B)))
+3909 compare(<,'/path/to/x.pl',[223,769,92,304,97])
+3910 ex(collation_key([97,98,99],A),error(type_error(string,[97,98,99]),context(system:collation_key/2,B)))
+3911 all(code_type(12353,ascii),[])
+3912 ex(format_atom_('~s',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3913 collation_key("a,b,,c","šŮŹ\u0001\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0001\u0001悝\u0001㵦\u0001惹\u0001㵦\u0001㵦\u0001愝")
+3914 all(atom_concat("+_.-",".ⅠKb",A),[atom_concat("+_.-",".ⅠKb",'+_.-.ⅠKb')])
+3915 all(sub_atom('_  ',2,3,5,A),[])
+3916 collation_key('  pad  ',"ȪšƂ\u0001\u001D\u001D\u001D\u0001\u0002\u0002\u0002\u0001\u0001㵛\u0001㵛\u0001搒\u0001悝\u0001慏\u0001㵛\u0001㵛")
+3917 ex(char_code(A,B),error(instantiation_error,context(system:char_code/2,C)))
+3918 ex(format_atom_('~+~w~+',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3919 ex(atomics_to_string([[9,160,65313,769],[48,120,49,65]],A),error(type_error(text,[9,160,65313,769]),context(system:atomics_to_string/2,B)))
+3920 text_to_string("İa","İa")
+3921 all(sub_string(" 'Ａ",0,0,5,1),[])
+3922 split_string('A0µ0',""," \t\n",["A0µ0"])
+3923 no(upcase_atom('1',a))
+3924 ex(format_atom_('~50f',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3925 split_string('X_1',""," \t\n",["X_1"])
+3926 ex(sub_atom([' ',ſ,é],3,100,2,A),error(type_error(atom,[' ',ſ,é]),context(system:sub_atom/5,B)))
+3927 all(sub_string("\nⅠ",A,B,0,C),[sub_string("\nⅠ",0,2,0,"\nⅠ"),sub_string("\nⅠ",1,1,0,"Ⅰ"),sub_string("\nⅠ",2,0,0,"")])
+3928 ex(atomic_list_concat(A,'','ab.'),error(domain_error(non_empty_atom,''),context(system:atomic_list_concat/3,B)))
+3929 ex(split_string([1,a]," ","",A),error(type_error(character_code,a),context(system:split_string/4,B)))
+3930 atomic_list_concat(["."],'.')
+3931 ex(format_atom_('~c',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3932 split_string('_ab.',"/","ab",["_ab."])
+3933 all(char_type('퟿',quote),[])
+3934 all(code_type(131072,digit(10)),[])
+3935 ex(format_atom_('~a',[[104,105],write(z),3.5],A),error(format_argument_type(a,[104,105]),context(system:format/3,B)))
+3936 all(code_type(-1,prolog_var_start),[])
+3937 all(code_type(768,ascii),[])
+3938 term_string(a,'a. b')
+3939 ex(code_type(1024,digit(A,16)),error(type_error(char_type,digit(B,16)),context(char_type/2,C)))
+3940 all(sub_string('X_1',2,3,100,"a.b.c"),[])
+3941 ex(format_atom_('~g',[1r3,-1234567],A),error(format('too many arguments'),context(system:format/3,B)))
+3942 all(string_concat('a_.\\',A,'İ٠- K\'ﬁ'),[])
+3943 all(char_type('‌',digit(10)),[])
+3944 all(sub_string(123,2,3,100,"A "),[])
+3945 all(string_concat('/path/to/x.pl',-7,'a A'),[])
+3946 all(char_type(44,alnum),[])
+3947 all(char_type('0',ascii),[char_type('0',ascii)])
+3948 atom_codes(123,[49,50,51])
+3949 atomic_list_concat(['1r3'],' ',1r3)
+3950 split_string([],""," \t\n",[""])
+3951 all(code_type(33,white),[])
+3952 ex(string_length('X_1',a),error(type_error(integer,a),context(system:string_length/2,A)))
+3953 split_string("0.baa"," "," ",["0.baa"])
+3954 atomic_list_concat([],-,'')
+3955 all(code_type(1013,graph),[code_type(1013,graph)])
+3956 atomic_list_concat([],'')
+3957 all(char_type(z,ascii),[char_type(z,ascii)])
+3958 all(code_type(181,upper),[])
+3959 ex(sub_string([97,97,97],A,B,C,''),error(type_error(string,[97,97,97]),context(system:sub_string/5,D)))
+3960 split_string('b\n.',",","ab",["\n."])
+3961 string_chars([46,95,931],['.','_','Σ'])
+3962 ex(split_string(-7,""," \t\n",A),error(type_error(string,-7),context(system:split_string/4,B)))
+3963 all(char_type(𗿈,digit),[])
+3964 ex(format_atom_('~~~n',[[quoted(true)],3],A),error(format('too many arguments'),context(system:format/3,B)))
+3965 ex(sub_atom(f(a),0,5,0,1),error(type_error(atom,f(a)),context(system:sub_atom/5,A)))
+3966 all(sub_atom(" A\\_",100,1,0,'X_1'),[])
+3967 no(upcase_atom('\'q\'',3))
+3968 ex(sub_string([-1],100,5,A,B),error(type_error(string,[-1]),context(system:sub_string/5,C)))
+3969 all(char_type('[',prolog_symbol),[])
+3970 split_string(abab,"/"," ",["abab"])
+3971 split_string('a.b.c',"ab","",["",".",".c"])
+3972 no(string_length('-12.5e3',3))
+3973 collation_key('',"")
+3974 ex(text_concat(".\\ \t",1r3,"'_'İÉß"),error(existence_error(procedure,text_concat/3),context(solution_sequences:limit/2,A)))
+3975 ex(format_atom_('~*c',[],A),error(format('not enough arguments'),context(system:format/3,B)))
+3976 no(atom_number('- 3',A))
+3977 all(string_concat(A,B,""),[string_concat("","","")])
+3978 all(sub_atom('',A,B,C,'0x1A'),[])
+3979 compare(>,[97,90,769,48,43,65313,39],'')
+3980 atomic_list_concat([''],'1','')
+3981 ex(format_atom_('~+~w~+',[1r3,A,1r3],B),error(format('too many arguments'),context(system:format/3,C)))
+3982 compare(>,[a,'_'],"_\\bA'")
+3983 ex(split_string(f(a),".","",A),error(type_error(string,f(a)),context(system:split_string/4,B)))
+3984 ex(atomic_list_concat(A,1,[1114112]),error(type_error(string,[1114112]),context(system:atomic_list_concat/3,B)))
+3985 ex(atom_length(['0',x,'1','A'],a),error(type_error(integer,a),context(system:atom_length/2,A)))
+3986 ex(format_atom_('~t~a~t~11+|',[1r3,"xy"],A),error(format_argument_type(a,1r3),context(system:format/3,B)))
+3987 ex(collation_key([1,a],A),error(type_error(string,[1,a]),context(system:collation_key/2,B)))
+3988 ex(split_string(A,"ab"," \t\n",B),error(instantiation_error,context(system:split_string/4,C)))
+3989 all(code_type(131072,digit(16)),[])
+3990 compare(<,[],'0x1A')
+3991 ex(split_string(1r3," "," \t\n",A),error(type_error(string,1r3),context(system:split_string/4,B)))
+3992 collation_key("aＡ KßＡ😀","ššǗəəš\u0001\u001D\u001D\u001D\u001Dč\u001D\u001D\u0001\u0002\b\a\u0004\u0004\u0004\b\u0001\u0001悝\u0001晚\u0001㵛\u0001柒\u0001擉\u0001晚\u0001圬")
+3993 ex(atom_concat(A,[39,97,32,65,9],abc),error(type_error(string,[39,97,32,65,9]),context(system:atom_concat/3,B)))
+3994 all(char_type(ˆ,digit),[])
+3995 all(code_type(128,graph),[])
+3996 all(code_type(103707,print),[])
+3997 all(string_concat('',A,'bb  A'),[string_concat('',"bb  A",'bb  A')])
+3998 ex(char_type(ab,graph),error(type_error(character,ab),context(system:char_type/2,A)))
+3999 ex(name([181,39,8490,32],A),error(type_error(atomic,[181,39,8490,32]),context(name/2,B)))
+4000 ex(format_atom_('~d',[],A),error(format('not enough arguments'),context(system:format/3,B)))

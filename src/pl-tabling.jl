@@ -2113,7 +2113,7 @@ function pl_tbl_pop_worklist2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_add_suspension as pl_tbl_wkl_add_suspension2_va
+# PORT: pl-tabling.c $tbl_wkl_add_suspension as pl_tbl_wkl_add_suspension2_va
 # (pl-tabling.c:5265-5276 at the pin: PRED_IMPL("$tbl_wkl_add_suspension", 2, tbl_wkl_add_suspension, 0))
 "`'\$tbl_wkl_add_suspension'(+Worklist, +Suspension)`: add `Suspension` to the worklist (pl-tabling.c)."
 function pl_tbl_wkl_add_suspension2_va(
@@ -2126,7 +2126,7 @@ function pl_tbl_wkl_add_suspension2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_add_suspension as pl_tbl_wkl_add_suspension3_va
+# PORT: pl-tabling.c $tbl_wkl_add_suspension as pl_tbl_wkl_add_suspension3_va
 # (pl-tabling.c:5283-5294 at the pin: PRED_IMPL("$tbl_wkl_add_suspension", 3, tbl_wkl_add_suspension, 0))
 "`'\$tbl_wkl_add_suspension'(+Worklist, +Instance, +Suspension)`: add `Suspension`, which takes only the answers that unify with `Instance` (call subsumption) (pl-tabling.c)."
 function pl_tbl_wkl_add_suspension3_va(
@@ -2139,7 +2139,7 @@ function pl_tbl_wkl_add_suspension3_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_make_follower as pl_tbl_wkl_make_follower1_va
+# PORT: pl-tabling.c $tbl_wkl_make_follower as pl_tbl_wkl_make_follower1_va
 # (pl-tabling.c:5305-5353 at the pin: PRED_IMPL("$tbl_wkl_make_follower", 1, tbl_wkl_make_follower, 0))
 "`'\$tbl_wkl_make_follower'(+Worklist)`: a former leader merged into a parent component; its answer clusters move in front of its suspension clusters (pl-tabling.c)."
 function pl_tbl_wkl_make_follower1_va(
@@ -2191,7 +2191,7 @@ function pl_tbl_wkl_make_follower1_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_done as pl_tbl_wkl_done1_va
+# PORT: pl-tabling.c $tbl_wkl_done as pl_tbl_wkl_done1_va
 # (pl-tabling.c:5361-5367 at the pin: PRED_IMPL("$tbl_wkl_done", 1, tbl_wkl_done, 0))
 "`'\$tbl_wkl_done'(+Worklist)`: true if the worklist has no work left (pl-tabling.c)."
 function pl_tbl_wkl_done1_va(
@@ -2203,7 +2203,7 @@ function pl_tbl_wkl_done1_va(
     return (wl !== nothing && worklist_work_done(wl)) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_answer_trie as pl_tbl_wkl_answer_trie2_va
+# PORT: pl-tabling.c $tbl_wkl_answer_trie as pl_tbl_wkl_answer_trie2_va
 # (pl-tabling.c:5412-5419 at the pin: PRED_IMPL("$tbl_wkl_answer_trie", 2, tbl_wkl_answer_trie, 0))
 # DIVERGES: the trie's symbol is unified by TR1's `unify_trie` (upstream: `PL_unify_atom(A2, trie_symbol(wl->table))`).
 "`'\$tbl_wkl_answer_trie'(+Worklist, -Trie)`: `Trie` is the answer trie of the worklist (pl-tabling.c)."
@@ -2722,7 +2722,7 @@ function table_complete_all(
     return unify_component_status(ld, status, c)
 end
 
-# PORT: pl-tabling.c tbl_table_complete_all as pl_tbl_table_complete_all3_va
+# PORT: pl-tabling.c $tbl_table_complete_all as pl_tbl_table_complete_all3_va
 # (pl-tabling.c:6535-6540 at the pin: PRED_IMPL("$tbl_table_complete_all", 3, tbl_table_complete_all, 0))
 "`'\$tbl_table_complete_all'(+SCC, -Status, -Clause)`: complete and reset the tables `SCC` created; `Status` is merged, complete or final, `Clause` the leader's answer trie or its compiled clause (pl-tabling.c)."
 function pl_tbl_table_complete_all3_va(
@@ -2733,7 +2733,7 @@ function pl_tbl_table_complete_all3_va(
     return table_complete_all(ld, A1, A2, A3, term_t(0)) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_leader_complete as pl_tbl_leader_complete4_va
+# PORT: pl-tabling.c $tbl_leader_complete as pl_tbl_leader_complete4_va
 # (pl-tabling.c:6558-6563 at the pin: PRED_IMPL("$tbl_leader_complete", 4, tbl_leader_complete, 0))
 "`'\$tbl_leader_complete'(+SCC, ?Skeleton, -Status, -Clause)`: as `'\$tbl_table_complete_all'/3` for the leader, `Status` true (the single answer unified with `Skeleton`), false, trie, clause or merged (pl-tabling.c)."
 function pl_tbl_leader_complete4_va(
@@ -2746,7 +2746,7 @@ end
 
 # ---- TB2b: freeing and discarding a component, the leader's cleanup, subcomponents (pl-tabling.c:6572-6728 at the pin) ----
 
-# PORT: pl-tabling.c tbl_free_component as pl_tbl_free_component1_va
+# PORT: pl-tabling.c $tbl_free_component as pl_tbl_free_component1_va
 # (pl-tabling.c:6571-6584 at the pin: PRED_IMPL("$tbl_free_component", 1, tbl_free_component, 0))
 "`'\$tbl_free_component'(+SCC)`: free the top component `SCC` if it is the current one (pl-tabling.c)."
 function pl_tbl_free_component1_va(
@@ -2784,7 +2784,7 @@ function table_discard_all(ld::PL_local_data{T}, c::tbl_component{T})::Nothing w
     return nothing
 end
 
-# PORT: pl-tabling.c tbl_table_discard_all as pl_tbl_table_discard_all1_va
+# PORT: pl-tabling.c $tbl_table_discard_all as pl_tbl_table_discard_all1_va
 # (pl-tabling.c:6612-6621 at the pin: PRED_IMPL("$tbl_table_discard_all", 1, tbl_table_discard_all, 0))
 "`'\$tbl_table_discard_all'(+SCC)`: discard the tables and worklists of `SCC` (pl-tabling.c)."
 function pl_tbl_table_discard_all1_va(
@@ -2897,7 +2897,7 @@ end
 "The atom word of the reserved symbol `trienode` (pl-atom.ih `ATOM_trienode`): the same in every database."
 const ATOM_trienode = builtin_atom("trienode")
 
-# PORT: pl-tabling.c tbl_trienode as pl_tbl_trienode1_va
+# PORT: pl-tabling.c $tbl_trienode as pl_tbl_trienode1_va
 # (PRED_IMPL("$tbl_trienode", 1, tbl_trienode, 0))
 # DIVERGES: the reserved symbol is built with `mk_reserved_symbol` (the term layer of the kernel) where upstream passes
 # the atom `ATOM_trienode`; the unification is `PL_unify_atom` either way.
@@ -2910,7 +2910,7 @@ function pl_tbl_trienode1_va(
     return PL_unify_atom(ld, A1, mk_reserved_symbol(T, :trienode)) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_is_trienode as pl_tbl_is_trienode1_va
+# PORT: pl-tabling.c $tbl_is_trienode as pl_tbl_is_trienode1_va
 # (PRED_IMPL("$tbl_is_trienode", 1, tbl_is_trienode, 0))
 # DIVERGES: `(kind, word)` is the dereferenced location's (`_deref_loc`); upstream compares `*p == ATOM_trienode`.
 "`'\$tbl_is_trienode'(@X)`: `X` is the reserved trie node (pl-tabling.c)."
@@ -2992,7 +2992,7 @@ function unify_component_or_null(
     end
 end
 
-# PORT: pl-tabling.c tbl_scc_data as pl_tbl_scc_data2_va
+# PORT: pl-tabling.c $tbl_scc_data as pl_tbl_scc_data2_va
 # (pl-tabling.c:6828-6847 at the pin: PRED_IMPL("$tbl_scc_data", 2, tbl_scc_data, 0))
 "`'\$tbl_scc_data'(+SCC, -Data)`: `Data` is scc(Parent, Children, Status, Worklist, CreatedWorklists) of the component `SCC` (pl-tabling.c)."
 function pl_tbl_scc_data2_va(
@@ -3126,7 +3126,7 @@ function pl_tbl_worklist_data2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_table as pl_tbl_wkl_table2_va
+# PORT: pl-tabling.c $tbl_wkl_table as pl_tbl_wkl_table2_va
 # (pl-tabling.c:6935-6942 at the pin: PRED_IMPL("$tbl_wkl_table", 2, tbl_wkl_table, 0))
 # DIVERGES: `PL_unify_atomic(A2, trie_symbol(wl->table))` is TR4's `unify_trie` (the same unification), as in
 # `'\$tbl_worklist_data'/2`.
@@ -4583,7 +4583,7 @@ function pl_tbl_variant_table6_va(
     return tbl_variant_table(ld, A1, A2, A3, 0, A4, A5, A6, AT_CREATE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_abstract_table as pl_tbl_abstract_table6_va
+# PORT: pl-tabling.c $tbl_abstract_table as pl_tbl_abstract_table6_va
 # (PRED_IMPL("$tbl_abstract_table", 6, tbl_abstract_table, 0))
 "`'\$tbl_abstract_table'(+Closure, :Wrapper, -Trie, -Abstract, -Status, -Skeleton)` (pl-tabling.c)."
 function pl_tbl_abstract_table6_va(
@@ -4600,7 +4600,7 @@ function pl_tbl_abstract_table6_va(
     end
 end
 
-# PORT: pl-tabling.c tbl_moded_variant_table as pl_tbl_moded_variant_table6_va
+# PORT: pl-tabling.c $tbl_moded_variant_table as pl_tbl_moded_variant_table6_va
 # (PRED_IMPL("$tbl_moded_variant_table", 6, tbl_moded_variant_table, 0))
 "`'\$tbl_moded_variant_table'(+Closure, +Variant, -Trie, -Status, -Skeleton, -IsMono)` (pl-tabling.c)."
 function pl_tbl_moded_variant_table6_va(
@@ -4617,7 +4617,7 @@ function pl_tbl_moded_variant_table6_va(
     end
 end
 
-# PORT: pl-tabling.c tbl_existing_variant_table as pl_tbl_existing_variant_table5_va
+# PORT: pl-tabling.c $tbl_existing_variant_table as pl_tbl_existing_variant_table5_va
 # (PRED_IMPL("$tbl_existing_variant_table", 5, tbl_existing_variant_table, 0))
 # DIVERGES: `clref` is not read, as upstream; `get_closure_predicate` failing leaves `def` NULL as upstream (`nothing`).
 "`'\$tbl_existing_variant_table'(+Closure, +Variant, -Trie, -Status, -Skeleton)`: the table for `Variant` if it exists (pl-tabling.c)."
@@ -4640,7 +4640,7 @@ function pl_tbl_existing_variant_table5_va(
     end
 end
 
-# PORT: pl-tabling.c tbl_local_variant_table as pl_tbl_local_variant_table1_va
+# PORT: pl-tabling.c $tbl_local_variant_table as pl_tbl_local_variant_table1_va
 # (PRED_IMPL("$tbl_local_variant_table", 1, tbl_local_variant_table, 0))
 "`'\$tbl_local_variant_table'(-Trie)`: the variant table of this thread, if it has one (pl-tabling.c)."
 function pl_tbl_local_variant_table1_va(
@@ -4688,7 +4688,7 @@ function pl_tbl_variant_table1_va(
     return unify_trie(gd, ld, PL__t0, vtrie) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_table_status as pl_tbl_table_status2_va
+# PORT: pl-tabling.c $tbl_table_status as pl_tbl_table_status2_va
 # (PRED_IMPL("$tbl_table_status", 2, tbl_table_status, 0))
 "`'\$tbl_table_status'(+Trie, -Status)`: the status of an answer table (pl-tabling.c)."
 function pl_tbl_table_status2_va(
@@ -4702,7 +4702,7 @@ function pl_tbl_table_status2_va(
     return unify_table_status(ld, A2, atrie, nothing, false) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_table_status as pl_tbl_table_status4_va
+# PORT: pl-tabling.c $tbl_table_status as pl_tbl_table_status4_va
 # (PRED_IMPL("$tbl_table_status", 4, tbl_table_status, 0))
 "`'\$tbl_table_status'(+Trie, -Status, -Wrapper, -Skeleton)`: the status of `Trie` and its wrapper and skeleton (pl-tabling.c)."
 function pl_tbl_table_status4_va(
@@ -4724,7 +4724,7 @@ function pl_tbl_table_status4_va(
     end
 end
 
-# PORT: pl-tabling.c tbl_table_pi as pl_tbl_table_pi2_va
+# PORT: pl-tabling.c $tbl_table_pi as pl_tbl_table_pi2_va
 # (PRED_IMPL("$tbl_table_pi", 2, tbl_table_pi, 0))
 # DIVERGES: the variant is a node of the variant table the trie belongs to; the term `Module:Name/Arity` is made
 # with `PL_cons_functor` where upstream calls `PL_unify_term`; `atrie->data.variant` NULL (0) fails (upstream would read NULL).
@@ -4808,7 +4808,7 @@ function tbl_implementation(
     end
 end
 
-# PORT: pl-tabling.c tnot_implementation as pl_tnot_implementation2_va
+# PORT: pl-tabling.c $tnot_implementation as pl_tnot_implementation2_va
 # (PRED_IMPL("$tnot_implementation", 2, tnot_implementation, PL_FA_TRANSPARENT))
 "`'\$tnot_implementation'(:G0, -G)`: where `G0` is defined; an error if it is not tabled (pl-tabling.c)."
 function pl_tnot_implementation2_va(
@@ -5017,7 +5017,7 @@ function tbl_add_answer_found(
     return trie_error(ld, rc, answer) ? 1 : 0
 end
 
-# PORT: pl-tabling.c tbl_wkl_add_answer as pl_tbl_wkl_add_answer4_va
+# PORT: pl-tabling.c $tbl_wkl_add_answer as pl_tbl_wkl_add_answer4_va
 # (PRED_IMPL("$tbl_wkl_add_answer", 4, tbl_wkl_add_answer, 0), pl-tabling.c:4885-4899 at the pin.)
 "`'\$tbl_wkl_add_answer'(+Worklist, +Term, +Delays, -Complete)`: add an answer; `Complete` is `!` if it completes the table (pl-tabling.c)."
 function pl_tbl_wkl_add_answer4_va(
@@ -5576,7 +5576,7 @@ end
 "`trie_gen` data kind: unify `Data` with the condition of the answer (pl-tabling.c `unify_delay_info` as `unify_data`)."
 const TRIE_GEN_DELAY_INFO = 2
 
-# PORT: pl-tabling.c tbl_answer as pl_tbl_answer3_va
+# PORT: pl-tabling.c $tbl_answer as pl_tbl_answer3_va
 # (PRED_IMPL("$tbl_answer", 3, tbl_answer, PL_FA_NONDETERMINISTIC), pl-tabling.c:7114-7123 at the pin.)
 # `ctx.skel = A2` is `trie_gen_raw`'s default, the key.
 "`'\$tbl_answer'(+Trie, ?Skeleton, -Condition)`: the answers of the table `Trie` with their condition (pl-tabling.c)."
@@ -6465,7 +6465,7 @@ function PL_get_delay_list(ld::PL_local_data{T}, t::term_t)::Bool where {T}
     return !PL_get_nil(ld, a)
 end
 
-# PORT: pl-tabling.c tbl_delay_list as pl_tbl_delay_list1_va
+# PORT: pl-tabling.c $tbl_delay_list as pl_tbl_delay_list1_va
 # (PRED_IMPL("$tbl_delay_list", 1, tbl_delay_list, 0))
 "`'\$tbl_delay_list'(-List)`: the global delay list (pl-tabling.c)."
 function pl_tbl_delay_list1_va(
@@ -6601,7 +6601,7 @@ function t_delay!(ld::PL_local_data{T}, fr::Int, h::Int)::Nothing where {T}
     return nothing
 end
 
-# PORT: pl-tabling.c tbl_add_global_delays as pl_tbl_add_global_delays2_va
+# PORT: pl-tabling.c $tbl_add_global_delays as pl_tbl_add_global_delays2_va
 # (PRED_IMPL("$tbl_add_global_delays", 2, tbl_add_global_delays, 0))
 # DIVERGES: the copy of the global list ending in `Delays0` is built with the FLI from its last element backwards (upstream
 # lays out the cells forwards).
@@ -7027,7 +7027,7 @@ function answer_completion(ld::PL_local_data{T}, scc::tbl_component{T})::Bool wh
     return true
 end
 
-# PORT: pl-tabling.c tbl_force_truth_value as pl_tbl_force_truth_value3_va
+# PORT: pl-tabling.c $tbl_force_truth_value as pl_tbl_force_truth_value3_va
 # (PRED_IMPL("$tbl_force_truth_value", 3, tbl_force_truth_value, 0))
 # DIVERGES: the AnswerNode "pointer" is the integer `answer_ref(serial, nid)` (upstream: the node's address).
 "`'\$tbl_force_truth_value'(+AnswerNode, +Value, -Count)`: force the answer's truth; Count answers changed (pl-tabling.c)."
@@ -7076,7 +7076,7 @@ function pl_tbl_force_truth_value3_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_set_answer_completed as pl_tbl_set_answer_completed1_va
+# PORT: pl-tabling.c $tbl_set_answer_completed as pl_tbl_set_answer_completed1_va
 # (PRED_IMPL("$tbl_set_answer_completed", 1, tbl_set_answer_completed, 0))
 "`'\$tbl_set_answer_completed'(+ATrie)`: mark the table's worklist answer completed (pl-tabling.c)."
 function pl_tbl_set_answer_completed1_va(
@@ -7103,7 +7103,7 @@ function pl_tbl_set_answer_completed1_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_is_answer_completed as pl_tbl_is_answer_completed1_va
+# PORT: pl-tabling.c $tbl_is_answer_completed as pl_tbl_is_answer_completed1_va
 # (PRED_IMPL("$tbl_is_answer_completed", 1, tbl_is_answer_completed, 0))
 "`'\$tbl_is_answer_completed'(+ATrie)`: the table's worklist is answer completed, or the table is complete (pl-tabling.c)."
 function pl_tbl_is_answer_completed1_va(
@@ -7123,7 +7123,7 @@ end
 #                *   TB4b: WORKLIST NEGATION, UPDATE_DL  *
 #                *******************************
 
-# PORT: pl-tabling.c tbl_wkl_negative as pl_tbl_wkl_negative1_va
+# PORT: pl-tabling.c $tbl_wkl_negative as pl_tbl_wkl_negative1_va
 # (pl-tabling.c:5374-5380 at the pin: PRED_IMPL("$tbl_wkl_negative", 1, tbl_wkl_negative, 0))
 # `get_worklist` and `worklist_negative` (pl-tabling.c :4409, :4023) stand above.
 "`'\$tbl_wkl_negative'(+Worklist)`: true if the worklist is a suspended negation (pl-tabling.c)."
@@ -7136,7 +7136,7 @@ function pl_tbl_wkl_negative1_va(
     return (wl !== nothing && worklist_negative(ld, wl)) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_wkl_is_false as pl_tbl_wkl_is_false1_va
+# PORT: pl-tabling.c $tbl_wkl_is_false as pl_tbl_wkl_is_false1_va
 # (pl-tabling.c:5392-5405 at the pin: PRED_IMPL("$tbl_wkl_is_false", 1, tbl_wkl_is_false, 0))
 "`'\$tbl_wkl_is_false'(+Worklist)`: the negative node's negation was delayed and it has no unconditional answer (pl-tabling.c)."
 function pl_tbl_wkl_is_false1_va(
@@ -7913,7 +7913,7 @@ function pl_idg_add_edge1_va(
     return FTRUE
 end
 
-# PORT: pl-tabling.c idg_set_current as pl_idg_set_current2_va
+# PORT: pl-tabling.c $idg_set_current as pl_idg_set_current2_va
 # (PRED_IMPL("$idg_set_current", 2, idg_set_current, 0))
 # DIVERGES: the old current symbol is unified as `unify_trie` does (`_blob_term!`, `PL_unify_atomic`; upstream `PL_unify_atom`).
 "`'\$idg_set_current'(-OldCurrent, +ATrie)`: make `ATrie` the current IDG node, unify the old one (pl-tabling.c)."
@@ -8042,7 +8042,7 @@ function incr_dynamic_call(
     return nothing
 end
 
-# PORT: pl-tabling.c idg_set_current as pl_idg_set_current1_va
+# PORT: pl-tabling.c $idg_set_current as pl_idg_set_current1_va
 # (PRED_IMPL("$idg_set_current", 1, idg_set_current, 0))
 "`'\$idg_set_current'(+ATrie)`: make `ATrie` the current IDG node; not a trie: none (pl-tabling.c)."
 function pl_idg_set_current1_va(
@@ -8054,7 +8054,7 @@ function pl_idg_set_current1_va(
     return set_idg_current(ld, atrie) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c idg_reset_current as pl_idg_reset_current0_va
+# PORT: pl-tabling.c $idg_reset_current as pl_idg_reset_current0_va
 # (PRED_IMPL("$idg_reset_current", 0, idg_reset_current, 0))
 "`'\$idg_reset_current'`: no current IDG node (pl-tabling.c)."
 function pl_idg_reset_current0_va(
@@ -8333,7 +8333,7 @@ function idg_edge_gen(
     return FFALSE
 end
 
-# PORT: pl-tabling.c idg_edge as pl_idg_edge3_va
+# PORT: pl-tabling.c $idg_edge as pl_idg_edge3_va
 # (PRED_IMPL("$idg_edge", 3, idg_edge, PL_FA_NONDETERMINISTIC))
 "`'\$idg_edge'(+ATrie, ?Direction, -DTrie)`: enumerate the edges of the dependency graph (pl-tabling.c)."
 function pl_idg_edge3_va(
@@ -8346,7 +8346,7 @@ function pl_idg_edge3_va(
     return idg_edge_gen(ld, A1, A2, A3, 0, 0, 0, 0, 0, PL__ctx)
 end
 
-# PORT: pl-tabling.c idg_false_edge as pl_idg_false_edge3_va
+# PORT: pl-tabling.c $idg_false_edge as pl_idg_false_edge3_va
 # (PRED_IMPL("$idg_false_edge", 3, idg_false_edge, PL_FA_NONDETERMINISTIC))
 "`'\$idg_false_edge'(+ATrie, -DTrie, -Status)`: as `'\$idg_edge'(ATrie, dependent, DTrie)`, one dynamic or complete edge (pl-tabling.c)."
 function pl_idg_false_edge3_va(
@@ -8574,7 +8574,7 @@ function pl_idg_changed1_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c idg_falsecount as pl_idg_falsecount2_va
+# PORT: pl-tabling.c $idg_falsecount as pl_idg_falsecount2_va
 # (PRED_IMPL("$idg_falsecount", 2, idg_falsecount, 0))
 "`'\$idg_falsecount'(+ATrie, -Count)`: the falsecount of the IDG node of `ATrie` (pl-tabling.c)."
 function pl_idg_falsecount2_va(
@@ -8599,7 +8599,7 @@ function pl_idg_falsecount2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c idg_set_falsecount as pl_idg_set_falsecount2_va
+# PORT: pl-tabling.c $idg_set_falsecount as pl_idg_set_falsecount2_va
 # (PRED_IMPL("$idg_set_falsecount", 2, idg_set_falsecount, 0))
 "`'\$idg_set_falsecount'(+ATrie, +Count)`: set the falsecount of the IDG node of `ATrie` (pl-tabling.c)."
 function pl_idg_set_falsecount2_va(
@@ -8627,7 +8627,7 @@ function pl_idg_set_falsecount2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c idg_forced as pl_idg_forced1_va
+# PORT: pl-tabling.c $idg_forced as pl_idg_forced1_va
 # (PRED_IMPL("$idg_forced", 1, idg_forced, 0))
 "`'\$idg_forced'(+ATrie)`: true if the IDG node of `ATrie` is forced to re-evaluate (pl-tabling.c)."
 function pl_idg_forced1_va(
@@ -8739,7 +8739,7 @@ function pl_idg_thread_summary3_va(
     end
 end
 
-# PORT: pl-tabling.c idg_thread_space as pl_idg_thread_space2_va
+# PORT: pl-tabling.c $idg_thread_space as pl_idg_thread_space2_va
 # (PRED_IMPL("$idg_thread_space", 2, idg_thread_space, 0))
 "`'\$idg_thread_space'(+Thread, -Bytes)`: the table space of the IDG of `Thread` (pl-tabling.c)."
 function pl_idg_thread_space2_va(
@@ -8828,7 +8828,7 @@ function unify_pred_pi(ld::PL_local_data{T}, t::term_t, def::definition{T})::Boo
     return unify_definition(gd, ld, MODULE_user(gd), t, def, 0, GP_QUALIFY | GP_NAMEARITY)
 end
 
-# PORT: pl-tabling.c idg_predicate_edges as pl_idg_predicate_edges3_va
+# PORT: pl-tabling.c $idg_predicate_edges as pl_idg_predicate_edges3_va
 # (PRED_IMPL("$idg_predicate_edges", 3, idg_predicate_edges, 0))
 # DIVERGES: the lists are in the order `pair_map` keeps (first met), see src/pl-incl.jl.
 "`'\$idg_predicate_edges'(+Thread, -Nodes, -Edges)`: the IDG of `Thread` per predicate, `node(PI,Count,Invalid)` and `edge(From,To,Count)` (pl-tabling.c)."
@@ -9263,7 +9263,7 @@ function merge_tabling_trail(into::tbl_trail, from::tbl_trail)::Nothing
     return nothing                                          # freeHeap(from, sizeof(*from)): the collector's
 end
 
-# PORT: pl-tabling.c tbl_reeval_wait as pl_tbl_reeval_wait2_va
+# PORT: pl-tabling.c $tbl_reeval_wait as pl_tbl_reeval_wait2_va
 # (pl-tabling.c:11100-11111 at the pin; table_status_reeval_wait :11062 is ported above, TB6b)
 "`'\$tbl_reeval_wait'(+Trie, -Status)`: the status of `Trie` (`dynamic`, `monotonic`, `complete`, `invalid`) (pl-tabling.c)."
 function pl_tbl_reeval_wait2_va(
@@ -9411,7 +9411,7 @@ function pl_tbl_reeval_prepare2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_reeval_abandon as pl_tbl_reeval_abandon1_va
+# PORT: pl-tabling.c $tbl_reeval_abandon as pl_tbl_reeval_abandon1_va
 # (pl-tabling.c:11285-11297 at the pin)
 "`'\$tbl_reeval_abandon'(+ATrie)`: release the ownership of `ATrie` (pl-tabling.c)."
 function pl_tbl_reeval_abandon1_va(
@@ -10558,7 +10558,7 @@ end
 
 # ── the predicates of the monotonic tabling (pl-tabling.c:8853-8960, :10320-11060) ─────────────────────────
 
-# PORT: pl-tabling.c idg_add_monotonic_dep as pl_idg_add_monotonic_dep3_va
+# PORT: pl-tabling.c $idg_add_monotonic_dep as pl_idg_add_monotonic_dep3_va
 # (PRED_IMPL("$idg_add_monotonic_dep", 3, idg_add_monotonic_dep, 0), pl-tabling.c:10339-10347 at the pin)
 "`'\$idg_add_monotonic_dep'(+SrcTrie, +Dep, +TargetTrie)`: add a monotonic dependency edge (pl-tabling.c)."
 function pl_idg_add_monotonic_dep3_va(
@@ -10573,7 +10573,7 @@ function pl_idg_add_monotonic_dep3_va(
     return idg_add_monotonic_edge(ld, src_trie, dst_trie, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c idg_add_mono_dyn_dep as pl_idg_add_mono_dyn_dep3_va
+# PORT: pl-tabling.c $idg_add_mono_dyn_dep as pl_idg_add_mono_dyn_dep3_va
 # (PRED_IMPL("$idg_add_mono_dyn_dep", 3, idg_add_mono_dyn_dep, 0), pl-tabling.c:10353-10370 at the pin)
 # DIVERGES: `get_procedure(A1, &proc, 0, GP_FIND)` is `get_procedure_find` (src/pl-proc.jl: the GP_FIND case as clause/2 asks it;
 # `get_procedure` itself refuses other than GP_DEFINE, owner V9).
@@ -10593,7 +10593,7 @@ function pl_idg_add_mono_dyn_dep3_va(
     return idg_add_monotonic_edge(ld, atrie, ctrie, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_monotonic_add_answer as pl_tbl_monotonic_add_answer2_va
+# PORT: pl-tabling.c $tbl_monotonic_add_answer as pl_tbl_monotonic_add_answer2_va
 # (PRED_IMPL("$tbl_monotonic_add_answer", 2, tbl_monotonic_add_answer, 0), pl-tabling.c:10438-10492 at the pin)
 # DIVERGES: the answer of an answer subsumption table (`TRIE_ISMAP`) is queued as its node id; `atrie_answer_event` (above) sends the new-answer event of a predicate that has listeners.
 "`'\$tbl_monotonic_add_answer'(+Trie, +Answer)`: add an answer from monotonic propagation (pl-tabling.c)."
@@ -10640,7 +10640,7 @@ function pl_tbl_monotonic_add_answer2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c tbl_propagate_start as pl_tbl_propagate_start1_va
+# PORT: pl-tabling.c $tbl_propagate_start as pl_tbl_propagate_start1_va
 # (PRED_IMPL("$tbl_propagate_start", 1, tbl_propagate_start, 0), pl-tabling.c:10494-10499 at the pin)
 "`'\$tbl_propagate_start'(-Old)`: enter assert propagation, `Old` the previous state (pl-tabling.c)."
 function pl_tbl_propagate_start1_va(
@@ -10652,7 +10652,7 @@ function pl_tbl_propagate_start1_va(
     return PL_unify_integer(ld, PL__t0, old) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_propagate_end as pl_tbl_propagate_end1_va
+# PORT: pl-tabling.c $tbl_propagate_end as pl_tbl_propagate_end1_va
 # (PRED_IMPL("$tbl_propagate_end", 1, tbl_propagate_end, 0), pl-tabling.c:10501-10506 at the pin)
 "`'\$tbl_propagate_end'(+Old)`: restore the assert propagation state `Old` (pl-tabling.c)."
 function pl_tbl_propagate_end1_va(
@@ -10666,7 +10666,7 @@ function pl_tbl_propagate_end1_va(
     return FTRUE
 end
 
-# PORT: pl-tabling.c tbl_collect_mono_dep as pl_tbl_collect_mono_dep0_va
+# PORT: pl-tabling.c $tbl_collect_mono_dep as pl_tbl_collect_mono_dep0_va
 # (PRED_IMPL("$tbl_collect_mono_dep", 0, tbl_collect_mono_dep, 0), pl-tabling.c:10523-10530 at the pin)
 "`'\$tbl_collect_mono_dep'`: true in monotonic propagation or when the inner tabled predicate is monotonic (pl-tabling.c)."
 function pl_tbl_collect_mono_dep0_va(
@@ -10677,7 +10677,7 @@ function pl_tbl_collect_mono_dep0_va(
     return inner_is_monotonic(ld) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c mono_reeval_prepare as pl_mono_reeval_prepare2_va
+# PORT: pl-tabling.c $mono_reeval_prepare as pl_mono_reeval_prepare2_va
 # (PRED_IMPL("$mono_reeval_prepare", 2, mono_reeval_prepare, 0), pl-tabling.c:10556-10589 at the pin)
 "`'\$mono_reeval_prepare'(+ATrie, -Size)`: prepare `ATrie` for lazy monotonic updates (pl-tabling.c)."
 function pl_mono_reeval_prepare2_va(
@@ -10718,7 +10718,7 @@ function pl_mono_reeval_prepare2_va(
     return FFALSE
 end
 
-# PORT: pl-tabling.c mono_reeval_done as pl_mono_reeval_done3_va
+# PORT: pl-tabling.c $mono_reeval_done as pl_mono_reeval_done3_va
 # (PRED_IMPL("$mono_reeval_done", 3, mono_reeval_done, 0), pl-tabling.c:10880-10955 at the pin)
 # DIVERGES: the answer node of `mono_idg_changed` is an id.
 "`'\$mono_reeval_done'(+ATrie, +SizeAtStart, -InvalidDependencies)`: done processing the queued answers of `ATrie` (pl-tabling.c)."
@@ -10794,7 +10794,7 @@ function pl_mono_reeval_done3_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c idg_mono_empty_queue as pl_idg_mono_empty_queue2_va
+# PORT: pl-tabling.c $idg_mono_empty_queue as pl_idg_mono_empty_queue2_va
 # (PRED_IMPL("$idg_mono_empty_queue", 2, idg_mono_empty_queue, 0), pl-tabling.c:10957-10970 at the pin)
 # DIVERGES: the dependency is an integer reference (`mdep_ref!`); a stale or unknown one fails, as upstream's failed magic
 # test does (no address is read).
@@ -10814,7 +10814,7 @@ function pl_idg_mono_empty_queue2_va(
     return FTRUE
 end
 
-# PORT: pl-tabling.c idg_mono_invalidate as pl_idg_mono_invalidate1_va
+# PORT: pl-tabling.c $idg_mono_invalidate as pl_idg_mono_invalidate1_va
 # (PRED_IMPL("$idg_mono_invalidate", 1, idg_mono_invalidate, 0), pl-tabling.c:10972-10983 at the pin)
 "`'\$idg_mono_invalidate'(+Trie)`: invalidate the dependent tables after erasing a clause (pl-tabling.c)."
 function pl_idg_mono_invalidate1_va(
@@ -10826,7 +10826,7 @@ function pl_idg_mono_invalidate1_va(
     return idg_changed(ld, atrie, IDG_CHANGED_NODE) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c tbl_node_answer as pl_tbl_node_answer2_va
+# PORT: pl-tabling.c $tbl_node_answer as pl_tbl_node_answer2_va
 # (PRED_IMPL("$tbl_node_answer", 2, tbl_node_answer, 0), pl-tabling.c:8957-8969 at the pin)
 # DIVERGES: the NodeRef "pointer" is the integer `answer_ref(serial, nid)` (upstream: the node's address), as for
 # `$tbl_force_truth_value/3`; a handle that names no trie or no node of it fails (upstream dereferences the address).
@@ -10860,7 +10860,7 @@ function pl_mono_idg_changed2_va(
     return mono_queue_answer(ld, atrie, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
-# PORT: pl-tabling.c idg_mono_affects_eager as pl_idg_mono_affects_eager3_va
+# PORT: pl-tabling.c $idg_mono_affects_eager as pl_idg_mono_affects_eager3_va
 # (PRED_IMPL("$idg_mono_affects_eager", 3, idg_mono_affects_eager, PL_FA_NONDETERMINISTIC), pl-tabling.c:8853-8858 at the pin)
 "`'\$idg_mono_affects_eager'(+SrcTrie, -DstTrie, -Dependency)` (pl-tabling.c)."
 function pl_idg_mono_affects_eager3_va(
@@ -10871,7 +10871,7 @@ function pl_idg_mono_affects_eager3_va(
     )
 end
 
-# PORT: pl-tabling.c idg_mono_affects as pl_idg_mono_affects3_va
+# PORT: pl-tabling.c $idg_mono_affects as pl_idg_mono_affects3_va
 # (PRED_IMPL("$idg_mono_affects", 3, idg_mono_affects, PL_FA_NONDETERMINISTIC), pl-tabling.c:8863-8868 at the pin)
 "`'\$idg_mono_affects'(+SrcTrie, -DstTrie, -Dependency)` (pl-tabling.c)."
 function pl_idg_mono_affects3_va(
@@ -10882,7 +10882,7 @@ function pl_idg_mono_affects3_va(
     )
 end
 
-# PORT: pl-tabling.c idg_mono_affects_lazy as pl_idg_mono_affects_lazy5_va
+# PORT: pl-tabling.c $idg_mono_affects_lazy as pl_idg_mono_affects_lazy5_va
 # (PRED_IMPL("$idg_mono_affects_lazy", 5, idg_mono_affects_lazy, PL_FA_NONDETERMINISTIC), pl-tabling.c:8876-8881 at the pin)
 "`'\$idg_mono_affects_lazy'(+DstTrie, -SrcTrie, -Dependency, -DepRef, -Answers)` (pl-tabling.c)."
 function pl_idg_mono_affects_lazy5_va(
@@ -11195,7 +11195,7 @@ function wait_for_table_to_complete(ld::PL_local_data{T}, atrie::trie{T})::Bool 
     return true
 end
 
-# PORT: pl-tabling.c tbl_destroy_table as pl_tbl_destroy_table1_va
+# PORT: pl-tabling.c $tbl_destroy_table as pl_tbl_destroy_table1_va
 # (PRED_IMPL("$tbl_destroy_table", 1, tbl_destroy_table, 0))
 "`'\$tbl_destroy_table'(+Trie)`: destroy a single answer trie table; true if it is already destroyed (pl-tabling.c)."
 function pl_tbl_destroy_table1_va(
@@ -11467,7 +11467,7 @@ function clearThreadTablingData(ld::PL_local_data{T}, exit::Bool)::Nothing where
     return nothing
 end
 
-# PORT: pl-tabling.c tbl_abolish_local_tables as pl_tbl_abolish_local_tables0_va
+# PORT: pl-tabling.c $tbl_abolish_local_tables as pl_tbl_abolish_local_tables0_va
 # (PRED_IMPL("$tbl_abolish_local_tables", 0, tbl_abolish_local_tables, 0))
 "`'\$tbl_abolish_local_tables'`: clear the thread table data; fails silently if tabling is in progress (pl-tabling.c)."
 function pl_tbl_abolish_local_tables0_va(
@@ -12208,7 +12208,7 @@ function sdg_unify_table(
     return PL_cons_functor_v(ld, av + 0, table5, av) && PL_unify(ld, t, av + 0)
 end
 
-# PORT: pl-tabling.c tbl_sdg as pl_tbl_sdg3_va
+# PORT: pl-tabling.c $tbl_sdg as pl_tbl_sdg3_va
 # (pl-tabling.c:9667-9785 at the pin: PRED_IMPL("$tbl_sdg", 3, tbl_sdg, 0))
 # DIVERGES: the single thread is the calling one; the components, tables and edges come in the order they are met (see above).
 "`'\$tbl_sdg'(-Components, -Tables, -Edges)`: the subgoal dependency graph of the calling thread (pl-tabling.c)."

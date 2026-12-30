@@ -20,8 +20,8 @@ def m(id, old, new, file, targets, **more):
 
 
 MUTANTS = [
-    m("S13AGC-1 the default margin is upstream's before the check-mode run is clean", "const _AGC_MARGIN = 0\n",
-      "const _AGC_MARGIN = 10000\n", A, ATOM),
+    m("S13AGC-1 a new atom table has the margin 0 (swipl: 10000): no atom collection starts by itself", "const _AGC_MARGIN = 10000\n",
+      "const _AGC_MARGIN = 0\n", A, ATOM),
     m("S13AGC-2 the check mode is on by default", "(_AGC_MARGIN, false)\n", "(_AGC_MARGIN, true)\n", A, ATOM),
     m("S13AGC-3 register_atom does not report a freed atom",
       "    atoms.check_freed && check_freed_atom(p)                    # ORIGINAL: the check mode of the atom GC\n", "", A, ATOM),

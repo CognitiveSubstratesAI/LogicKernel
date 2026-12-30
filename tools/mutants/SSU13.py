@@ -28,6 +28,10 @@ S = "src/pl-supervisor.jl"
 E = "src/pl-error.jl"
 V = "src/pl-vmi.jl"
 B = "boot/init.jl"
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     # ── pl-comp.c is_neck / get_head_and_body_clause / assert_term ──
     dict(id="SSU1-N1 `=>` read as `?=>` (KILL c15, c16, c17, v01)", file=C, targets=TA,
@@ -37,8 +41,8 @@ MUTANTS = [
          old="        return (true, SSU_CHOICE_CLAUSE)\n",
          new="        return (true, UInt32(0))\n"),
     dict(id="SSU1-N3 assert_term! drops the clause flags: an SSU clause compiles as `:-` (KILL a02, a03, a13r, c15)", file=C, targets=TA + TB,
-         old="        rc = compileClause(gd, ld, h, b, proc, gd.modules[module_], warnings, hflags; ex=ex)\n",
-         new="        rc = compileClause(gd, ld, h, b, proc, gd.modules[module_], warnings, UInt32(0); ex=ex)\n"),
+         old="            gd, ld, h, b, proc, gd.modules[module_], warnings, hflags; ex, bufs\n",
+         new="            gd, ld, h, b, proc, gd.modules[module_], warnings, UInt32(0); ex, bufs\n"),
     # ── pl-comp.c compileClause ──
     dict(id="SSU1-H1 head_unify without the SSU_CHOICE term: a dynamic `?=>` does not move (KILL a13c, a13r)", file=C, targets=TA,
          old="        (flags & SSU_CHOICE_CLAUSE) != 0 || (\n",
@@ -98,7 +102,7 @@ MUTANTS = [
     dict(id="SSU1-A2 a normal clause is added to an SSU predicate (KILL a02, a14)", file=P, targets=TA,
          old="                clear(def, P_SSU_DET)\n            else\n                return PL_error(ld, ERR_PERMISSION_SSU_DEF, def)\n",
          new="                clear(def, P_SSU_DET)\n            else\n                return true\n"),
-    dict(id="SSU1-A3 the first SSU clause does not set P_SSU_DET (KILL a06, the S_SSU_DET supervisor rows, the call's refusal)", file=P, targets=TA + TB,
+    dict(id="SSU1-A3 the first SSU clause does not set P_SSU_DET (KILL a06, the S_SSU_DET supervisor rows, the call's refusal)", file=P, targets=BOOT + TA + TB,
          old="                set(def, P_SSU_DET)\n",
          new="                nothing\n"),
     dict(id="SSU1-E1 the mixing error names `modify` (KILL a02, a03)", file=E, targets=TA,
@@ -107,7 +111,7 @@ MUTANTS = [
     dict(id="SSU1-T1 retract/1 without the CLAUSE_SSU_FLAGS test (EQUIVALENT: implied by neck_ok and clause_functor; rows a22, a23, a24 pass with it)", file=P, targets=TA,
          old="            (clause.flags & CLAUSE_SSU_FLAGS) == (flags & CLAUSE_SSU_FLAGS) && if cl_is_head\n",
          new="            true && if cl_is_head\n",
-         equivalent="src/pl-proc.jl:1889 (the flags test `(clause.flags & CLAUSE_SSU_FLAGS) == (flags & CLAUSE_SSU_FLAGS)`) — read, not run; rows a18-a20 and a22-a26 of test/compile/test_ssu_compile_swipl.jl (swipl-compared) run the probe and pass with the mutant. The test is implied by the code beside it in both branches. (1) `cl_is_head` (the call is a bare head): the call's flags are UNIT_CLAUSE alone (get_head_and_body_clause, src/pl-comp.jl:3981), so `flags & CLAUSE_SSU_FLAGS` is 0; the branch needs `clause.flags & UNIT_CLAUSE`, and the compiler sets UNIT_CLAUSE only in the final else of the clause-end `if` (src/pl-comp.jl:3207-3209), after the `ssu != 0` branch that emits I_SSU_COMMIT/I_SSU_CHOICE (:3204-3206), so a UNIT_CLAUSE clause carries no SSU bit: `0 == 0` holds whenever the branch can match. (2) a neck call: a UNIT_CLAUSE clause needs `neck_ok = (flags & CLAUSE_SSU_FLAGS) == 0` (:1883-1884, neck_ok is :1882-1887) and carries no SSU bit (as in (1)), so the test holds; any other clause needs `clause_functor(ld, clause.flags) == clause_functor(ld, flags)` (:1886), and clause_functor (src/pl-comp.jl:3770-3777) maps the three SSU combinations 0, SSU_COMMIT_CLAUSE, SSU_CHOICE_CLAUSE to three different functors (`:-`, `=>`, `?=>`; both bits assert false for either argument, evaluated in neck_ok before `matched` with or without the test), so equal functors mean equal SSU bits. So `neck_ok` true implies the test true, and `matched` is the same with the test removed. swipl 10.1.19 probe (assertz of `d9(a) => true`, a `:- true` fact and `?=>`): retract(d9(a)) no, retract((d9(a) => true)) yes, `=>` against a `:- true` fact no, bare head against a fact yes, `=>` against `?=>` no, `?=>` against `?=>` yes. Ends if a UNIT_CLAUSE clause can ever carry SSU bits or clause_functor stops being injective on them"),
+         equivalent="src/pl-proc.jl:4963 (the flags test `(clause.flags & CLAUSE_SSU_FLAGS) == (flags & CLAUSE_SSU_FLAGS)`) — read, not run; rows a18-a20 and a22-a26 of test/compile/test_ssu_compile_swipl.jl (swipl-compared) run the probe and pass with the mutant. The test is implied by the code beside it in both branches. (1) `cl_is_head` (the call is a bare head): the call's flags are UNIT_CLAUSE alone (get_head_and_body_clause, src/pl-comp.jl:3981), so `flags & CLAUSE_SSU_FLAGS` is 0; the branch needs `clause.flags & UNIT_CLAUSE`, and the compiler sets UNIT_CLAUSE only in the final else of the clause-end `if` (src/pl-comp.jl:3207-3209), after the `ssu != 0` branch that emits I_SSU_COMMIT/I_SSU_CHOICE (:3204-3206), so a UNIT_CLAUSE clause carries no SSU bit: `0 == 0` holds whenever the branch can match. (2) a neck call: a UNIT_CLAUSE clause needs `neck_ok = (flags & CLAUSE_SSU_FLAGS) == 0` (:1883-1884, neck_ok is :1882-1887) and carries no SSU bit (as in (1)), so the test holds; any other clause needs `clause_functor(ld, clause.flags) == clause_functor(ld, flags)` (:1886), and clause_functor (src/pl-comp.jl:3770-3777) maps the three SSU combinations 0, SSU_COMMIT_CLAUSE, SSU_CHOICE_CLAUSE to three different functors (`:-`, `=>`, `?=>`; both bits assert false for either argument, evaluated in neck_ok before `matched` with or without the test), so equal functors mean equal SSU bits. So `neck_ok` true implies the test true, and `matched` is the same with the test removed. swipl 10.1.19 probe (assertz of `d9(a) => true`, a `:- true` fact and `?=>`): retract(d9(a)) no, retract((d9(a) => true)) yes, `=>` against a `:- true` fact no, bare head against a fact yes, `=>` against `?=>` no, `?=>` against `?=>` yes. Ends if a UNIT_CLAUSE clause can ever carry SSU bits or clause_functor stops being injective on them"),
     # SSU1-T2 (retract/1 without the neck test) is retired with BP2 (upstream ea1b569bd): `cl` takes the neck of the call's
     # flags, so the neck test is implied by the flags equality above it (tools/mutants/BP2r.py, BP2-Q9c/Q9d).
     # ── pl-supervisor.c chainPredicateSupervisor ──

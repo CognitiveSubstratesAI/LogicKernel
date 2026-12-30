@@ -130,7 +130,7 @@ end
                  *            LOCKING            *
                  ******************************=#
 
-# INIT_LOCK (rdf_db.c) has no counterpart: the constructor makes the database's locks.
+# INIT_LOCK (rdf_db.c): the constructor `new_db` makes the database's locks.
 
 # PORT: rdf_db.c rdf_lock
 const rdf_lock = ReentrantLock()
@@ -746,7 +746,7 @@ const MATCH_NUMERIC = 0x20                       # Match typed objects numerical
 # PORT: rdf_db.c MATCH_DUPLICATE
 const MATCH_DUPLICATE = MATCH_EXACT | MATCH_QUAL
 
-# alloc_tripleset (rdf_db.c) has no counterpart: a cell is a Julia object, so there is no temporary store.
+# alloc_tripleset (rdf_db.c): a cell is a Julia object made in add_tripleset, so there is no temporary store.
 
 # PORT: rdf_db.c init_tripleset
 # DIVERGES: `entries0` is not a field: the first table is a new vector.

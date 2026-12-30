@@ -15,7 +15,7 @@
 #     LogicKernel loads on a machine without Python. A macro or inline function of Python.h is the exported function that
 #     does the same (`Py_INCREF` is `Py_IncRef`).
 # (2) the C statics for atoms and functors do not exist: one is made where it is used. So the engine is an argument.
-# (3) hash.c's `htable` is a `Dict` (`py_new_hashmap` is its constructor, `py_free_hashmap` is `empty!`; `rehash` and
+# (3) hash.c's `htable` is a `Dict` (`py_new_hashmap` is its constructor; `rehash` and
 #     `MurmurHashAligned2` are the Dict's own), keyed by the module name's text: atoms belong to one database, the Python
 #     interpreter to the process. So no atom reference is held for a key. A caller sees the answers of `py_add_hashmap`
 #     and `py_lookup_hashmap` only: nothing walks the table in an order. A failed allocation is Julia's OutOfMemoryError,

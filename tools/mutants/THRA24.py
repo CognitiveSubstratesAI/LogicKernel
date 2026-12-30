@@ -212,3 +212,12 @@ for _m in MUTANTS:
         _m['targets'] = _t + [x for x in _g if x not in _t]
 TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
 TARGETS = list(dict.fromkeys(TARGETS))
+
+# Read in evidence/S13R1110D (S13FAULTTAB): no program and no test can tell these faults from the code.
+_EQUIVALENT = {
+    "A24-M44": "src/pl-thread.jl:344 free_thread_info has cleared the handle's link before this second clearing (pl-thread.c done_interactor asserts th->info == NULL)",
+    "A24-M56": "src/pl-thread.jl:344 free_thread_info has cleared the handle's link before this second clearing (pl-thread.c done_interactor asserts th->info == NULL)",
+}
+for _m in MUTANTS:
+    if _m["id"].split()[0] in _EQUIVALENT:
+        _m["equivalent"] = _EQUIVALENT[_m["id"].split()[0]]

@@ -14,3 +14,5 @@ t13 json([a=b,c=[]])
 t14 x
 t15 json([a=12345678901234567890])
 t16 error(syntax_error(json(illegal_json)))
+t17 "x\n"-signal(fpe,8)-json_write_indent/3
+t18 "x\n"-signal(fpe,8)-json_write_indent/3

@@ -306,6 +306,25 @@ end
     @test lk_lock_free(gd, LK.L_THREAD)
 end
 
+# pthread_timedjoin_np wakes when the thread ends. A task that ends 3 ms into the wait: a wait that looks each 10 ms (`Base.timedwait`)
+# is late by some 7 ms in every round, so the best of 20 rounds tells the two apart on a loaded machine too.
+@testset "S13THRLOC: a join wakes at the end of the task, not at a next look" begin
+    _, ld = _gd_ld()
+    late = typemax(Int)
+    for _ in 1:20
+        t = Threads.@spawn (sleep(0.003); Int(time_ns()))
+        @test LK.pthread_join_interruptible(ld, t) == 0 && istaskdone(t)
+        late = min(late, Int(time_ns()) - fetch(t)::Int)
+    end
+    @test late < 4_000_000
+    # the slice ends without the task: false, and true once it has ended
+    ch = Channel{Bool}(1)
+    held = Threads.@spawn take!(ch)
+    @test !LK._task_timedjoin(held, 0.05)
+    put!(ch, true)
+    @test LK._task_timedjoin(held, 10.0)
+end
+
 @testset "THR-T9 r05: pthread_join_interruptible waits for a task (pl-thread.c:2888-2910)" begin
     gd, ld = _gd_ld()
     done = Threads.@spawn nothing

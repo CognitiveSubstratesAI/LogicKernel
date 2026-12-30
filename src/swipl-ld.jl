@@ -24,8 +24,9 @@
 # branches inside the written functions and are not written. `exportlibdirs` and `saveExportLib` (MSC-only in C; LEFT1) are
 # written and called by nothing: their C callers are the MSC branches (`saveExportLib` has no caller in swipl-ld.c).
 #
-# SIGNALS (DIVERGES): Julia's runtime owns SIGINT and the memory-fault signal; `catchSignals` installs nothing and `caught_signal` is
-# reached by a call only.
+# SIGNALS (DIVERGES): Julia's runtime owns SIGINT and the memory-fault signal. `catchSignals` installs no handler: it has
+# Julia throw `InterruptException` for SIGINT (`Base.exit_on_sigint(false)`), which `plld_main` gives to
+# `caught_signal`; `_plld_system` ignores one while a command runs, as C's `system` does. A memory fault is Julia's.
 #
 # THE OUTPUT BUFFERS (DIVERGES): a C function that fills a caller's `char *` buffer and answers a pointer into it
 # (`replaceExtension`, `shell_quote`, `os_path`, `quoted_name`) answers the new `String`; `shell_quote` and `os_path`
@@ -1108,9 +1109,21 @@ end
 
 # ORIGINAL (LD1): C's `system(cmd)`: the command text runs in `/bin/sh -c`; the answer is the wait status (the exit
 # code times 256, or the signal number).
+# `system(3)` ignores SIGINT in the caller while the command runs: an `InterruptException` in the wait is dropped and the
+# wait goes on; the command, in the same process group, gets a terminal's SIGINT itself.
 function _plld_system(st::PlldState, cmd::String)::Int
     flush(st.io)
-    p = run(ignorestatus(Cmd(["/bin/sh", "-c", cmd])))
+    p = run(
+        ignorestatus(Cmd(["/bin/sh", "-c", cmd])), RawFD(0), RawFD(1), RawFD(2); wait=false
+    )
+    while true
+        try
+            wait(p)
+            break
+        catch e
+            e isa InterruptException || rethrow()
+        end
+    end
 
     return p.termsignal != 0 ? Int(p.termsignal) : Int(p.exitcode) << 8
 end
@@ -1552,10 +1565,11 @@ function createOutput(st::PlldState)::Nothing
 end
 
 # PORT: swipl-ld.c catchSignals
-# DIVERGES: Julia's runtime owns SIGINT (an InterruptException) and the memory-fault signal: no C handler is installed, so
-# `caught_signal` is reachable only by a call.
-"Install `caught_signal` for SIGINT and the memory-fault signal (swipl-ld.c): nothing is installed here."
+# DIVERGES: no C handler: SIGINT becomes an `InterruptException` (`plld_main` calls `caught_signal` for it), the
+# memory-fault signal stays Julia's. The setting is the process's, as C's `signal` is.
+"Have SIGINT reach `caught_signal` (swipl-ld.c): Julia is told to throw it as an `InterruptException`."
 function catchSignals(st::PlldState)::Nothing
+    Base.exit_on_sigint(false)
     return nothing
 end
 
@@ -1693,6 +1707,14 @@ function plld_main(st::PlldState, argv::Vector{String})::Int
 
         return 0
     catch e
+        if e isa InterruptException
+            try
+                caught_signal(st, 2)            # SIGINT: removes the temporary files and ends the run
+            catch exit
+                exit isa PlldExit || rethrow()
+                return exit.code
+            end
+        end
         e isa PlldExit || rethrow()
 
         return e.code

@@ -1797,13 +1797,22 @@ end
 # (`_slot_from_cell!`: the cell's word, or a reference to it — an unbound cell, or a value-table word,
 # which upstream copies as its indirect and a slot does not hold); on the cells a `$expr/n` compound
 # has every child as an argument already. Not a compound: false (upstream's `PL_get_arg`).
-# One function for upstream's `_PL_get_arg_sz` and the `int` form with its check of a negative index (:2612-2621).
+# The `int` form with its check of a negative index; the work is `_PL_get_arg_sz` below.
 "Put argument `index` (from 1) of the compound term reference `t` holds into `a` (pl-fli.c)."
 function _PL_get_arg(ld::PL_local_data{T}, index::Int, t::term_t, a::term_t)::Bool where {T}
     if index < 0
         fatalError(ld, "_PL_get_arg(): negative index: $index")
         return false
     end
+    return _PL_get_arg_sz(ld, index, t, a)
+end
+
+# PORT: pl-fli.c _PL_get_arg_sz
+# DIVERGES: the index is an `Int`; a term that is no compound is false (upstream does not test it).
+"Put argument `index` (from 1) of the compound term reference `t` holds into `a`, no test of the index (pl-fli.c)."
+function _PL_get_arg_sz(
+    ld::PL_local_data{T}, index::Int, t::term_t, a::term_t
+)::Bool where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)
     if k == DU_WORD && _is_gcompound(w)
         _slot_from_cell!(ld, a + 1, valPtr(w) + index)      # setHandle(a, linkValI(&f->arguments[index-1]))
@@ -2666,6 +2675,45 @@ function cleanupCodeToAtom()::Nothing
     return nothing
 end
 
+# PORT: pl-fli.c strip_module_ex
+# DIVERGES: the module is an index (0: NULL) and comes back with the result, as the reference does (`ref` true: upstream's
+# `Module *ref` is not NULL, so the qualifier's module is held by a reference and the context module is not pinned).
+"The shared body of `PL_strip_module_ex` and `PL_strip_module_ex_ref`: `(ok, module index, referenced module)` (pl-fli.c)."
+function strip_module_ex(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, raw::term_t, m::Int, plain::term_t,
+    ref::Bool
+)::Tuple{Bool, Int, Union{Nothing, module_t{T}}} where {T}
+    k, w, q = _deref_loc(ld, -(raw + 1))                    # p = valTermRef(raw); deRef(p)
+    if _is_colon2_word(ld, k, w)                            # hasFunctor(*p, FUNCTOR_colon2)
+        held::Union{Nothing, module_t{T}} = nothing
+        if ref
+            ok, rc, m2, held = stripModuleRef_cells(gd, ld, -(raw + 1), 0)
+        else
+            ok, rc, m2 = stripModule_cells(gd, ld, -(raw + 1))
+        end
+        ok || return (false, m2, nothing)
+        if _is_colon2_word(ld, rc[1], rc[2])                # hasFunctor(*p, FUNCTOR_colon2)
+            a1 = _deref_loc(ld, valPtr(rc[2]) + 1)          # Word a1 = argTermP(*p, 0); deRef(a1)
+            _slot_link_loc!(ld, plain + 1, a1)              # setHandle(plain, linkValI(a1))
+            ref && releaseModuleRef(held)
+            return (PL_type_error(ld, "module", plain), m2, nothing)
+        end
+        _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
+        return (true, m2, held)
+    end
+    if m == 0                                               # if ( *m == NULL )
+        m = if !ref
+            pinnedContextModule(gd, ld, ld.environment_frame).index
+        elseif ld.environment_frame != 0
+            contextModule(gd, ld, ld.environment_frame)
+        else
+            MODULE_user(gd).index
+        end
+    end
+    linkValG(ld, plain + 1, (k, w, q))                      # setHandle(plain, linkValG(p))
+    return (true, m, nothing)
+end
+
 # PORT: pl-fli.c PL_strip_module_ex
 # SYNC: 11.1.0 77c3148da
 # DIVERGES: the module is an INDEX into `gd`'s table (0 for upstream's NULL), passed in and returned
@@ -2682,29 +2730,14 @@ an atom raises `type_error(module, M)`, or `instantiation_error` when it is a va
 function PL_strip_module_ex(
     gd::PL_global_data{T}, ld::PL_local_data{T}, raw::term_t, m::Int, plain::term_t
 )::Tuple{Bool, Int} where {T}
-    k, w, q = _deref_loc(ld, -(raw + 1))                    # p = valTermRef(raw); deRef(p)
-    if _is_colon2_word(ld, k, w)                            # hasFunctor(*p, FUNCTOR_colon2)
-        ok, rc, m2 = stripModule_cells(gd, ld, -(raw + 1))
-        ok || return (false, m2)
-        if _is_colon2_word(ld, rc[1], rc[2])                # hasFunctor(*p, FUNCTOR_colon2)
-            a1 = _deref_loc(ld, valPtr(rc[2]) + 1)          # Word a1 = argTermP(*p, 0); deRef(a1)
-            _slot_link_loc!(ld, plain + 1, a1)              # setHandle(plain, linkValI(a1))
-            return (PL_type_error(ld, "module", plain), m2)
-        end
-        _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
-        return (true, m2)
-    end
-    if m == 0                                               # if ( *m == NULL )
-        m = pinnedContextModule(gd, ld, ld.environment_frame).index # *m = pinnedContextModule(environment_frame)
-    end
-    linkValG(ld, plain + 1, (k, w, q))                      # setHandle(plain, linkValG(p))
-    return (true, m)
+    ok, m2, _ = strip_module_ex(gd, ld, raw, m, plain, false)
+    return (ok, m2)
 end
 
 # No code: pl-fli.c's `linkVal` (`#if 0`: `linkValI` and `linkValNoG` took its place).
 # PORT: pl-fli.c PL_strip_module_ex_ref
 # SYNC: 11.1.0 77c3148da
-# DIVERGES: as `PL_strip_module_ex`; `*ref` is the third value. Upstream's `strip_module_ex` is the shared body of both functions.
+# DIVERGES: as `PL_strip_module_ex`; `*ref` is the third value.
 """
     PL_strip_module_ex_ref(gd, ld, raw, m, plain) -> (ok, m, ref)
 
@@ -2713,28 +2746,7 @@ As `PL_strip_module_ex`, but do not pin the module. The caller must call `releas
 function PL_strip_module_ex_ref(
     gd::PL_global_data{T}, ld::PL_local_data{T}, raw::term_t, m::Int, plain::term_t
 )::Tuple{Bool, Int, Union{Nothing, module_t{T}}} where {T}
-    k, w, q = _deref_loc(ld, -(raw + 1))                    # p = valTermRef(raw); deRef(p)
-    if _is_colon2_word(ld, k, w)                            # hasFunctor(*p, FUNCTOR_colon2)
-        ok, rc, m2, ref = stripModuleRef_cells(gd, ld, -(raw + 1), 0)
-        ok || return (false, m2, nothing)
-        if _is_colon2_word(ld, rc[1], rc[2])                # hasFunctor(*p, FUNCTOR_colon2)
-            a1 = _deref_loc(ld, valPtr(rc[2]) + 1)          # Word a1 = argTermP(*p, 0); deRef(a1)
-            _slot_link_loc!(ld, plain + 1, a1)
-            releaseModuleRef(ref)
-            return (PL_type_error(ld, "module", plain), m2, nothing)
-        end
-        _slot_link_loc!(ld, plain + 1, rc)                  # setHandle(plain, linkValI(p))
-        return (true, m2, ref)
-    end
-    if m == 0                                               # if ( *m == NULL )
-        m = if ld.environment_frame != 0
-            contextModule(gd, ld, ld.environment_frame)
-        else
-            MODULE_user(gd).index
-        end
-    end
-    linkValG(ld, plain + 1, (k, w, q))                      # setHandle(plain, linkValG(p))
-    return (true, m, nothing)
+    return strip_module_ex(gd, ld, raw, m, plain, true)
 end
 
 # PORT: pl-fli.c has_emergency_space as has_emergency_space_local
@@ -4492,6 +4504,10 @@ end
 "A state record of `pool` for a new enumeration: its index (≥ 1); the record keeps its old values."
 function alloc_foreign_state!(pool::foreign_state_pool{S})::Int where {S}
     pool.live += 1
+    if !isdefined(pool, :states)                        # the pool's first state
+        pool.free = Int[]
+        pool.states = S[]
+    end
     isempty(pool.free) || return pop!(pool.free)
     push!(pool.states, S())
     return length(pool.states)

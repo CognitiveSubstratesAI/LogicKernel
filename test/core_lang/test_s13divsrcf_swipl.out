@@ -1,0 +1,6 @@
+representation_error(encoding)
+representation_error(nul_terminated_string('12\0\zz'))
+representation_error(nul_terminated_string("a\0\b"))
+domain_error(debug_topic,é)
+type_error(string,1)
+true

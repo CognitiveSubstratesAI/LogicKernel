@@ -286,6 +286,8 @@ function pl_pipe2_va(
     in_, _ = Sfdopen(Int(fd[1]), "r")
     out, _ = Sfdopen(Int(fd[2]), "w")
     (in_ === nothing || out === nothing) && return FFALSE
+    initStreamLocale(ld, in_)                       # pl-stream.c Snew, which Sfdopen calls
+    initStreamLocale(ld, out)
 
     if PL_unify_stream(ld, Read, in_) && PL_unify_stream(ld, Write, out)
         return FTRUE

@@ -791,6 +791,29 @@ _known(gd, name) = LK.lookupSourceFile_unlocked(gd, _tls(name), false)
     @test _known(gd, name) === nothing
 end
 
+# a logger that lets one message through: `@warn` in a loop that does not repair the count throws at its second message
+struct _OneWarning <: Base.CoreLogging.AbstractLogger
+    n::Ref{Int}
+end
+Base.CoreLogging.min_enabled_level(::_OneWarning) = Base.CoreLogging.Warn
+Base.CoreLogging.shouldlog(::_OneWarning, args...) = true
+Base.CoreLogging.catch_exceptions(::_OneWarning) = false
+function Base.CoreLogging.handle_message(l::_OneWarning, args...; kwargs...)
+    (l.n[] += 1) > 1 && error("a second warning for one count of 0")
+    return nothing
+end
+
+# Before the testset below: without the repair its loop writes the message until the memory is gone; this one ends.
+@testset "a count of 0 is repaired at once, without a local data too" begin
+    gd, _, _ = _loaded("foo(1).\n")
+    sf = LK.lookupSourceFile(gd, _tls("/no/such/s13_oops_once"), true)
+    @atomic sf.references = UInt32(0)
+    logger = _OneWarning(Ref(0))
+    @test Base.CoreLogging.with_logger(() -> LK.releaseSourceFile(sf), logger)
+    @test logger.n[] == 1
+    @test (@atomic sf.references) == 0x3ffffff
+end
+
 @testset "the end of a source file calls system:'\$clear_source_admin'/1; a count of 0 is repaired with a message" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)

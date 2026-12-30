@@ -235,6 +235,10 @@ end
     @test _pg_run("[start(18446744073709551616)]") ==
         (false, _pg_expect(), ("representation_error", ["uint64_t/1"]))   # uint64_t(Culprit) since 10.1.21 (pl-error.c 1195)
     @test _pg_run("[start]") == (false, _pg_expect(), ("type_error", ["integer", "start"]))   # DIVERGES 11
+    # the other options that take an argument, written without one: the C reads term reference 0 here too
+    for opt in ("bsr", "bsr2", "newline", "newline2", "compat", "capture_type")
+        @test _pg_run("[$opt]") == (false, _pg_expect(), ("type_error", ["atom", opt]))   # DIVERGES 11
+    end
 end
 
 @testset "re_get_options: malformed options and lists, and an error stops the scan" begin

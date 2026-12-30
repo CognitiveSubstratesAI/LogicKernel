@@ -1,0 +1,6 @@
+# ORIGINAL: the three starts tools/build_sysimage.jl traces and tools/sysimage/measure.py times (S13SYSIMG). Columns, tab between:
+# name, swipl's arguments (blank between; {dir} is this folder), standard input (\n is a line end), standard output (the same),
+# a text standard error must hold (-: it must be empty). `-` is the empty text. The answers are swipl 10.1.20's.
+halt	-q -f none -F none	halt.\n	-	-
+consult	-q -f none -F none -g answer -t halt {dir}/consult.pl	-	[bob,ann,pat,jim] 4 tom\n	-
+error	-q -f none -F none	no_such_predicate(1).\nhalt.\n	-	Unknown procedure: no_such_predicate/1

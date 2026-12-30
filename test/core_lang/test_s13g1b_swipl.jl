@@ -81,10 +81,11 @@ _g1b_asked(ld) = LK.pendingGcSignal(ld, LK.SIG_ATOM_GC)
     end
 end
 
-@testset "KNOWN DIFFERENCE: the default margin is 0 (swipl: 10000), and 0 never asks" begin
+@testset "the default margin is swipl's 10000; with the margin 0 nothing asks" begin
     gd, ld = _g1b_new()
     atoms = gd.atoms
-    @test atoms.margin == 0                                         # swipl: 10000
+    @test atoms.margin == 10000                                     # do_init_atoms (pl-atom.c)
+    atoms.margin = 0
     held = _g1b_held(ld, "s13g1b_zero_", 1)
     @atomic atoms.unregistered = 1_000_000
     @test !LK.unregister_atom(atoms, held[1], ld)

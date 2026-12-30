@@ -10,7 +10,7 @@
 # that `initBackTrace` sets) has no code here: Julia's runtime calls `SymInitialize` at its start and keeps the handler open (julia v1.13.5,
 # src/stackwalk.c:616, jl_init_stackwalk), and a process "should not call it again unless it calls SymCleanup first" (the documentation of
 # SymInitialize), which would take the symbols away from Julia's own traces; it also calls `SetUnhandledExceptionFilter` for its report
-# (src/signals-win.c:652). The kernel runs on no C stack it could unwind or measure, so what is ported is the pin's FALLBACK block
+# (src/signals-win.c:652). The C frames of this process are Julia's, which the kernel cannot name as upstream does, so what is ported is the pin's FALLBACK block
 # (`#ifndef BTRACE_DONE`, pl-cstack.c lines 925-1001), the code an upstream build without a backtrace library runs:
 #   - save_backtrace / btrace_destroy / print_c_backtrace / initBackTrace do nothing, as upstream's fallbacks do;
 #   - print_backtrace / print_backtrace_named print "C-stack dumps are not supported on this platform" (upstream's own text), collected

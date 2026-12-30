@@ -7,7 +7,7 @@
 # S13RDF21: of rdf_db.c the predicate properties, the reachability, the statistics, the settings and the reset.
 # Called here and ported by other steps: get_predicate, get_partial_triple, the record search_state,
 # next_sub_property, inverse_partial_triple. Nothing is registered here.
-# NOT PORTED: alloc_node_agenda (a node is a Julia object).
+# alloc_node_agenda (rdf_db.c): a node is a Julia object made in append_agenda.
 
 #=******************************
                  *     PREDICATE PROPERTIES     *
