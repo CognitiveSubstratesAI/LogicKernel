@@ -181,11 +181,14 @@ end
     _trdef!(gd, ld, m, :message_to_string, _TR[s("tr1a_msg"), s("tr1a_text")], nothing)
     _trdef!(gd, ld, m, :message_to_string, _TR[s("Tr1a Q"), s("tr1a_q")], nothing)
     _trdef!(gd, ld, m, :message_to_string, _TR[s("tr1a_wide"), s("λ x")], nothing)
+    _trdef!(gd, ld, m, :message_to_string, _TR[s("tr1a_latin1"), s("é x")], nothing)
     msg(x) = (t=LK.PL_new_term_ref(ld); LK.PL_put_atom(ld, t, s(x)); t)
     t1, t2 = msg("tr1a_msg"), msg("tr1a_wide")
     nf1 = ld.nfliframes
     @test LK.messageToString(ld, t1) == "tr1a_text"
-    @test LK.messageToString(ld, t2) == "λ x"                # recoded as UTF-8
+    # swipl 11.1.0, tracer command `m` at the exception port: a message with `é` is printed, one with `α` is "(null)"
+    @test LK.messageToString(ld, t2) === nothing
+    @test LK.messageToString(ld, msg("tr1a_latin1")) == "é x"
     nul = LK.mk_sym(_TR, LK._sym_of_text("a\0b"))
     _trdef!(gd, ld, m, :message_to_string, _TR[s("tr1a_nul"), nul], nothing)
     @test LK.messageToString(ld, msg("tr1a_nul")) === nothing    # 10.1.21: a text with a 0 code is none, silently
@@ -204,6 +207,11 @@ end
         rc[] = LK.exceptionDetails(ld)
     end
     @test txt == "\tException term: 'Tr1a Q'\n\t       Message: tr1a_q\n"   # PL_WRT_QUOTED
+    LK.PL_put_atom(ld, ld.exception_pending, s("tr1a_wide"))
+    txt = _trcap(ld, LK.SNO_USER_ERROR) do
+        rc[] = LK.exceptionDetails(ld)
+    end
+    @test txt == "\tException term: tr1a_wide\n\t       Message: (null)\n"
 end
 
 @testset "TRACE1A listGoal (pl-trace.c:1268-1292)" begin

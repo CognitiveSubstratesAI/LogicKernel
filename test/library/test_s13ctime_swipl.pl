@@ -19,7 +19,12 @@ t(k16, R) :- alarm(0.05, true, Id), sleep_spin, findall(S, current_alarm(_,_,Id,
 t(k17, R) :- alarm(5, true, Id), remove_alarm(Id), catch(uninstall_alarm(Id), error(existence_error(Ty,_), context(_,M)), true), R = Ty-M.
 t(k18, R) :- get_time(T0), catch((call_with_time_limit(0.3, sleep(5)), E = none), E, true), get_time(T1), ( T1 - T0 < 2.0 -> Q = fast ; Q = slow ), R = E-Q.
 t(k19, R) :- nb_setval(s13, 0), alarm(0.1, nb_setval(s13, 2), Id, [remove(true)]), get_time(T0), sleep(0.5), get_time(T1), nb_getval(s13, V), ( T1 - T0 >= 0.45 -> Q = full ; Q = short ), \+ current_alarm(_,_,Id,_), R = V-Q.
-t(k20, R) :- nb_setval(s13, 0), get_time(N), T is N+0.1, alarm_at(T, throw(first), _, [remove(true)]), alarm_at(T, nb_setval(s13, 3), _, [remove(true)]), catch((sleep_spin, E = none), E, true), nb_getval(s13, V), R = V-E.
+% two alarms at one instant: one handler call works off both. A signal pending at the second goal's call port makes it
+% leave on the first goal's exception before it runs (pl-vmi.c depart_alerted, pl-setup.c handleSignals): 0-first, which
+% swipl 11.1.0 answers too. So 0-first is tried again, at most 10 times; any other answer is the row's answer.
+t(k20, R) :- k20(10, R).
+k20(N, R) :- k20_once(R0), ( R0 == 0-first, N > 1 -> N1 is N-1, k20(N1, R) ; R = R0 ).
+k20_once(R) :- nb_setval(s13, 0), catch((get_time(Now), T is Now+0.1, alarm_at(T, throw(first), _, [remove(true)]), alarm_at(T, nb_setval(s13, 3), _, [remove(true)]), sleep_spin, E = none), E, true), nb_getval(s13, V), R = V-E.
 t(h01, R) :- alarm(100, true, Id), R = Id.
 % time_debug/1 takes an integer and fails for anything else (S13DIVCLIB2)
 t(k21, R) :- findall(X, ( member(A, [a, _, 1.5, 0]), ( catch(time:time_debug(A), E, true) -> X = yes(E) ; X = no ) ), R).

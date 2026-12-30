@@ -115,8 +115,8 @@ MUTANTS = [
     # stream blob hooks
     dict(id="LEFTROWS11-H1 write_stream_ref writes both sides when either is set (KILL `the stream blob hooks`)",
          file=F, targets=TARGETS,
-         old="    text = if ref.read != 0 && ref.write != 0",
-         new="    text = if ref.read != 0 || ref.write != 0"),
+         old="    text = if is_stream_pair_data(ref)\n",
+         new="    text = if ref.read != 0 || ref.write != 0\n"),
     dict(id="LEFTROWS11-H2 write_stream_ref writes the write side for a read-only blob (KILL `the stream blob hooks`)",
          file=F, targets=TARGETS,
          old="    elseif ref.read != 0\n        \"<stream>(\" * _stream_ref_hex(ref.read) * \")\"",

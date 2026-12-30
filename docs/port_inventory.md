@@ -77,7 +77,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `packages/clib/nonblockio.c` | code | `ed3593ebb246` | `packages/clib/nonblockio.jl` | 51 | 27 |
 | swipl-devel `packages/clib/nonblockio.h` | code | `ed3593ebb246` | `packages/clib/nonblockio.jl` | 0 | 0 |
 | swipl-devel `packages/clib/process.c` | code | `ed3593ebb246` | `packages/clib/process-win.jl` | 25 | 5 |
-| swipl-devel `packages/clib/process.c` | code | `ed3593ebb246` | `packages/clib/process.jl` | 62 | 37 |
+| swipl-devel `packages/clib/process.c` | code | `ed3593ebb246` | `packages/clib/process.jl` | 63 | 37 |
 | swipl-devel `packages/clib/prolog_stream.c` | code | `ed3593ebb246` | `packages/clib/prolog_stream.jl` | 14 | 10 |
 | swipl-devel `packages/clib/readutil.c` | code | `ed3593ebb246` | `packages/clib/readutil.jl` | 6 | 4 |
 | swipl-devel `packages/clib/rlimit.c` | code | `ed3593ebb246` | `packages/clib/rlimit.jl` | 3 | 3 |
@@ -100,7 +100,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `packages/clib/time.c` | code | `ed3593ebb246` | `packages/clib/time_types.jl` | 2 | 2 |
 | swipl-devel `packages/clib/uid.c` | code | `ed3593ebb246` | `packages/clib/uid.jl` | 18 | 16 |
 | swipl-devel `packages/clib/unix.c` | code | `ed3593ebb246` | `packages/clib/unix.jl` | 24 | 17 |
-| swipl-devel `packages/clib/uri.c` | code | `ed3593ebb246` | `packages/clib/uri.jl` | 93 | 31 |
+| swipl-devel `packages/clib/uri.c` | code | `ed3593ebb246` | `packages/clib/uri.jl` | 95 | 32 |
 | swipl-devel `packages/clib/uuid.c` | code | `ed3593ebb246` | `packages/clib/uuid.jl` | 4 | 2 |
 | swipl-devel `packages/clib/win_error.c` | code | `ed3593ebb246` | `packages/clib/win_error.jl` | 2 | 1 |
 | swipl-devel `packages/cpp/SWI-cpp2-atommap.h` | code | `264f8d3b74d5` | `packages/cpp/SWI-cpp2-atommap.jl` | 13 | 1 |
@@ -110,7 +110,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `packages/cpp/SWI-cpp2.h` | code | `264f8d3b74d5` | `packages/cpp/test_cpp.jl` | 3 | 2 |
 | swipl-devel `packages/cpp/likes.cpp` | code | `264f8d3b74d5` | `packages/cpp/likes.jl` | 2 | 0 |
 | swipl-devel `packages/cpp/test_cpp.cpp` | code | `264f8d3b74d5` | `packages/cpp/test_cpp.jl` | 216 | 12 |
-| swipl-devel `packages/cpp/test_ffi.c` | code | `264f8d3b74d5` | `packages/cpp/test_ffi.jl` | 45 | 4 |
+| swipl-devel `packages/cpp/test_ffi.c` | code | `264f8d3b74d5` | `packages/cpp/test_ffi.jl` | 46 | 4 |
 | swipl-devel `packages/graphviz/graphviz4pl.c` | code | `c44e7eaba592` | `packages/graphviz/graphviz4pl.jl` | 24 | 11 |
 | swipl-devel `packages/http/cgi_stream.c` | code | `445e5152c5f7` | `packages/http/cgi_stream.jl` | 29 | 23 |
 | swipl-devel `packages/http/http_chunked.c` | code | `445e5152c5f7` | `packages/http/http_chunked.jl` | 23 | 13 |
@@ -278,7 +278,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `packages/ssl/ssl4pl.c` | code | `5c57311a9f8c` | `packages/ssl/ssl4pl_preds.jl` | 27 | 22 |
 | swipl-devel `packages/ssl/ssl_applink.h` | code | `5c57311a9f8c` | `packages/ssl/ssl4pl.jl` | 3 | 1 |
 | swipl-devel `packages/sweep/sweep.c` | code | `e537066dca39` | `packages/sweep/sweep.jl` | 40 | 7 |
-| swipl-devel `packages/swipy/janus/hash.c` | code | `96e02ac79f99` | `packages/swipy/hash.jl` | 2 | 0 |
+| swipl-devel `packages/swipy/janus/hash.c` | code | `96e02ac79f99` | `packages/swipy/hash.jl` | 3 | 0 |
 | swipl-devel `packages/swipy/janus/janus.c` | code | `96e02ac79f99` | `packages/swipy/janus.jl` | 23 | 0 |
 | swipl-devel `packages/swipy/janus/janus.c` | code | `96e02ac79f99` | `packages/swipy/janus_call.jl` | 9 | 1 |
 | swipl-devel `packages/swipy/janus/janus.c` | code | `96e02ac79f99` | `packages/swipy/janus_from_prolog.jl` | 9 | 1 |
@@ -298,7 +298,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `packages/table/table.h` | code | `377d072b7790` | `packages/table/table_types.jl` | 4 | 3 |
 | swipl-devel `packages/tipc/tipc.c` | code | `55403caaa318` | `packages/tipc/tipc.jl` | 33 | 17 |
 | swipl-devel `packages/tipc/tipcutils/tipc-config.c` | code | `55403caaa318` | `packages/tipc/tipcutils/tipc-config.jl` | 63 | 15 |
-| swipl-devel `packages/utf8proc/unicode4pl.c` | code | `a110320c7181` | `packages/utf8proc/unicode4pl.jl` | 21 | 13 |
+| swipl-devel `packages/utf8proc/unicode4pl.c` | code | `a110320c7181` | `packages/utf8proc/unicode4pl.jl` | 22 | 13 |
 | swipl-devel `packages/utf8proc/unicode_security4pl.c` | code | `a110320c7181` | `packages/utf8proc/unicode_security4pl.jl` | 35 | 28 |
 | swipl-devel `packages/utf8proc/uniname.c` | code | `a110320c7181` | `packages/utf8proc/uniname.jl` | 11 | 6 |
 | swipl-devel `packages/utf8proc/uniname.h` | code | `a110320c7181` | `packages/utf8proc/uniname_types.jl` | 1 | 1 |
@@ -349,7 +349,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/os/pl-ctype.c` | code | `af9e2e7ed0be` | `src/pl-sys.jl` | 2 | 2 |
 | swipl-devel `src/os/pl-ctype.h` | code | `af9e2e7ed0be` | `src/os/pl-ctype.jl` | 31 | 0 |
 | swipl-devel `src/os/pl-dtoa.c` | code | `af9e2e7ed0be` | `src/os/dtoa.jl` | 2 | 2 |
-| swipl-devel `src/os/pl-file.c` | code | `af9e2e7ed0be` | `src/os/pl-file.jl` | 283 | 29 |
+| swipl-devel `src/os/pl-file.c` | code | `af9e2e7ed0be` | `src/os/pl-file.jl` | 286 | 31 |
 | swipl-devel `src/os/pl-file.c` | code | `af9e2e7ed0be` | `src/os/pl-files.jl` | 4 | 4 |
 | swipl-devel `src/os/pl-file.c` | code | `af9e2e7ed0be` | `src/os/pl-stream.jl` | 1 | 1 |
 | swipl-devel `src/os/pl-file.c` | code | `af9e2e7ed0be` | `src/pl-fli.jl` | 1 | 1 |
@@ -393,7 +393,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/os/pl-table.h` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 3 | 2 |
 | swipl-devel `src/os/pl-table.h` | code | `af9e2e7ed0be` | `src/pl-modul.jl` | 1 | 1 |
 | swipl-devel `src/os/pl-table.h` | code | `af9e2e7ed0be` | `src/pl-trie.jl` | 1 | 1 |
-| swipl-devel `src/os/pl-tai.c` | code | `af9e2e7ed0be` | `src/os/pl-tai.jl` | 33 | 22 |
+| swipl-devel `src/os/pl-tai.c` | code | `af9e2e7ed0be` | `src/os/pl-tai.jl` | 33 | 21 |
 | swipl-devel `src/os/pl-text.c` | code | `af9e2e7ed0be` | `src/os/pl-text.jl` | 41 | 29 |
 | swipl-devel `src/os/pl-text.c` | code | `af9e2e7ed0be` | `src/pl-string.jl` | 3 | 2 |
 | swipl-devel `src/os/pl-text.h` | code | `af9e2e7ed0be` | `src/os/pl-text.jl` | 9 | 5 |
@@ -439,7 +439,8 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-builtin.h` | code | `af9e2e7ed0be` | `src/pl-thread.jl` | 1 | 1 |
 | swipl-devel `src/pl-codelist.h` | code | `af9e2e7ed0be` | `src/os/pl-codelist.jl` | 4 | 1 |
 | swipl-devel `src/pl-codetable.c` | code | `af9e2e7ed0be` | `src/pl-vmi.jl` | 1 | 1 |
-| swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 269 | 159 |
+| swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 265 | 157 |
+| swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 4 | 2 |
 | swipl-devel `src/pl-comp.c` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 1 | 1 |
 | swipl-devel `src/pl-comp.h` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 4 | 2 |
 | swipl-devel `src/pl-comp.h` | code | `af9e2e7ed0be` | `src/pl-gmp.jl` | 1 | 1 |
@@ -457,7 +458,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-dbref.h` | code | `af9e2e7ed0be` | `src/pl-dbref.jl` | 1 | 1 |
 | swipl-devel `src/pl-dde.c` | code | `af9e2e7ed0be` | `src/pl-dde-win.jl` | 0 | 0 |
 | swipl-devel `src/pl-dde.c` | code | `af9e2e7ed0be` | `src/pl-dde.jl` | 20 | 18 |
-| swipl-devel `src/pl-debug.c` | code | `af9e2e7ed0be` | `src/pl-debug.jl` | 13 | 6 |
+| swipl-devel `src/pl-debug.c` | code | `af9e2e7ed0be` | `src/pl-debug.jl` | 13 | 5 |
 | swipl-devel `src/pl-debug.h` | code | `af9e2e7ed0be` | `src/pl-debug.jl` | 2 | 0 |
 | swipl-devel `src/pl-debug.h` | code | `af9e2e7ed0be` | `src/pl-gcdriver.jl` | 1 | 0 |
 | swipl-devel `src/pl-dict.c` | code | `af9e2e7ed0be` | `src/pl-dict.jl` | 73 | 49 |
@@ -478,7 +479,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-flag.c` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 4 | 1 |
 | swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/os/pl-prologflag.jl` | 1 | 1 |
 | swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/pl-dict.jl` | 1 | 1 |
-| swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/pl-fli.jl` | 353 | 315 |
+| swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/pl-fli.jl` | 355 | 317 |
 | swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/pl-gc.jl` | 1 | 1 |
 | swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/pl-gcmark.jl` | 1 | 1 |
 | swipl-devel `src/pl-fli.c` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 1 | 0 |
@@ -504,7 +505,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-gc.h` | code | `af9e2e7ed0be` | `src/pl-gc.jl` | 1 | 1 |
 | swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/os/pl-file.jl` | 5 | 0 |
 | swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-atom.jl` | 2 | 2 |
-| swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 17 | 14 |
+| swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 18 | 15 |
 | swipl-devel `src/pl-global.h` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 14 | 4 |
 | swipl-devel `src/pl-gmp.c` | code | `af9e2e7ed0be` | `src/pl-arith.jl` | 1 | 0 |
 | swipl-devel `src/pl-gmp.c` | code | `af9e2e7ed0be` | `src/pl-gmp.jl` | 77 | 53 |
@@ -578,11 +579,13 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-privitf.c` | code | `af9e2e7ed0be` | `src/pl-string.jl` | 4 | 4 |
 | swipl-devel `src/pl-privitf.h` | code | `af9e2e7ed0be` | `src/pl-string.jl` | 1 | 1 |
 | swipl-devel `src/pl-pro.c` | code | `af9e2e7ed0be` | `src/pl-pro.jl` | 38 | 25 |
+| swipl-devel `src/pl-proc.c` | code | `af9e2e7ed0be` | `src/pl-comp.jl` | 1 | 1 |
+| swipl-devel `src/pl-proc.c` | code | `af9e2e7ed0be` | `src/pl-gc.jl` | 1 | 0 |
 | swipl-devel `src/pl-proc.c` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 6 | 3 |
-| swipl-devel `src/pl-proc.c` | code | `af9e2e7ed0be` | `src/pl-proc.jl` | 209 | 127 |
+| swipl-devel `src/pl-proc.c` | code | `af9e2e7ed0be` | `src/pl-proc.jl` | 211 | 129 |
 | swipl-devel `src/pl-proc.h` | code | `af9e2e7ed0be` | `src/pl-proc.jl` | 2 | 0 |
 | swipl-devel `src/pl-prof.c` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 6 | 4 |
-| swipl-devel `src/pl-prof.c` | code | `af9e2e7ed0be` | `src/pl-prof.jl` | 78 | 36 |
+| swipl-devel `src/pl-prof.c` | code | `af9e2e7ed0be` | `src/pl-prof.jl` | 79 | 37 |
 | swipl-devel `src/pl-prof.h` | code | `af9e2e7ed0be` | `src/pl-prof.jl` | 0 | 0 |
 | swipl-devel `src/pl-qlf.c` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 7 | 5 |
 | swipl-devel `src/pl-qlf.c` | code | `af9e2e7ed0be` | `src/pl-qlf.jl` | 210 | 130 |
@@ -596,7 +599,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-rsort.h` | code | `af9e2e7ed0be` | `src/pl-rsort.jl` | 0 | 0 |
 | swipl-devel `src/pl-segstack.c` | code | `af9e2e7ed0be` | `src/pl-segstack.jl` | 10 | 9 |
 | swipl-devel `src/pl-segstack.h` | code | `af9e2e7ed0be` | `src/pl-segstack.jl` | 14 | 6 |
-| swipl-devel `src/pl-setup.c` | code | `af9e2e7ed0be` | `src/pl-setup.jl` | 72 | 52 |
+| swipl-devel `src/pl-setup.c` | code | `af9e2e7ed0be` | `src/pl-setup.jl` | 73 | 52 |
 | swipl-devel `src/pl-srcfile.c` | code | `af9e2e7ed0be` | `src/pl-srcfile.jl` | 76 | 56 |
 | swipl-devel `src/pl-string.c` | code | `af9e2e7ed0be` | `src/pl-string.jl` | 19 | 12 |
 | swipl-devel `src/pl-supervisor.c` | code | `af9e2e7ed0be` | `src/pl-supervisor.jl` | 27 | 17 |
@@ -610,7 +613,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-tabling.h` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 39 | 13 |
 | swipl-devel `src/pl-term.c` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 1 | 1 |
 | swipl-devel `src/pl-term.c` | code | `af9e2e7ed0be` | `src/pl-term.jl` | 13 | 4 |
-| swipl-devel `src/pl-termhash.c` | code | `af9e2e7ed0be` | `src/pl-termhash.jl` | 54 | 20 |
+| swipl-devel `src/pl-termhash.c` | code | `af9e2e7ed0be` | `src/pl-termhash.jl` | 56 | 22 |
 | swipl-devel `src/pl-termhash.h` | code | `af9e2e7ed0be` | `src/pl-termhash.jl` | 3 | 1 |
 | swipl-devel `src/pl-termset.c` | code | `af9e2e7ed0be` | `src/pl-termset.jl` | 12 | 2 |
 | swipl-devel `src/pl-termset.h` | code | `af9e2e7ed0be` | `src/pl-termset.jl` | 1 | 0 |
@@ -721,7 +724,7 @@ checkout is pulled.
 | swipl-devel `packages/clib/memfile.c` | `ed3593ebb246` | 50 | 52 | 39 | packages/clib/memfile.jl |
 | swipl-devel `packages/clib/nonblockio.c` | `ed3593ebb246` | 43 | 45 | 22 | packages/clib/nonblockio-win.jl, packages/clib/nonblockio.jl |
 | swipl-devel `packages/clib/nonblockio.h` | `ed3593ebb246` | 0 | 0 | 0 | packages/clib/nonblockio.jl |
-| swipl-devel `packages/clib/process.c` | `ed3593ebb246` | 59 | 66 | 33 | packages/clib/process-win.jl, packages/clib/process.jl |
+| swipl-devel `packages/clib/process.c` | `ed3593ebb246` | 60 | 66 | 33 | packages/clib/process-win.jl, packages/clib/process.jl |
 | swipl-devel `packages/clib/prolog_stream.c` | `ed3593ebb246` | 9 | 9 | 8 | packages/clib/prolog_stream.jl |
 | swipl-devel `packages/clib/readutil.c` | `ed3593ebb246` | 5 | 5 | 3 | packages/clib/readutil.jl |
 | swipl-devel `packages/clib/rlimit.c` | `ed3593ebb246` | 2 | 2 | 2 | packages/clib/rlimit.jl |
@@ -741,7 +744,7 @@ checkout is pulled.
 | swipl-devel `packages/clib/time.c` | `ed3593ebb246` | 40 | 42 | 19 | packages/clib/time.jl, packages/clib/time_types.jl |
 | swipl-devel `packages/clib/uid.c` | `ed3593ebb246` | 16 | 16 | 15 | packages/clib/uid.jl |
 | swipl-devel `packages/clib/unix.c` | `ed3593ebb246` | 20 | 20 | 15 | packages/clib/unix.jl |
-| swipl-devel `packages/clib/uri.c` | `ed3593ebb246` | 57 | 62 | 28 | packages/clib/uri.jl |
+| swipl-devel `packages/clib/uri.c` | `ed3593ebb246` | 58 | 62 | 29 | packages/clib/uri.jl |
 | swipl-devel `packages/clib/uuid.c` | `ed3593ebb246` | 2 | 2 | 2 | packages/clib/uuid.jl |
 | swipl-devel `packages/clib/win_error.c` | `ed3593ebb246` | 2 | 3 | 1 | packages/clib/win_error.jl |
 | swipl-devel `packages/cpp/SWI-cpp2-atommap.h` | `264f8d3b74d5` | 0 | 0 | 0 | packages/cpp/SWI-cpp2-atommap.jl |
@@ -750,7 +753,7 @@ checkout is pulled.
 | swipl-devel `packages/cpp/SWI-cpp2.h` | `264f8d3b74d5` | 3 | 3 | 0 | packages/cpp/SWI-cpp2.jl, packages/cpp/test_cpp.jl |
 | swipl-devel `packages/cpp/likes.cpp` | `264f8d3b74d5` | 0 | 0 | 0 | packages/cpp/likes.jl |
 | swipl-devel `packages/cpp/test_cpp.cpp` | `264f8d3b74d5` | 0 | 0 | 0 | packages/cpp/test_cpp.jl |
-| swipl-devel `packages/cpp/test_ffi.c` | `264f8d3b74d5` | 37 | 40 | 3 | packages/cpp/test_ffi.jl |
+| swipl-devel `packages/cpp/test_ffi.c` | `264f8d3b74d5` | 38 | 40 | 3 | packages/cpp/test_ffi.jl |
 | swipl-devel `packages/graphviz/graphviz4pl.c` | `c44e7eaba592` | 22 | 24 | 9 | packages/graphviz/graphviz4pl.jl |
 | swipl-devel `packages/http/cgi_stream.c` | `445e5152c5f7` | 25 | 25 | 22 | packages/http/cgi_stream.jl |
 | swipl-devel `packages/http/http_chunked.c` | `445e5152c5f7` | 18 | 18 | 13 | packages/http/http_chunked.jl |
@@ -860,7 +863,7 @@ checkout is pulled.
 | swipl-devel `packages/ssl/ssl4pl.c` | `5c57311a9f8c` | 132 | 133 | 99 | packages/ssl/ssl4pl.jl, packages/ssl/ssl4pl_config.jl, packages/ssl/ssl4pl_install.jl, packages/ssl/ssl4pl_io.jl, packages/ssl/ssl4pl_preds.jl |
 | swipl-devel `packages/ssl/ssl_applink.h` | `5c57311a9f8c` | 3 | 3 | 1 | packages/ssl/ssl4pl.jl |
 | swipl-devel `packages/sweep/sweep.c` | `e537066dca39` | 35 | 35 | 5 | packages/sweep/sweep.jl |
-| swipl-devel `packages/swipy/janus/hash.c` | `96e02ac79f99` | 2 | 6 | 0 | packages/swipy/hash.jl |
+| swipl-devel `packages/swipy/janus/hash.c` | `96e02ac79f99` | 3 | 6 | 0 | packages/swipy/hash.jl |
 | swipl-devel `packages/swipy/janus/janus.c` | `96e02ac79f99` | 79 | 82 | 4 | packages/swipy/janus.jl, packages/swipy/janus_call.jl, packages/swipy/janus_from_prolog.jl, packages/swipy/janus_init.jl, packages/swipy/janus_run.jl, packages/swipy/janus_unify.jl |
 | swipl-devel `packages/swipy/janus/mod_swipl.c` | `96e02ac79f99` | 24 | 24 | 6 | packages/swipy/mod_swipl.jl, packages/swipy/mod_swipl_module.jl |
 | swipl-devel `packages/table/error.c` | `377d072b7790` | 1 | 2 | 1 | packages/table/error.jl |
@@ -871,7 +874,7 @@ checkout is pulled.
 | swipl-devel `packages/table/table.h` | `377d072b7790` | 0 | 0 | 0 | packages/table/table.jl, packages/table/table_types.jl |
 | swipl-devel `packages/tipc/tipc.c` | `55403caaa318` | 25 | 25 | 15 | packages/tipc/tipc.jl |
 | swipl-devel `packages/tipc/tipcutils/tipc-config.c` | `55403caaa318` | 0 | 1 | 0 | packages/tipc/tipcutils/tipc-config.jl |
-| swipl-devel `packages/utf8proc/unicode4pl.c` | `a110320c7181` | 14 | 15 | 12 | packages/utf8proc/unicode4pl.jl |
+| swipl-devel `packages/utf8proc/unicode4pl.c` | `a110320c7181` | 15 | 15 | 12 | packages/utf8proc/unicode4pl.jl |
 | swipl-devel `packages/utf8proc/unicode_security4pl.c` | `a110320c7181` | 34 | 35 | 28 | packages/utf8proc/unicode_security4pl.jl |
 | swipl-devel `packages/utf8proc/uniname.c` | `a110320c7181` | 8 | 10 | 6 | packages/utf8proc/uniname.jl |
 | swipl-devel `packages/utf8proc/uniname.h` | `a110320c7181` | 0 | 0 | 0 | packages/utf8proc/uniname_types.jl |
@@ -903,7 +906,7 @@ checkout is pulled.
 | swipl-devel `src/os/pl-ctype.c` | `af9e2e7ed0be` | 43 | 43 | 16 | src/os/pl-ctype-pred.jl, src/os/pl-ctype.jl, src/pl-sys.jl |
 | swipl-devel `src/os/pl-ctype.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/os/pl-ctype.jl |
 | swipl-devel `src/os/pl-dtoa.c` | `af9e2e7ed0be` | 2 | 2 | 2 | src/os/dtoa.jl |
-| swipl-devel `src/os/pl-file.c` | `af9e2e7ed0be` | 229 | 234 | 33 | src/os/pl-file.jl, src/os/pl-files.jl, src/os/pl-stream.jl, src/pl-fli.jl, src/pl-global.jl, src/pl-string.jl |
+| swipl-devel `src/os/pl-file.c` | `af9e2e7ed0be` | 232 | 234 | 35 | src/os/pl-file.jl, src/os/pl-files.jl, src/os/pl-stream.jl, src/pl-fli.jl, src/pl-global.jl, src/pl-string.jl |
 | swipl-devel `src/os/pl-file.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/os/pl-file.jl, src/os/pl-files.jl |
 | swipl-devel `src/os/pl-files.c` | `af9e2e7ed0be` | 45 | 45 | 21 | src/os/pl-files.jl, src/os/windows/pl-files-win.jl |
 | swipl-devel `src/os/pl-files.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/os/pl-files.jl |
@@ -923,7 +926,7 @@ checkout is pulled.
 | swipl-devel `src/os/pl-string.c` | `af9e2e7ed0be` | 12 | 12 | 4 | src/os/pl-string.jl |
 | swipl-devel `src/os/pl-table.c` | `af9e2e7ed0be` | 32 | 32 | 9 | src/os/pl-table.jl |
 | swipl-devel `src/os/pl-table.h` | `af9e2e7ed0be` | 2 | 32 | 2 | src/os/pl-table.jl, src/pl-funct.jl, src/pl-incl.jl, src/pl-modul.jl, src/pl-trie.jl |
-| swipl-devel `src/os/pl-tai.c` | `af9e2e7ed0be` | 22 | 22 | 17 | src/os/pl-tai.jl |
+| swipl-devel `src/os/pl-tai.c` | `af9e2e7ed0be` | 22 | 22 | 16 | src/os/pl-tai.jl |
 | swipl-devel `src/os/pl-text.c` | `af9e2e7ed0be` | 39 | 39 | 26 | src/os/pl-text.jl, src/pl-string.jl |
 | swipl-devel `src/os/pl-text.h` | `af9e2e7ed0be` | 3 | 5 | 3 | src/os/pl-text.jl, src/pl-fli.jl, src/pl-string.jl |
 | swipl-devel `src/os/pl-utf8.c` | `af9e2e7ed0be` | 8 | 8 | 3 | src/os/pl-utf8.jl |
@@ -952,7 +955,7 @@ checkout is pulled.
 | swipl-devel `src/pl-builtin.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-incl.jl, src/pl-thread.jl |
 | swipl-devel `src/pl-codelist.h` | `af9e2e7ed0be` | 4 | 4 | 1 | src/os/pl-codelist.jl |
 | swipl-devel `src/pl-codetable.c` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-vmi.jl |
-| swipl-devel `src/pl-comp.c` | `af9e2e7ed0be` | 187 | 195 | 131 | src/pl-comp.jl, src/pl-incl.jl |
+| swipl-devel `src/pl-comp.c` | `af9e2e7ed0be` | 187 | 195 | 131 | src/pl-comp.jl, src/pl-global.jl, src/pl-incl.jl |
 | swipl-devel `src/pl-comp.h` | `af9e2e7ed0be` | 5 | 6 | 3 | src/pl-comp.jl, src/pl-gmp.jl |
 | swipl-devel `src/pl-cont.c` | `af9e2e7ed0be` | 10 | 10 | 10 | src/pl-cont.jl |
 | swipl-devel `src/pl-copyterm.c` | `af9e2e7ed0be` | 28 | 28 | 24 | src/pl-copyterm.jl |
@@ -963,7 +966,7 @@ checkout is pulled.
 | swipl-devel `src/pl-dbref.c` | `af9e2e7ed0be` | 22 | 22 | 19 | src/pl-dbref.jl |
 | swipl-devel `src/pl-dbref.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-dbref.jl |
 | swipl-devel `src/pl-dde.c` | `af9e2e7ed0be` | 19 | 19 | 17 | src/pl-dde-win.jl, src/pl-dde.jl |
-| swipl-devel `src/pl-debug.c` | `af9e2e7ed0be` | 11 | 11 | 5 | src/pl-debug.jl |
+| swipl-devel `src/pl-debug.c` | `af9e2e7ed0be` | 11 | 11 | 4 | src/pl-debug.jl |
 | swipl-devel `src/pl-debug.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-debug.jl, src/pl-gcdriver.jl |
 | swipl-devel `src/pl-dict.c` | `af9e2e7ed0be` | 57 | 58 | 42 | src/pl-dict.jl |
 | swipl-devel `src/pl-dict.h` | `af9e2e7ed0be` | 1 | 2 | 0 | src/pl-dict.jl |
@@ -974,7 +977,7 @@ checkout is pulled.
 | swipl-devel `src/pl-event.h` | `af9e2e7ed0be` | 2 | 2 | 2 | src/pl-event.jl, src/pl-incl.jl |
 | swipl-devel `src/pl-ext.c` | `af9e2e7ed0be` | 9 | 10 | 3 | src/pl-ext.jl, src/pl-nt-win.jl |
 | swipl-devel `src/pl-flag.c` | `af9e2e7ed0be` | 9 | 9 | 8 | src/pl-flag.jl, src/pl-incl.jl |
-| swipl-devel `src/pl-fli.c` | `af9e2e7ed0be` | 290 | 294 | 262 | src/os/pl-prologflag.jl, src/pl-dict.jl, src/pl-fli.jl, src/pl-gc.jl, src/pl-gcmark.jl, src/pl-global.jl, src/pl-pro.jl, src/pl-qlf.jl, src/pl-write.jl |
+| swipl-devel `src/pl-fli.c` | `af9e2e7ed0be` | 292 | 294 | 264 | src/os/pl-prologflag.jl, src/pl-dict.jl, src/pl-fli.jl, src/pl-gc.jl, src/pl-gcmark.jl, src/pl-global.jl, src/pl-pro.jl, src/pl-qlf.jl, src/pl-write.jl |
 | swipl-devel `src/pl-fli.h` | `af9e2e7ed0be` | 12 | 15 | 9 | src/pl-fli.jl, src/pl-gc.jl |
 | swipl-devel `src/pl-funct.c` | `af9e2e7ed0be` | 31 | 32 | 15 | src/pl-funct.jl, src/pl-pro.jl |
 | swipl-devel `src/pl-funct.h` | `af9e2e7ed0be` | 4 | 4 | 0 | src/pl-funct.jl |
@@ -1010,9 +1013,9 @@ checkout is pulled.
 | swipl-devel `src/pl-privitf.c` | `af9e2e7ed0be` | 5 | 5 | 4 | src/os/pl-file.jl, src/pl-string.jl |
 | swipl-devel `src/pl-privitf.h` | `af9e2e7ed0be` | 1 | 1 | 1 | src/pl-string.jl |
 | swipl-devel `src/pl-pro.c` | `af9e2e7ed0be` | 32 | 32 | 23 | src/pl-pro.jl |
-| swipl-devel `src/pl-proc.c` | `af9e2e7ed0be` | 181 | 188 | 115 | src/pl-incl.jl, src/pl-proc.jl |
+| swipl-devel `src/pl-proc.c` | `af9e2e7ed0be` | 185 | 188 | 118 | src/pl-comp.jl, src/pl-gc.jl, src/pl-incl.jl, src/pl-proc.jl |
 | swipl-devel `src/pl-proc.h` | `af9e2e7ed0be` | 2 | 3 | 0 | src/pl-proc.jl |
-| swipl-devel `src/pl-prof.c` | `af9e2e7ed0be` | 74 | 77 | 34 | src/pl-incl.jl, src/pl-prof.jl |
+| swipl-devel `src/pl-prof.c` | `af9e2e7ed0be` | 75 | 77 | 35 | src/pl-incl.jl, src/pl-prof.jl |
 | swipl-devel `src/pl-prof.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-prof.jl |
 | swipl-devel `src/pl-qlf.c` | `af9e2e7ed0be` | 155 | 155 | 119 | src/pl-global.jl, src/pl-qlf.jl |
 | swipl-devel `src/pl-read.c` | `af9e2e7ed0be` | 212 | 212 | 98 | src/os/pl-prologflag.jl, src/pl-read.jl |
@@ -1023,7 +1026,7 @@ checkout is pulled.
 | swipl-devel `src/pl-rsort.h` | `af9e2e7ed0be` | 0 | 1 | 0 | src/pl-rsort.jl |
 | swipl-devel `src/pl-segstack.c` | `af9e2e7ed0be` | 10 | 10 | 9 | src/pl-segstack.jl |
 | swipl-devel `src/pl-segstack.h` | `af9e2e7ed0be` | 7 | 7 | 2 | src/pl-segstack.jl |
-| swipl-devel `src/pl-setup.c` | `af9e2e7ed0be` | 62 | 63 | 48 | src/pl-setup.jl |
+| swipl-devel `src/pl-setup.c` | `af9e2e7ed0be` | 63 | 63 | 48 | src/pl-setup.jl |
 | swipl-devel `src/pl-srcfile.c` | `af9e2e7ed0be` | 74 | 76 | 55 | src/pl-srcfile.jl |
 | swipl-devel `src/pl-string.c` | `af9e2e7ed0be` | 18 | 18 | 11 | src/pl-string.jl |
 | swipl-devel `src/pl-supervisor.c` | `af9e2e7ed0be` | 25 | 25 | 16 | src/pl-supervisor.jl |
@@ -1031,7 +1034,7 @@ checkout is pulled.
 | swipl-devel `src/pl-tabling.c` | `af9e2e7ed0be` | 460 | 463 | 251 | src/os/pl-prologflag.jl, src/pl-global.jl, src/pl-incl.jl, src/pl-proc.jl, src/pl-tabling.jl, src/pl-trie.jl |
 | swipl-devel `src/pl-tabling.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-incl.jl |
 | swipl-devel `src/pl-term.c` | `af9e2e7ed0be` | 9 | 10 | 4 | src/pl-global.jl, src/pl-term.jl |
-| swipl-devel `src/pl-termhash.c` | `af9e2e7ed0be` | 20 | 23 | 11 | src/pl-termhash.jl |
+| swipl-devel `src/pl-termhash.c` | `af9e2e7ed0be` | 22 | 23 | 13 | src/pl-termhash.jl |
 | swipl-devel `src/pl-termhash.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-termhash.jl |
 | swipl-devel `src/pl-termset.c` | `af9e2e7ed0be` | 9 | 9 | 2 | src/pl-termset.jl |
 | swipl-devel `src/pl-termset.h` | `af9e2e7ed0be` | 0 | 0 | 0 | src/pl-termset.jl |
@@ -1077,7 +1080,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `af9e2e7ed0be` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `af9e2e7ed0be` | 16 | 24 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `af9e2e7ed0be` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **8988** | **9594** | **5304** | |
+| **total** | | **9006** | **9594** | **5313** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream

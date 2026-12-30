@@ -90,3 +90,30 @@ t(t65, Line) :- r(ia_sum(_, i(1.0,2.0), R), R, Line).
 t(t66, Line) :- r(ia_sum(f(1,2,3), i(1.0,2.0), R), R, Line).
 t(t67, Line) :- r(ia_sum(i(1.0,2.0), i(1.0,2.0), i(2.0,4.0)), yes, Line).
 t(t68, Line) :- r(ia_sum(i(1.0,2.0), i(1.0,2.0), i(0.0,4.0)), yes, Line).
+
+% the flag float_rounding set before a call of each group (audit D-1796 item 1): the flag and 1/3.0 after it, then
+% 1/3.0 with the flag back at its default
+mode_row(Mode, Goal, F-X-Y, Line) :-
+    r(( set_prolog_flag(float_rounding, Mode), call(Goal), current_prolog_flag(float_rounding, F), X is 1/3.0,
+        set_prolog_flag(float_rounding, to_nearest), Y is 1/3.0 ), F-X-Y, Line).
+
+t(t69, Line) :- mode_row(to_positive,
+    ( ia_sum(i(1.0,2.0), i(3.0,4.0), _), ia_sum_2(1.0, 2.0, 3.0, 4.0, _, _), ia_difference(i(1.0,2.0), i(3.0,8.0), _), ia_difference_2(1.0, 2.0, 3.0, 8.0, _, _) ), _, Line).
+t(t70, Line) :- mode_row(to_positive,
+    ( ia_product(i(1.0,2.0), i(2.0,4.0), _), ia_product_2(1.0, 2.0, 2.0, 4.0, _, _), ia_quotient(i(1.0,2.0), i(2.0,4.0), _), ia_quotient_2(1.0, 2.0, 2.0, 4.0, _, _) ), _, Line).
+t(t71, Line) :- mode_row(to_negative,
+    ( ia_additive_inverse(i(1.0,2.0), _), ia_additive_inverse_2(1.0, 2.0, _, _), ia_intersection(i(1.0,3.0), i(2.0,4.0), _), ia_intersection_2(1.0, 3.0, 2.0, 4.0, _, _), ia_union(i(1.0,3.0), i(2.0,4.0), _), ia_union_2(1.0, 3.0, 2.0, 4.0, _, _) ), _, Line).
+t(t72, Line) :- mode_row(to_zero,
+    ( ia_power(i(2.0,4.0), i(2.0,2.0), _), ia_power_2(2.0, 4.0, 2, _, _), ia_root(i(4.0,16.0), i(2.0,2.0), _), ia_root_2(4.0, 16.0, 2.0, _, _) ), _, Line).
+t(t73, Line) :- mode_row(to_positive,
+    ( ia_slope_power_2(2.0, 4.0, 2.0, 4.0, 3, _, _), ia_split(i(0.0,1.0), 0.5, _, _), ia_center(i(1.0,3.0), _) ), _, Line).
+t(t74, Line) :- mode_row(to_positive,
+    ( ia_split_excluding_zero(i(-1.0,1.0), _, _), ia_exclude_zero_bound(i(0.0,1.0), _), ia_class(i(1.0,2.0), _), ia_contains(i(1.0,2.0), 1.5), ia_negative_part(i(-1.0,1.0), _), ia_positive_part(i(-1.0,1.0), _), ia_quadratic_inverse(i(1.0,1.0), i(0.0,0.0), i(-4.0,-4.0), _) ), _, Line).
+
+% each group alone, for the test of the processor's mode (test_s13incl_swipl.jl)
+group(g1) :- ia_sum(i(1.0,2.0), i(3.0,4.0), _), ia_sum_2(1.0, 2.0, 3.0, 4.0, _, _), ia_difference(i(1.0,2.0), i(3.0,8.0), _), ia_difference_2(1.0, 2.0, 3.0, 8.0, _, _).
+group(g2) :- ia_product(i(1.0,2.0), i(2.0,4.0), _), ia_product_2(1.0, 2.0, 2.0, 4.0, _, _), ia_quotient(i(1.0,2.0), i(2.0,4.0), _), ia_quotient_2(1.0, 2.0, 2.0, 4.0, _, _).
+group(g3) :- ia_additive_inverse(i(1.0,2.0), _), ia_additive_inverse_2(1.0, 2.0, _, _), ia_intersection(i(1.0,3.0), i(2.0,4.0), _), ia_intersection_2(1.0, 3.0, 2.0, 4.0, _, _), ia_union(i(1.0,3.0), i(2.0,4.0), _), ia_union_2(1.0, 3.0, 2.0, 4.0, _, _).
+group(g4) :- ia_power(i(2.0,4.0), i(2.0,2.0), _), ia_power_2(2.0, 4.0, 2, _, _), ia_root(i(4.0,16.0), i(2.0,2.0), _), ia_root_2(4.0, 16.0, 2.0, _, _).
+group(g5) :- ia_slope_power_2(2.0, 4.0, 2.0, 4.0, 3, _, _), ia_split(i(0.0,1.0), 0.5, _, _), ia_center(i(1.0,3.0), _).
+group(g6) :- ia_split_excluding_zero(i(-1.0,1.0), _, _), ia_exclude_zero_bound(i(0.0,1.0), _), ia_class(i(1.0,2.0), _), ia_contains(i(1.0,2.0), 1.5), ia_negative_part(i(-1.0,1.0), _), ia_positive_part(i(-1.0,1.0), _), ia_quadratic_inverse(i(1.0,1.0), i(0.0,0.0), i(-4.0,-4.0), _).

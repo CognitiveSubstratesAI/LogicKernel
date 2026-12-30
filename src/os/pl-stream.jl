@@ -2152,6 +2152,9 @@ function Snew(
         s.encoding = initEncoding(e)
         s.unicode_atoms = initUnicodeAtoms(e)
     end
+    # pl-stream.c Snew: a new stream gets the current locale. Upstream's three standard streams are static records that `Snew` does not make:
+    # initDefaultsStreamsLocale gives the first two the default locale, the error stream has none until set_locale/1.
+    (flags & SIO_STATIC) == 0 && initStreamLocale(ld::PL_local_data, s)
     return s
 end
 
@@ -3060,6 +3063,7 @@ function Sopenmem(
         s.encoding = initEncoding(e)
         s.unicode_atoms = initUnicodeAtoms(e)
     end
+    initStreamLocale(ld::PL_local_data, s)          # pl-stream.c Snew, which Sopenmem calls
     return s
 end
 

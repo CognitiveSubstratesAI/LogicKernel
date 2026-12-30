@@ -195,6 +195,6 @@ MUTANTS = [
     m("PROC6-cleanupprocs-loop-dropped (KILL cleanupProcedures!: an erased predicate is finished)", P,
       '    for (def, ddi) in collect(gd.procedures_dirty)\n        free_ddi_symbol!(gd, def, ddi, ld)\n    end\n', ""),
     m("PROC6-cleanupprocs-not-emptied (KILL cleanupProcedures!: the table is freed)", P,
-      "    empty!(gd.procedures_dirty)\n    takeProcedureCandidates(",
-      "    takeProcedureCandidates("),
+      "    empty!(gd.procedures_dirty)\n    cleanupProcedureGC!(",
+      "    cleanupProcedureGC!("),
 ]

@@ -10,9 +10,9 @@ MUTANTS = [
          old="    release_stream_ref,\n",
          new="    nothing,\n"),
     dict(id="S13CX-2 the release slot releases nothing (KILL the count after release)", file=F, targets=T,
-         old="    return release_stream_ref(ld, stream_ref(Int(v[1]), Int(v[2])))\n",
+         old="    return release_stream_ref(ld, blob_stream_ref(ld, aref))\n",
          new="    return true\n"),
     dict(id="S13CX-3 the release slot swaps read and write (KILL the pair in the warning)", file=F, targets=N,
-         old="    return release_stream_ref(ld, stream_ref(Int(v[1]), Int(v[2])))\n",
-         new="    return release_stream_ref(ld, stream_ref(Int(v[2]), Int(v[1])))\n"),
+         old="    return release_stream_ref(ld, blob_stream_ref(ld, aref))\n",
+         new="    r = blob_stream_ref(ld, aref)\n    return release_stream_ref(ld, stream_ref(r.write, r.read))\n"),
 ]

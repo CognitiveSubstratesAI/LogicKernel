@@ -377,7 +377,7 @@ MUTANTS = [
     dict(id="LB4B2-K13 I_CALLCONT decompiles to $shift (KILL test_cont_boot_swipl.jl 'rb_cc')", file=CO, targets=TK,
          old='    op == I_CALLCONT && return Symbol("\\$call_continuation")  # FUNCTOR_dcall_continuation1 (LB4 b2)\n',
          new='    op == I_CALLCONT && return Symbol("\\$shift")  # FUNCTOR_dcall_continuation1 (LB4 b2)\n'),
-    dict(id="LB4B2-K14 the decompiler does not know I_EXITRESET (KILL test_cont_boot_swipl.jl 'rb_reset')", file=CO, targets=TK,
+    dict(id="LB4B2-K14 the decompiler does not know I_EXITRESET (KILL test_cont_boot_swipl.jl 'rb_reset')", file=CO, targets=["test/core_lang/test_boot_child.jl", *TK],   # INVALID in runs 52377678123 and 52552223656: the boot in a child process first
          old='        elseif op == I_EXITCATCH || op == I_EXITRESET           # goto exit\n',
          new='        elseif op == I_EXITCATCH           # goto exit\n'),
     dict(id="LB4B2-K16 clearUninitialisedVarsFrame reads past I_EXITRESET (KILL test_cont_boot_swipl.jl 'clearUninitialisedVarsFrame stops at I_EXITRESET': a synthetic code list [B_FIRSTVAR 0, I_EXITRESET, B_FIRSTVAR 1, I_EXIT], cell 1 must stay; slice 18 measured it FAILING under this text and passing on the real tree; every compiled clause ends I_EXIT after I_EXITRESET, so only a direct call shows it)", file=GC, targets=TK,
@@ -389,3 +389,4 @@ MUTANTS = [
 ]
 
 MUTANTS = MUTANTS + _AL["MUTANTS"]                  # the AUTOLOAD1 regression set, each on its own targets
+TARGETS = list(dict.fromkeys([*TARGETS, 'test/core_lang/test_boot_child.jl']))

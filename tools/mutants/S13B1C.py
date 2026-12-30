@@ -40,5 +40,5 @@ MUTANTS = [
     m('SYK-F1 the release of a pair waits for L_FILE (KILL 10.1.21: the release of a pair is refused)', P,
       '        PL_TRYLOCK(gd, L_FILE) || return nothing\n', '        PL_LOCK(gd, L_FILE)\n'),
     m('SYK-F2 handles are ordered by the output stream (KILL 10.1.21: compare_stream_ref)', P,
-      '    ra[1] != rb[1] && return ra[1] < rb[1] ? -1 : 1\n', ''),
+      '    ra.read != rb.read && return ra.read < rb.read ? -1 : 1\n', ''),
 ]

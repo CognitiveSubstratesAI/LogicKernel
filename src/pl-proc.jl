@@ -342,8 +342,8 @@ function protectProcedure(
 end
 
 # PORT: pl-proc.c volatileProcedure
-# DIVERGES: `resetProcedure`'s effect on a new procedure is written inline, as in `lookupProcedure`; `freeUnpublishedProcedure` (another
-# thread added one first) only takes back the counts: the procedure is Julia's collector's.
+# DIVERGES: `resetProcedure`'s effect on a new procedure is written inline, as in `lookupProcedure`; the procedure of
+# `freeUnpublishedProcedure` (another thread added one first) is Julia's collector's.
 # For the same reason `allocProcedure`, which takes a record from the list of collected ones before it allocates, is the constructor here.
 "Find or create a procedure `name/arity` in `m`, protected as described with `protectProcedure`. New procedures are volatile (pl-proc.c)."
 function volatileProcedure(
@@ -376,9 +376,21 @@ function volatileProcedure(
             return proc
         end
 
-        ATOMIC_SUB(m, Val(:code_size), SIZEOF_PROC) # freeUnpublishedProcedure(proc)
-        unallocDefinition!(gd, def, ld)
+        freeUnpublishedProcedure!(gd, ld, proc, m)
     end
+end
+
+# PORT: pl-proc.c freeUnpublishedProcedure as freeUnpublishedProcedure!
+# DIVERGES: the module is an argument (a `Definition` holds its module's index); `proc->definition` stays (the field holds a
+# `Definition` always) and the record is not put on a free list: it is left to Julia's collector (see `code_gc_sync`).
+"Take back a new procedure that another thread was first to publish (pl-proc.c)."
+function freeUnpublishedProcedure!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, m::module_t{T}
+)::Nothing where {T}
+    ATOMIC_SUB(m, Val(:code_size), SIZEOF_PROC)
+    unallocDefinition!(gd, proc.definition, ld)
+    @atomic proc.flags = PROC_DESTROY
+    return nothing
 end
 
 # PORT: pl-proc.c acquireTableProcedure
@@ -6415,6 +6427,15 @@ function initProcedures!(gd::PL_global_data{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-proc.c cleanupProcedureGC as cleanupProcedureGC!
+# DIVERGES: the database is an argument; the candidate cells are Julia's collector's once the list is taken (upstream `freeHeap`s each), and
+# there are no `free` and `pending` lists of records for `free_proc_list` (see `code_gc_sync`).
+"Drop the list of procedures that are candidates for procedure GC (pl-proc.c)."
+function cleanupProcedureGC!(gd::PL_global_data{T})::Nothing where {T}
+    takeProcedureCandidates(gd.modules.gc)
+    return nothing
+end
+
 # PORT: pl-proc.c cleanupProcedures
 # DIVERGES: the table is emptied, not set to NULL (the field is a `Dict`). The entries are taken in a copy,
 # as `free_ddi_symbol!` may delete one from the table.
@@ -6428,7 +6449,7 @@ function cleanupProcedures!(
         free_ddi_symbol!(gd, def, ddi, ld)
     end
     empty!(gd.procedures_dirty)
-    takeProcedureCandidates(gd.modules.gc)              # cleanupProcedureGC() (SYNC: 11.1.0 ff01f74d8)
+    cleanupProcedureGC!(gd)                             # cleanupProcedureGC() (SYNC: 11.1.0 ff01f74d8)
 
     gcClauseRefs(gd, ld)
     return nothing

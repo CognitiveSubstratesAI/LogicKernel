@@ -56,3 +56,6 @@ __pycache__/
 # the kernel's home tree: a tree of relative links over vendor/ and packages/ (tools/build_home.jl, test/test_home_tree.jl)
 /home/
 /build/
+# the system images (tools/build_sysimage.jl) and the manifest of their build environment
+/.sysimage/
+/tools/sysimage/Manifest.toml

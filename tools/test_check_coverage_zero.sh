@@ -82,8 +82,33 @@ mk newlist; echo 'g() = 1' > "$W/newlist/src/d.jl"; printf '# fake list\nsrc/zer
 run "new file never loaded, listed" 0 newlist ""
 
 # 7. the same new file loaded by a nested include of its basename -> pass (the proxy cannot tell more)
-mk newinc; echo 'g() = 1' > "$W/newinc/src/d.jl"; echo 'include("d.jl")' >> "$W/newinc/src/os/c.jl"; commit "$W/newinc"
+mk newinc; echo 'g() = 1' > "$W/newinc/src/d.jl"; echo 'include("d.jl")' >> "$W/newinc/src/os/c.jl"; mkdir "$W/newinc/test"; echo '@test g() == 1' > "$W/newinc/test/test_d.jl"; commit "$W/newinc"
 run "new file loaded (nested include)" 0 newinc ""
+
+# 7b. a new loaded file must have a function that a test CALLS and that exists on Linux (both ways)
+# added NAME TEST_LINE FILE_TEXT — a repo whose push adds src/d.jl (loaded) and test/test_d.jl
+added() {
+    mk "$1"; printf '%b' "$3" > "$W/$1/src/d.jl"; echo 'include("d.jl")' >> "$W/$1/src/os/c.jl"
+    mkdir "$W/$1/test"; printf '%s\n' "$2" > "$W/$1/test/test_d.jl"; commit "$W/$1"
+}
+win='if Sys.iswindows()\n    function w()\n        1\n    end\nend\n'
+added named '# src/d.jl: g() and "d.jl" are only named' 'g() = 1\n'
+run "new file only named in a test" 1 named src/d.jl
+run "new file only named in a test, ACKed" 0 named "" LOGICKERNEL_COVZERO_ACK=src/d.jl
+added called '@test LK.g() == 1' 'g() = 1\n'
+run "new file, its function called" 0 called ""
+added winonly '@test w() == 1' "$win"
+run "new file, functions on Windows only" 1 winonly src/d.jl
+added winelse '@test w() == 1' 'if Sys.iswindows()\n    w() = 1\nend\n'
+run "new file, Windows only, short form" 1 winelse src/d.jl
+added both '@test h(2) == 2' "$win"'function h(x::Int)\n    x\nend\n'
+run "new file, a Linux function beside the Windows ones, called" 0 both ""
+added other '@test w() == 1' "$win"'function h(x::Int)\n    x\nend\n'
+run "new file, only its Windows function called" 1 other src/d.jl
+added elsebr '@test e() == 2' 'if Sys.iswindows()\n    w() = 1\nelse\n    function e()\n        2\n    end\nend\n'
+run "new file, the else branch's function called" 0 elsebr ""
+added nofun '# nothing' 'const D = 1\n'
+run "new file with no function is not judged" 0 nofun ""
 
 # 8. a listed file that is gone (deleted, list kept) -> fail, names it
 mk gone; git -C "$W/gone" rm -q src/zero.jl; sed -i '/zero.jl/d' "$W/gone/src/Fake.jl"; echo 'f() = 2' >> "$W/gone/src/a.jl"; commit "$W/gone"

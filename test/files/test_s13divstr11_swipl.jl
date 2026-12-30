@@ -151,14 +151,15 @@ end
     @test LK.Scurout(ld) === uout && LK.Scurin(ld) === uin
 end
 
-# The forced difference of fileNameStream and setFileNameStream: they do not make a stream known to Prolog (pl-file.c:506, 533 do).
-@testset "S13DIVSTR11: a stream's name alone does not register it" begin
+# setFileNameStream makes a stream known to Prolog, as pl-file.c:506 (getStreamContext). fileNameStream does not (a forced difference:
+# pl-file.c:533 makes the context there too).
+@testset "S13DIVSTR11: giving a stream a name registers it, asking for the name does not" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     s = _ds11_stream(ld, IOBuffer("x\n"), LK.SIO_INPUT)
     @test LK.fileNameStream(gd, s) === nothing && s.context == 0
     LK.setFileNameStream(ld, gd, s, lk_sym(_TL, Symbol("a.pl")))
-    @test sym_text(LK.fileNameStream(gd, s)) == "a.pl" && s.context == 0
+    @test sym_text(LK.fileNameStream(gd, s)) == "a.pl" && s.context != 0
     LK.setFileNameStream(ld, gd, s, lk_sym(_TL, Symbol("")))        # '' forgets it
     @test LK.fileNameStream(gd, s) === nothing
 end

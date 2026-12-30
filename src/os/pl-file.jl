@@ -66,6 +66,9 @@ end
 function setFileNameStream_unlocked(
     ld::PL_local_data{T}, gd::PL_global_data{T}, s::IOSTREAM, name::Union{Nothing, T}
 )::Nothing where {T}
+    # `stream_context *ctx = getStreamContext(s)`: a stream with a file name is known to Prolog, so `stream_property/2` lists the one an
+    # open/3,4 with a bound result argument leaves open (11.1.0).
+    getStreamContext(ld, s)
     old = get(gd.stream_filenames, s, nothing)::Union{Nothing, T}
     if old !== nothing                              # if ( ctx->filename )
         PL_unregister_atom(ld, old)
@@ -1111,12 +1114,32 @@ end
 # (`getStreamContext`; 0 for NULL), where upstream holds the `IOSTREAM *`s: a Julia stream is no
 # pointer. A pair has both set (`stream_pair/3`).
 # SYNC: 11.1.0. Upstream's blob data is now the `IOSTREAM` or the `stream_pair` itself, told apart by the magic number at the same offset
-# (`is_stream_pair_data`), and `data_stream_ref`, `blob_stream_ref` make the two pointers of it; here the two numbers ARE the data, so
-# these three have no code. `get_stream_ref` (the same, for an atom that may be no stream) is `_stream_ref_of` below.
+# (`is_stream_pair_data`), and `data_stream_ref`, `blob_stream_ref` make the two pointers of it; here the two numbers are the data
+# (the three below). `get_stream_ref` (the same, for an atom that may be no stream) is `_stream_ref_of` below.
 "The data of a stream blob (pl-file.c `stream_ref`): the streams it reads and writes, by table number (0: none)."
 struct stream_ref
     read::Int
     write::Int
+end
+
+# PORT: pl-file.c is_stream_pair_data
+# DIVERGES: upstream reads the magic number of the data the blob points at; our blob's data are two numbers, and only a pair
+# (`stream_pair/3`) has both.
+"Is `ref` the data of a stream pair (pl-file.c `is_stream_pair_data`)?"
+is_stream_pair_data(ref::stream_ref)::Bool = ref.read != 0 && ref.write != 0
+
+# PORT: pl-file.c data_stream_ref
+# DIVERGES: a pair's blob holds its two numbers already (`stream_pair/3` makes the `stream_ref` itself), so this is upstream's
+# arm for one stream; `ctx` is the stream's number in the table.
+"The `stream_ref` of the one stream `s`: the read or the write stream by its mode (pl-file.c `data_stream_ref`)."
+data_stream_ref(s::IOSTREAM, ctx::Int)::stream_ref =
+    (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)
+
+# PORT: pl-file.c blob_stream_ref
+"The `stream_ref` the stream blob of the atom word `aref` holds (pl-file.c `blob_stream_ref`)."
+function blob_stream_ref(ld::PL_local_data, aref::word)::stream_ref
+    v = reinterpret(Int64, atomValue(ld.atoms, aref).name[1:16])
+    return stream_ref(Int(v[1]), Int(v[2]))
 end
 
 # ORIGINAL: the payload bytes of a `stream_ref` (upstream stores the struct's memory).
@@ -1141,8 +1164,7 @@ function _stream_ref_of(ld::PL_local_data{T}, a::T)::Union{Nothing, stream_ref} 
     is_blob(a) || return nothing
     at = atomValue(ld.atoms, blob_handle(a))
     at.type === stream_blob || return nothing
-    v = reinterpret(Int64, at.name[1:16])
-    return stream_ref(Int(v[1]), Int(v[2]))
+    return blob_stream_ref(ld, blob_handle(a))
 end
 
 # ORIGINAL: the stream numbered `serial` in the table, or `nothing` (closed, or no such stream).
@@ -1189,7 +1211,7 @@ _stream_ref_hex(n::Int)::String = "0x" * string(n; base=16)
 # (`Sfprintf` is `Sfputs`); `aref`'s payload is `ref`; `flags` is unused, as upstream.
 "Write the stream blob `ref` as `<stream>(0x…)` or `<stream>(0x…,0x…)` to `s` (pl-file.c `write_stream_ref`); true."
 function write_stream_ref(s::IOSTREAM, ref::stream_ref, flags::Int)::Bool
-    text = if ref.read != 0 && ref.write != 0
+    text = if is_stream_pair_data(ref)
         "<stream>(" * _stream_ref_hex(ref.read) * "," * _stream_ref_hex(ref.write) * ")"
     elseif ref.read != 0
         "<stream>(" * _stream_ref_hex(ref.read) * ")"
@@ -1220,7 +1242,7 @@ end
 # `<stream>(0x…)` or `<stream>(0x…,0x…)`, the numbers in the table as the `%p`s.
 "The text `<stream>(0x…)` of the stream blob `ref`."
 function _stream_ref_text(ref::stream_ref)::String
-    ref.read != 0 && ref.write != 0 &&
+    is_stream_pair_data(ref) &&
         return "<stream>(0x" * string(ref.read; base=16) * ",0x" *
                string(ref.write; base=16) * ")"
     return "<stream>(0x" * string(ref.read != 0 ? ref.read : ref.write; base=16) * ")"
@@ -1328,7 +1350,7 @@ function unlink_stream_pair(
     ld::PL_local_data, ref::stream_ref
 )::Union{Nothing, Tuple{Union{Nothing, IOSTREAM}, Union{Nothing, IOSTREAM}}}
     gd = _query_gd(ld)
-    pair = ref.read != 0 && ref.write != 0
+    pair = is_stream_pair_data(ref)
     r = _stream_of(gd, ref.read)
     w = _stream_of(gd, ref.write)
     if pair || (ref.read != 0 && r === nothing) || (ref.write != 0 && w === nothing)
@@ -1385,26 +1407,22 @@ end
 # `stream_ref` is read from the payload of the atom word, as `_stream_ref_of` does.
 "The `write` slot of `stream_blob`."
 function write_stream_ref(ld::PL_local_data, s::IOSTREAM, aref::word, flags::Int)::Bool
-    v = reinterpret(Int64, atomValue(ld.atoms, aref).name[1:16])
-    return write_stream_ref(s, stream_ref(Int(v[1]), Int(v[2])), flags)
+    return write_stream_ref(s, blob_stream_ref(ld, aref), flags)
 end
 
 "The `save` slot of `stream_blob`."
 function save_stream_ref(ld::PL_local_data, aref::word, fd::IOSTREAM)::Bool
-    v = reinterpret(Int64, atomValue(ld.atoms, aref).name[1:16])
-    return save_stream_ref(_query_gd(ld), ld, stream_ref(Int(v[1]), Int(v[2])))
+    return save_stream_ref(_query_gd(ld), ld, blob_stream_ref(ld, aref))
 end
 
 "The `acquire` slot of `stream_blob`: `acquire_stream_ref` of the `stream_ref` the atom word holds."
 function acquire_stream_ref(ld::PL_local_data, aref::word)::Nothing
-    v = reinterpret(Int64, atomValue(ld.atoms, aref).name[1:16])
-    return acquire_stream_ref(_query_gd(ld), stream_ref(Int(v[1]), Int(v[2])))
+    return acquire_stream_ref(_query_gd(ld), blob_stream_ref(ld, aref))
 end
 
 "The `release` slot of `stream_blob`: `release_stream_ref` of the `stream_ref` the atom word holds."
 function release_stream_ref(ld::PL_local_data, aref::word)::Bool
-    v = reinterpret(Int64, atomValue(ld.atoms, aref).name[1:16])
-    return release_stream_ref(ld, stream_ref(Int(v[1]), Int(v[2])))
+    return release_stream_ref(ld, blob_stream_ref(ld, aref))
 end
 
 # PORT: pl-file.c compare_stream_ref
@@ -1413,11 +1431,11 @@ end
 # `_blob_compare`'s (src/pl-prims.jl): two atom words.
 "The order of two stream handles: by the input stream, then by the output stream (pl-file.c)."
 function compare_stream_ref(ld::PL_local_data, a::word, b::word)::Int
-    ra = reinterpret(Int64, view(atomValue(ld.atoms, a).name, 1:16))
-    rb = reinterpret(Int64, view(atomValue(ld.atoms, b).name, 1:16))
+    ra = blob_stream_ref(ld, a)
+    rb = blob_stream_ref(ld, b)
 
-    ra[1] != rb[1] && return ra[1] < rb[1] ? -1 : 1
-    ra[2] != rb[2] && return ra[2] < rb[2] ? -1 : 1
+    ra.read != rb.read && return ra.read < rb.read ? -1 : 1
+    ra.write != rb.write && return ra.write < rb.write ? -1 : 1
     return 0
 end
 
@@ -1828,7 +1846,7 @@ end
 "Unify term reference `t` with the blob of the stream `s` (pl-file.c)."
 function unify_stream_ref(ld::PL_local_data{T}, t::term_t, s::IOSTREAM)::Bool where {T}
     ctx = getStreamContext(ld, s)
-    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)
+    ref = data_stream_ref(s, ctx)
     a = _stream_blob_term(ld, ref)
     rval = PL_unify_atom(ld, t, a)                               # PL_unify_blob(t, &ref, …)
     PL_unregister_atom(ld, a)                                    # PL_unify_blob: lookupBlob's reference
@@ -2394,7 +2412,7 @@ function pl_close(ld::PL_local_data{T}, stream::term_t, force::Bool)::Bool where
     ref = _stream_ref_of(ld, a)
     if ref !== nothing                                          # close(Stream[pair], ...)
         rc = true
-        if ref.read != 0 && ref.write != 0
+        if is_stream_pair_data(ref)
             ws = _stream_of(gd, ref.write)
             if ws !== nothing && !ws.erased
                 rc = do_close(ld, getStream(ws), force)
@@ -3879,6 +3897,8 @@ end
 # DIVERGES: `PL_unify_text_range` takes a canonical text only, which `PL_canonicalise_text` does not leave after decoding UTF-16:
 # the text is canonicalised once more before it, so a surrogate pair is `representation_error(code_point)` as it is after a read
 # to the end. swipl has no answer for a UTF-16 stream that holds `Len` characters or more (no oracle row).
+# DIVERGES: the length of a `wchar_t` text counts the whole wide characters buffered (upstream counts bytes there); a Julia
+# vector ends where its bytes end.
 "`peek_string(+Stream, +Len, -String)`: the next `Len` characters (or all that is left) of `Stream` as a string, unread (pl-file.c)."
 function pl_peek_string3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3893,7 +3913,8 @@ function pl_peek_string3_va(
     while true
         if s.limitp > s.bufp
             text = PL_chars_t(
-                s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false
+                s.mem[s.bufp:(s.limitp - 1)],
+                (s.limitp - s.bufp) ÷ (s.encoding == ENC_WCHAR ? 4 : 1), s.encoding, false
             )
 
             if !PL_canonicalise_text_ex(ld, text)
@@ -3920,7 +3941,8 @@ function pl_peek_string3_va(
             s.flags &= ~SIO_FEOF
 
             text = PL_chars_t(
-                s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false
+                s.mem[s.bufp:(s.limitp - 1)],
+                (s.limitp - s.bufp) ÷ (s.encoding == ENC_WCHAR ? 4 : 1), s.encoding, false
             )
             rc =
                 PL_canonicalise_text_ex(ld, text) &&
@@ -5257,7 +5279,7 @@ function pl_set_stream2_va(
     gd = _query_gd(ld)
     ref = _stream_ref_of(ld, sblob)
     if ref !== nothing                              # got a stream handle
-        if ref.read != 0 && ref.write != 0 && (flags & SS_NOPAIR) != 0    # stream pair
+        if is_stream_pair_data(ref) && (flags & SS_NOPAIR) != 0    # stream pair
             return symbol_stream_pair_not_allowed(ld, sblob) ? FTRUE : FFALSE
         end
 

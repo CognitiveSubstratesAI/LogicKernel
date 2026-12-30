@@ -2,7 +2,8 @@
 # hash_stream.c) against swipl at the pin
 # test/library/test_s13ccry_swipl.jl — one program (test_s13ccry_swipl.pl: rows t(Name, Line), each row printing its own
 # answer), the kernel's lines compared with test_s13ccry_swipl.out: rows t01..t39 written from swipl 10.1.20, rows t40..t55 by
-# the crypt.c and hash_stream.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20. Rows t33..t43 use the SHA
+# the crypt.c and hash_stream.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20; rows
+# t56..t58 (S13DIVPKG4) from swipl 11.1.0. Rows t33..t43 use the SHA
 # algorithms of packages/clib/sha.jl. The hash rows write a file in the working directory: a temporary one.
 # NOT RUN when written (edit-only, S13CCRY): every expectation on the kernel is UNVERIFIED: gate decides.
 
@@ -15,7 +16,7 @@ const _CR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _CR_PL = joinpath(@__DIR__, "test_s13ccry_swipl.pl")
 const _CR_OUT = joinpath(@__DIR__, "test_s13ccry_swipl.out")
-const _CR_NROWS = 55
+const _CR_NROWS = 58
 const _CR_NPIN = 39                              # the rows 10.1.20 answers in the same way
 const _CR_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")

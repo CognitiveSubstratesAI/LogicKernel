@@ -242,24 +242,15 @@ end
     @test r.rc == LK.FFALSE && r.exc
 end
 
-# tab 0: json.c writes the newline, computes `indent/tab` and the process ends by SIGFPE; here through the halt seam
-function _wi_tab0(::Type{T}, i, t) where {T}
-    gd, ld = _env(T)
-    gd.halt_exit = false
-    r = LK.PL_new_term_refs(ld, 3)
-    out = _outstream(ld, r, "x")
-    _put!(ld, r + 1, i) && _put!(ld, r + 2, t) || error("_put!")
-    rc = LK.pl_json_write_indent3_va(ld, r, 3, _ctx(T))
-    return (rc=rc, out=_written(out...), halted=copy(gd.halt_exited))
-end
-
-@testset "json_write_indent/3: tab 0 ends the process (KERNEL-ONLY)" begin
-    for i in (8, 0)                                                  # whatever the indent
-        r = _wi_tab0(_TL, i, 0)
-        @test r.rc == LK.FFALSE && r.halted == [128 + 8]
-        @test r.out == "x\n"
+# tab 0, and INT_MIN with -1: json.c writes the newline and `indent/tab` is a processor fault; swipl 11.1.0 (asked) answers
+# `error(signal(fpe,8), context(json_write_indent/3,_))`, the output being "x\n", and goes on
+@testset "json_write_indent/3: tab 0 and INT_MIN / -1 raise signal(fpe,8)" begin
+    for (i, t) in [(8, 0), (0, 0), (Int(typemin(Int32)), 0), (Int(typemin(Int32)), -1)]
+        r = _run(_TL, LK.pl_json_write_indent3_va, Out("x"), i, t)
+        @test r.rc == LK.FFALSE && r.exc && r.formal == "signal" && r.out == "x\n"
     end
-    @test isempty(_wi_tab0(_TL, 8, 8).halted)                        # and only tab 0
+    @test _wi_ok(_TL, "x", -8, -1, "x\n\t\t\t\t\t\t\t\t")             # tab -1 alone divides: -8 / -1 = 8 tabs
+    @test _wi_ok(_TL, "x", 3, 8, "x\n   ")                       # and the process goes on
 end
 
 @testset "json_write_indent/3: MUST-FAIL (the checker reports a wrong expectation)" begin

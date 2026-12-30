@@ -13,15 +13,6 @@
 # without a compile (TAI1 writer, edit-only).
 #
 # DIVERGES (the design changes, all of them):
-#   * `do_tzset` calls `tzset` on every call (`tzset` is idempotent): the kernel keeps no initialised flag and
-#     `tz_name_as_atom` keeps no cache, because tools/lint_globals.jl refuses process state at module scope.
-#   * TAI1-TZNAME-CACHE: `tz_name_as_atom` gives the zone name of the stamp being converted (TZ=Europe/Amsterdam:
-#     `stamp_date_time(-5000000000, D1, local)` gives `LMT` and `stamp_date_time(2147483647, D2, local)` gives `CET`, in
-#     either order of the two calls).
-#   * TAI1-INT32-WRAP: the kernel does the integer arithmetic on the date fields (hour, minute, year) in `Int` (64 bits):
-#     `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)` is 3866417251200.0.
-#   * TAI1-NAN-CAST: for `stamp_date_time(1.5NaN, O, 'UTC')` the seconds field is not compared (the year and the zone name
-#     are).
 #   * `struct tm` is `CTm` (the glibc layout, a mutable struct handed to libc as `Ref{CTm}`), `struct ftm` the mutable
 #     struct `ftm`; a `time_t` is an `Int` (64-bit platforms: upstream's 32-bit `stime_t` branch is Windows only).
 #   * `PL_unify_term` is a `PL_unify_functor` and one unify per argument (`_unify_date9`), in upstream's order.
@@ -139,9 +130,10 @@ end
 # ── the time zone (pl-tai.c do_tzset, tz_offset, tz_name, tz_name_as_atom) ───────────────────────────
 
 # PORT: pl-tai.c do_tzset
-# DIVERGES: `tzset` each time (see the header).
-"Initialise the C library's time zone data (pl-tai.c)."
-function do_tzset()::Nothing
+"Initialise the C library's time zone data, once per database (pl-tai.c)."
+function do_tzset(date::gd_date)::Nothing
+    date.tz_initialized && return nothing
+    date.tz_initialized = true
     @static if Sys.iswindows()
         ccall((:_tzset, LIBC), Cvoid, ())
         return nothing
@@ -153,8 +145,8 @@ end
 # PORT: pl-tai.c tz_offset
 # DIVERGES: the `HAVE_VAR_TIMEZONE` branch (POSIX's variable `timezone`, seconds WEST of GMT) only.
 "The offset from UTC in seconds, west positive (pl-tai.c)."
-function tz_offset()::Int
-    do_tzset()
+function tz_offset(date::gd_date)::Int
+    do_tzset(date)
     west = @static if Sys.iswindows()                   # #define timezone _timezone; msvcrt.def.in:840 `_timezone DATA`
         cglobal((:_timezone, LIBC), Clong)
     else
@@ -166,9 +158,9 @@ end
 # PORT: pl-tai.c tz_name
 # DIVERGES: `nothing` for the NULL pointer; the text is read as UTF-8 (`unsafe_string`).
 "The name of the standard (`dst` 0) or the daylight saving time zone (pl-tai.c)."
-function tz_name(dst::Int)::Union{Nothing, String}
+function tz_name(date::gd_date, dst::Int)::Union{Nothing, String}
     d = dst != 0 ? 1 : 0
-    do_tzset()
+    do_tzset(date)
     names = @static if Sys.iswindows()                  # mingw-w64 lib-common/msvcrt.def.in:843 `_tzname DATA`
         cglobal((:_tzname, LIBC), Ptr{UInt8})
     else
@@ -180,11 +172,16 @@ function tz_name(dst::Int)::Union{Nothing, String}
 end
 
 # PORT: pl-tai.c tz_name_as_atom
-# DIVERGES: no cache of the first answer (see the header); the name's text, `<unknown>` for NULL.
-"The name of the zone of `dst` (> 0: daylight saving) as text (pl-tai.c)."
-function tz_name_as_atom(dst::Int)::String
-    str = tz_name(dst > 0 ? 1 : 0)
-    return str === nothing ? "<unknown>" : str
+# DIVERGES: the name's text, `<unknown>` for NULL; the cache is `GD->date`'s.
+"The name of the zone of `dst` (> 0: daylight saving) as text, the first one found for it (pl-tai.c)."
+function tz_name_as_atom(date::gd_date, dst::Int)::String
+    d = dst > 0 ? 1 : 0
+    cached = date.tz_names[d + 1]
+    cached === nothing || return cached
+    str = tz_name(date, d)
+    name = str === nothing ? "<unknown>" : str
+    date.tz_names[d + 1] = name
+    return name
 end
 
 # ── time stamps and the date terms ───────────────────────────────────────────────────────────────────
@@ -357,7 +354,7 @@ function _ftm_fixup(
             end
             tb.flags |= HAS_WYDAY
 
-            offset = tz_offset()
+            offset = tz_offset(_query_gd(ld).date)
             if tb.tm.tm_isdst > 0
                 offset -= 3600
             end
@@ -383,7 +380,7 @@ function _ftm_fixup(
             end
 
             if tb.tzname === nothing
-                tb.tzname = tz_name_as_atom(tb.isdst)
+                tb.tzname = tz_name_as_atom(_query_gd(ld).date, tb.isdst)
                 _PL_get_arg(ld, 8, t, tmp)
                 if PL_is_variable(ld, tmp) &&
                     !PL_unify_atom(ld, tmp, mk_sym(T, Symbol(tb.tzname)))
@@ -440,7 +437,11 @@ function cal_ftm(tb::ftm, required::Int, leapsecs::Vector{UInt64})::Nothing
 
     if missing_ != 0                                        # we need something, so we always need the stamp
         ct = caltime(
-            caldate(Int(tb.tm.tm_year) + 1900, Int(tb.tm.tm_mon) + 1, Int(tb.tm.tm_mday)),
+            caldate(
+                _wrap32(Int(tb.tm.tm_year) + 1900),
+                _wrap32(Int(tb.tm.tm_mon) + 1),
+                Int(tb.tm.tm_mday)
+            ),
             Int(tb.tm.tm_hour), Int(tb.tm.tm_min), Int(tb.tm.tm_sec), 0
         )
         tai = caltime_tai(ct, leapsecs)
@@ -517,7 +518,7 @@ function pl_stamp_date_time3_va(
         alocal = PL_get_atom(ld, A3)
         if alocal !== nothing
             if _atom_is(alocal, "local")
-                utcoffset = tz_offset()
+                utcoffset = tz_offset(_query_gd(ld).date)
 
                 tai, _ = leapsecs_sub(leapsecs, tsec)
                 ut64 = (tai % Int) - TAI_UTC_OFFSET
@@ -532,7 +533,7 @@ function pl_stamp_date_time3_va(
                 ct.date.day = Int(tm.tm_mday)
                 ct.hour = Int(tm.tm_hour)
                 ct.minute = Int(tm.tm_min)
-                tzatom = tz_name_as_atom(Int(tm.tm_isdst))
+                tzatom = tz_name_as_atom(_query_gd(ld).date, Int(tm.tm_isdst))
                 if tm.tm_isdst > 0
                     utcoffset -= 3600
                     dstatom = "true"
@@ -556,7 +557,7 @@ function pl_stamp_date_time3_va(
         if !done
             tsec -= utcoffset % UInt64
             caltime_utc(ct, tsec, leapsecs)
-            sec = Float64(ct.second) + Float64(nano) / 1e9
+            sec = Float64(ct.second) + Float64(nano % UInt64) / 1e9    # taia.nano is unsigned long
         end
 
         return if _unify_date9(
@@ -808,7 +809,7 @@ function format_time(
                 hour == 0 && (hour = 12)
                 _out2digits_spc(fd, hour)
             elseif cc == 'm'
-                _out2digits(fd, Int(tb.tm.tm_mon) + 1)
+                _out2digits(fd, _wrap32(Int(tb.tm.tm_mon) + 1))
             elseif cc == 'M'
                 _out2digits(fd, Int(tb.tm.tm_min))
             elseif cc == 'n'
@@ -885,7 +886,7 @@ function format_time(
                     )
                     _out_string(fd, tzn)
                 else
-                    name = tz_name(Int(tb.tm.tm_isdst))
+                    name = tz_name(_query_gd(ld).date, Int(tb.tm.tm_isdst))
                     name === nothing || foutstra(Vector{UInt8}(codeunits(name)), fd)
                 end
             elseif cc == '+'
@@ -927,14 +928,14 @@ function pl_format_time(
         tb.stamp = argsec
         tai, _ = leapsecs_sub(leapsecs, tsec)
         unixt = (tai % Int) - TAI_UTC_OFFSET
-        tb.utcoff = tz_offset()
+        tb.utcoff = tz_offset(_query_gd(ld).date)
         PL_localtime_r(unixt, tb.tm)
         tb.sec = Float64(tb.tm.tm_sec) + modf(tb.stamp)[1]
         if tb.tm.tm_isdst > 0
             tb.utcoff -= 3600
             tb.isdst = 1
         end
-        tb.tzname = tz_name_as_atom(Int(tb.tm.tm_isdst))
+        tb.tzname = tz_name_as_atom(_query_gd(ld).date, Int(tb.tm.tm_isdst))
         tb.flags = HAS_STAMP | HAS_WYDAY
     else
         tb2 = get_ftm(ld, time)

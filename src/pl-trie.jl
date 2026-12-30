@@ -2923,7 +2923,7 @@ function pl_trie_insert2_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-trie.c trie_insert_abstract as pl_trie_insert_abstract3_va
+# PORT: pl-trie.c $trie_insert_abstract as pl_trie_insert_abstract3_va
 # (PRED_IMPL("$trie_insert_abstract", 3, trie_insert_abstract, 0))
 "`'\$trie_insert_abstract'(+Trie, +Size, +Key)`: insert the size-abstracted version of `Key` (pl-trie.c)."
 function pl_trie_insert_abstract3_va(
@@ -3793,7 +3793,7 @@ function pl_trie_gen2_va(
     return trie_gen(_query_gd(ld), ld, PL__t0, 0, PL__t0 + 1, 0, 0, 0, PL__ctx)
 end
 
-# PORT: pl-trie.c trie_gen_node as pl_trie_gen_node3_va
+# PORT: pl-trie.c $trie_gen_node as pl_trie_gen_node3_va
 # (with `unify_node_id`; PRED_IMPL("$trie_gen_node", 3, trie_gen_node, PL_FA_NONDETERMINISTIC))
 # DIVERGES: `Node` is unified with the integer handle `trie_node_handle` (upstream: `PL_unify_pointer`, `unify_node_id`).
 "`\$trie_gen_node(+Trie, ?Key, -Node)`: as `trie_gen/2`, with the node handle of each answer (pl-trie.c)."
@@ -4474,7 +4474,7 @@ function compile_trie(
     end
 end
 
-# PORT: pl-trie.c trie_compile as pl_trie_compile2_va
+# PORT: pl-trie.c $trie_compile as pl_trie_compile2_va
 # (PRED_IMPL("$trie_compile", 2, trie_compile, 0); swipl-devel 18168e62, src/pl-trie.c:5154-5169)
 # DIVERGES: `compile_trie` returns 0 when `assertDefinition!` refused the clause and raised; then this fails with the error
 # pending (upstream unifies `A2` with the still-zero `dbref`).
