@@ -30,7 +30,11 @@
 #
 # THE ALLOWLIST is `LINT_ALLOWLIST` below: `"Module.name" => "reason"` pairs. An empty reason is an
 # error, and an entry that matches no binding is a violation — a stale entry would otherwise
-# pre-approve whatever later takes that name.
+# pre-approve whatever later takes that name. An entry is one exact name, never a pattern.
+#
+# ONE ENTRY NAMES A SUBMODULE, `LogicKernel.XPCE` (audit D-1699 item 4): the `const` state of that module and
+# of the modules in it passes, a binding in it that is not `const` does not. Any other submodule is read as the
+# kernel itself is, and test/test_lint_globals.jl fails when a second entry names a module.
 #
 # A GROUP (`LINT_GROUPS`: one `_lint_rows` call, one reason for several bindings) names every binding it covers, and the
 # lint counts it: the state the scan found that is declared in the files of the group's bindings and that no other row
@@ -209,6 +213,12 @@ const LINT_ALLOWLIST = (
         "utilities.c's NULL buffer of the stemmers (packages/nlp/snowball_runtime.jl): compared by identity " *
         "and never written (`slice_to`/`assign_to` take a new buffer instead of resizing it), so it " *
         "carries no state between callers.",
+    # A SUBMODULE: its `const` state is allowed as a whole, a non-`const` binding in it is not (`_lint_scan!`)
+    "LogicKernel.XPCE" =>
+        "xpce (packages/xpce): the C program's static variables, one process-wide set as upstream. An xpce is " *
+        "started once in a process and serves every engine of it; its objects, classes and names are the C globals " *
+        "of the same names (packages/xpce/CONVENTION.md section 6), each file's statics one record `S_<file>`. No " *
+        "kernel function reads them: xpce is reached by the predicates of library(pce) only.",
     Iterators.flatten(LINT_GROUPS)...
 )
 
@@ -342,7 +352,8 @@ _lint_generated(n::Symbol, v)::Bool =
         -> (; violations::Vector{String}, inspected::Int)
 
 Every module-level binding of `m` and its submodules that is not `const` or whose value is not
-frozen, minus the allowlist and the never-written `tables`. `inspected` counts the bindings examined, so a caller can assert the
+frozen, minus the allowlist and the never-written `tables`. In a submodule the allowlist names only a
+binding that is not `const` counts. `inspected` counts the bindings examined, so a caller can assert the
 scan saw something — an empty violation list from a scan of nothing proves nothing. `groups` are rows of `allow` whose
 count is compared with their list (`_lint_count!`); with another `allow` there are none unless they are given.
 """
@@ -371,7 +382,8 @@ end
 
 # `found` takes the name of every binding that is state, allowed or not.
 function _lint_scan!(out::Vector{String}, found::Set{String}, m::Module,
-    allowed::Dict{String, String}, tables::Set{String}, seen::Set{Module})::Int
+    allowed::Dict{String, String}, tables::Set{String}, seen::Set{Module},
+    state_allowed::Bool=false)::Int
     m in seen && return 0
     push!(seen, m)
     inspected = 0
@@ -387,16 +399,20 @@ function _lint_scan!(out::Vector{String}, found::Set{String}, m::Module,
         end
         v = getfield(m, n)
         if v isa Module
-            v !== m && parentmodule(v) === m &&
-                (inspected += _lint_scan!(out, found, v, allowed, tables, seen))
+            v !== m && parentmodule(v) === m || continue
+            haskey(allowed, qn) && push!(found, qn)
+            state_ok = state_allowed || haskey(allowed, qn)
+            inspected += _lint_scan!(out, found, v, allowed, tables, seen, state_ok)
             continue
         end
         _lint_generated(n, v) && continue
         n === Symbol("#__main_is_entrypoint__#") && v === true && continue
+        # the copy a docstring on a constant leaves behind, of state that is allowed itself
+        state_allowed && occursin(r"^#\d+#val$", String(n)) && continue
         isconst(m, n) && v isa Vector && String(n) in tables && continue
         bad = if !isconst(m, n)
             "non-const global (a $(typeof(v)))"
-        elseif !_lint_frozen(v)
+        elseif !state_allowed && !_lint_frozen(v)
             "mutable state at module level (a $(typeof(v)))"
         else
             nothing

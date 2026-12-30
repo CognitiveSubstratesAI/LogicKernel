@@ -586,6 +586,36 @@ const THREAD_REASONS = NTuple{4, String}[
         "that no other system has: none here",
         "platform",
         "the list of a build that is not for Windows is empty"
+    ),
+    (
+        "packages/xpce/src/itf/interface.jl",
+        "to run inline (single threaded host, or an explicit collect from a callback)",
+        "other",
+        "upstream's own words (interface.c:285): the list of delayed references is lock-free here too, so any thread may add to it"
+    ),
+    (
+        "packages/xpce/src/ker/passing.jl",
+        "there is no other thread that could hold it",
+        "holds",
+        "upstream's own words (passing.c, pceMTOwnsLock) on a build where `XPCE_mt` is false; with threads the owner is compared"
+    ),
+    (
+        "packages/xpce/src/sdl/vid_avf.jl",
+        "synchronously from a single thread, we cannot wait for that",
+        "own",
+        "upstream's own words (vid_avf.m:602): the caller fills both queues, so it cannot wait for the other one; a writer is its caller's"
+    ),
+    (
+        "packages/xpce/src/sdl/vid_mf.jl",
+        "The GUI thread usually is a single-threaded apartment already",
+        "platform",
+        "a word of COM in upstream's own comment (vid_mf.c:42): each thread that calls initialises COM, as ensure_com() does"
+    ),
+    (
+        "packages/xpce/test/test_passing.jl",
+        "the lock without threads",
+        "other",
+        "the name of a test of the state before pceMTinit(); the set after it is the lock with threads"
     )
 ]
 
@@ -627,5 +657,11 @@ const WAITING_REASONS = NTuple{4, String}[
         "(the LibBF branch is left to a later step)",
         "open",
         "the C compiles that branch only without GMP; the kernel's flags say GMP"
+    ),
+    (
+        "packages/xpce/src/ker/debug.jl",
+        "The text of signal 11 (debug.c:56) is not written yet",
+        "open",
+        "the case is there by its number; its text waits for a line of our text rules, which are changed by review only"
     )
 ]

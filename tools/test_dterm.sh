@@ -703,8 +703,35 @@ LSPEC=(
     'tools/mutants/S13FIXD5.py:    dict(id="A1 the cells upstream refuses take the ball'\''s room (KILL a01, a02, a03: abo''rt)", file=AL,'
     'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
     'test/core_lang/test_s13udp1104_swipl.jl:# `packages/clib/test_udp_sockets.pl` (restart_after_abo''rt) compares the id of the restarted proxy with the old one'\''s and failed so in CI.'
+    'packages/xpce/src/sdl/sdldraw.jl:        "Drawing %d seg''ments with %s (pen=%.1f)\n", n, pp(colour), context.pen'
+    'packages/xpce/test/test_sdlcamera.jl:    scan = [0xff, 0xda, 0x00, 0x02, 0xff, 0xc4, 0x00, 0x02, 0xff, 0xd9]    # what follows is no seg''ment'
+    'packages/xpce/test/test_sdldraw.jl:            drawing(() -> X.r_3d_seg''ments(2, s, elevation(1), 0))'
+    'packages/xpce/test/test_sdldraw.jl:        @test "Drawing %d seg''ments with %s (pen=%.1f)\n" in seen              # sdldraw.c:1587'
+    'test/static_analysis_xpce.jl:_row(XP.abo''rtIsearchEditor, Tuple{XP.Editor, XP.BoolObj})'
+    'test/static_analysis_xpce.jl:_row(XP.distance_seg''ment_point, Tuple{Float64, Float64, Float64, Float64, Float64, Float64})'
+    'test/static_analysis_xpce.jl:_row(XP.getSeg''mentPath, Tuple{XP.Path, XP.Point, XP.PceInt})'
+    'test/static_analysis_xpce.jl:_row(XP.r_3d_seg''ments, Tuple{Int, Vector{XP.iseg''ment}, XP.Elevation, Int})'
+    'test/static_analysis_xpce.jl:_row(XP.seg''ment_radius, Tuple{XP.Menu})'
+    'test/static_analysis_xpce.jl:_row(XP.cra''shPce, Tuple{XP.Pce})'
+    'tools/mutants/S13XRD9.py:    m('\''D1'\'', "r_3d_seg''ments'\'' debug text says lines", '\''sdl/sdldraw.jl'\'', '\''Drawing %d seg''ments with'\'', '\''Drawing %d lines with'\'', TD),'
+    'packages/xpce/src/ker/debug.jl:const SIG''SEGV = 11'
+    'packages/xpce/src/ker/debug.jl:    elseif sig === SIG''SEGV'
+    'packages/xpce/src/ker/debug.jl:    hostAction(HOST_SIGNAL, SIG''SEGV, handler)'
+    'packages/xpce/src/ker/self.jl:    error("Seg''mentation violation")'
+    'packages/xpce/src/unx/socket.jl:        (10053, "Software caused connection abo''rt"),          # WSAECONNABO''RTED'
+    'packages/xpce/src/ker/declarations.jl:        "Line seg''ment"'
+    'packages/xpce/test/test_socket.jl:@testset "the fault texts and rows (debug.c errorSignal, self.c cra''shPce, socket.c wsock_err_list)" begin'
+    'packages/xpce/test/test_socket.jl:    @test X.hasSendMethodObject(X.GD.PCE, X.NAME_cra''sh)'
+    'packages/xpce/test/test_socket.jl:    @test_throws ErrorException("Seg''mentation violation") X.cra''shPce(X.GD.PCE)'
+    'packages/xpce/test/test_socket.jl:    @test SEEN == [(X.NAME_signal, "Seg''mentation violation"), (X.NAME_signal, "Floating point exception")]'
+    'packages/xpce/test/test_socket.jl:    @test X.strName(X.GD.ClassLine.summary) == "Line seg''ment"'
+    'packages/xpce/test/test_socket.jl:    @test rows == ["Software caused connection abo''rt"]'
+    'tools/mutants/S13XLAST.py:    m('\''D1'\'', '\''signal 11 has no text'\'', D, '\''msg = "Seg''mentation violation"\n'\'', '\''msg = string(sig)\n'\'', TARGETS),'
+    'tools/mutants/S13XLAST.py:    m('\''S1'\'', '\''the row has another selector'\'', S, '\''NAME_cra''sh, 0, nothing, cra''shPce,'\'', '\''NAME_fail, 0, nothing, cra''shPce,'\'', TARGETS),'
+    'tools/mutants/S13XLAST.py:    m('\''S2'\'', '\''the method fails instead'\'', S, '\''error("Seg''mentation violation")'\'', '\''return FAIL'\'', TARGETS),'
+    'tools/mutants/S13XLAST.py:    m('\''C1'\'', "class line has another summary", C, '\''"Line seg''ment"\n'\'', '\''"Line"\n'\'', TARGETS),'
 )
-LSPEC_N=132
+LSPEC_N=159
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi
@@ -904,7 +931,7 @@ echo "no commit" > "$UPT/vendor/swipl-devel/PIN"
 uprow "UP-p8: a pin file without a commit is not passed over" 0 "$(upentries "$PINX $G")"
 rm "$UPT/vendor/swipl-devel/PIN"
 uprow "UP-p9: in a tree without vendor/swipl-devel/PIN the pin is tools/SWIPL_VERSION's" 3 "$(upentries "$PINX $G")"
-[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = b3efa6ff8376bc12 ] && ok "UP-p10: the reviewed lists are these three" || bad "UP-p10: the reviewed lists are others"
+[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = 94344417032ee197 ] && ok "UP-p10: the reviewed lists are these four" || bad "UP-p10: the reviewed lists are others"
 
 # the two moved files of the real list (audit D-1674 item 1), read with the real list; the files are this repository's
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

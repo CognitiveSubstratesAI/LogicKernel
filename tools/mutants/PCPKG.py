@@ -14,7 +14,13 @@ MUTANTS = [
          old='''(u.repo == first(PORT_REPOS) && m !== nothing) || return (dir, u.commit, u.path)''',
          new='''return (dir, u.commit, u.path)'''),
     dict(id="PC3 a package file is read at the submodule's HEAD", file=F, targets=T,
-         old='''get(pins, p, u.commit), String(m[2]))''', new='''"HEAD", String(m[2]))'''),
+         old='''"packages", p), at, String(m[2]))''', new='''"packages", p), "HEAD", String(m[2]))'''),
+    dict(id="PC3b the named difference of a package's commit is not read", file=F, targets=T,
+         old='''at == ahead[1] && (at = ahead[2])''', new='''at == ahead[1] && (at = ahead[1])'''),
+    dict(id="PC3c a definition under @static is not seen", file=F, targets=T,
+         old='''ex.args[1] === Symbol("@static")''', new='''ex.args[1] === Symbol("@no_static")'''),
+    dict(id="PC3d an abstract type is no definition", file=F, targets=T,
+         old='''ex.head === :abstract && return''', new='''ex.head === :abstrakt && return'''),
     dict(id="PC4 a missing submodule passes", file=F, targets=T,
          old='''                    "PACKAGE-SUBMODULE-MISSING $(f.rel): $(u.repo) has no checkout of the submodule of $(u.path)"
                 )

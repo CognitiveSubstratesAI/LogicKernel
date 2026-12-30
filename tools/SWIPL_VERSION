@@ -99,5 +99,7 @@ table: 377d072b779032b240a7dd36aa7b4d6e41a6c6bd
 tipc: 55403caaa318408fe7552701f930c1b1727992a4
 utf8proc: a110320c71810a14ecdff5037a1bb17fd92246b2
 windows: be0ec6148b9a4fc376737967937a9c88789b28fa
+xpce: 5d3ebfc0075c15a9e2c99d131ec15b1c169c2ab8
+# (the pin's gitlink; the files of packages/xpce stand at 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c, a named difference: NOTICE)
 yaml: 0ce45ecf61807b011cbbcfdb97452ec6c96e2f05
 zlib: 9f4be6fe8c63ae0784c6917ed26faa7ebd2bef20

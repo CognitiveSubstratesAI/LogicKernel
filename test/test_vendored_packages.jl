@@ -14,7 +14,7 @@ include("package_files.jl")
 const _VK_ROOT = joinpath(@__DIR__, "..")
 # files under packages/ that are neither Julia nor on the list: the two CHR files chrc writes in upstream's build, jquery.pl.in configured,
 # test_ssl.pl, which is not the pin's blob (its three test keys are made at test time: docs/divergence_audit.md),
-# and three tables tools/gen_*.py write
+# three tables tools/gen_*.py write, and the rules of the xpce port
 const _VK_OURS = [
     "packages/chr/chr_translate.pl",
     "packages/chr/guard_entailment.pl",
@@ -22,8 +22,17 @@ const _VK_OURS = [
     "packages/semweb/unicode_map.txt",
     "packages/ssl/test_ssl.pl",
     "packages/utf8proc/uniname_data.bin",
-    "packages/utf8proc/uts39_data.bin"
+    "packages/utf8proc/uts39_data.bin",
+    "packages/xpce/CONVENTION.md"
 ]
+# THE NAMED DIFFERENCE (NOTICE): the packages whose files stand at a later commit than the pin's gitlink, `path => (the pin's gitlink, ours)`.
+# tools/vendor_packages.sh holds the same pair.
+const _VK_AHEAD = Dict(
+    "packages/xpce" => (
+        "5d3ebfc0075c15a9e2c99d131ec15b1c169c2ab8",
+        "9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c"
+    )
+)
 # upstream's files that have no row on the list and are in every tree, each held to its blob here
 const _VK_NOROW = [
     "packages/chr/Examples/bool.chr" => "fdc8e3b2b7fce14a2e7e50724e52aecba3a01f36",
@@ -78,7 +87,9 @@ const _VK_MANUAL = [
     "packages/semweb/rdflib.plx",
     "packages/semweb/semweb.plx",
     "packages/ssl/crypto.plx",
-    "packages/ssl/ssl.plx"
+    "packages/ssl/ssl.plx",
+    "packages/xpce/prolog/lib/draw/doc.plx",
+    "packages/xpce/prolog/lib/trace/doc/implementation.plx"
 ]
 
 "The commit the vendored files were copied from (vendor/swipl-devel/PIN, as tools/vendor_packages.sh reads it), or `\"\"`."
@@ -229,6 +240,44 @@ end
     end
 end
 
+@testset "the list has no file whose own header names the GPL or the LGPL" begin
+    script = joinpath(_VK_ROOT, "tools", "vendor_packages.sh")
+    named = readlines(`bash $script gpl`)
+    _, _, rows = _vk_manifest()
+    @test !isempty(rows) && isempty(intersect(named, String[r[4] for r in rows]))
+    @test named ==
+        String[r[3] for r in pk_pending_rows() if isfile(joinpath(_VK_ROOT, r[3]))]
+    # the script itself, over files of our own: the header counts, broken over two lines too, the text below it does not
+    mktempdir() do d
+        mkpath(joinpath(d, "tools"))
+        mkpath(joinpath(d, "packages", "p"))
+        mkpath(joinpath(d, "vendor", "swipl-devel"))
+        cp(script, joinpath(d, "tools", "vendor_packages.sh"))
+        write(joinpath(d, "vendor", "swipl-devel", "PIN"), "commit: ", "0"^40, "\n")
+        for (f, text) in (
+            "a.pl" => "/*  x\n\n    under the GNU General\n    Public License\n*/\n:- module(a, []).\n",
+            "b.pl" => "% licence: LGPL-2.1\n:- module(b, []).\n",
+            "c.pl" => "/* two-clause BSD */\n:- module(c, []).\n% the GPL is another licence\n",
+            "d.pl" => "\n:- module(d, []).\n/* GNU General Public License */\n",
+            "e.sh" => "#!/bin/sh\n#   GNU General\n#   Public License\ntrue\n",
+            "f.jl" => "# GPL\n"
+        )
+            write(joinpath(d, "packages", "p", f), text)
+        end
+        s = joinpath(d, "tools", "vendor_packages.sh")
+        @test readlines(`bash $s gpl`) ==
+            ["packages/p/a.pl", "packages/p/b.pl", "packages/p/e.sh"]
+        refuses(f) = begin
+            err = IOBuffer()
+            cmd = pipeline(
+                `bash $s manifest`; stdin=IOBuffer(f * "\n"), stdout=devnull, stderr=err
+            )
+            !success(cmd) && occursin("no row: $f", String(take!(err)))
+        end
+        @test refuses("packages/p/a.pl") && !refuses("packages/p/c.pl")
+    end
+end
+
 @testset "packages/*/INDEX.pl: the autoload indexes, each entry's file is there" begin
     indexes = _vk_indexes()
     # an entry may name a pending file of a tree without them (the testset above: all of them or none)
@@ -282,7 +331,9 @@ if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
             end
             for (p, id) in links
                 link = split(readchomp(`git -C $_VK_UP ls-tree $pin $p`))
-                @test length(link) >= 3 && link[2] == "commit" && link[3] == id
+                pinned, ours = get(_VK_AHEAD, p, (id, id))
+                @test length(link) >= 3 && link[2] == "commit" && link[3] == pinned
+                @test id == ours
                 sub = joinpath(_VK_UP, p)
                 for l in readlines(`git -C $sub ls-tree -r $id`)
                     entry, rel = split(l, '\t'; limit=2)
@@ -314,10 +365,8 @@ const _VK_GUARD_TEXT = "a source of a manual is in the repository: swipl-devel's
 const _VK_GUARD_READ = Dict(
     "packages/pldoc/pldoc.sty" => "PlDoc's LaTeX back end and latex2html read its \\urldef lines at run time (library('pldoc/pldoc.sty'))"
 )
-# a man/ folder that may be tracked, directory => reason
-const _VK_GUARD_MAN = Dict(
-    "packages/xpce/man/refmanual" => "read at run time by XPCE's manual tools; waits for the owner"
-)
+# a man/ folder that may be tracked, directory => reason: none (xpce's reference pages and help files are out too)
+const _VK_GUARD_MAN = Dict{String, String}()
 
 "The paths of `tracked` that are a manual source or a built manual."
 function _vk_manual_files(tracked::Vector{String})::Vector{String}
@@ -325,6 +374,7 @@ function _vk_manual_files(tracked::Vector{String})::Vector{String}
         !haskey(_VK_GUARD_READ, p) && (
             occursin(r"\.(plx|doc|tex|bib|sty)$", p) ||
             startswith(p, "vendor/swipl-devel/man/") ||
+            startswith(p, "packages/xpce/appl-help/") ||
             (
                 occursin(r"(^|/)man/", p) &&
                 !any(d -> startswith(p, d * "/"), keys(_VK_GUARD_MAN))
@@ -355,11 +405,12 @@ _vk_tracked(root::String)::Vector{String} =
         "man/x.html",
         "packages/x/man/y.md",
         "build/doc/Manual/index.html",
-        "doc/manindex.db"
+        "doc/manindex.db",
+        "packages/xpce/man/refmanual/x.md",
+        "packages/xpce/appl-help/x.hlp"
     ])
     kept = sort!([
         "packages/pldoc/pldoc.sty",
-        "packages/xpce/man/refmanual/x.md",
         "packages/x/x.pl",
         "packages/x/README.md"
     ])

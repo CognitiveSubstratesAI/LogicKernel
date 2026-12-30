@@ -36,6 +36,7 @@
 # than its limit (LOGICKERNEL_UNIT_LIMIT, in seconds). A child that has grown above LOGICKERNEL_RESIDENT_LIMIT (MB) hands over after a unit.
 include("ci_resume.jl")
 include("ci_slices.jl")               # CI's file groups and static-analysis shards
+include("xpce_units.jl")              # the test files of packages/xpce, a process each
 const LK_PROGRESS = get(ENV, "LOGICKERNEL_PROGRESS", "")
 if !isempty(get(ENV, "LOGICKERNEL_FILE_GROUP", "")) && isempty(LK_PROGRESS)
     const LK_CUT = Dict{String, Float64}()                 # the units ended by their time limit
@@ -51,8 +52,9 @@ if !isempty(get(ENV, "LOGICKERNEL_FILE_GROUP", "")) && isempty(LK_PROGRESS)
                         "JULIA_LOAD_PATH" => join(LOAD_PATH, Sys.iswindows() ? ';' : ':')
                     ),
                     progress,
-                    (l, isfirst) ->
-                        lk_unit_limit(l, isfirst, LK_COSTS; usual=LK_USUAL_LIMIT),
+                    (l, isfirst) -> lk_xpce_watch_limit(
+                        l, lk_unit_limit(l, isfirst, LK_COSTS; usual=LK_USUAL_LIMIT)
+                    ),
                     LK_CUT
                 )
             end
@@ -174,6 +176,20 @@ elseif !isempty(LK_REPLAY)
 else
     filter(u -> lk_term_only(u[2]) && lk_in_slice_file(u[1]), LK_UNITS)
 end
+"The units of packages/xpce (test/xpce_units.jl): each file on the reference type, in a process of its own; none in most runs."
+const LK_XPCE_UNITS = lk_xpce_wanted() ? lk_xpce_files(LK_TEST_DIR) : String[]
+"Their weights."
+const LK_XPCE_COSTS = lk_unit_costs(joinpath(LK_TEST_DIR, "xpce_costs.tsv"))
+"The term type whose file jobs run each of them (test/xpce_units.jl `lk_xpce_terms`)."
+const LK_XPCE_TERMS = lk_xpce_terms(LK_XPCE_UNITS, LK_XPCE_COSTS, LK_TERM_IMPLS)
+"Those of this process's term type and file group: they run side by side, the other units do not."
+const LK_XPCE_RUN = if LK_GROUPED
+    lk_xpce_slice(
+        LK_XPCE_UNITS, LK_XPCE_TERMS, LK_XPCE_COSTS, LK_TERM_ONLY, LK_FILE_GROUP...
+    )
+else
+    String[]
+end
 "The units an earlier child of this CI file group finished, or that ended it (test/ci_resume.jl); empty in a first or only process."
 const LK_FINISHED = lk_progress(LK_PROGRESS)[1]
 const LK_RESIDENT_LIMIT = lk_resident_limit()
@@ -214,6 +230,14 @@ elseif LK_SLICED
         " — ", length(LK_RUN), " of ", length(LK_UNITS), " units"
     )
 end
+println(
+    "  packages/xpce: ",
+    if isempty(LK_XPCE_UNITS)
+        "NOT in this run: Evidence runs its test files, packages/xpce/test/on_package.jl one alone"
+    else
+        "$(length(LK_XPCE_RUN)) of $(length(LK_XPCE_UNITS)) test files, a process each"
+    end
+)
 # which types a file of LK_ONE_TYPE_IN_CI_FILE_JOBS runs where (test/ci_slices.jl): said in every job's log, never a silent cut
 for f in LK_ONE_TYPE_IN_CI_FILE_JOBS
     local here = [
@@ -325,6 +349,59 @@ Test.@with_testset LK_TS begin
             joinpath(LK_SHARD_DIR, "seq_$LK_SHARD_ID.tsv"), "a"
         )
     end
+    # THE TESTS OF packages/xpce, each in a process of its own (test/xpce_units.jl). The first process compiles the
+    # package without coverage for all of them; when that fails no file is started, and the gather misses every unit.
+    # A child that handed over leaves them to the last one.
+    xpce_todo = handed_over[] ? String[] : filter(!in(LK_FINISHED), LK_XPCE_RUN)
+    if !isempty(xpce_todo)
+        absent = filter(!lk_xpce_loads, collect(LK_XPCE_LIBS))
+        for l in (:libSDL3, :libSDL3_image)
+            lk_xpce_loads(l) || println("  [xpce] $l is not on this system: stand-ins only")
+        end
+        for l in absent
+            println("  [xpce] $l IS NOT ON THIS SYSTEM: what needs it is not tested")
+        end
+        warm_log = tempname()
+        t0 = time_ns()
+        lk_note(LK_PROGRESS, "start", LK_XPCE_WARM)
+        warm = lk_xpce_status(`$(lk_xpce_julia()) -e "using LogicKernel"`, warm_log)
+        lk_note(LK_PROGRESS, "done", LK_XPCE_WARM)
+        println(
+            "  [xpce] the package without coverage: ",
+            round((time_ns() - t0) / 1e9; digits=1),
+            " s"
+        )
+        warm == 0 || println(lk_xpce_excerpt(read(warm_log, String)))
+        @testset "packages/xpce: the package loads in a process without coverage" begin
+            @test warm == 0
+        end
+        results = lk_xpce_run(
+            lk_xpce_child, warm == 0 ? xpce_todo : String[];
+            start=f -> lk_note(LK_PROGRESS, "start", f),
+            done=f -> lk_note(LK_PROGRESS, "done", f)
+        )
+        for r in results
+            npass, nbroken, inert = something(r.counts, (0, 0, String[]))
+            if r.status != 0 || r.counts === nothing
+                println("  [xpce] ", r.label, " FAILED (status ", r.status, "); output:")
+                println(lk_xpce_excerpt(r.text))
+            end
+            foreach(p -> println("  [xpce] NOTHING ASSERTED: ", p), inert)
+            lacks = filter(!lk_xpce_loads, lk_xpce_libs(r.label))
+            npass == 0 && !isempty(lacks) &&
+                println("  [xpce] ", r.label, " SKIPPED: no ", join(lacks, ", "))
+            println(
+                "  [unit] ", r.label, "  ", round(r.secs; digits=1), " s  (own process)  ",
+                npass, " passed, ", nbroken, " broken"
+            )
+            @testset "$(r.label)" begin
+                @test r.status == 0
+                @test npass > 0 || !isempty(lacks)
+            end
+            push!(ran_rows, (r.label, npass, nbroken, r.secs))
+        end
+        flush(stdout)
+    end
     # …and the `[alt]` and `[alt_interned]` runs really ran their own types: each counts the
     # compounds it builds, so a selector that fell back to another type — running it twice, green —
     # leaves a count at zero. And the interned type really SHARED: separately built ground twins
@@ -379,6 +456,9 @@ Test.@with_testset LK_TS begin
                     println(
                         io, "all\t", u[3], '\t', isempty(u[2]) ? first(LK_TERM_IMPLS) : u[2]
                     )
+                end
+                for f in LK_XPCE_UNITS
+                    println(io, "all\t", f, '\t', LK_XPCE_TERMS[f])
                 end
                 foreach(r -> println(io, r), rows)
             end

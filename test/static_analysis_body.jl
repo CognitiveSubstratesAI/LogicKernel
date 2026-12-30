@@ -93,25 +93,6 @@ const _SA_NOALLOC = [e for e in DISPATCH_MANIFEST if e[3]]
 _sa_opt_reports(f, tt; kw...) =
     JET.get_reports(JET.report_opt(f, tt; target_modules=(LogicKernel,), kw...))
 
-"""
-Whether the JET report `r` is a runtime dispatch that `allowed` (`JET_DISPATCH_ALLOWED`, audit D-0433) names: the call
-of `callee` on exactly `argtypes`, in the function `caller` (the last frame of the report's stack). Any other report,
-an optimization failure or another dispatch, is not allowed.
-"""
-function _sa_dispatch_allowed(r, allowed=JET_DISPATCH_ALLOWED)::Bool
-    nameof(typeof(r)) === :RuntimeDispatchReport || return false
-    isempty(r.vst) && return false
-    m = r.vst[end].linfo.def
-    m isa Method || return false
-    tt = r.sig.tt
-    tt === nothing && return false
-    for a in allowed
-        m.name === nameof(a.caller) && m.module === parentmodule(a.caller) || continue
-        tt == Tuple{typeof(a.callee), a.argtypes.parameters...} && return true
-    end
-    return false
-end
-
 "One line for a JET report: its kind, the call and the method that holds it."
 function _sa_describe(r)::String
     site = isempty(r.vst) ? "?" : string(r.vst[end].linfo)

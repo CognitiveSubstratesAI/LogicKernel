@@ -337,6 +337,7 @@ include("../packages/cpp/test_ffi.jl")   # packages/cpp/test_ffi.c
 include("../packages/cpp/test_cpp.jl")   # packages/cpp/test_cpp.cpp — the test plugin of the C++ interface (S13CPPT)
 include("../packages/cpp/likes.jl")   # packages/cpp/likes.cpp — the example program of the C++ interface (S13CPPT)
 include("os/windows/pl-thread-win.jl")   # swipl-devel src/pl-thread.c — its __WINDOWS__ arms (S13PLAT2)
+include("../packages/xpce/src/XPCE.jl")   # packages/xpce — xpce, a module of its own; library(pce)'s pl2xpce (before pl-load.jl and pl-ext.jl; it uses the names above) (S13XJOIN)
 include("pl-nt-win.jl")        # swipl-devel src/pl-nt.c — its Win32 calls and the predicates of a Windows build, behind Sys.iswindows() (S13WIN1)
 include("os/pl-apple.jl")      # swipl-devel src/os/pl-apple.c — apple_current_locale_identifier/1, registered behind Sys.isapple() (S13PLAT7)
 include("pl-dde-win.jl")       # swipl-devel src/pl-dde.c — DDEML and the dde predicates of a Windows build, behind Sys.iswindows() (S13WIN1)

@@ -1339,6 +1339,7 @@ graph LR
     ___packages_cpp_test_cpp["../packages/cpp/test_cpp.jl"]
     ___packages_cpp_likes["../packages/cpp/likes.jl"]
     os_windows_pl_thread_win["os/windows/pl-thread-win.jl"]
+    ___packages_xpce_src_XPCE["../packages/xpce/src/XPCE.jl"]
     pl_nt_win["pl-nt-win.jl"]
     os_pl_apple["os/pl-apple.jl"]
     pl_dde_win["pl-dde-win.jl"]
@@ -1460,6 +1461,7 @@ graph LR
     os_pl_stream --> os_pl_fmt
     os_pl_stream --> os_pl_ctype_pred
     os_pl_stream --> os_pl_locale
+    os_pl_stream --> os_windows_win32_nt
     os_pl_stream --> os_windows_pl_stream_win
     os_pl_stream --> os_windows_pl_ntconsole_win
     os_pl_stream --> ___packages_clib_form
@@ -1557,6 +1559,7 @@ graph LR
     ___packages_yaml_yaml4pl_types --> os_pl_stream
     ___packages_yaml_yaml4pl_types --> pl_incl
     ___packages_jpl_jpl_types --> default_term
+    ___packages_jpl_jpl_types --> os_pl_stream
     ___packages_jpl_jpl_types --> pl_incl
     ___packages_jpl_jpl_types --> pl_tabling
     ___packages_jpl_jpl_types --> ___packages_semweb_atom
@@ -1670,6 +1673,7 @@ graph LR
     pl_funct --> ___packages_swipy_mod_swipl
     pl_funct --> ___packages_semweb_atom
     os_pl_buffer --> default_term
+    os_pl_buffer --> os_pl_stream
     os_pl_buffer --> pl_incl
     os_pl_buffer --> pl_inline
     os_pl_buffer --> pl_alloc
@@ -2775,7 +2779,9 @@ graph LR
     os_pl_prologflag --> os_pl_tai
     os_pl_prologflag --> pl_nt
     os_pl_prologflag --> os_windows_uxnt
+    os_pl_prologflag --> os_windows_win32_nt
     os_pl_prologflag --> os_windows_uxnt_win
+    os_pl_prologflag --> os_windows_pl_os_win
     os_pl_prologflag --> ___packages_sgml_sgml2pl
     os_pl_prologflag --> ___packages_sgml_prolog
     os_pl_prologflag --> ___packages_swipy_mod_swipl
@@ -2924,6 +2930,7 @@ graph LR
     os_pl_glob --> pl_dde
     os_pl_glob --> pl_read
     os_pl_glob --> pl_string
+    os_pl_glob --> os_windows_pl_files_win
     os_pl_glob --> ___packages_sgml_parser
     os_pl_glob --> ___packages_sgml_sgml2pl
     os_pl_glob --> ___packages_swipy_janus_call
@@ -3886,6 +3893,7 @@ graph LR
     pl_dde --> ___packages_nlp_porter_stem
     pl_dde --> ___packages_libedit_libedit4pl
     pl_dde --> pl_nt_win
+    pl_dde --> pl_dde_win
     pl_ntconsole --> term_interface
     pl_ntconsole --> default_term
     pl_ntconsole --> os_pl_stream
@@ -3908,6 +3916,7 @@ graph LR
     pl_ntconsole --> ___packages_json_json
     pl_ntconsole --> ___packages_nlp_porter_stem
     pl_ntconsole --> pl_nt_win
+    pl_ntconsole --> pl_dde_win
     pl_read --> term_interface
     pl_read --> default_term
     pl_read --> pl_hash
@@ -4256,6 +4265,7 @@ graph LR
     pl_nt --> ___packages_libedit_libedit4pl
     pl_nt --> ___packages_windows_plregtry
     pl_nt --> pl_nt_win
+    pl_nt --> pl_dde_win
     pl_nt --> pl_load
     os_windows_uxnt --> default_term
     os_windows_uxnt --> os_pl_utf8
@@ -4344,6 +4354,7 @@ graph LR
     os_windows_pl_ntconsole_win --> pl_read
     os_windows_pl_ntconsole_win --> pl_nt
     os_windows_pl_ntconsole_win --> os_windows_win32
+    os_windows_pl_ntconsole_win --> os_windows_win32_nt
     os_windows_pl_ntconsole_win --> os_windows_pl_stream_win
     os_windows_pl_ntconsole_win --> ___packages_clib_unix
     os_windows_pl_ntconsole_win --> ___packages_clib_hash_stream
@@ -4370,6 +4381,7 @@ graph LR
     os_windows_pl_ntconsole_win --> ___packages_libedit_libedit4pl
     os_windows_pl_ntconsole_win --> ___packages_PDT_pdt_console
     os_windows_pl_ntconsole_win --> pl_nt_win
+    os_windows_pl_ntconsole_win --> pl_dde_win
     os_windows_pl_ntconsole_win --> pl_zip
     os_windows_pl_os_win --> default_term
     os_windows_pl_os_win --> os_pl_ctype
@@ -4400,6 +4412,7 @@ graph LR
     ___packages_clib_win_error --> pl_comp
     ___packages_clib_win_error --> pl_fli
     ___packages_clib_win_error --> pl_nt
+    ___packages_clib_win_error --> os_windows_win32
     ___packages_clib_files --> term_interface
     ___packages_clib_files --> default_term
     ___packages_clib_files --> pl_incl
@@ -5028,6 +5041,7 @@ graph LR
     ___packages_table_error --> pl_comp
     ___packages_table_error --> pl_fli
     ___packages_table_error --> pl_nt
+    ___packages_table_error --> os_windows_win32
     ___packages_table_error --> os_windows_win32_nt
     ___packages_table_order --> term_interface
     ___packages_table_order --> default_term
@@ -5767,6 +5781,7 @@ graph LR
     ___packages_swipy_mod_swipl --> pl_load
     ___packages_swipy_mod_swipl_module --> term_interface
     ___packages_swipy_mod_swipl_module --> default_term
+    ___packages_swipy_mod_swipl_module --> os_pl_stream
     ___packages_swipy_mod_swipl_module --> pl_incl
     ___packages_swipy_mod_swipl_module --> SWI_Prolog
     ___packages_swipy_mod_swipl_module --> pl_global
@@ -7767,6 +7782,7 @@ graph LR
     ___packages_jpl_jpl_init --> ___packages_jpl_jpl_natives
     ___packages_jpl_jpl_init --> ___packages_jpl_jpl_pool
     ___packages_jpl_jpl_natives --> default_term
+    ___packages_jpl_jpl_natives --> os_pl_stream
     ___packages_jpl_jpl_natives --> pl_incl
     ___packages_jpl_jpl_natives --> ___packages_jpl_jpl_types
     ___packages_jpl_jpl_natives --> pl_global
@@ -7909,6 +7925,7 @@ graph LR
     ___packages_libedit_libedit4pl --> pl_term
     ___packages_libedit_libedit4pl --> pl_nt
     ___packages_libedit_libedit4pl --> os_windows_win32
+    ___packages_libedit_libedit4pl --> os_windows_win32_nt
     ___packages_libedit_libedit4pl --> os_windows_pl_stream_win
     ___packages_libedit_libedit4pl --> os_windows_pl_ntconsole_win
     ___packages_libedit_libedit4pl --> ___packages_clib_unix
@@ -7962,6 +7979,7 @@ graph LR
     ___packages_graphviz_graphviz4pl --> pl_read
     ___packages_graphviz_graphviz4pl --> pl_nt
     ___packages_graphviz_graphviz4pl --> os_windows_win32
+    ___packages_graphviz_graphviz4pl --> os_windows_win32_nt
     ___packages_graphviz_graphviz4pl --> ___packages_nlp_porter_stem
     ___packages_graphviz_graphviz4pl --> ___packages_graphviz_graphviz_offsets
     ___packages_graphviz_graphviz4pl --> pl_nt_win
@@ -8056,6 +8074,7 @@ graph LR
     ___packages_windows_plregtry_install --> pl_global
     ___packages_windows_plregtry_install --> pl_fli
     ___packages_windows_plregtry_install --> pl_nt
+    ___packages_windows_plregtry_install --> os_windows_win32
     ___packages_windows_plregtry_install --> ___packages_sgml_parser
     ___packages_windows_plregtry_install --> ___packages_nlp_porter_stem
     ___packages_windows_plregtry_install --> ___packages_windows_plregtry
@@ -8168,7 +8187,10 @@ graph LR
     os_windows_pl_thread_win --> os_pl_os
     os_windows_pl_thread_win --> pl_setup
     os_windows_pl_thread_win --> os_windows_win32
+    os_windows_pl_thread_win --> os_windows_win32_nt
     os_windows_pl_thread_win --> minizip_unzip
+    ___packages_xpce_src_XPCE --> os_pl_stream
+    ___packages_xpce_src_XPCE --> ___packages_nlp_porter_stem
     pl_nt_win --> term_interface
     pl_nt_win --> default_term
     pl_nt_win --> os_pl_stream
@@ -8200,6 +8222,7 @@ graph LR
     pl_nt_win --> ___packages_nlp_porter_stem
     pl_nt_win --> ___packages_libedit_libedit4pl
     pl_nt_win --> ___packages_windows_plregtry
+    pl_nt_win --> pl_dde_win
     pl_nt_win --> pl_load
     os_pl_apple --> os_pl_stream
     os_pl_apple --> pl_incl
@@ -8268,6 +8291,8 @@ graph LR
     ___packages_clib_nonblockio_win --> os_pl_text
     ___packages_clib_nonblockio_win --> pl_setup
     ___packages_clib_nonblockio_win --> pl_nt
+    ___packages_clib_nonblockio_win --> os_windows_win32
+    ___packages_clib_nonblockio_win --> os_windows_win32_nt
     ___packages_clib_nonblockio_win --> ___packages_clib_nonblockio
     ___packages_clib_nonblockio_win --> ___packages_swipy_mod_swipl
     ___packages_libedit_libedit4pl_win --> default_term
@@ -8413,6 +8438,7 @@ graph LR
     pl_zip --> pl_string
     pl_zip --> os_pl_tai
     pl_zip --> os_windows_win32
+    pl_zip --> os_windows_win32_nt
     pl_zip --> os_windows_pl_ntconsole_win
     pl_zip --> ___packages_clib_unix
     pl_zip --> ___packages_clib_hash_stream
@@ -8623,6 +8649,7 @@ graph LR
     pl_ext --> ___packages_cpp_test_cpp
     pl_ext --> pl_nt_win
     pl_ext --> os_pl_apple
+    pl_ext --> pl_dde_win
     pl_ext --> pl_load
     pl_ext --> pl_zip
     gd_template --> term_interface
@@ -13026,7 +13053,8 @@ needs none of these files at run time: `help/1`, `apropos/1` and the PlDoc serve
 
 `tools/build_doc.jl` builds it on the user's machine, from a git checkout of swipl-devel (`--source=DIR` or `LOGICKERNEL_UPSTREAM_SWIPL_DEVEL`): the files of the pin, a package
 at the commit the pin names, with upstream's own programs (`doc2tex.pl`, `pldoc2tex.pl`, `select.pl`, `latex2html`); the result goes to `build/doc`, which is not committed.
-`test/test_vendored_packages.jl` fails on a tracked manual source. `packages/pldoc/pldoc.sty` stays: PlDoc's LaTeX back end and `latex2html` read it at run time. Seven rows of
+`test/test_vendored_packages.jl` fails on a tracked manual source. xpce's reference pages (`man/refmanual/md`), help files (`appl-help`)
+and the manual browser's group list (`man/info/group.def`) are manual text and are not copied: its help of a class finds no page. `packages/pldoc/pldoc.sty` stays: PlDoc's LaTeX back end and `latex2html` read it at run time. Seven rows of
 `tools/package_blobs.txt` still name manual sources that are not here (the list's SHA-256 is pinned in `tools/githooks/dterm.sh`); the test expects those files absent.
 
 ## LB4 chunk a — the vendored boot/ and library/ (R2 loader_boot, audit D-0286 items 1-2)
@@ -13043,9 +13071,9 @@ What chunk (a) adds (swipl-devel pin `cbf4e1896275`, oracle swipl 10.1.19):
   missing (the present set equals the manifest plus `PIN`), that `PIN` and the manifest header name the commit of `tools/SWIPL_VERSION`, and, with an upstream checkout
   (in CI always: the workflows check swipl-devel out at the pin and the testset FAILS without it), that the manifest equals `git ls-tree` of the pin. Same shape as
   `test/test_vendored_plunit.jl`.
-- **Upstream's package files** (S13SLICE4, audit D-1671 item 3): 922 files of 36 packages lie beside the Julia ports under `packages/<name>/`, byte for byte.
+- **Upstream's package files** (S13SLICE4, audit D-1671 item 3): 1597 files of 37 packages lie beside the Julia ports under `packages/<name>/`, byte for byte.
   `tools/package_blobs.txt` lists them as `git ls-tree -r` does at the package commits the pin records (a line with a second path is a file that lies at that path here);
-  `tools/vendor_packages.sh` writes and checks it, `test/test_vendored_packages.jl` holds each file to its blob id, names the files under `packages/` that are ours, and
+  `tools/vendor_packages.sh` writes and checks it and gives no row to a file whose own header names the GPL or the LGPL, `test/test_vendored_packages.jl` holds each file to its blob id, names the files under `packages/` that are ours, and
   compares the list with upstream's tree. `tools/githooks/dterm.sh` reads the same list, whose SHA-256 it pins together with the commit of `vendor/swipl-devel/PIN`: a file whose path AND blob id are one entry is not read for the
   D-0164 terms, everything else is, but for the exact lines of `D0164_PATH_LINES`, each in the file of its path only (the owner's word of 2026-12-25). `tools/swipl_test_blobs.txt` is the same kind of list for upstream's own test files under `vendor/swipl-devel/tests`, one row a file,
   with a SHA-256 of its own there and `vendor/swipl-devel/PIN` as its pin (`tools/vendor_swipl.sh scan-list`; audit D-1697 item 1). The home tree links `packages/plunit` and `packages/clib` only, so no other package is a library of the running system yet; the

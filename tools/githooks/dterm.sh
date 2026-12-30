@@ -460,6 +460,49 @@ D0164_PATH_LINES=(
     'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
     # the name of upstream's own test unit (packages/clib test_udp_sockets.pl, V11.0.4), in a comment of ours
     'test/core_lang/test_s13udp1104_swipl.jl:# `packages/clib/test_udp_sockets.pl` (restart_after_abo''rt) compares the id of the restarted proxy with the old one'\''s and failed so in CI.'
+    'packages/xpce/src/sdl/sdldraw.jl:        "Drawing %d seg''ments with %s (pen=%.1f)\n", n, pp(colour), context.pen'
+    'packages/xpce/test/test_sdlcamera.jl:    scan = [0xff, 0xda, 0x00, 0x02, 0xff, 0xc4, 0x00, 0x02, 0xff, 0xd9]    # what follows is no seg''ment'
+    'packages/xpce/test/test_sdldraw.jl:            drawing(() -> X.r_3d_seg''ments(2, s, elevation(1), 0))'
+    'packages/xpce/test/test_sdldraw.jl:        @test "Drawing %d seg''ments with %s (pen=%.1f)\n" in seen              # sdldraw.c:1587'
+    'test/static_analysis_xpce.jl:_row(XP.abo''rtIsearchEditor, Tuple{XP.Editor, XP.BoolObj})'
+    'test/static_analysis_xpce.jl:_row(XP.distance_seg''ment_point, Tuple{Float64, Float64, Float64, Float64, Float64, Float64})'
+    'test/static_analysis_xpce.jl:_row(XP.getSeg''mentPath, Tuple{XP.Path, XP.Point, XP.PceInt})'
+    'test/static_analysis_xpce.jl:_row(XP.r_3d_seg''ments, Tuple{Int, Vector{XP.iseg''ment}, XP.Elevation, Int})'
+    'test/static_analysis_xpce.jl:_row(XP.seg''ment_radius, Tuple{XP.Menu})'
+    'test/static_analysis_xpce.jl:_row(XP.cra''shPce, Tuple{XP.Pce})'
+    'tools/mutants/S13XRD9.py:    m('\''D1'\'', "r_3d_seg''ments'\'' debug text says lines", '\''sdl/sdldraw.jl'\'', '\''Drawing %d seg''ments with'\'', '\''Drawing %d lines with'\'', TD),'
+    # xpce 9f4ccff04 src/ker/debug.c:40-72,86: debug.c's own text and signal name (errorSignal, catchErrorSignals)
+    'packages/xpce/src/ker/debug.jl:const SIG''SEGV = 11'
+    # xpce 9f4ccff04 src/ker/debug.c:40-72,86: debug.c's own text and signal name (errorSignal, catchErrorSignals)
+    'packages/xpce/src/ker/debug.jl:    elseif sig === SIG''SEGV'
+    # xpce 9f4ccff04 src/ker/debug.c:40-72,86: debug.c's own text and signal name (errorSignal, catchErrorSignals)
+    'packages/xpce/src/ker/debug.jl:    hostAction(HOST_SIGNAL, SIG''SEGV, handler)'
+    # xpce 9f4ccff04 src/ker/self.c:250,1259: the text errorSignal gives the fault that self.c's method makes; here it is thrown (DIVERGES)
+    'packages/xpce/src/ker/self.jl:    error("Seg''mentation violation")'
+    # xpce 9f4ccff04 src/unx/socket.c:114: socket.c's text of the error 10053
+    'packages/xpce/src/unx/socket.jl:        (10053, "Software caused connection abo''rt"),          # WSAECONNABO''RTED'
+    # xpce 9f4ccff04 src/ker/declarations.c:487: the C's summary of class line
+    'packages/xpce/src/ker/declarations.jl:        "Line seg''ment"'
+    # xpce 9f4ccff04 debug.c:56, self.c:250, socket.c:114, declarations.c:487: our test of the texts above
+    'packages/xpce/test/test_socket.jl:@testset "the fault texts and rows (debug.c errorSignal, self.c cra''shPce, socket.c wsock_err_list)" begin'
+    # xpce 9f4ccff04 debug.c:56, self.c:250, socket.c:114, declarations.c:487: our test of the texts above
+    'packages/xpce/test/test_socket.jl:    @test X.hasSendMethodObject(X.GD.PCE, X.NAME_cra''sh)'
+    # xpce 9f4ccff04 debug.c:56, self.c:250, socket.c:114, declarations.c:487: our test of the texts above
+    'packages/xpce/test/test_socket.jl:    @test_throws ErrorException("Seg''mentation violation") X.cra''shPce(X.GD.PCE)'
+    # xpce 9f4ccff04 debug.c:56, self.c:250, socket.c:114, declarations.c:487: our test of the texts above
+    'packages/xpce/test/test_socket.jl:    @test SEEN == [(X.NAME_signal, "Seg''mentation violation"), (X.NAME_signal, "Floating point exception")]'
+    # xpce 9f4ccff04 debug.c:56, self.c:250, socket.c:114, declarations.c:487: our test of the texts above
+    'packages/xpce/test/test_socket.jl:    @test X.strName(X.GD.ClassLine.summary) == "Line seg''ment"'
+    # xpce 9f4ccff04 debug.c:56, self.c:250, socket.c:114, declarations.c:487: our test of the texts above
+    'packages/xpce/test/test_socket.jl:    @test rows == ["Software caused connection abo''rt"]'
+    # xpce 9f4ccff04 -: a fault row of ours that breaks one of the texts above
+    'tools/mutants/S13XLAST.py:    m('\''D1'\'', '\''signal 11 has no text'\'', D, '\''msg = "Seg''mentation violation"\n'\'', '\''msg = string(sig)\n'\'', TARGETS),'
+    # xpce 9f4ccff04 -: a fault row of ours that breaks one of the texts above
+    'tools/mutants/S13XLAST.py:    m('\''S1'\'', '\''the row has another selector'\'', S, '\''NAME_cra''sh, 0, nothing, cra''shPce,'\'', '\''NAME_fail, 0, nothing, cra''shPce,'\'', TARGETS),'
+    # xpce 9f4ccff04 -: a fault row of ours that breaks one of the texts above
+    'tools/mutants/S13XLAST.py:    m('\''S2'\'', '\''the method fails instead'\'', S, '\''error("Seg''mentation violation")'\'', '\''return FAIL'\'', TARGETS),'
+    # xpce 9f4ccff04 -: a fault row of ours that breaks one of the texts above
+    'tools/mutants/S13XLAST.py:    m('\''C1'\'', "class line has another summary", C, '\''"Line seg''ment"\n'\'', '\''"Line"\n'\'', TARGETS),'
 )
 # WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".
@@ -544,7 +587,8 @@ D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 #   10.1.20 (920 files, with websocket.pl and tipc_broadcast.pl 922); 11.1.0: the same 922 paths; 11.1.0 with packages/xpce: 1815 files
 D0164_LIST_SHA256='18168e629eab641c3ff5ff6359db5855a0128c96 8a3ff55ef4e2881227e2389eed131f859a05f2af5cce3248adcab56b746ce1a7
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 3ba72d5d171c3f400bcc892f4f2b3c4d81ec187e9cd2db640f7c0f625b943ee5
-af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7'
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 2d089b3fde3483c7b9b4d55f1b7b2de0a8842bc847d838c4ee1b2396f14b6ce0'
 D0164_TESTS_LIST="${D0164_LIST%/*}/swipl_test_blobs.txt"
 D0164_TESTS_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 D0164_TESTS_LIST_SHA256='b0258597067287526ac688e292d3075727374eca5b18efdfaab97ffe4e491af0'

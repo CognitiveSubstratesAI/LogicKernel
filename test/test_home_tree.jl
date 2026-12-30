@@ -87,6 +87,10 @@ function _ht_wanted()::Vector{String}
     push!(want, joinpath("library", "ext", "sweep"))
     push!(want, joinpath("library", "ext", "PDT"))
     push!(want, joinpath("library", "ext", "jpl"))
+    for f in ("boot", "contrib", "demo", "lib", "swipl-rc")
+        push!(want, joinpath("xpce", "prolog", f))
+    end
+    push!(want, joinpath("xpce", "bitmaps"))
     return sort!(want)
 end
 
@@ -102,7 +106,7 @@ mktempdir() do tmp
         @test _ht_build(home) == home
         links = _ht_links(home)
         # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 3 + 5 + 210 + 5 + 47
+        @test length(want) == 6 + 26 + 3 + 5 + 210 + 5 + 47 + 6
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -246,6 +250,16 @@ mktempdir() do tmp
             elseif rel == joinpath("library", "ext", "jpl")
                 @test isdir(target)
                 @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", "jpl"))
+            elseif rel == joinpath("xpce", "prolog", "swipl-rc")
+                @test isfile(target)
+                @test realpath(target) ==
+                    realpath(joinpath(_HT_ROOT, "packages", "xpce", "swipl", "swipl-rc"))
+            elseif dirname(rel) == joinpath("xpce", "prolog")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", rel))
+            elseif rel == joinpath("xpce", "bitmaps")
+                @test isdir(target)
+                @test realpath(target) == realpath(joinpath(_HT_ROOT, "packages", rel))
             else
                 @test isfile(target)                    # the link resolves
                 @test realpath(target) == realpath(joinpath(_HT_VENDOR, rel))
@@ -325,6 +339,15 @@ mktempdir() do tmp
         @test isfile(joinpath(home, "library", "ext", "pldoc", "pldoc", "doc_man.pl"))
         @test isfile(joinpath(home, "library", "ext", "pldoc", "pldoc", "pldoc.css"))
         @test isfile(joinpath(home, "library", "ext", "jpl", "jpl.pl"))
+        @test isfile(joinpath(home, "xpce", "prolog", "lib", "pce.pl"))
+        @test isfile(joinpath(home, "xpce", "prolog", "boot", "pce_principal.pl"))
+        # three icons through pce.pl:276's search path, image -> pce(bitmaps) (no display needed)
+        for icon in ("32x32/books.png", "ide/lsp/apply-fix.svg", "16x16/cpalette2.png")
+            @test isfile(joinpath(home, "xpce", "bitmaps", icon))
+        end
+        # upstream installs xpce's help and manual pages; they are not in this repository, so there is no directory
+        @test !ispath(joinpath(home, "xpce", "appl-help"))
+        @test !ispath(joinpath(home, "xpce", "man"))
         # the content read through the tree is the vendored file's
         @test read(joinpath(home, "boot", "init.pl")) ==
             read(joinpath(_HT_VENDOR, "boot", "init.pl"))
