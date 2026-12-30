@@ -15,7 +15,7 @@ const _DMETA = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigIn
 
 const _DMETA_PL = joinpath(@__DIR__, "test_s13dmeta_swipl.pl")
 const _DMETA_OUT = joinpath(@__DIR__, "test_s13dmeta_swipl.out")
-const _DMETA_NROWS = 33
+const _DMETA_NROWS = 49
 
 "Load the program into a fresh database: its engine."
 function _dmeta_load(::Type{T}) where {T}

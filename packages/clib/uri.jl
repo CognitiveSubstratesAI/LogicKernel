@@ -15,8 +15,10 @@
 #   (3) the library is reached by the static-extension route, not by a shared object;
 #   (4) no `free_charbuf`, `PL_STRINGS_MARK` or `PL_free`: Julia's GC owns the buffers;
 #   (5) the flag table is a constant built once, where upstream fills it on first use (`flags_done`);
-#   (6) `base_ranges` parses the base on every call: no per-thread cache (speed only),
-#       so `myBase`, `free_base_cache` and the `pthread_key_delete` of `uninstall_uri` have nothing to do.
+#   (6) `base_ranges` parses the base on every call: no per-thread cache, so `myBase`, `free_base_cache` and the
+#       `pthread_key_delete` of `uninstall_uri` have nothing to do. A program sees it only with a base that holds a
+#       character of code zero: upstream compares with `wcscmp`, which stops there, and answers from the earlier base
+#       (test/library/test_s13rows_urinul_swipl.jl, rows t18-t20).
 
 # ── escaping ─────────────────────────────────────────────────────────────────────────────────────
 

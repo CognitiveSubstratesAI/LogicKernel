@@ -2306,7 +2306,7 @@ end
 # ORIGINAL: `PLHOME`, which cmake compiles in: the kernel's is the HOME TREE in the package directory (R2 LB4, tools/build_home.jl).
 "The home compiled in (`PLHOME` of pl-init.c): the directory `home` of the package."
 function _plhome()::String
-    home = joinpath(dirname(@__DIR__), "home")
+    home = joinpath(_package_dir(), "home")
     @static if Sys.iswindows()                          # a path Prolog hands out has `/`
         plhome = PrologPath(home)
         plhome === nothing || (home = plhome)
@@ -2617,6 +2617,7 @@ function _boot_session(
 
     setupGNUEmacsInferiorMode(gd, ld)
     apply_options_to_flags!(gd, ld)
+    truePrologFlag(ld, PLFLAG_SIGNALS) || _forget_os_signal_records!(gd.signals_handlers)
     os_signals && initOSSignals!(gd, ld)
     enableThreads(ld, !o.nothreads)
     initialiseForeign(gd, gd.cmdline.os_argv)
@@ -2698,6 +2699,7 @@ function PL_initialise!(
     end
     apply_options_to_flags!(gd, ld)
     o.sigalert >= 0 && _set_sig_alert!(gd.signals_handlers, o.sigalert)    # setupProlog: initSignals, the alert signal of --sigalert=N
+    truePrologFlag(ld, PLFLAG_SIGNALS) || _forget_os_signal_records!(gd.signals_handlers)    # initSignals' test
     os_signals && initOSSignals!(gd, ld)                            # setupProlog: initSignals, the OS half (S13SIGOS)
     enableThreads(ld, !o.nothreads)                                 # :1609, after setupProlog; the answer is not read
     return PL_initialise_tail!(gd, ld)

@@ -93,7 +93,7 @@ end
     @test filter(startswith("scripts/"), collect(keys(upstream))) == _VS_SINGLE[1:1]
     @test Sys.iswindows() || all(f -> isexecutable(joinpath(_VS_DIR, f)), _VS_MODE755)
     # tests/ is a choice of upstream's test files (tools/vendor_swipl.sh tests), not the whole tree
-    @test count(startswith("tests/"), keys(upstream)) == 130
+    @test count(startswith("tests/"), keys(upstream)) == 133
     @test haskey(upstream, "tests/GC/test_gc_generational.pl")
     @test haskey(upstream, "tests/thread/test_shared_dynamic.pl")
     @test sort!(collect(keys(generated))) == sort!([d * "/INDEX.pl" for d in _VS_INDEXED])

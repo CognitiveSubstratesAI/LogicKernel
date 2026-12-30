@@ -222,12 +222,8 @@ end
     taf_check(_TAFZ_PL, _TAFZ_OUT, _TAFZ_TZ)
 end
 
-# ── the KNOWN DIFFERENCES from swipl: the kernel's exact answers pinned (<base>_kernel.out) and swipl's (<base>_swipl.out), each checked
-# live where swipl is on PATH. A row where they differ is a DIVERGES of src/os/pl-tai.jl (docs/architecture.md, "TAI1 DIVERGES"):
-#   TAI1-INT32-WRAP  the kernel does the integer arithmetic on the date fields in `Int` (64 bits); TAI1-NAN-CAST  for a NaN stamp
-#   the seconds field is not compared (only the year and the zone name are); TAI1-TZNAME-CACHE  the kernel keeps no zone-name
-#   cache and answers each stamp's own name.
-# CHECKLIST: when a DIVERGES is closed (the kernel matches swipl) delete its rows' pins here.
+# ── rows that once differed from swipl: <base>_kernel.out and <base>_swipl.out are both pinned, and swipl's are checked live where
+# swipl is on PATH (the int arithmetic of the date fields, a NaN stamp's seconds, the zone name cache of tz_name_as_atom).
 function kd_check(
     base::String, tz::Union{Nothing, String}, differ::Vector{String}
 )::Nothing
@@ -255,20 +251,18 @@ function kd_check(
     return nothing
 end
 
-@testset "TAI1: known differences from swipl (TAI1-INT32-WRAP, TAI1-NAN-CAST), pinned both ways" begin
+@testset "TAI1: int arithmetic of the date fields and a NaN stamp, as swipl" begin
     sout = String.(readlines(joinpath(@__DIR__, "test_tai_known_diff_swipl.out")))
-    @test occursin("i946684800", sout[findfirst(startswith("t0 "), sout)])     # swipl's side of the t0 pin
-    kd_check("diff", nothing, ["t0", "t1", "t2"])
-    kout = String.(readlines(joinpath(@__DIR__, "test_tai_known_diff_kernel.out")))
-    @test occursin(_codes("UTC"), kout[findfirst(startswith("t3 "), kout)]) &&
-        occursin("i292277026596", kout[findfirst(startswith("t3 "), kout)])   # NaN: the year agrees, the seconds are not read
+    @test occursin("i946684800", sout[findfirst(startswith("t0 "), sout)])     # hour 1073741824 wraps to hour 0
+    @test occursin("f9223372044.854776", sout[findfirst(startswith("t4 "), sout)])
+    kd_check("diff", nothing, String[])
 end
 
-@testset "TAI1: known difference TAI1-TZNAME-CACHE (the kernel names each stamp's own zone), pinned both ways" begin
+@testset "TAI1: the zone name is the first one found, TZ is read once, as swipl" begin
     if isfile("/usr/share/zoneinfo/Europe/Amsterdam")
-        kd_check("tzcache1", "Europe/Amsterdam", ["t0"])
-        kd_check("tzcache2", "Europe/Amsterdam", ["t0"])
+        kd_check("tzcache1", "Europe/Amsterdam", String[])
+        kd_check("tzcache2", "Europe/Amsterdam", String[])
     else
-        @info "TAI1-TZNAME-CACHE rows NOT RUN: /usr/share/zoneinfo/Europe/Amsterdam is not on this machine (tzdata)."
+        @info "TAI1 zone cache rows NOT RUN: /usr/share/zoneinfo/Europe/Amsterdam is not on this machine (tzdata)."
     end
 end

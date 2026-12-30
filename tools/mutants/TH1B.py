@@ -15,6 +15,10 @@ I = "src/pl-incl.jl"
 S = "src/pl-setup.jl"
 LOCK_LINE = "    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id + 1])\n"
 UNLOCK_LINE = "    (id == L_THREAD || gd.thread_enabled) && countingMutexUnlock(gd.mutexes[id + 1])\n"
+# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+BOOT = ["test/core_lang/test_boot_child.jl"]
+TARGETS = TARGETS + BOOT
+
 MUTANTS = [
     # the ids and the table
     dict(id="TH1B-M1 L_MUTEX is 23 (aimed by r01)",
@@ -47,7 +51,7 @@ MUTANTS = [
          old="    cm.count += UInt64(1)\n",
          new="    cm.count += UInt64(2)\n"),
     dict(id="TH1B-M8 a lock does not open a hold: lock_count stays (aimed by r04, r05, r08)",
-         file=T, targets=TARGETS,
+         file=T, targets=BOOT + TARGETS,
          old="    cm.lock_count += UInt32(1)\n",
          new=""),
     dict(id="TH1B-M9 a collision is not counted (aimed by r08)",
@@ -88,7 +92,7 @@ MUTANTS = [
          old=LOCK_LINE,
          new="    gd.thread_enabled && countingMutexLock(gd.mutexes[id + 1])\n"),
     dict(id="TH1B-M18 PL_LOCK takes entry id, not id + 1 (aimed by r04, r05)",
-         file=T, targets=TARGETS,
+         file=T, targets=BOOT + TARGETS,
          old=LOCK_LINE,
          new="    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id])\n"),
     dict(id="TH1B-M19 PL_UNLOCK always releases the mutex: IF_MT is gone (aimed by r09)",

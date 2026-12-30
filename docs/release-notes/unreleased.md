@@ -11,3 +11,8 @@ own notes file.
   uncaught exception, else `nothing`). The load's messages are no longer returned: they go through
   print_message/2, as in SWI-Prolog; a host that wants them defines `user:message_hook/3`. The old return
   shape is removed, with no compatibility form.
+
+## Added: a system image for a faster start (optional)
+
+* **`tools/build_sysimage.jl`** builds a Julia system image of the checked-out commit; **`bin/swipl`** takes it when it fits and starts as
+  before when it does not. Nothing changes for a host that does not build one (docs/architecture.md, "The system image").

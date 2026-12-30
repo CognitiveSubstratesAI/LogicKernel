@@ -182,3 +182,11 @@ depth([X], N) :- depth(X, N0), N is N0+1.
 t(t100, L) :- nested(255, Text), r(( read1(Text, M, M, _, _), depth(M, D) ), D, L).
 t(t101, L) :- nested(256, Text), m(Text, _, L).
 t(t102, L) :- m("+\u00C9A\r\n", _, L).
+t(t103, L) :- w(set('\u00E9':b, '\u00E9'), _, L).
+t(t104, L) :- w(set(a:'\u03BB':c, x), _, L).
+t(t105, L) :- w(set(k, f(_)), _, L).
+t(t106, L) :- w(f(_), _, L).
+t(t107, L) :- w(f(a:_), _, L).
+t(t108, L) :- m("*2\r\n-A b\r\n-C d\r\n", _, L).
+t(t109, L) :- m(":+5\r\n", _, L).
+t(t110, L) :- w(set([]:x, '[]'), _, L).

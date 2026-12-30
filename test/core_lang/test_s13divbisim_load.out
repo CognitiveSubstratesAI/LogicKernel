@@ -1,0 +1,30 @@
+a1 error(instantiation_error,context(:(system,/(open_shared_object,2)),'$VAR'(0))) yes
+a2 error(type_error(atom,1),context(:(system,/(open_shared_object,2)),'$VAR'(0))) yes
+a3 error(type_error(atom,f(x)),context(:(system,/(open_shared_object,2)),'$VAR'(0))) yes
+a4 error(shared_object(open,'/nonexistent_xx: cannot open shared object file: No such file or directory'),context(:(system,/(open_shared_object,2)),'$VAR'(0))) yes
+a5  no
+a8 error(type_error(atom,1),context(:(system,/(open_shared_object,3)),'$VAR'(0))) yes
+a9 error(type_error(bool,maybe),context(:(system,/(open_shared_object,3)),'$VAR'(0))) yes
+a10 error(type_error(list,foo),context(:(system,/(open_shared_object,3)),'$VAR'(0))) yes
+a11 error(instantiation_error,context(:(system,/(open_shared_object,3)),'$VAR'(0))) yes
+a12 error(type_error(atom,"/nonexistent_xx"),context(:(system,/(open_shared_object,2)),'$VAR'(0))) yes
+a13  yes
+a14  yes
+c1 error(instantiation_error,context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+c2 error(type_error(shared_object_handle,a),context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+c3 error(existence_error(shared_object_handle,100),context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+c4 error(existence_error(shared_object_handle,0),context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+c5 error(type_error(shared_object_handle,123456789012345678901),context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+c6 error(type_error(shared_object_handle,2.0),context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+c7 error(type_error(shared_object_handle,"1"),context(:(system,/(close_shared_object,1)),'$VAR'(0))) yes
+f1 error(instantiation_error,context(:(system,/(call_shared_object_function,2)),'$VAR'(0))) yes
+f2 error(existence_error(shared_object_handle,99),context(:(system,/(call_shared_object_function,2)),'$VAR'(0))) yes
+f3 error(type_error(shared_object_handle,a),context(:(system,/(call_shared_object_function,2)),'$VAR'(0))) yes
+s1 error(existence_error(procedure,/('$activate_static_extension',1)),context(:(system,/(catch,3)),'$VAR'(0))) yes
+s2 error(existence_error(procedure,/('$activate_static_extension',1)),context(:(system,/(catch,3)),'$VAR'(0))) yes
+s3 error(existence_error(procedure,/('$activate_static_extension',1)),context(:(system,/(catch,3)),'$VAR'(0))) yes
+s4 error(existence_error(procedure,/('$activate_static_extension',1)),context(:(system,/(catch,3)),'$VAR'(0))) yes
+s5 error(existence_error(procedure,/('$activate_static_extension',1)),context(:(system,/(catch,3)),'$VAR'(0))) yes
+o1  yes
+o2 error(instantiation_error,'$VAR'(0)) yes
+o3 error(shared_object(open,'nosuch: cannot open shared object file: No such file or directory'),context(:(system,/(open_shared_object,3)),'$VAR'(0))) yes

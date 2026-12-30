@@ -519,6 +519,35 @@ _fm_atomline(id::String, s::String)::String =
 const _FM_E18 = "t_e18"
 _fm_not_unstable(l) = !startswith(l, _FM_E18 * " ")
 
+# S13OWED3 (O1A-D8, O1A-E5): two faults under which a row of the testset below writes without end, so that the run is cut by its
+# memory limit and counts as no answer. These two rows end under them. They stand first: a failed top-level testset ends the file
+# here. 0 has one digit in any radix, and /dev/full refuses the first buffer that is written out. swipl 11.1.0 (af9e2e7e) answers
+# `refused` and `written`.
+const _FM_ENDS = [
+    (
+        "z01",
+        raw"""catch((format(atom(_), "~1r", [0]), R = accepted), error(domain_error(radix, 1), _), R = refused)""",
+        "refused"
+    ),
+    (
+        "z02",
+        raw"""(open('/dev/full', write, S), (catch(format(S, "~2s", ["hello"]), error(_, _), fail) -> R = written ; R = lost), catch(close(S, [force(true)]), _, true))""",
+        "written"
+    )
+]
+
+@testset "radix 1 is refused for 0 too; ~Ns writes no more than N characters (z01, z02)" begin
+    f, names = _fm_file([(id, g) for (id, g, _) in _FM_ENDS])
+    want = [_fm_atomline(id, answer) for (id, _, answer) in _FM_ENDS]
+    kl, _, _ = _fm_kernel(f, names)
+    @test length(kl) == length(_FM_ENDS) + 1
+    for (k, w) in zip(kl[2:end], want)
+        @test k == w
+    end
+    swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    swipl === nothing || @test _fm_swipl_lines(f, names)[2:end] == want
+end
+
 @testset "format/2,3 as swipl's (f01-f74, e01-e19)" begin
     f, names = _fm_file(_FM_CASES)
     kl, _, _ = _fm_kernel(f, names)

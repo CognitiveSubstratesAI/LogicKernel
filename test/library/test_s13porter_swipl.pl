@@ -86,3 +86,25 @@ t(t48, L) :-
         sub_atom(S, 1197, 3, _, End) ), N-End, L).
 % y after a consonant is a vowel (every version)
 t(t49, L) :- r(s([flying, crying, typing], S), S, L).
+% S13DIVPKG3: every suffix of steps 1 to 5 after stems of measure 0, 1 and 2 (with a vowel, a double consonant, a
+% consonant-vowel-consonant end)
+stems(Bases, Suffixes, Out) :-
+    findall(W, ( member(B, Bases), member(S, Suffixes), atom_concat(B, S, W) ), Ws),
+    s(Ws, Out).
+
+bases(['', tr, rel, agre, hopp, fil, siz, gener, abil, controll, roll, adopt, homolog, depend, cav]).
+
+t(t50, L) :- bases(B), r(stems(B, [s, sses, ies, eed, ed, ing, y, at, bl, iz, ated, bled, ized], O), O, L).
+t(t51, L) :- bases(B), r(stems(B, [ational, tional, enci, anci, izer, abli, bli, alli, entli, eli, ousli, ization, ation,
+    ator, alism, iveness, fulness, ousness, aliti, iviti, biliti, logi], O), O, L).
+t(t52, L) :- bases(B), r(stems(B, [icate, ative, alize, iciti, ical, ful, ness], O), O, L).
+t(t53, L) :- bases(B), r(stems(B, [al, ance, ence, er, ic, able, ible, ant, ement, ment, ent, ion, sion, tion, ou, ism, ate,
+    iti, ous, ive, ize, e, ll], O), O, L).
+% numbers that do not read, the end of the input in a number, spaces beyond ASCII
+t(t54, L) :- r(tokenize_atom('1e1000 -1.5e999 1e400abc 100000000000000000000000000000 1_000 0x1F 2E+3', S), S, L).
+t(t55, L) :- r(atom_to_stem_list('1e1000 -1.5e999 1e400abc 100000000000000000000000000000 1_000 0x1F 2E+3', S), S, L).
+t(t56, L) :- r(tokenize_atom('\x100\1e1000 -7', S), S, L).
+t(t57, L) :- r(tokenize_atom('a\x2003\b\xA0\c\x3000\d', S), S, L).
+t(t58, L) :- r(porter_stem('\x100\', S), S, L).
+t(t59, L) :- r(unaccent_atom('\x100\', S), S, L).
+t(t60, L) :- r(atom_to_stem_list('\x100\ a', S), S, L).

@@ -1,11 +1,11 @@
 # ORIGINAL: a differential of pl-bisim.c's predicates (term_factorized/3,4, term_minimal/2, '$term_canonical_form'/2, term_automaton/2,
 # automaton_minimal/2,3) against swipl at the pin; test/core_lang/test_dwim_swipl.jl's harness
 # test/core_lang/test_bisim_swipl.jl — through a PROGRAM: test_bisim_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel
-# consults it and enumerates every solution of every tN/1, and its lines are compared with test_bisim_swipl.out — swipl 10.1.20's
+# consults it and enumerates every solution of every tN/1, and its lines are compared with test_bisim_swipl.out — swipl 11.1.0's
 # own (the pin's), printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
 # Rows t0-t17 are term_factorized/3,4 (cyclic terms, shared and equal subterms, '$VAR' left alone, both options and their errors),
 # t18-t24 term_minimal/2, t25-t31 '$term_canonical_form'/2, t32-t45 term_automaton/2 both ways, t46-t60 automaton_minimal/2,3,
-# t61-t71 the errors (instantiation, type, domain, existence of a state), t72-t73 the option defaults of term_factorized/4, t74 an arity-1 compound beside t63/t71's arity 0. t75-t76 a class only `refine` splits (a chain of differing depth; two cyclic terms equal until the b). t77-t78 the global stack term_factorized/3 keeps (the cells it reserves). UNTESTED when written: nothing compiled (lane F, pl-bisim).
+# t79-t93 attributed variables, special leaves, deep terms, options and culprits (S13DIVBISIM); t61-t71 the errors (instantiation, type, domain, existence of a state), t72-t73 the option defaults of term_factorized/4, t74 an arity-1 compound beside t63/t71's arity 0. t75-t76 a class only `refine` splits (a chain of differing depth; two cyclic terms equal until the b). t77-t78 the global stack term_factorized/3 keeps (the cells it reserves). UNTESTED when written: nothing compiled (lane F, pl-bisim).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -154,7 +154,7 @@ _bs_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = _bs_names()
     expected = String.(readlines(_BS_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 79 && names == ["t$i" for i in 0:78]
+    @test length(names) == 94 && names == ["t$i" for i in 0:93]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
