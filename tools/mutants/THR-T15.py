@@ -69,9 +69,17 @@ MUTANTS = [
 '''),
     dict(id="TL-M4 setThreadLocalDefinition!: a predicate with a clause is not refused (KILL tl13 tl14 tl15, nth t02 t03 t09, white-box)",
          file=PR, targets=TL + NTH,
-         old='''        elseif def.impl_clauses.first_clause === nothing    # static --> local
+         old='''        elseif def.impl_clauses.first_clause !== nothing && # static --> local
+            def.impl_clauses.number_of_clauses > 0
+            # ERR_MODIFY_STATIC_PREDICATE, below
+        elseif def.impl_clauses.first_clause !== nothing || # see (**)
+            def.codes !== def.code_data.virgin              # see (*)
+            in_use = true
+        else
 ''',
-         new='''        elseif true                                         # static --> local
+         new='''        elseif false
+            in_use = true
+        else
 '''),
     dict(id="TL-M5 setThreadLocalDefinition!: the per-thread vector is not made (KILL tl25-tl31, white-box, THR-T14 r03)",
          file=PR, targets=TL + T14,

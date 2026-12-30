@@ -62,7 +62,7 @@
 :- autoload(doc_search,[search_form/3]).
 :- autoload(doc_util,[atom_to_object/2,atom_pi/2]).
 :- autoload(man_index,[manual_object/5]).
-:- autoload(library(apply),[maplist/2,maplist/3,convlist/3]).
+:- autoload(library(apply),[maplist/2,maplist/3,convlist/3,exclude/3]).
 :- autoload(library(error),[permission_error/3,existence_error/2]).
 :- autoload(library(filesex),
 	    [directory_file_path/3,relative_file_name/3]).
@@ -420,7 +420,7 @@ parse_dts_upto_dd(Parser, In, Description) :-
 section_start(Path, Nr, Pos) :-
     manual_object(section(_,Nr,_,_), _, Path, _, Pos).
 
-%!  resolve_section(+SecIn, -SecOut) is det.
+%!  resolve_section(+SecIn, -SecOut) is semidet.
 %
 %   Resolve symbolic path reference and fill   in  level and section
 %   number if this information is missing.   The latter allows us to
@@ -437,9 +437,11 @@ resolve_section(section(Level, No, ID, Path),
 resolve_section(section(Level, No, ID, Spec),
 		section(Level, No, ID, Path)) :-
     ground(Spec),
-    absolute_file_name(Spec, Path,
-		       [ access(read)
-		       ]),
+    catch(absolute_file_name(Spec, Path,
+			     [ access(read),
+			       file_errors(fail)
+			     ]),
+	  error(_,_), fail),
     (   manual_object(section(Level, No, ID, Path), _, _, _, _)
     ->  true
     ;   path_allowed(Path)
@@ -579,8 +581,9 @@ man_page(Obj0, Options) -->                     % Manual stuff
     { full_page(Obj0, Obj),
       findall((Parent+Path)-(Obj+DOM),
 	      load_man_object(Obj, Parent, Path, DOM),
-	      Matches),
-      Matches = [_|_],
+	      Matches0),
+      Matches0 = [_|_],
+      core_matches(Obj, Matches0, Matches),
       !,
       pairs_keys(Matches, ParentPaths),
       Matches = [Parent+Path-_|_]
@@ -615,6 +618,54 @@ man_page(Obj, Options) -->                      % failure
 	   [ 'Sorry, No manual entry for ',
 	     b('~w'-[Obj])
 	   ])).
+
+%!  core_matches(+Obj, +Matches0, -Matches) is det.
+%
+%   Remove the documentation of Obj from the section of a library that
+%   re-exports Obj from a system module, e.g., abolish_all_tables/0
+%   from library(tables), if Obj is also documented elsewhere.  The
+%   re-exported documentation is in the library section for the library
+%   manual, but the built-in is documented in the core manual.
+
+core_matches(Obj, Matches0, Matches) :-
+    object_head(Obj, Head),
+    exclude(reexport_match(Head), Matches0, Matches),
+    Matches \== [],
+    !.
+core_matches(_, Matches, Matches).
+
+object_head(Obj, Head) :-
+    strip_module(Obj, _, PI),
+    (   PI = Name/Arity
+    ->  true
+    ;   PI = Name//DCGArity,
+        integer(DCGArity)
+    ->  Arity is DCGArity+2
+    ),
+    atom(Name),
+    integer(Arity),
+    functor(Head, Name, Arity).
+
+reexport_match(Head, (section(_, _, ID, _)+_)-_) :-
+    functor(Head, Name, Arity),
+    current_module(M),
+    module_property(M, class(library)),
+    module_property(M, exports(Exports)),
+    memberchk(Name/Arity, Exports),
+    predicate_property(M:Head, imported_from(From)),
+    module_property(From, class(system)),
+    module_property(M, file(File)),
+    library_section_id(File, ID),
+    !.
+
+library_section_id(File, ID) :-
+    file_base_name(File, Base0),
+    file_name_extension(Base, _, Base0),
+    (   Label = Base
+    ;   atomic_list_concat(Parts, '_', Base),
+        atomic_list_concat(Parts, Label)
+    ),
+    atom_concat('sec:', Label, ID).
 
 % Show an object if it is not private   or  it is fully qualified and we
 % want to show all fully qualified objects. Used by help/1.
@@ -1562,13 +1613,23 @@ prolog:doc_canonical_object(section(_Level, _No, ID, _Path),
 %   Produce a HREF for section objects.
 
 prolog:doc_object_href(section(ID), HREF) :-
-    nonvar(ID),
-    atom_concat('sec:', Sec, ID),
+    section_label(ID, Sec),
     http_link_to_id(pldoc_man, [section(Sec)], HREF).
 prolog:doc_object_href(section(_Level, _No, ID, _Path), HREF) :-
-    nonvar(ID),
-    atom_concat('sec:', Sec, ID),
+    section_label(ID, Sec),
     http_link_to_id(pldoc_man, [section(Sec)], HREF).
+
+%   section_label(@ID, -Sec) is semidet.
+%
+%   Sec is the label of a section with identifier ID, 'sec:Sec'.  Also
+%   accept the term sec:Sec, as found in old data.
+
+section_label(ID, Sec) :-
+    atom(ID),
+    !,
+    atom_concat('sec:', Sec, ID).
+section_label(sec:Sec, Sec) :-
+    atom(Sec).
 
 
 		 /*******************************
@@ -1597,10 +1658,16 @@ man_param_object('CAPI'(Name), c(Name)).
 man_param_object(section(Sec), section(ID)) :-
     atom_concat('sec:', Sec, ID).
 man_param_object(object(Text), Obj) :-
-    (   catch(atom_to_term(Text, Obj0, _), error(_,_), fail)
-    ->  Obj = Obj0
+    (   catch(atom_to_term(Text, Obj0, Bindings), error(_,_), fail)
+    ->  maplist(bind_variable_name, Bindings),
+        Obj = Obj0
     ;   atom_to_object(Text, Obj)
     ).
+
+%   A variable in an object is a name that starts with a capital, e.g.,
+%   `c(PL_unify_atom)`.
+
+bind_variable_name(Name=Name).
 
 %!  pldoc_href_object(+HREF, -Object) is semidet.
 %

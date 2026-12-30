@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/semweb/skiplist.c @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/skiplist.h @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/skiplist.c @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/skiplist.h @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2016, VU University Amsterdam
 #

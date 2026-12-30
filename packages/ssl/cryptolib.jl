@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/cryptolib.c @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2023, SWI-Prolog Solutions b.v.
 # allow-new-artifact: packages/ssl C port (Phase 1)

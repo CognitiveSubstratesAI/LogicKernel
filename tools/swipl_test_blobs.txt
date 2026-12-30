@@ -1,16 +1,17 @@
-# SWI-Prolog/swipl-devel af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 — upstream's own test files at the pinned commit, unchanged, that lie under vendor/swipl-devel/tests and
+# SWI-Prolog/swipl-devel b610936f1d70b87876fb9ccb1e7ea7824e79e34d — upstream's own test files at the pinned commit, unchanged, that lie under vendor/swipl-devel/tests and
 # whose text the term scan (tools/githooks/dterm.sh) does not read, one row a file: mode, type, blob id, upstream's path, the path here.
 # A file whose blob id is another one is read again. Written by tools/vendor_swipl.sh scan-list; dterm.sh pins this file's SHA-256.
 100644 blob 4f2840602f28fe3addcc21592fbe2f6cf96c28c7	tests/core_lang/test_arith.pl	vendor/swipl-devel/tests/core_lang/test_arith.pl
 100644 blob 56e7c70dff27584facdd332841b9cb65630b194a	tests/core_lang/test_bips.pl	vendor/swipl-devel/tests/core_lang/test_bips.pl
 100644 blob a83ea9e100075a04fdc06ef11b77d086c7fa77f3	tests/core_lang/test_gc.pl	vendor/swipl-devel/tests/core_lang/test_gc.pl
 100644 blob 97ab6c41be54b553d5cd9c88e818243b876e9290	tests/core_lang/test_hash.pl	vendor/swipl-devel/tests/core_lang/test_hash.pl
-100644 blob 8be7e2112d5ec7ab10027171a3ba519815e37be2	tests/core_lang/test_wrap_predicate.pl	vendor/swipl-devel/tests/core_lang/test_wrap_predicate.pl
+100644 blob 9943505bd17ccf573267ca637cd64c61d9d5582a	tests/core_lang/test_wrap_predicate.pl	vendor/swipl-devel/tests/core_lang/test_wrap_predicate.pl
 100644 blob c1d17b5164625a7b666f8f4d475a8427ea3e7389	tests/core_text/test_fastrw.pl	vendor/swipl-devel/tests/core_text/test_fastrw.pl
 100644 blob 7638f6bf46089ff6b75d6e5c9842118a5dd8e8d7	tests/core_text/test_io.pl	vendor/swipl-devel/tests/core_text/test_io.pl
-100644 blob b6a223f43ff3a1dea6fbce3dc03b29374d3eb229	tests/core_text/test_write.pl	vendor/swipl-devel/tests/core_text/test_write.pl
-100644 blob e1ac41f349b909544302fa3d1b8aecb5baaf305a	tests/debug/test_trace_redo_abort.pl	vendor/swipl-devel/tests/debug/test_trace_redo_abort.pl
-100644 blob 9cb4796e75c8f343ba300f18fee0dfe24394acd7	tests/files/test_files.pl	vendor/swipl-devel/tests/files/test_files.pl
+100644 blob 0adad88c16e42341743ab8c7404a102808a290ad	tests/core_text/test_write.pl	vendor/swipl-devel/tests/core_text/test_write.pl
+100644 blob 2725e7d0b6b570a7bb02e1c6bf719f6724477dbb	tests/debug/test_trace_redo_abort.pl	vendor/swipl-devel/tests/debug/test_trace_redo_abort.pl
+100644 blob 0b71841048e604bd22b1ad18378668999f4a39ba	tests/files/test_files.pl	vendor/swipl-devel/tests/files/test_files.pl
+100644 blob d6834b78cc02c08b6653837f9bf0bba4186bd4e6	tests/tabling/test_monotonic_lazy.pl	vendor/swipl-devel/tests/tabling/test_monotonic_lazy.pl
 100644 blob 985c2ab5d613a746b3c0301d2d4939efa03108bf	tests/thread/test_thread_handle_gc.pl	vendor/swipl-devel/tests/thread/test_thread_handle_gc.pl
 100644 blob 4ada0ff9d09359bb6cffe5b7cf5f23595b684c90	tests/thread/thread_lifecycle_race.pl	vendor/swipl-devel/tests/thread/thread_lifecycle_race.pl
 100644 blob 9ff902b56f520dcf54d91e3b2558da1a893fb26e	tests/thread/thread_property_race.pl	vendor/swipl-devel/tests/thread/thread_property_race.pl

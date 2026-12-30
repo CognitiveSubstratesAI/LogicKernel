@@ -8,13 +8,14 @@ def m(id, file, old, new, targets):
 
 
 MUTANTS = [
-    # KY table undef, row t_signal: a pending signal traps an undefined predicate again (pl-vmi.c depart_alerted)
+    # KY table undef, row t_debug: the debugger traps an undefined predicate again (pl-vmi.c depart_alerted)
     m("ALERT-no-trap", "src/pl-wam.jl",
       "        DEF = getProcDefinedDefinition(gd, ld, DEF) # see (*) above\n",
       "", [KY]),
     # KY table undef, row t_last_call: I_LCALL traps before it looks at the supervisor
     m("LCALL-no-trap", "src/pl-wam.jl",
       "    if !_impl_any_defined(DEF) && (DEF.flags & PROC_DEFINED) == 0\n        @SAVE_REGISTERS(QID)\n"
-      "        DEF = getProcDefinedDefinition(gd, ld, DEF)\n        @LOAD_REGISTERS(QID)\n    end\n    if (DEF.flags & P_TRANSPARENT) != 0",
+      "        DEF = getProcDefinedDefinition(gd, ld, DEF)\n        @LOAD_REGISTERS(QID)\n"
+      "        ld.exception_term != 0 && @goto b_throw     # autoloader raised (SYNC 11.0.4: 888c722f7)\n    end\n    if (DEF.flags & P_TRANSPARENT) != 0",
       "    if (DEF.flags & P_TRANSPARENT) != 0", [KY]),
 ]

@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-pro.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-funct.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-pro.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-funct.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

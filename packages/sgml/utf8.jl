@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/sgml/utf8.h @ 13697a6fbd5b
-# UPSTREAM: swipl-devel packages/sgml/utf8.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/utf8.h @ 53077a4ec574
+# UPSTREAM: swipl-devel packages/sgml/utf8.c @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2023, University of Amsterdam
 #

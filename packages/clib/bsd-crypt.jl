@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/bsd-crypt.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/bsd-crypt.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c) 1989, 1993
 # COPYRIGHT: 	The Regents of the University of California.  All rights reserved.

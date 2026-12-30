@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -250,6 +250,7 @@ end
 # ORIGINAL: the values of <openssl/ssl.h> (OpenSSL 3).
 const SSL_CTRL_SET_TMP_DH = Cint(3)
 const SSL_CTRL_SET_TMP_ECDH = Cint(4)
+const SSL_CTRL_SET_GROUPS_LIST = Cint(92)
 const SSL_VERIFY_NONE = Cint(0x00)
 const SSL_VERIFY_PEER = Cint(0x01)
 const SSL_VERIFY_FAIL_IF_NO_PEER_CERT = Cint(0x02)
@@ -257,11 +258,39 @@ const SSL_VERIFY_FAIL_IF_NO_PEER_CERT = Cint(0x02)
 # ORIGINAL: the C's static `dh_2048` of `ssl_config`.
 const dh_2048 = Ref{Ptr{Cvoid}}(Ptr{Cvoid}(C_NULL))
 
+# SYNC 11.0.4: ce1078c (`ssl_set_groups` of ssl4pl.c, new there).
+# DIVERGES: (3), (4). `SSL_CTX_set1_groups_list` is a macro of OpenSSL 3: its function is called; the C's `ssl_missing` arm is for a library
+# without it.
+"""
+Set the key exchange groups of the groups/1 option: the only way to ask for groups that are not elliptic curves, such as the post-quantum
+hybrid X25519MLKEM768. OpenSSL puts no error on its queue when it rejects the list, so a domain error is raised (ssl4pl.c, 11.0.4).
+"""
+function ssl_set_groups(ld::PL_local_data{T}, config::PL_SSL{T})::Bool where {T}
+    groups = config.groups
+    if groups !== nothing
+        list = push!(copy(groups), 0x00)
+        rc = GC.@preserve list ssl_ctx_ctrl(
+            config.ctx, SSL_CTRL_SET_GROUPS_LIST, 0, Ptr{Cvoid}(pointer(list))
+        )
+        if rc == 0
+            ccall((:ERR_clear_error, libcrypto), Cvoid, ())
+            t = PL_new_term_ref(ld)
+            t != 0 && PL_put_atom_chars(ld, t, groups) &&
+                PL_domain_error(ld, "ssl_groups", t)
+            return false
+        end
+    end
+
+    return true
+end
+
 # PORT: ssl4pl.c set_malleable_options
 # DIVERGES: (1), (3), (4). `SSL_CTX_set_tmp_ecdh` and `EVP_EC_gen` are macros: their functions are called.
 "Apply the options of `config` that may also be set on an existing context; false with an exception pending."
 function set_malleable_options(ld::PL_local_data{T}, config::PL_SSL{T})::Bool where {T}
-    curve = config.ecdh_curve
+    # This sets a single curve; the groups/1 option generalizes it, see ssl_set_groups(). As both set the groups of the context,
+    # groups/1 overrules ecdh_curve/1. SYNC 11.0.4: ce1078c
+    curve = config.groups === nothing ? config.ecdh_curve : nothing
 
     if curve !== nothing
         curve_name = String(copy(curve))
@@ -273,6 +302,8 @@ function set_malleable_options(ld::PL_local_data{T}, config::PL_SSL{T})::Bool wh
             return raise_ssl_error(ld, ERR_get_error())
         ccall((:EVP_PKEY_free, libcrypto), Cvoid, (Ptr{Cvoid},), ecdh)
     end
+
+    ssl_set_groups(ld, config) || return false          # SYNC 11.0.4: ce1078c
 
     cipher_list = config.cipher_list
     if cipher_list !== nothing &&
@@ -400,10 +431,18 @@ function parse_malleable_options(
             s = get_char_arg(ld, 1, head)
             s === nothing && return false
             conf.ecdh_curve = attr_set_string(s)
+        elseif name == "groups"                         # SYNC 11.0.4: ce1078c
+            s = get_char_arg(ld, 1, head)
+            s === nothing && return false
+            conf.groups = attr_set_string(s)
         elseif name == "host"
             s = get_char_arg(ld, 1, head)
             s === nothing && return false
             conf.host = attr_set_string(s)
+        elseif name == "always_check_subject"           # SYNC 11.0.4: 3d73eb0
+            val = get_bool_arg(ld, 1, head)
+            val === nothing && return false
+            conf.always_check_subject = val
         elseif name == "peer_cert"
             val = get_bool_arg(ld, 1, head)
             val === nothing && return false

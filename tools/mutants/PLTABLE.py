@@ -28,7 +28,7 @@ MUTANTS = [
          new="    return v\n"),
     dict(id="PLTABLE-6 the iterator keeps a trailing tombstone as an entry (KILL TH ht3: key 15 deleted, bucket 15 last)",
          file=TAB, targets=[TH],
-         old="    if n == HTABLE_SENTINEL || v == HTABLE_TOMBSTONE\n        n = NULL_KEY\n",
+         old="    if n == NULL_KEY || n == HTABLE_SENTINEL || v == HTABLE_TOMBSTONE   # SYNC 11.0.4: 0553f70de: `n == NULL_KEY`\n        n = NULL_KEY\n",
          new="    if n == HTABLE_SENTINEL\n        n = NULL_KEY\n"),
     dict(id="PLTABLE-7 clear does not count the entries out (KILL TH `ht.size == 0` after PL_clear_hash_table)",
          file=TAB, targets=[TH],

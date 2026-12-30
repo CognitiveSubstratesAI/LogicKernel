@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-proc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-proc.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-util.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-index.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-proc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-proc.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-util.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-index.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-tabling.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -131,7 +131,9 @@ Without GC, programs that create predicates from data leak procedures, definitio
     acquireTableProcedure.  A missed path pins the procedure, i.e., it only stops collection.
   - The meta-call (resolveVolatileProcedure) protects an unpinned procedure by the engine's hazard ld.volatile_procedure until it has
     pushed a frame for it.  The hazard remains until the engine resolves the next procedure.
-  - '$destroy_module'/1 drops the pins of the procedures of a temporary module before abolishing them (unpinProcedure).
+  - '$destroy_module'/1 drops the pins of the procedures of a temporary module before abolishing them (unpinProcedure). So, a pin only
+    protects a procedure that is found in a permanent module (see isPermanentModule). Lookups that do not pin protect a pinned procedure of
+    any other module as if it is not pinned (SYNC 11.0.4: 1c713d277).
   - Unpinned procedures that are undefined are volatile (PROC_VOLATILE): new stubs and unpinned procedures that are abolished
     (abolishedProcedure).  Lookups act as if volatile procedures do not exist.  Defining one makes it non-volatile; this is serialized
     with abolish using LOCKDEF().  Volatile procedures are kept in `procedures_candidates` (PROC_CANDIDATE).
@@ -238,9 +240,9 @@ takeProcedureCandidates(gc::code_gc_lists{T}) where {T} =
 
 # PORT: pl-proc.c procedureGCEnabled
 # If it is disabled, procedures are created pinned and abolishing a procedure does not make it volatile, i.e., procedures are never collected.
-"Whether procedure GC is enabled: the flag `gc_code` is `procedure` or `module` and the profiler did not disable it (pl-proc.c)."
+"Whether procedure GC is enabled: the flag `gc_code` is `procedure` or `module` and no profile data disables it (pl-proc.c)."
 procedureGCEnabled(sync::code_gc_sync)::Bool =
-    gcCodeLevel(sync) >= GC_CODE_PROCEDURE && !(@atomic sync.procedures_disabled)
+    gcCodeLevel(sync) >= GC_CODE_PROCEDURE && (@atomic sync.procedures_disabled) == 0
 
 # PORT: pl-proc.c considerProcedureGC
 "A volatile procedure was made: ask for the collector when there are many (pl-proc.c)."
@@ -258,6 +260,7 @@ function considerProcedureGC(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothi
 end
 
 # PORT: pl-proc.c moduleProcedureNoPin
+# SYNC 11.0.4: 1c713d277
 "The visible procedure `name/arity` defined in `m` itself, or `nothing`; see `visibleProcedureNoPin` (pl-proc.c)."
 function moduleProcedureNoPin(
     gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, arity::Int, m::module_t{T}
@@ -267,7 +270,8 @@ function moduleProcedureNoPin(
     if p !== nothing
         flags = @atomic p.flags
 
-        if flags & (PROC_PINNED | PROC_VOLATILE | PROC_DESTROY) == 0
+        if flags & (PROC_VOLATILE | PROC_DESTROY) == 0 &&
+            !(flags & PROC_PINNED != 0 && isPermanentModule(m))
             @atomic ld.volatile_procedure = p
             flags = @atomic p.flags
             if get(m.procedures, f, nothing) !== p
@@ -284,8 +288,9 @@ end
 
 # PORT: pl-proc.c visibleProcedureNoPin
 """
-`visibleProcedure` for the meta-call (pl-proc.c). An unpinned procedure is protected by the engine's hazard, which remains until the engine
-resolves the next procedure, after it pushed a frame for this one. If it was abolished concurrently we act as if it is not visible.
+`visibleProcedure` for the meta-call (pl-proc.c). A procedure that is not pinned or whose pin may be dropped (see `protectProcedure`) is
+protected by the engine's hazard, which remains until the engine resolves the next procedure, after it pushed a frame for this one. If it
+was abolished concurrently we act as if it is not visible.
 """
 function visibleProcedureNoPin(
     gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, arity::Int, m::module_t{T}
@@ -311,6 +316,8 @@ const VP_HAZARD = 0
 const VP_REF = 1
 
 # PORT: pl-proc.c protectProcedure
+# SYNC 11.0.4: 1c713d277: a pinned procedure needs no protection if `m` is permanent. Otherwise '$destroy_module'/1 may drop the pin after we
+# tested it, after which the procedure may be collected. As a module never stops being permanent, the order of the two tests is irrelevant.
 """
     protectProcedure(ld, m, f, how) -> procedure or nothing
 
@@ -324,7 +331,7 @@ function protectProcedure(
     while true
         proc = get(m.procedures, f, nothing)
         proc === nothing && return nothing
-        if (@atomic proc.flags) & PROC_PINNED != 0
+        if (@atomic proc.flags) & PROC_PINNED != 0 && isPermanentModule(m)
             how == VP_REF && acquireProcedureRef(proc)
             return proc
         end
@@ -1012,7 +1019,8 @@ end
 
 The definition `def` is destroyed (pl-proc.c). Clauses asserted into an unpinned procedure keep their definition alive (CL_DEF_REF): clause
 references may keep an erased clause alive after it is removed from the definition, and these still access its predicate. `def.clause_refs` is 1
-plus the number of such clauses. This drops the 1; the last of these frees the definition.
+plus the number of such clauses. This drops the 1; the last of these frees the definition. The same applies to the clauses of a local
+definition of a thread-local predicate, which is destroyed if its thread ends (SYNC 11.0.4: 3e6d374f2).
 """
 function releaseDefinition!(
     gd::PL_global_data{T}, def::Definition{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
@@ -1040,12 +1048,15 @@ end
 # valid object. Second thread: one still running it reads the supervisor as the shared virgin block (`freeCodesDefinition!`).
 # The database is an argument (a wrapped predicate's reset needs the closure table); `ld` is the running engine (`GET_LD`), trailing
 # and `nothing` without one: the atom references of the event callbacks and of a wrapper supervisor go back in it.
+# SYNC 11.0.4: 1afc5c213: a thread's copy of a thread-local definition shares its tabling attributes and events with the global one.
 "Release what the definition `def` owns: its tabling attributes, update listeners, supervisor and lingering objects (pl-proc.c)."
 function unallocDefinition!(
     gd::PL_global_data{T}, def::Definition{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
-    def.tabling = nothing                               # if ( def->tabling ) freeHeap(...)
-    destroy_event_list!(ld === nothing ? gd : ld, def)  # if ( def->events ) destroy_event_list(&def->events)
+    if (def.flags & P_LOCALISED) == 0                   # bool owner = isoff(def, P_LOCALISED);
+        def.tabling = nothing                           # if ( def->tabling && owner ) tbl_free_table_props(def);
+        destroy_event_list!(ld === nothing ? gd : ld, def)  # if ( def->events && owner ) destroy_event_list(&def->events)
+    end
     freeCodesDefinition!(gd, def, false, ld)
     free_lingering!(def, GEN_MAX, gd, ld)               # free_lingering(&def->lingering, GEN_MAX)
     def.functor_ref && releaseFunctor(gd.functors, def.functor)     # releaseFunctor(def->functor->functor)
@@ -1360,13 +1371,15 @@ end
 # The autoloader branch is `test_autoload_loop` and `autoLoader` above.
 # An undefined predicate during `gd.bootsession` is `sysError("Undefined predicate: ...")` (pl-proc.c:3051-3053, swipl-devel cbf4e189; :3027 skips the
 # autoloader in the boot session).
+# SYNC 11.0.4: 888c722f7 (V11.0.4:src/pl-proc.c:4848-4858, 4882-4883): an exception of the autoloader, e.g. a signal of another thread
+# that arrives while the library loads, must not make the predicate undefined in all threads for good.
 """
     trapUndefined(gd, ld, def) -> Definition
 
 Resolve the undefined `def`: a definition `autoImport` finds through its module's supers; else, with the `autoload`
 flag and outside the boot session, the autoloader's `'\$undefined_procedure'/4` (`autoLoader`: `fail` returns `def`,
-`error` goes to the supervisor, `retry` goes round again once, a second `retry` is reported by `warning`); else
-`def` itself, its supervisor `S_UNDEF` unless it is defined otherwise or its module's `unknown`
+`error` goes to the supervisor, `retry` goes round again once, a second `retry` is reported by `warning`; if it
+raised, `def` as it is, with the exception pending for the caller: the next call traps again); else `def` itself, its supervisor `S_UNDEF` unless it is defined otherwise or its module's `unknown`
 flag is `fail` (pl-proc.c).
 """
 function trapUndefined(
@@ -1390,7 +1403,9 @@ function trapUndefined(
                 !isVolatileProcedure(proc)              # else still our volatile stub
                 def = lookupProcedure(name, arity, m).definition    # lookupDefinition(functor, module)
             end
-            if answer !== nothing
+            if answer === nothing
+                ld.exception_term != 0 && return def    # the autoloader raised
+            else
                 key = sym_key(answer)
                 key == sym_key(mk_sym(T, :fail)) && return def
                 key == sym_key(mk_sym(T, :error)) && break          # goto error
@@ -1510,12 +1525,19 @@ function setDynamicDefinition_unlocked!(
             return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "")
         end
     end
-    return _setDynamicDefinition!(gd, def, isdyn)
+    return _setDynamicDefinition!(gd, def, isdyn, ld)
 end
 
 # ORIGINAL (TAB1 TB5): the body of both `setDynamicDefinition!` methods; `gd === nothing` selects the 2-argument `freeCodesDefinition!`.
+# SYNC 11.0.4: 7f5d4082f
+# (*) Goals skip the generation test for a static predicate that is not registered as dirty (see is_clean_definition()). So, a static predicate
+# with erased clauses must be registered. For a dynamic predicate, the thread that erases a clause registers it after releasing the predicate
+# lock (see retract_clause()). If we make the predicate static in between, e.g., abolish/1 on a predicate whose last clause is being retracted,
+# a running goal may use the erased clause while clause GC reclaims it. We hold the predicate lock, so erased_clauses is up-to-date. We register
+# before clearing P_DYNAMIC such that a goal sees at least one of the two.
 function _setDynamicDefinition!(
-    gd::Union{Nothing, PL_global_data{T}}, def::Definition{T}, isdyn::Bool
+    gd::Union{Nothing, PL_global_data{T}}, def::Definition{T}, isdyn::Bool,
+    ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Bool where {T}
     if (isdyn && (def.flags & P_DYNAMIC) != 0) || (!isdyn && (def.flags & P_DYNAMIC) == 0)
         return true
@@ -1523,6 +1545,9 @@ function _setDynamicDefinition!(
     if isdyn                                            # static --> dynamic
         set(def, P_DYNAMIC | P_TRANSACT)
     else                                                # dynamic --> static
+        if gd !== nothing && def.impl_clauses.erased_clauses != 0
+            registerDirtyDefinition!(gd, ld, def)       # see (*)
+        end
         clear(def, P_DYNAMIC | P_TRANSACT)
     end
     if gd === nothing
@@ -1562,9 +1587,14 @@ end
 # functors, procedures) without a pinned generation needs the pair, and those that hand out a clause. The others, the searches
 # of the VM (`first_clause_search!`, `next_clause_search!`) among them, have none: evidence/S13HOLD/holds.tsv lists them with the reason.
 # As upstream, the pair does not nest: the end of an inner walk ends the outer one's hold.
+# SYNC 11.0.4: 6e18e3242: the announcement is a hazard pointer: it must be visible to clause GC before we read the clause list. We read the
+# list using plain loads, so a full memory barrier stands between the store and these loads (`ANNOUNCE_DEF`); a seq_cst store is one on x86,
+# but not on processors with weak memory ordering such as ARM. `acquire_def_lookup`, the plain store of the VM's clause lookup, has no
+# counterpart: the lookup announces nothing here (above).
 "Tell clause GC that the thread of `ld` walks the clauses of `def`: those it unlinks are not freed before `release_def` (pl-incl.h)."
 @inline function acquire_def(ld::PL_local_data{T}, def::Definition{T})::Nothing where {T}
     @atomic ld.thread_info.access_predicate = def       # LD->thread.info->access.predicate = def
+    Threads.atomic_fence()                              # MEMORY_BARRIER()
     return nothing
 end
 
@@ -1659,6 +1689,8 @@ end
 # PORT: pl-proc.c gcClauseRefs
 # DIVERGES: engines the host made may share one thread record, where the end of one's walk hides the other's; then everything is kept for the
 # next collection, as the atom collector does (`_host_engines_share_bucket`, src/pl-thread.jl).
+# SYNC 11.0.4: 6e18e3242: `clauseGCGrace`, the wait of 50 usec before the announcements are read, is for a lookup of the VM that announced its
+# predicate with a plain store; such a lookup announces nothing here (see `acquire_def`), so there is no store to wait for.
 "Free the lingering clause references whose predicate no thread is walking; the others linger on (pl-proc.c)."
 function gcClauseRefs(
     gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}
@@ -1856,6 +1888,27 @@ function _assertDefinition!(
     return _assertDefinition!(gd, nothing, def, clause, where_)::ClauseRef{T}
 end
 
+# PORT: pl-proc.c localiseClause
+# SYNC 11.0.4: e9b707454 3e6d374f2
+# DIVERGES: the database and the engine `ld` (`nothing` without one) are arguments, for `releaseDefinitionClause!`.
+"""
+Make `clause`, which is not yet part of a predicate and was created for the global definition of a thread-local predicate, a clause of our
+local definition `local_def` (pl-proc.c). The clauses of a local definition keep it alive (see `releaseDefinition!`).
+"""
+function localiseClause(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, clause::Clause{T},
+    local_def::Definition{T}
+)::Nothing where {T}
+    odef = clause.predicate
+    counted = (clause.flags & CL_DEF_REF) != 0
+
+    clause.predicate = local_def
+    ATOMIC_ADD(local_def, Val(:clause_refs), 1)         # ATOMIC_INC(&local->clause_refs)
+    set(clause, CL_DEF_REF)
+    counted && releaseDefinitionClause!(gd, odef, ld)
+    return nothing
+end
+
 # From pl-proc.c assertDefinition (pl-proc.c:1409-1489): everything after `add_ssu_clause`.
 # The update event (pl-proc.c:1472-1478) is raised when `ld` is given and `def` has listeners: a veto (a listener that
 # raised) takes the clause out again and returns `nothing`.
@@ -1869,6 +1922,13 @@ end
 # (*****) The definition of `proc` may have been replaced since the caller fetched `def`, e.g., by autoImport() importing the predicate. Adding
 # the clause would add it to a definition that is no longer used or, if `def` was fetched after the replacement, to the imported definition. As
 # if the import came first, we raise a permission error. See autoImport().
+# (******) SYNC 11.0.4: e9b707454. The clauses of a thread-local predicate are in the local definitions of the threads. The clause may have
+# been created for the global definition, e.g., if it is loaded from a .qlf file. We make it a clause of our local definition. See
+# localiseClause().
+# (*******) SYNC 11.0.4: 3e6d374f2. The clauses of a local definition of a thread-local predicate keep it alive (CL_DEF_REF): the local
+# definition is destroyed if its thread ends, while a clause reference may keep the clause. See releaseDefinition!().
+# (********) SYNC 11.0.4: 48e33cb0f. We got `def` before thread_local/1 made it thread-local (see setThreadLocalDefinition!()). Its clause list
+# is no longer valid. As thread_local/1 raises an error if the predicate is in use, so do we.
 "`assertDefinition`'s body after `add_ssu_clause`: link `clause` into `def` at `where_` (pl-proc.c)."
 function _assertDefinition!(
     gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, def::Definition{T},
@@ -1882,7 +1942,23 @@ function _assertDefinition!(
     clause.generation_created =
         ld === nothing ? max_generation(def) : max_generation(ld, def)   # invisible while it is linked in
     clause.generation_erased = gen_t(1)
+    if (def.flags & P_LOCALISED) != 0
+        if clause.predicate !== def                     # See (******)
+            localiseClause(gd, ld, clause, def)
+        elseif (clause.flags & CL_DEF_REF) == 0         # See (*******)
+            ATOMIC_ADD(def, Val(:clause_refs), 1)
+            set(clause, CL_DEF_REF)
+        end
+    end
     PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1426-1463)
+    if ld !== nothing && (def.flags & P_THREAD_LOCAL) != 0                  # See (********)
+        PL_UNLOCK(gd, L_PREDICATE)
+        freeClause!(gd, clause, ld)
+        PL_error(
+            ld, ERR_MODIFY_THREAD_LOCAL_PROC, def, "predicate became thread-local"
+        )
+        return nothing
+    end
     if ld !== nothing && proc !== nothing && def !== proc.definition &&     # See (*****)
         (def.flags & P_LOCALISED) == 0
         PL_UNLOCK(gd, L_PREDICATE)
@@ -2165,6 +2241,11 @@ end
 # `linger_always!` (the wrapper reference of pl-wrap.c, the clause-list references of `gcClauseBucket!` (STRUCT-D, given `gd`), the replaced
 # indexes; the single clause references of the predicate's own indexes do not linger, they hold no clause, see src/pl-index.jl). `LOCKDEF` as upstream (try/finally: forced, a Julia exception must not leave it held); the caller sets `cgc_active`, which
 # upstream asserts.
+# SYNC 11.0.4: 4695c0cc6
+# (*) A clause that is removed from its definition may exist longer than the definition: it lingers and a clause reference keeps it (see
+# freeClause()). The clauses of a pinned procedure do not keep their definition alive. If the procedure is unpinned later, unpinProcedure() only
+# finds the clauses that are still listed. Therefore a clause we remove keeps its definition alive from now (CL_DEF_REF). We hold the lock of the
+# definition, as unpinProcedure() does.
 """
 Unlink from `def`'s clause list every erased clause no generation in use can see, then clean its
 indexes; the number removed (pl-proc.c).
@@ -2201,6 +2282,13 @@ function cleanDefinition!(
                     end
                     removed += 1
                     def.impl_clauses.erased_clauses -= 1
+                    if (cl.flags & CL_DEF_REF) == 0 &&  # see (*)
+                        cl.predicate === def &&
+                        (def.flags & P_LOCALISED) == 0 &&
+                        LOAD_SEQ_CST(def, Val(:clause_refs)) > 0
+                        ATOMIC_ADD(def, Val(:clause_refs), 1)
+                        ATOMIC_OR(cl, Val(:flags), CL_DEF_REF)
+                    end
                 finally
                     gd === nothing || PL_UNLOCK(gd, L_PREDICATE)
                 end
@@ -2770,7 +2858,7 @@ function isPristineStub(def::Definition)::Bool
            (def.flags & ~TRACE_ME) == 0 &&
            def.shared == 1 &&
            LOAD_SEQ_CST(def, Val(:clause_refs)) <= 1 &&
-           def.events === nothing &&
+           (def.events === nothing || isempty(def.events.callbacks)) &&
            def.tabling === nothing
 end
 
@@ -2974,16 +3062,25 @@ function purgeProcedureCandidates(gd::PL_global_data{T}, m::module_t{T})::Nothin
 end
 
 # PORT: pl-proc.c disableProcedureGC
+# SYNC 11.0.4: 79a3eb92a
 """
-The profiler keeps references to definitions. As we cannot see these, we stop collecting procedures after profiling once (pl-proc.c).
+The profile data of a thread refers to definitions. As we cannot see these, procedure GC is disabled while any thread has profile data.
+Procedures created or abolished meanwhile are pinned and are never collected (pl-proc.c).
 """
 function disableProcedureGC(gd::PL_global_data)::Nothing
     sync = gd.modules.gc_sync
-    if !(@atomic sync.procedures_disabled)
-        lock(sync.procedures_mutex)                     # wait for running GC
-        @atomic sync.procedures_disabled = true
-        unlock(sync.procedures_mutex)
-    end
+    lock(sync.procedures_mutex)                         # wait for running GC
+    @atomic sync.procedures_disabled += 1
+    unlock(sync.procedures_mutex)
+    return nothing
+end
+
+# PORT: pl-proc.c enableProcedureGC
+# SYNC 11.0.4: 79a3eb92a
+"Take back one `disableProcedureGC` (pl-proc.c)."
+function enableProcedureGC(gd::PL_global_data)::Nothing
+    sync = gd.modules.gc_sync
+    @atomic sync.procedures_disabled -= 1
     return nothing
 end
 
@@ -3097,30 +3194,35 @@ function pl_garbage_collect_clauses!(
 end
 
 # PORT: pl-proc.c resetProcedure
-# DIVERGES: the tabling attributes are cleared and the update listeners destroyed
-# (EV1). Upstream's
+# SYNC 11.0.4: 969ea5d59
+# (*) A thread may be calling the listeners of the predicate, which may be us if a listener abolishes the predicate. So, we cannot
+# destroy the event list here and can only remove its listeners. This requires the lock of the list, which we cannot take while holding
+# L_PREDICATE: a listener is called holding the lock of the list. So, we return true and our caller calls `clearEventsProcedure` after
+# unlocking the definition. The list is freed with the definition.
+# DIVERGES: the method without the database drops the list (no atom table at hand). Upstream's
 # `def->impl.any.defined` (the union member overlaying the first clause or the foreign function) is the first clause or
 # the foreign function index.
 "Reset `proc`'s definition to a pristine one but for `SPY_ME` and `P_DIRTYREG`; `isnew`: drop the indexes at once (pl-proc.c)."
-function resetProcedure!(proc::Procedure{T}, isnew::Bool)::Nothing where {T}
+function resetProcedure!(proc::Procedure{T}, isnew::Bool)::Bool where {T}
     return _resetProcedure!(nothing, proc, isnew)
 end
 
 # PORT: pl-proc.c resetProcedure
 # DIVERGES: the method with the database (TAB1 TB5), see `setDynamicDefinition!`: a wrapped (tabled) predicate is reset by
 # `freeCodesDefinition!(gd, ...)`; the method without it asserts that there is none.
-"As `resetProcedure!(proc, isnew)`, for a database (pl-proc.c)."
+"As `resetProcedure!(proc, isnew)`, for a database; true if the caller must call `clearEventsProcedure` (pl-proc.c)."
 function resetProcedure!(
     gd::PL_global_data{T}, proc::Procedure{T}, isnew::Bool
-)::Nothing where {T}
+)::Bool where {T}
     return _resetProcedure!(gd, proc, isnew)
 end
 
 # ORIGINAL (TAB1 TB5): the body of both `resetProcedure!` methods; `gd === nothing` selects the 2-argument `freeCodesDefinition!`.
 function _resetProcedure!(
     gd::Union{Nothing, PL_global_data{T}}, proc::Procedure{T}, isnew::Bool
-)::Nothing where {T}
+)::Bool where {T}
     def = proc.definition
+    events = false
     if (def.flags & P_DYNAMIC) != 0 || !_impl_any_defined(def)
         isnew = true
     end
@@ -3128,6 +3230,7 @@ function _resetProcedure!(
         ATOMIC_SUB(gd, Val(:clauses_dirty), Int(def.impl_clauses.number_of_clauses))
     end
     userpred = _userpred(def.name)
+    flags0 = def.flags
     while true
         flags0 = def.flags
         flags = flags0 ⊻ (flags0 & ~(SPY_ME | P_DIRTYREG))
@@ -3136,11 +3239,20 @@ function _resetProcedure!(
         end
         COMPARE_AND_SWAP_UINT64(def, Val(:flags), flags0, flags) && break
     end
+    # SYNC 11.0.4: 31c3195e9
+    if (flags0 & P_META) != 0
+        args = @atomic :acquire def.impl_clauses.args   # see mode_arg_is_unbound()
+        if args !== nothing
+            for arg in args
+                arg.meta = 0x00
+            end
+        end
+    end
     def.impl_clauses.number_of_clauses = 0x00000000
     if gd === nothing                                   # (no atom table at hand: the names' and closures' atoms stay registered)
         def.events = nothing
-    else
-        destroy_event_list!(gd, def)                    # if ( def->events ) destroy_event_list(&def->events) (EV1)
+    elseif def.events !== nothing                       # see (*)
+        events = true
     end
     def.tabling === nothing || tbl_reset_tabling_attributes!(def)   # if ( def->tabling ) tbl_reset_tabling_attributes(def)
     deleteIndexes!(def, def.impl_clauses, isnew, gd)
@@ -3149,6 +3261,16 @@ function _resetProcedure!(
     else
         freeCodesDefinition!(gd, def, !isnew)
     end
+    return events
+end
+
+# PORT: pl-proc.c clearEventsProcedure
+# SYNC 11.0.4: 969ea5d59
+"Remove the listeners of `def` that `resetProcedure!` left. Called after unlocking `def` (pl-proc.c)."
+function clearEventsProcedure(ld::PL_local_data{T}, def::Definition{T})::Nothing where {T}
+    list = def.events
+    list === nothing || clear_event_list(ld, list)
+
     return nothing
 end
 
@@ -3255,6 +3377,7 @@ removeClausesPredicate!(
 # PORT: pl-proc.c reconsultFinalizePredicate
 # (swipl-devel 18168e62, src/pl-proc.c:1914-1976)
 # SYNC: 11.1.0 5f35f036a 3992b97ba bc07dc370 fa69b38e5
+# SYNC 11.0.4: 62bb4a49b
 # The marking runs under `L_PREDICATE` and `L_GENERATION`, a try/finally as `removeClausesPredicate!` (DIVERGES, forced, named there).
 # The break-points of an erased clause are cleared (pl-proc.c:1938). DIVERGES: the events of that are delayed here until both locks are
 # free, where upstream relies on its caller (`endReconsult` delays, `flush_procedure` does not): a listener that changes the database takes
@@ -3337,8 +3460,8 @@ function reconsultFinalizePredicate(
         if added != 0 && deleted == 0 && !isSignalledGCThread(ld, SIG_CLAUSE_GC)
             signalGCThread(ld, SIG_CLAUSE_GC)               # to unregister it soon
         end
-        clear(def, P_MODIFIED)
     end
+    clear(def, P_RELOADING)                                 # also if nothing changed
     return nothing
 end
 
@@ -3351,9 +3474,10 @@ function abolishProcedure!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, m::module_t{T}
 )::Bool where {T}
     def = proc.definition
-    thread_local_ = candidate = false
+    thread_local_ = candidate = events = false
     PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:1523-1551)
     try
+        def = proc.definition                               # another thread may have changed it (SYNC 11.0.4: 4c32dfac5)
         if def.module_ != m.index                           # imported predicate; remove link
             ndef = newDefinition(def.name, def.arity, m, true)
             proc.definition = ndef
@@ -3366,13 +3490,13 @@ function abolishProcedure!(
             def.impl_clauses.first_clause = nothing
             def.impl_clauses.last_clause = nothing
             def.impl_foreign_function = 0                   # (the union member of `first_clause`)
-            resetProcedure!(gd, proc, true)
+            events = resetProcedure!(gd, proc, true)
         elseif (def.flags & P_THREAD_LOCAL) != 0
             thread_local_ = true                        # UNLOCKDEF(def), then the error (below)
         else                                                # normal Prolog procedure
             removeClausesPredicate!(gd, ld, def, 0, false)
-            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held
-            resetProcedure!(gd, proc, false)
+            _setDynamicDefinition!(gd, def, false, ld) # setDynamicDefinition_unlocked(def, false): the lock is held
+            events = resetProcedure!(gd, proc, false)
         end
         thread_local_ || (candidate = abolishedProcedure(gd, proc))     # serialized by LOCKDEF() (SYNC: 11.1.0 ff01f74d8)
     finally
@@ -3382,7 +3506,69 @@ function abolishProcedure!(
         ld, ERR_PERMISSION_PROC, mk_sym(T, :modify), mk_sym(T, :thread_local_procedure),
         proc
     )
+    events && clearEventsProcedure(ld, def)             # SYNC 11.0.4: 969ea5d59
     candidate && considerProcedureGC(gd, ld)            # may start the gc thread
+    return true
+end
+
+# PORT: pl-proc.c abolishThreadLocalProcedure
+# SYNC 11.0.4: 029dff8fd
+# DIVERGES: the database is an argument; `LOCKDEF` is a try/finally; the
+# vector of local definitions does not linger (see `destroyOwnLocalDefinition`).
+"""
+`'\$destroy_module'/1` for a thread-local predicate defined in a temporary module (pl-proc.c). Its clauses are in the local definitions of the
+threads that used it. A thread uses its local definition without locking, so only the owner can destroy it. We therefore only abolish the
+predicate if no other thread or engine has a local definition and return false otherwise. The predicate then remains and so does the module.
+
+We destroy our own local definition as when our thread exits: clause GC reclaims its clauses, and a reference to one of them acts as a
+reference to an erased clause. The global definition becomes a normal undefined predicate, which procedure and module GC reclaim. A thread
+that is about to use the predicate either comes before, in which case we find its local definition, or after, in which case it uses the global
+definition (see `localDefinition`).
+
+If `unpin` is true, we also drop the pin of the procedure. As it has no clauses, this is simpler than `unpinProcedure`, which we cannot call as
+it takes the lock of the definition.
+"""
+function abolishThreadLocalProcedure(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, m::module_t{T},
+    unpin::Bool
+)::Bool where {T}
+    def = proc.definition
+    tid = ld.thread_info.pl_tid
+    local_def = nothing
+    events = candidate = false
+
+    PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def)
+    try
+        if def.module_ != m.index ||
+            (def.flags & P_THREAD_LOCAL) == 0 ||
+            !onlyOwnLocalDefinition(def, tid)
+            return false
+        end
+
+        ldefs = def.local_::local_definitions{definition{T}}
+        local_def = getProcDefinitionForThread(def, tid)
+        if local_def !== nothing
+            idx = MSB(tid)
+            block = (@atomic :acquire ldefs.blocks[idx + 1].v)::Vector{
+                Union{Nothing, definition{T}}
+            }
+            block[tid - (1 << idx) + 1] = nothing       # ldefs->blocks[MSB(tid)][tid] = NULL
+        end
+        freeCodesDefinition!(gd, def, true, ld)
+        clear(def, P_THREAD_LOCAL)
+        MEMORY_RELEASE()                                # see localDefinition()
+        def.local_ = nothing                            # is impl.clauses.first_clause
+        events = resetProcedure!(gd, proc, true)
+        unpin && (@atomic proc.flags &= ~PROC_PINNED)   # no clauses: see unpinProcedure()
+        candidate = abolishedProcedure(gd, proc)        # serialized by LOCKDEF()
+    finally
+        PL_UNLOCK(gd, L_PREDICATE)
+    end
+
+    local_def === nothing || destroyOwnLocalDefinition(gd, ld, def, local_def)
+    events && clearEventsProcedure(ld, def)             # SYNC 11.0.4: 969ea5d59
+    candidate && considerProcedureGC(gd, ld)            # may start the gc thread
+
     return true
 end
 
@@ -3475,8 +3661,9 @@ function allVars(ld::PL_local_data{T}, head::term_t)::Bool where {T}
 end
 
 # PORT: pl-proc.c retractall as pl_retractall
-# DIVERGES: the predicate is given (no module lookup). The update events are upstream's (pl-proc.c:3308, :3397): `start` before,
-# `end` after unless the call returned early (no first clause, or the last of the clause choice). A clause is unified by its
+# SYNC 11.0.4: 62c659eb8
+# DIVERGES: the predicate is given (no module lookup). The update events are upstream's: `start` before, `end` after, unless an exception
+# stopped it, before the predicate is released. A clause is unified by its
 # head (`decompileHead!`) and the bindings are undone before the next (`PL_rewind_foreign_frame`; a foreign frame since the constraints of the
 # head's variables run Prolog, SYNC: 11.1.0 bf84a5eca). `proc` is the procedure `retractall/1` holds a counted reference to, released where
 # upstream releases it (SYNC: 11.1.0 ff01f74d8); `nothing` for a caller that has none.
@@ -3518,7 +3705,6 @@ function pl_retractall!(
     dref.predicate === nothing && return false              # if ( !(dref=pushPredicateAccessObj(def)) ) return false
     allvars = allVars(ld, head)
     rc = true
-    send = true                                         # false at upstream's `return true` exits: no `end` event
     try
         gen = dref.generation
         if allvars
@@ -3536,7 +3722,6 @@ function pl_retractall!(
         else
             chp = ClauseChoice{T}(nothing, word(0))
             cref = firstClause!(ld, _head_argv(ld, def, head), gen, def, chp)
-            cref === nothing && (send = false)          # return true
             fid = PL_open_foreign_frame(ld)
             fid == 0 && return false
             while cref !== nothing
@@ -3553,19 +3738,16 @@ function pl_retractall!(
                 end
 
                 PL_rewind_foreign_frame(ld, fid)
-                if chp.cref === nothing
-                    send = false                        # return true
-                    break
-                end
+                chp.cref === nothing && break           # this was the last candidate
                 cref = nextClause!(ld, chp, _head_argv(ld, def, head), gen, def)
             end
             PL_close_foreign_frame(ld, fid)
         end
+        if rc && def.events !== nothing                 # before we release `def` (SYNC 11.0.4: 488b4c5be)
+            rc = retractall_event(gd, ld, def, head, :end)  # rc = retractall_event(def, thehead, FUNCTOR_end1)
+        end
     finally
         popPredicateAccess!(ld, def)
-    end
-    if rc && send && def.events !== nothing
-        rc = retractall_event(gd, ld, def, head, :end)  # rc = retractall_event(def, thehead, FUNCTOR_end1)
     end
     return rc
 end
@@ -3741,10 +3923,9 @@ end
 
 # PORT: pl-proc.c copy_predicate_clauses as pl_copy_predicate_clauses2_va
 # (PRED_IMPL("copy_predicate_clauses", 2, copy_predicate_clauses, PL_FA_TRANSPARENT), pl-proc.c:4124-4184 at the pin 18168e62)
-# DIVERGES: the database is `_query_gd(ld)`. `memcpy` of the clause is a new `Clause` with its own code, literal and procedure
-# vectors (`remoduleClause!` writes the first and the last). The kernel's `freeClause!` gives back the source-file references of a clause with a
-# `source_no`, so the copy takes its own, as `'\$record_clause'` does for a copied origin. No `enterDefinition` (a no-op
-# upstream). The statements follow upstream's one by one.
+# SYNC 11.0.4: 1c573f218 389c44ade
+# DIVERGES: the database is `_query_gd(ld)`. No `enterDefinition` (a no-op upstream); no `tr_erased_no` (see `clause`). The statements follow
+# upstream's one by one.
 "`copy_predicate_clauses(:From, :To)` (pl-proc.c): add a copy of every visible clause of From to the dynamic predicate To; det."
 function pl_copy_predicate_clauses2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3784,25 +3965,22 @@ function pl_copy_predicate_clauses2_va(
         setDynamicDefinition!(gd, copy_def, true) || return FFALSE
     end
 
+    # (*) We must not add the copy while we walk the clauses of `def`: assertDefinition_() announces that it accesses the target predicate, after
+    # which we no longer announce `def`. So we first copy the clauses and add the copies after we are done with `def`. A copy is not (yet) erased,
+    # referenced or counted in its predicate.
+    copies = Clause{T}[]
     acquire_def(ld, def)
     cref = def.impl_clauses.first_clause
     while cref !== nothing
         cl = cref.clause::Clause{T}
 
         if visibleClause(ld, cl, generation)
-            copy_cl = Clause{T}(
-                copy_def, cl.generation_created, cl.generation_erased, cl.variables,
-                cl.prolog_vars, cl.flags & ~CL_DEF_REF,    # `to` is pinned (SYNC: 11.1.0 ff01f74d8)
-                copy(cl.codes), copy(cl.literals),
-                copy(cl.procedures), cl.line_no, cl.source_no, cl.owner_no,
-                cl.shared_base      # memcpy of the whole clause (pl-proc.c copy_predicate_clauses)
-            )
-            if copy_cl.source_no != 0
-                acquireSourceFileNo(gd, copy_cl.source_no)
-                if copy_cl.source_no != copy_cl.owner_no
-                    acquireSourceFileNo(gd, copy_cl.owner_no)
-                end
-            end
+            copy_cl = dupClause(gd, cl)
+
+            copy_cl.flags &= ~(CL_DEF_REF | CL_ERASED | DBREF_CLAUSE | DBREF_ERASED_CLAUSE)
+            copy_cl.references = 0
+            countNewClause(gd, copy_cl)
+            copy_cl.predicate = copy_def
             if def.module_ != copy_def.module_
                 remoduleClause!(
                     gd, copy_cl, gd.modules[def.module_], gd.modules[copy_def.module_]
@@ -3817,18 +3995,26 @@ function pl_copy_predicate_clauses2_va(
                 f -> acquireFunctor(gd.functors, f), ld, acquireProcedureRef,
                 m -> acquireModulePtr(gd, m)
             )
-            try
-                assertProcedure!(gd, ld, to, copy_cl, CL_END)
-            catch                                       # a Julia error of a listener ends the walk (S13HOLD7): the C has no such exit
-                release_def(ld)
-                rethrow()
-            end
+            push!(copies, copy_cl)                      # see (*)
         end
         cref = cref.next
     end
     release_def(ld)
 
-    return FTRUE
+    rc = true
+    for copy_cl in copies
+        if rc
+            ATOMIC_ADD(                                 # see retract_clause()
+                gd.modules[copy_def.module_], Val(:code_size),
+                8 * (sizeofClause(length(copy_cl.codes)) + SIZEOF_CREF_CLAUSE)
+            )
+            rc = assertProcedure!(gd, ld, to, copy_cl, CL_END) !== nothing
+        else
+            freeClause!(gd, copy_cl, ld)
+        end
+    end
+
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-proc.c lookupProcedureToDefine
@@ -3858,7 +4044,8 @@ const patt_masks = (
     (:noprofile, P_NOPROFILE), (:iso, P_ISO), (:public, P_PUBLIC),
     (:non_terminal, P_NON_TERMINAL), (:quasi_quotation_syntax, P_QUASI_QUOTATION_SYNTAX),
     (:clausable, P_CLAUSABLE), (:autoload, P_AUTOLOAD), (:ssu, P_SSU_DET), (:det, P_DET),
-    (:sig_atomic, P_SIG_ATOMIC)
+    (:sig_atomic, P_SIG_ATOMIC),
+    (:shift_barrier, P_SHIFT_BARRIER)                   # SYNC 11.0.4: 0434f6498
 )
 
 # PORT: pl-proc.c attribute_mask
@@ -4167,6 +4354,15 @@ function pl_get_clause_attribute3_va(
     a === nothing && return FFALSE
     k = sym_key(a)
 
+    if rc < 0 &&                                            # erased; predicate may be destroyed (SYNC 11.0.4: 3e6d374f2)
+        (
+            k == sym_key(mk_sym(T, :predicate_indicator)) ||
+            k == sym_key(mk_sym(T, :module))
+        ) &&
+        foreignLocalClause(gd, ld, clause)
+        return FFALSE
+    end
+
     if k == sym_key(mk_sym(T, :line_count))
         clause.line_no != 0 &&
             return PL_unify_integer(ld, value, Int(clause.line_no)) ? FTRUE : FFALSE
@@ -4213,7 +4409,10 @@ end
 #     { UNLOCKDEF(def); return true; }
 #     if ( val )                                 /* static --> local */
 #     { if ( def->impl.clauses.first_clause )
-#       { UNLOCKDEF(def); return PL_error(NULL, 0, NULL, ERR_MODIFY_STATIC_PREDICATE, def); }
+#       { UNLOCKDEF(def); return PL_error(NULL, 0, NULL, ERR_MODIFY_STATIC_PREDICATE, def); }   (SYNC 11.0.4: only with number_of_clauses > 0)
+#       if ( def->impl.clauses.first_clause ||    /* see (**) */                                (SYNC 11.0.4: 48e33cb0f)
+#            def->codes != SUPERVISOR(virgin) )   /* see (*) */
+#       { UNLOCKDEF(def); return PL_error(NULL, 0, "predicate is in use", ERR_PERMISSION_DEF, ATOM_modify, ATOM_procedure, def); }
 #       def->impl.local.local = new_ldef_vector();
 #       MEMORY_RELEASE();
 #       set(def, P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL);
@@ -4228,12 +4427,23 @@ end
 # shared block, which has no operand, so the side table `codes_crefs` is emptied with it. The ENGINES=OFF branch (`setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL`) and the shared
 # clause list as the thread's own are gone (THR-T14's DIVERGES lists replaced: the rows `tl13`-`tl19` of test/db/test_thread_local_off_swipl.jl
 # answer as swipl 10.1.20 does).
-"Make `def` thread-local (`val`: refused with a clause in its list) or refuse to make a thread-local predicate static; the per-thread vector is `new_ldef_vector` (pl-proc.c, the `O_ENGINES` branch)."
+# SYNC 11.0.4: 48e33cb0f. It changes `def` in place, so no thread may use `def` as a normal predicate at this moment:
+#   - (*) If `def` has a supervisor, it was called and other threads may be running it or walking its clauses. We raise a permission error.
+#     Declaring a predicate dynamic resets its supervisor to S_VIRGIN.
+#   - (**) If `def` only has erased clauses, e.g., after abolish/1, these may still be running and clause GC unlinks them from the clause list.
+#     This is the same situation, so we raise the same error until clause GC has reclaimed them.
+#   - A thread that got `def` before we made it thread-local and adds a clause finds P_THREAD_LOCAL holding LOCKDEF() and raises a permission
+#     error (see _assertDefinition!()).
+#   - A thread that calls `def` for the first time runs S_VIRGIN. If it finds `def` defined, but not (yet) P_THREAD_LOCAL, it continues in
+#     setDefaultSupervisor(), which creates the supervisor holding the lock we hold here. createSupervisor() then finds P_THREAD_LOCAL.
+#     Otherwise it runs `def.codes`, which is S_VIRGIN or S_THREAD_LOCAL.
+"Make `def` thread-local (`val`: refused with clauses or in use) or refuse to make a thread-local predicate static; the per-thread vector is `new_ldef_vector` (pl-proc.c, the `O_ENGINES` branch)."
 function setThreadLocalDefinition!(
     ld::PL_local_data{T}, def::Definition{T}, val::Bool
 )::Bool where {T}
     gd = _query_gd(ld)
     message = ""
+    in_use = false
     PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def) (pl-proc.c:3800-3821)
     try
         if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
@@ -4242,7 +4452,13 @@ function setThreadLocalDefinition!(
         end
         if !val                                         # local --> static
             message = "predicate is thread-local"
-        elseif def.impl_clauses.first_clause === nothing    # static --> local
+        elseif def.impl_clauses.first_clause !== nothing && # static --> local
+            def.impl_clauses.number_of_clauses > 0
+            # ERR_MODIFY_STATIC_PREDICATE, below
+        elseif def.impl_clauses.first_clause !== nothing || # see (**)
+            def.codes !== def.code_data.virgin              # see (*)
+            in_use = true
+        else
             def.local_ = new_ldef_vector(T)
             MEMORY_RELEASE()
             set(def, P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL)
@@ -4253,6 +4469,10 @@ function setThreadLocalDefinition!(
     finally
         PL_UNLOCK(gd, L_PREDICATE)
     end
+    in_use && return PL_error(
+        ld, ERR_PERMISSION_DEF, mk_sym(T, :modify), mk_sym(T, :procedure), def,
+        "predicate is in use"
+    )
     return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, message)   # after UNLOCKDEF(def), as upstream
 end
 
@@ -4331,13 +4551,21 @@ end
 
 # PORT: pl-proc.c setMetapredicateMask
 # DIVERGES: the masks are `def.impl_clauses.args` (upstream's `def->impl.any.args`, the union's common
-# field: `lookupProcedure` allocates it for every predicate with arguments).
+# field: `lookupProcedure` allocates it for every predicate with arguments); the database `gd` is an argument (`freeCodesDefinition!`).
+# SYNC 11.0.4: f633c8335 (V11.0.4:src/pl-proc.c:3338-3365). If the declaration changes which arguments have mode `-`, the supervisor is reset and the
+# indexes are reconsidered: both ignore such arguments (`mode_arg_is_unbound`).
 "Give `def` the argument masks `args`: `P_META`, and `P_TRANSPARENT` as `isTransparentMetamask` says (pl-proc.c)."
-function setMetapredicateMask(def::Definition{T}, args::Vector{arg_info})::Nothing where {T}
+function setMetapredicateMask(
+    gd::PL_global_data{T}, def::Definition{T}, args::Vector{arg_info}
+)::Nothing where {T}
     arity = def.arity
+    unbound_changed = false
     if arity > 0
         dargs = (@atomic :acquire def.impl_clauses.args)::Vector{arg_info}
         for i in 0:(arity - 1)
+            if (dargs[i + 1].meta == MA_VAR) != (args[i + 1].meta == MA_VAR)
+                unbound_changed = true
+            end
             dargs[i + 1].meta = args[i + 1].meta    # def->impl.any.args[i].meta = args[i].meta
         end
     end
@@ -4347,6 +4575,11 @@ function setMetapredicateMask(def::Definition{T}, args::Vector{arg_info})::Nothi
         clear(def, P_TRANSPARENT)
     end
     set(def, P_META)
+
+    if unbound_changed
+        reconsiderIndexes!(def)
+        freeCodesDefinition!(gd, def, true)         # reset to S_VIRGIN
+    end
     return nothing
 end
 
@@ -4423,7 +4656,7 @@ function meta_declaration(
         releaseSourceFile(gd, ld, sf)
         r
     else
-        setMetapredicateMask(proc.definition, args)
+        setMetapredicateMask(gd, proc.definition, args)
         true
     end
     PL_reset_term_refs(ld, head)
@@ -6273,6 +6506,22 @@ unprotectCRef(::ClauseRef)::Nothing = nothing
 "Whether a clause reference is protected: never, with no protection table (pl-proc.c)."
 isProtectedCRef(::ClauseRef)::Bool = false
 
+# PORT: pl-proc.c countNewClause
+# SYNC 11.0.4: 1c573f218
+"""
+`countNewClause` accounts for a new clause that is not created by the compiler: the counterpart of `unallocClause!`. The caller must have set
+`c.source_no` and `c.owner_no` (pl-proc.c).
+"""
+function countNewClause(gd::PL_global_data{T}, c::Clause{T})::Nothing where {T}
+    ATOMIC_ADD(gd, Val(:statistics_codes), length(c.codes))     # ATOMIC_ADD(&GD->statistics.codes, c->code_size)
+    ATOMIC_ADD(gd, Val(:statistics_clauses), 1)                 # ATOMIC_INC(&GD->statistics.clauses)
+    if c.source_no != 0
+        acquireSourceFileNo(gd, c.source_no)
+        c.owner_no != c.source_no && acquireSourceFileNo(gd, c.owner_no)
+    end
+    return nothing
+end
+
 # PORT: pl-proc.c unallocClause
 # (swipl-devel 18168e629eab, src/pl-proc.c:1731-1748)
 # DIVERGES: `PL_free(c)` and the `ALLOC_DEBUG` fill are Julia's garbage collector. `freeClause!` calls it.
@@ -6359,11 +6608,13 @@ end
 # PORT: pl-proc.c delayedDestroyDefinition
 # DIVERGES: no debug message; the assert is upstream's. Its callers are `free_ddi_symbol!` and
 # `maybeUnregisterDirtyDefinition!`.
+# SYNC 11.0.4: 3fed55ab2
 "Finish `destroyDefinition!` once clause GC left `def` no clauses (or at final cleanup), when `P_ERASED` is set (pl-proc.c)."
 function delayedDestroyDefinition!(
     gd::PL_global_data{T}, def::Definition{T},
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
+    MEMORY_ACQUIRE()                                    # sync with destroyDefinition()
     @assert def.module_ == 0
     if def.impl_clauses.first_clause === nothing || gd.halt_cleaning == CLN_DATA
         gd.halt_cleaning == CLN_DATA && removeClausesPredicate!(gd, ld, def, 0, false)

@@ -198,6 +198,9 @@ const _SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
         f8prime = (x^2 + 2) * (x^3 + 3) + (x + 1) * (2x * (x^3 + 3) + (x^2 + 2) * 3x^2)
         @test _deval(o8, x) ≈ f8prime                                   # d/dx (x+1)(x²+2)(x³+3)
         @test _deval(d10, x) ≈ -8 / x^9                                 # x/x^9 = x^-8
+        # each program's own verify/0 (swipl-bench bc3479d9)
+        @test Derive.verify_ops8() && Derive.verify_log10() && Derive.verify_divide10()
+        @test Derive.verify() && NReverse.verify() && QSort.verify() && Poly10.verify()
         # no numeric oracle for log10: a 10-fold nested log is negative long before any testable x
         # — that program is judged by the live swipl comparison below
         @test is_ground(o8) && is_ground(l10) && is_ground(d10)
@@ -233,6 +236,12 @@ const _SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             @test _swipl(joinpath(_CB, "poly_10.pl"),
                 "test_poly(P), poly_exp(10, P, R), write_canonical(R), nl") ==
                 [canonical(Poly10.top())]
+            for f in ("derive.pl", "nreverse.pl", "qsort.pl", "poly_10.pl")
+                @test _swipl(
+                    joinpath(_CB, f), "( verify -> writeln(yes) ; writeln(no) )"
+                ) ==
+                    ["yes"]
+            end
             @info "standalone consumer: 4 swipl-bench programs agree with $(strip(read(`swipl --version`, String)))"
         end
     elseif _SWIPL_REQUIRED

@@ -3,7 +3,7 @@
 # free_block, free_trie_node, free_chunk_list, trie_destroy, insert_child; and the table tries of src/pl-tabling.jl: variant_table, get_answer_table,
 # mono_index_build). Run ONCE, in CI (.github/workflows/mutation.yml). NOT RUN, written edit-only on wip/trie-charge (nothing compiled): no verdict is
 # known, no mutant is declared equivalent. Format: tools/mutate_drive.py's: `id`, `file`, `old` (EXACTLY once), `new`, `targets`. Each `old` was counted
-# once by a python3 script. The expected kills: DYNERR v01/v02 of test_tabling_tb6rows_swipl.jl (table_space 1508 refuses the answer) kill the
+# once by a python3 script. The expected kills: DYNERR v01/v02 of test_tabling_tb6rows_swipl.jl (table_space 1532 refuses the answer) kill the
 # charge sites A, G, K-M, U, V and the error paths X, S; the release sites (C-F, N-Q) are read by the rows TRIE-CHARGE added to test/core_lang/test_tabling_tb6rows_swipl.jl (groups SPACE and
 # PRUNE: table_space_used after an abolish and after a re-evaluation that deleted answers, pinned from swipl 10.1.20; a white-box testset for C-E: the atom GC
 # that destroys a table's trie in swipl has no kernel twin). Each id names its row; written WITHOUT a kernel run (a SURVIVOR is the work item, not proof of dead code: D-0238). Every id names the C line it ports.
@@ -32,11 +32,11 @@ MUTANTS = [
          new='    nothing\n'),
     dict(id='TRIECH-TC-F free_block releases nothing (:729) [row: SPACE s01-s06 (test_tabling_tb6rows_swipl.jl)]',
          file='src/pl-trie.jl', targets=TARGETS,
-         old='    free_to_pool(tr.alloc_pool, sizeof_block(block_at(tr, bid)))  # pl-trie.c:729\n',
+         old='    free_to_pool(tr.alloc_pool, size)                           # pl-trie.c:729\n',
          new='    nothing\n'),
     dict(id='TRIECH-TC-G new_block does not charge (:772)',
          file='src/pl-trie.jl', targets=TARGETS,
-         old='    trie_alloc_from_pool(tr, block_size(capacity, bits), ld) || return 0   # pl-trie.c:772\n',
+         old='    trie_alloc_from_pool(tr, size, ld) || return 0              # pl-trie.c:772\n',
          new='    nothing\n'),
     dict(id='TRIECH-TC-H add_child ignores a refused first block (:869) [row: LIM m01 and the white-box testset: a refused block in insert_child (test_tabling_triech_swipl.jl)]',
          file='src/pl-trie.jl', targets=TARGETS,

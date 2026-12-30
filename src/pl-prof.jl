@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-prof.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-prof.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-prof.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-prof.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -783,7 +783,10 @@ function freeProfileNode(ld::PL_local_data{T}, ptr::Int)::Nothing where {T}
 end
 
 # PORT: pl-prof.c freeProfileData
-"Free the whole call tree (pl-prof.c)."
+# SYNC 11.0.4: 79a3eb92a
+"""
+Free the call tree of this thread. The nodes refer to definitions, so procedure GC is disabled from `activateProfiler` until here (pl-prof.c).
+"""
 function freeProfileData(ld::PL_local_data{T})::Nothing where {T}
     n = ld.profile.roots
     ld.profile.roots = 0
@@ -798,6 +801,11 @@ function freeProfileData(ld::PL_local_data{T})::Nothing where {T}
 
     @assert ld.profile.nodes == 0
     empty!(ld.profile.node_table)                       # (no pointer is live: a stale one is a type error)
+
+    if ld.profile.gc_disabled
+        ld.profile.gc_disabled = false
+        enableProcedureGC(_query_gd(ld))
+    end
     return nothing
 end
 
@@ -845,6 +853,7 @@ function stopProfiler(ld::PL_local_data{T})::Bool where {T}
 end
 
 # PORT: pl-prof.c activateProfiler
+# SYNC 11.0.4: 79a3eb92a
 "Set the profiler's state of this thread: refused while another profile runs, and for `exact_cputime` without a precise CPU clock (pl-prof.c)."
 function activateProfiler(ld::PL_local_data{T}, active::Int)::Bool where {T}
     gd = _query_gd(ld)
@@ -853,9 +862,13 @@ function activateProfiler(ld::PL_local_data{T}, active::Int)::Bool where {T}
         ok || return PL_not_implemented_feature(ld, why, "exact_cputime")
     end
 
-    active != PROF_INACTIVE && disableProcedureGC(gd)       # we keep Definition pointers (SYNC: 11.1.0 ff01f74d8)
-
     p = ld.profile
+    gc_disabled = false                                     # nodes hold Definition pointers (SYNC: 11.1.0 ff01f74d8)
+    if active != PROF_INACTIVE && !p.gc_disabled
+        p.gc_disabled = gc_disabled = true
+        disableProcedureGC(gd)                              # until freeProfileData()
+    end
+
     refused = false
     tid::term_t = 0
     msg = ""
@@ -900,7 +913,7 @@ function activateProfiler(ld::PL_local_data{T}, active::Int)::Bool where {T}
                     c.long_interval = trunc(
                         Int, prof_clock_per_ns(ld) * PROF_LONG_INTERVAL_NS
                     )
-                    c.start_ns = prof_mono_ns(ld)
+                    c.start_ns = MonotonicTimeNS()
                     c.win_cpu = prof_thread_cpu_ns(ld)
                     c.start = prof_clock(ld)
                     c.last = c.start
@@ -920,6 +933,10 @@ function activateProfiler(ld::PL_local_data{T}, active::Int)::Bool where {T}
         PL_UNLOCK(gd, L_THREAD)
     end
     if refused
+        if gc_disabled
+            p.gc_disabled = false
+            enableProcedureGC(gd)
+        end
         return PL_error(
             ld, "", 0, msg, ERR_PERMISSION, mk_sym(T, :profile), mk_sym(T, :thread), tid
         )
@@ -1138,11 +1155,11 @@ function prof_clock_cost_ns(ld::PL_local_data{T})::Float64 where {T}
 
         invariant_tsc(ld)
         for _ in 1:3                                    # min of 3 to avoid preemption
-            t0 = prof_mono_ns(ld)
+            t0 = MonotonicTimeNS()
             for _ in 1:1000
                 sink = xor(sink, prof_clock(ld))
             end
-            c = Float64(prof_mono_ns(ld) - t0) / 1000.0
+            c = Float64(MonotonicTimeNS() - t0) / 1000.0
             if st.cost < 0.0 || c < st.cost
                 st.cost = c
             end
@@ -1162,11 +1179,11 @@ function precise_thread_cpu_clock(ld::PL_local_data{T})::Tuple{Bool, String} whe
         changes = 0
 
         @static if Sys.iswindows()
-            check_thread_cycles(st, _thread_cycles, () -> prof_mono_ns(ld))
+            check_thread_cycles(st, _thread_cycles, MonotonicTimeNS)
         end
-        start = prof_mono_ns(ld)                        # after check_thread_cycles()
+        start = MonotonicTimeNS()                        # after check_thread_cycles()
         t0 = prof_thread_cpu_ns(ld)
-        while changes < 2 && prof_mono_ns(ld) - start < 3000000
+        while changes < 2 && MonotonicTimeNS() - start < 3000000
             t = prof_thread_cpu_ns(ld)
             if t != t0
                 step = t - t0
@@ -1223,21 +1240,6 @@ end
 "`CLOCK_MONOTONIC` of this system."
 const CLOCK_MONOTONIC = Cint(os_number_ex(:CLOCK_MONOTONIC))
 
-# PORT: pl-prof.c prof_mono_ns
-# DIVERGES: on Windows the static `freq` is not kept: `QueryPerformanceFrequency` is asked each time (it is fixed while the system runs).
-"The OS monotonic clock in nsec (pl-prof.c)."
-function prof_mono_ns(ld::PL_local_data{T})::Int where {T}
-    @static if Sys.iswindows()
-        now, freq = Ref(Int64(0)), Ref(Int64(0))
-        ccall((:QueryPerformanceFrequency, "kernel32"), stdcall, Cint, (Ref{Int64},), freq)
-        ccall((:QueryPerformanceCounter, "kernel32"), stdcall, Cint, (Ref{Int64},), now)
-        return trunc(Int, Float64(now[]) * (1.0e9 / Float64(freq[])))
-    end
-    ts = Ref((Int64(0), Int64(0)))
-    ccall((:clock_gettime, LIBC), Cint, (Cint, Ref{NTuple{2, Int64}}), CLOCK_MONOTONIC, ts)
-    return ts[][1] * 1000000000 + ts[][2]
-end
-
 # PORT: pl-prof.c prof_clock
 # DIVERGES: the reading is an `Int` (`uint64_t` upstream), as every clock field of `ld_profile_clock`.
 "The cheapest monotonic counter: the invariant TSC, ARM64's virtual counter, or the OS monotonic clock; its unit is unknown (pl-prof.c)."
@@ -1255,13 +1257,13 @@ end
             UInt64, Tuple{}
         ) % Int
     end
-    return prof_mono_ns(ld)
+    return MonotonicTimeNS()
 end
 
 # PORT: pl-prof.c check_thread_cycles
 # (swipl-devel af9e2e7e, src/pl-prof.c:263-293; `#ifdef __WINDOWS__`)
 # DIVERGES: the three statics are fields of the engine's `prof_statics`; `QueryThreadCycleTime(GetCurrentThread(), &c)` is `query()`, `nothing`
-# where the call fails, and `prof_mono_ns()` is `mono()`, so the calibration runs on any system. A second reading that fails gives no
+# where the call fails, and `MonotonicTimeNS()` is `mono()`, so the calibration runs on any system. A second reading that fails gives no
 # rate (upstream leaves it unset).
 """
     check_thread_cycles(st, query, mono) -> Nothing
@@ -1337,12 +1339,12 @@ end
 function prof_clock_per_ns(ld::PL_local_data{T})::Float64 where {T}
     st = ld.profile.statics
     if st.per_ns == 0.0
-        ns0 = prof_mono_ns(ld)
+        ns0 = MonotonicTimeNS()
         r0 = prof_clock(ld)
         ns1 = ns0
         r1 = r0
         while true
-            ns1 = prof_mono_ns(ld)
+            ns1 = MonotonicTimeNS()
             r1 = prof_clock(ld)
             ns1 - ns0 < 1000000 || break                # 1 ms
         end
@@ -1769,7 +1771,7 @@ end
 "Convert the `prof_clock()` counts collected since activation to nsec (pl-prof.c)."
 function prof_convert_clock(ld::PL_local_data{T})::Nothing where {T}
     p = ld.profile
-    ns = prof_mono_ns(ld) - p.clock.start_ns
+    ns = MonotonicTimeNS() - p.clock.start_ns
     raw = (p.clock.last - p.clock.start) % UInt64
     scale = raw != 0 ? Float64(ns) / Float64(raw) : 0.0
     n = p.roots

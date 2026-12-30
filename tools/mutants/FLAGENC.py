@@ -9,9 +9,9 @@ F = "src/os/pl-file.jl"
 S = "src/os/pl-stream.jl"
 MUTANTS = [
     dict(id="FLAGENC-1 set_flag_value's encoding arm does not call setEncoding (KILL enc rows)", file=P,
-         old="            setEncoding(ld, a) || return false\n", new="            nothing\n"),
+         old='return SETRC(setEncoding(ld, v.a))', new='return FLAG_SET_STORE'),
     dict(id="FLAGENC-2 set_flag_value's unicode_atoms arm does not call setUnicodeAtoms (KILL ua rows)", file=P,
-         old="            setUnicodeAtoms(ld, a) || return false\n", new="            nothing\n"),
+         old='return SETRC(setUnicodeAtoms(ld, v.a))', new='return FLAG_SET_STORE'),
     dict(id="FLAGENC-3 open/4 with type(text) ignores LD->encoding (KILL enc_octet, enc_latin)", file=F,
          old="        return (ld.encoding, bom)                   # LD->encoding\n",
          new="        return (ENC_UTF8, bom)\n"),

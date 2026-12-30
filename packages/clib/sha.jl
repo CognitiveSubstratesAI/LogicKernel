@@ -1,11 +1,11 @@
-# UPSTREAM: swipl-devel packages/clib/sha4pl.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/sha1.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/sha1.h @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/sha2.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/sha2.h @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/hmac.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/hmac.h @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sha1/pwd2key.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/sha4pl.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/sha1.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/sha1.h @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/sha2.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/sha2.h @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/hmac.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/hmac.h @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sha1/pwd2key.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2007-2015, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

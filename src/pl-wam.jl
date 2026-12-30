@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-wam.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-wam.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-wam.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-vmi.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-wam.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -263,15 +263,26 @@ end
 function raiseSignal(ld::PL_local_data, sig::Int)::Bool
     if IS_VALID_SIGNAL(sig)                                      # if ( IS_VALID_SIGNAL(sig) && ld )
         @atomic ld.gc.sig_pending |= SIGMASK_MASK(sig)           # WSIGMASK_SET(ld->signal.pending, sig)
-        while true                                               # do { alerted = ld->alerted; }
-            alerted = @atomic :monotonic ld.alerted
-            # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )
-            (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break
-        end
+        alertSignal(ld, true)                                    # SYNC 11.0.4: 208da714f
         return true
     end
 
     return false
+end
+
+# PORT: pl-wam.c alertSignal
+# SYNC 11.0.4: 208da714f
+"""
+Set or clear `ALERT_SIGNAL` (pl-wam.c). `handleSignals` clears it if signals must remain pending because we are in a critical section (`sig_atomic/1`,
+loading a file, ...), so calls do not take the slow path until the section ends. `endCritical` sets it again.
+"""
+function alertSignal(ld::PL_local_data, on::Bool)::Nothing
+    while true                                                   # do { alerted = ld->alerted; }
+        alerted = @atomic :monotonic ld.alerted
+        new = on ? alerted | ALERT_SIGNAL : alerted & ~ALERT_SIGNAL
+        (@atomicreplace ld.alerted alerted => new).success && break     # while ( !COMPARE_AND_SWAP_INT(..) )
+    end
+    return nothing
 end
 
 # PORT: pl-wam.c pendingSignal
@@ -693,7 +704,8 @@ function open_foreign_frame(ld::PL_local_data{T})::Int where {T}
 end
 
 # PORT: pl-wam.c vmi_fopen
-# DIVERGES: `FLI_SET_VALID` is `O_DEBUG` only.
+# DIVERGES: `FLI_SET_VALID` is `O_DEBUG` only, and so is the assertion of 18437a273 (V11.0.4:src/pl-wam.c:588: room for ten
+# term references).
 "Open the foreign frame of a deterministic foreign call of `def` in frame `fr` (pl-wam.c `vmi_fopen`)."
 function vmi_fopen(ld::PL_local_data{T}, fr::Int, def::Definition{T})::Nothing where {T}
     p = argFrameP(ld.frames[fr].base, def.arity)        # ffr = (FliFrame)argFrameP(fr, arity)
@@ -1409,6 +1421,12 @@ function query_answers(
     qid = PL_open_query(
         gd, db, gd.modules[m], PL_Q_CATCH_EXCEPTION | PL_Q_EXT_STATUS, proc, a
     )
+    if qid == 0 && db.exception_term != 0           # the autoloader raised, no query is open (SYNC 11.0.4: 888c722f7)
+        ball = export_cells(db, cell_export{T}(), -(db.exception_term + 1))
+        PL_clear_exception(db)
+        PL_discard_foreign_frame(db, fid)
+        throw(PrologException{T}(ball))
+    end
     answers = T[]
     while limit === nothing || length(answers) < limit
         rc = PL_next_solution(gd, db, qid)
@@ -3179,6 +3197,9 @@ const _CS_NO_CODE = typemin(Int)    # I_YIELD's THROW_EXCEPTION: its other answe
     end
     updateAlerted(ld)
     dbk_a == BRK_ERROR && @goto b_throw             # VMH_GOTO(b_throw)
+    if dbk_c == B_UNIFY_VAR || dbk_c == B_UNIFY_FIRSTVAR    # switch(decode(c)). SYNC 11.0.4: e256191cc
+        ld.slow_unify = true                        # break on B_UNIFY_EXIT gets the unification as a call to =/2; after updateAlerted()
+    end
     @SAVE_REGISTERS(QID)
     return _CS_DONE
     @label I_CALL1                                  # VMI_GOTO(I_CALL1)
@@ -3872,7 +3893,9 @@ end
 end
 
 # ORIGINAL (S13LOOP): the `CHP_DEBUG` arm of pl-vmi.c b_failed, outlined; its port notes are at `deep_backtrack`.
-"Fail into the debug choice point `db_c` (pl-vmi.c): a `_CS_*` status."
+# SYNC 11.0.4: 3a1317686 (V11.0.4:src/pl-vmi.c:7310-7322). If the frame is det or SSU, `frameFailed` at `deep_backtrack` raises the error. This choice
+# point must be gone by then: otherwise the debugger takes it as the start of the frame and traps the exception there.
+"Fail into the debug choice point `db_c` (pl-vmi.c): `_CS_BACKTRACK`, with the choice point gone."
 @noinline Base.@constprop :none function _vmh_next_choice_debug!(
     ld::PL_local_data{T},
     QID::Int,
@@ -3883,26 +3906,11 @@ end
     PC::Int,
     db_c::choice{T}
 )::Int where {T}
-    if (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0 &&
-        db_c.frame == FR
-        @SAVE_REGISTERS(QID)
-        db_rc = ssu_or_det_failed(ld, FR)
-        @LOAD_REGISTERS(QID)
-        if !db_rc
-            @assert ld.exception_term != 0
-            @goto b_throw                       # THROW_EXCEPTION
-        end
-    end
     DiscardMark(ld, db_c.mark)
     ld.BFR = db_c.parent
     dropRecords!(ld, db_c.base)                 # the popped choice point and all above it
-    @goto deep_backtrack                        # goto next_choice
-    @label deep_backtrack                           # goto next_choice
-    @SAVE_REGISTERS(QID)
+    @SAVE_REGISTERS(QID)                        # goto next_choice
     return _CS_BACKTRACK
-    @label b_throw                                  # THROW_EXCEPTION
-    @SAVE_REGISTERS(QID)
-    return _CS_THROW
 end
 
 # ORIGINAL (S13LOOP2): pl-vmi.c I_YIELD (:2410-2449) at the pin 18168e629eab, outlined; its port notes are at the label.
@@ -4096,7 +4104,7 @@ end
     end
     cc_cont = pushWordAsTermRef(ld, (cc_k, cc_w, cc_p))
     @SAVE_REGISTERS(QID)
-    cc_pc = push_continuation(gd, ld, cc_cont, FR, Code{T}(PCc, PCl, PC))
+    cc_pc = push_continuation(gd, ld, cc_cont, FR, Code{T}(PCc, PCl, PC), false)
     @LOAD_REGISTERS(QID)
     popTermRef(ld)
     if cc_pc !== nothing
@@ -4188,6 +4196,7 @@ end
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF) # since V5c: autoImport, as decided since Q-A
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # autoloader raised (SYNC 11.0.4: 888c722f7)
         setFramePredicate(ld.frames[FR], DEF)
         setGenerationFrame(gd, ld, FR)
         if ld.frames[FR].prof_node != 0             # #ifdef O_PROFILE  if ( FR->prof_node )
@@ -4211,6 +4220,9 @@ end
         @assert false
         @goto deep_backtrack                        # FRAME_FAILED
     end
+    @label b_throw                                  # THROW_EXCEPTION
+    @SAVE_REGISTERS(QID)
+    return _CS_THROW
     @label depart_or_retry_continue                 # VMH_GOTO(depart_or_retry_continue)
     @SAVE_REGISTERS(QID)
     return _CS_DEPART
@@ -4519,7 +4531,14 @@ end
 # (pl-wam.c:1663-1688 at the pin; THR-T14)
 # DIVERGES: the database `gd` and the local data `ld` are arguments; a block is a `Vector` in the atomic slot of `ldef_block`
 # (`PL_malloc_uncollectable` and `COMPARE_AND_SWAP_PTR` are the `@atomicreplace`; the losing thread's block is the garbage collector's);
-# a block of size `bs` is indexed by `tid - bs + 1` (upstream: the pointer is offset by `-bs`).
+# a block of size `bs` is indexed by `tid - bs + 1` (upstream: the pointer is offset by `-bs`). `LOCKDEF` is a try/finally.
+# SYNC 11.0.4: 029dff8fd: '$destroy_module'/1 may turn `def` into a normal predicate (see abolishThreadLocalProcedure()). It does so holding the
+# lock of `def` and only if no other thread has a local definition. It clears P_THREAD_LOCAL before it clears the vector of local definitions.
+# So, if `def` is still thread-local after we read the vector, the vector is valid. Else we come after, after which `def` itself is the
+# definition to use. We create our local definition holding the lock, so we come either before or after.
+# The lock is not recursive (`countingMutexLock` raises an error for a task that holds it). `getLocalProcDefinition` is the only caller, and no region
+# that holds `L_PREDICATE` reaches it: none calls it or `getProcDefinition`, below any of them the kernel starts no goal (the events of
+# `reconsultFinalizePredicate` are delayed until the lock is free), and `setDefaultSupervisor`, which takes the lock, is called after the release.
 "The calling thread's instance of the thread-local predicate `def`: made at the first call, then the same (pl-wam.c)."
 @noinline function localDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
@@ -4528,25 +4547,43 @@ end
     tid = ld.thread_info.pl_tid
     idx = MSB(tid)
     bs = 1 << idx
-    v = def.local_::local_definitions{D}
-    blk = v.blocks[idx + 1]
-    if (@atomic :acquire blk.v) === nothing
-        newblock = Union{Nothing, D}[nothing for _ in 1:bs]     # memset(newblock, 0, bs*sizeof(Definition))
-        @atomicreplace blk.v nothing => newblock                # if ( !COMPARE_AND_SWAP_PTR(&v->blocks[idx], NULL, newblock-bs) ) PL_free(newblock)
+    v = def.local_
+
+    MEMORY_ACQUIRE()
+    if v !== nothing && (def.flags & P_THREAD_LOCAL) != 0
+        block0 = @atomic :acquire v.blocks[idx + 1].v
+        if block0 !== nothing
+            own = block0[tid - bs + 1]
+            own === nothing || return own
+        end
     end
-    block = (@atomic :acquire blk.v)::Vector{Union{Nothing, D}}
-    ld0 = block[tid - bs + 1]
-    if ld0 === nothing
+
+    # Every way past the region assigns `ld0` or returns. It starts as `def` because the compiler does not follow that through a `finally`
+    # with returns inside: JET reported it as possibly undefined (static analysis 2/18, CI run of 757695a48).
+    ld0::D = def
+    PL_LOCK(gd, L_PREDICATE)                                    # LOCKDEF(def)
+    try
+        (def.flags & P_THREAD_LOCAL) == 0 && return def
+        blk = (def.local_::local_definitions{D}).blocks[idx + 1]
+        if (@atomic :acquire blk.v) === nothing
+            newblock = Union{Nothing, D}[nothing for _ in 1:bs]     # memset(newblock, 0, bs*sizeof(Definition))
+            @atomicreplace blk.v nothing => newblock                # if ( !COMPARE_AND_SWAP_PTR(&v->blocks[idx], NULL, newblock-bs) ) PL_free(newblock)
+        end
+        block = (@atomic :acquire blk.v)::Vector{Union{Nothing, D}}
+        old = block[tid - bs + 1]
+        old === nothing || return old
         ld0 = localiseDefinition(gd, ld, def)
         block[tid - bs + 1] = ld0
+    finally
+        PL_UNLOCK(gd, L_PREDICATE)                              # UNLOCKDEF(def)
     end
+    setDefaultSupervisor(gd, ld0, ld)                           # locks L_PREDICATE
     return ld0
 end
 
 # PORT: pl-wam.c destroyLocalDefinition
 # (pl-wam.c:1690-1703 at the pin; THR-T14)
-# DIVERGES: the database `gd` and the running engine `ld` are arguments (`GET_LD` of the functions called). The instance's `events` is the list of `def`
-# itself (`*local = *def`): the predicate keeps it, so it is not freed with the instance.
+# DIVERGES: the database `gd` and the running engine `ld` are arguments (`GET_LD` of the functions called).
 """
 Remove the instance of the thread `tid` of the thread-local predicate `def` and destroy it (pl-wam.c). Its clauses, and the references of an
 index inside a list that linger, are left to clause GC: `destroyDefinition!` registers the instance as dirty.
@@ -4563,7 +4600,7 @@ function destroyLocalDefinition(
     ld0 = block[tid - bs + 1]
     block[tid - bs + 1] = nothing
     if ld0 !== nothing
-        ld0.events === def.events && (ld0.events = nothing)
+        ld0.shared = 0                                  # local->local_tid = 0: see isOwnLocalDefinition() (SYNC 11.0.4: 3e6d374f2)
         destroyDefinition!(gd, ld0, ld)
     end
     return nothing
@@ -4881,6 +4918,7 @@ function PL_open_query(
     )
     ld.GD = gd                                  # (the built-ins' GD; see above)
     def = getProcDefinedDefinition(gd, ld, proc.definition)    # resolve can call-back
+    ld.exception_term != 0 && return 0          # the autoloader raised (SYNC 11.0.4: 888c722f7)
     arity = def.arity
 
     lneeded = SIZEOF_QUERYFRAME + MAXARITY
@@ -5168,19 +5206,18 @@ function PL_query_data(ld::PL_local_data, qid::Int, offset::Integer)
 end
 
 # PORT: pl-wam.c dbg_except_start_tracer
-# DIVERGES: the `DEBUG(MSG_STACK_OVERFLOW, ...)` line is left out (void without O_DEBUG); `LD->critical` is `ld.critical`
-# (`startCritical`/`endCritical` would also test pending signals: upstream only counts, so the field is). `trace_if_space`
-# is src/pl-trace.jl's. Its caller is `b_throw_unwind_debug` in the run loop (pl-vmi.c:5196).
+# DIVERGES: the `DEBUG(MSG_STACK_OVERFLOW, ...)` line is left out (void without O_DEBUG). `trace_if_space` is src/pl-trace.jl's.
+# SYNC 11.0.4: 208da714f: `startCritical`/`endCritical` for the bare count. Its caller is `b_throw_unwind_debug` in the run loop (pl-vmi.c:5196).
 "Before the tracer shows an uncaught exception: collect and trim, and start the tracer when there is room; true when it started (pl-wam.c)."
 function dbg_except_start_tracer(ld::PL_local_data{T})::Bool where {T}
     exceptionUnwindGC(ld)
     if trace_if_space(ld)
-        ld.critical += 1                                # LD->critical++; do not handle signals
+        startCritical(ld)                               # do not handle signals
         trimStacks!(ld, false)
         if !printMessage(ld, :error, ld.exception_term)
             Sdprintf(Serror(ld)::IOSTREAM, "Failed to print exception message\n")
         end
-        ld.critical -= 1
+        endCritical(ld)
         return true
     end
 
@@ -5569,8 +5606,7 @@ function callBreakHook(
     gd = _query_gd(ld)
     pop = 0                                             # *pop = 0
     if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
-        ld.slow_unify = true                            # LD->slow_unify = true
-        return (_break_default_action(ld), pop)         # goto default_action
+        return (_break_default_action(ld), pop)         # goto default_action; D_BREAK sets slow_unify (SYNC 11.0.4: e256191cc)
     end
     proc = lookupProcedure(mk_sym(T, :break_hook), 7, lookupModule(gd, mk_sym(T, :prolog)))
     _impl_any_defined(getProcDefinition(gd, ld, proc)) ||
@@ -7864,6 +7900,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF) # see (*) above
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # autoloader raised (SYNC 11.0.4: 888c722f7)
         if ld.frames[FR].predicate !== DEF          # auto imported/loaded
             setFramePredicate(ld.frames[FR], DEF)
             setGenerationFrame(gd, ld, FR)
@@ -7921,6 +7958,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF)
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # autoloader raised (SYNC 11.0.4: 888c722f7)
         if ld.frames[FR].predicate !== DEF          # auto imported/loaded
             setFramePredicate(ld.frames[FR], DEF)
             setGenerationFrame(gd, ld, FR)
@@ -8393,6 +8431,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = trapUndefined(gd, ld, DEF)            # DEF = trapUndefined(DEF)
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # autoloader raised (SYNC 11.0.4: 888c722f7)
         FR = ld.frames[FR].parent                   # FR = FR->parent
     end
     if (DEF.flags & P_TRANSPARENT) != 0             # ison(DEF, P_TRANSPARENT)
@@ -8498,6 +8537,9 @@ function PL_next_solution_guarded(
 
     newChoice(ld, CHP_CATCH, FR)
     icc_f.flags |= FR_CLEANUP                       # set(FR, FR_CLEANUP)
+    if icc_arity == 5                               # '$tbl_leader'/5: the leader is protected; SYNC 11.0.4: 5c75c0cd1
+        ld.tabling.fresh_component = nothing
+    end
 
     icc_p = argFrameP(icc_f.base, icc_arg_goal - 1)
     if _slot_is_var(ld, icc_p + 1)                  # (as I_CATCH's: on the words, f3b-5b)
@@ -8858,6 +8900,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF)
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # autoloader raised (SYNC 11.0.4: 888c722f7)
     end
     if (DEF.flags & P_TRANSPARENT) != 0             # ison(DEF, P_TRANSPARENT)
         il_f.context = il_ctx0                      # FR->context = ctx0
@@ -8909,6 +8952,7 @@ function PL_next_solution_guarded(
     # (`discardChoicesAfter` → `frameFinished`), which can raise.
     @label I_CUT
     ld.frames[FR].flags &= ~FR_SSU_DET              # clear(FR, FR_SSU_DET)
+    (ld.frames[FR].flags & FR_TBL_RESUMED) != 0 && @goto tbl_illegal_cut    # SYNC 11.0.4: ebcaef9c1
     if ld.BFR == 0 || ld.choices[ld.BFR].base <= ld.frames[FR].base   # (LocalFrame)BFR <= FR
         @goto next_instruction
     end
@@ -9049,10 +9093,23 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c C_CUT
     # DIVERGES: the slot holds the choice point's position (above).
+    # SYNC 11.0.4: ebcaef9c1 (the slot 0 of a choice point under a suspended call: here, in C_LCUT, C_LSCUT and C_DETTRUE).
     @label C_CUT
-    cc_och = Int(valInt(ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]))
+    cc_chref = ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]
+    cc_chref == word(0) && @goto tbl_illegal_cut
+    cc_och = Int(valInt(cc_chref))
     PC += 1                                         # cannot be in macro!
     @goto c_cut
+
+    # PORT: pl-vmi.c tbl_illegal_cut
+    # SYNC 11.0.4: ebcaef9c1
+    # A cut that prunes a call to an incomplete table: a cut in a frame resumed by tabling (FR_TBL_RESUMED) or a cut to a choice point slot
+    # that holds 0 (`put_environment`).
+    @label tbl_illegal_cut
+    @SAVE_REGISTERS(QID)
+    tbl_illegal_cut(ld, FR)
+    @LOAD_REGISTERS(QID)
+    @goto b_throw                                   # THROW_EXCEPTION
 
     # PORT: pl-vmi.c c_cut
     # DIVERGES: `och` is a position; the walk compares positions. The frames a choice point
@@ -9110,7 +9167,9 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c C_LCUT
     # DIVERGES: the slot holds the choice point's position (see `C_IFTHENELSE`).
     @label C_LCUT
-    cl_och = Int(valInt(ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]))
+    cc_chref = ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]
+    cc_chref == word(0) && @goto tbl_illegal_cut
+    cl_och = Int(valInt(cc_chref))
     PC += 1
     @goto c_lcut_cont
 
@@ -9186,8 +9245,10 @@ function PL_next_solution_guarded(
     # DIVERGES: the slot holds a position (see `C_SOFTCUT`); the choice point at it is found on the
     # chain, and its parent's position — 0 for none — is what `c_lcut_cont` cuts back to.
     @label C_LSCUT
-    ls_ref = Int(valInt(ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]))
+    cc_chref = ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]
     PC += 1
+    cc_chref == word(0) && @goto tbl_illegal_cut
+    ls_ref = Int(valInt(cc_chref))
     if ls_ref < 0
         ls_ref = -ls_ref
     end
@@ -9218,7 +9279,9 @@ function PL_next_solution_guarded(
     # its stack region stays in use (upstream lowers nothing here), is marked `unlinked`, as
     # `C_SOFTCUT`'s: the pools hold live records only (decision 3).
     @label C_DETTRUE
-    cdt_och = Int(valInt(ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]))
+    cc_chref = ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1]
+    cc_chref == word(0) && @goto tbl_illegal_cut
+    cdt_och = Int(valInt(cc_chref))
     cdt_ch = ld.BFR
     cdt_parent = ld.choices[cdt_ch].parent
     if cdt_parent != 0 && ld.choices[cdt_parent].base == cdt_och    # ch->parent == och
@@ -10814,7 +10877,7 @@ function PL_next_solution_guarded(
         @goto c_status                              # goto next_choice, or THROW_EXCEPTION
     elseif db_c.type == CHP_DEBUG                   # Just for debugging purposes
         ts_st = _vmh_next_choice_debug!(ld, QID, FR, ARGP, PCc, PCl, PC, db_c)   # the body (S13LOOP: outlined)
-        @goto c_status                              # goto next_choice, or THROW_EXCEPTION
+        @goto c_status                              # goto next_choice
     end
     # The pin's switch ends after `CHP_DEBUG` (pl-vmi.c:7036) and the next lines are
     # `assert(0); SOLUTION_RETURN(false)` (pl-vmi.c:7037-7038): a type outside `choice_type`
@@ -10838,6 +10901,11 @@ function PL_next_solution_guarded(
     QF = QueryFromQid(ld, QID)
     _reset_argument_stack!(ld, ld.queries[QF])
     @assert ld.exception_term != 0
+    if ld.tabling.fresh_component !== nothing       # unlikely; SYNC 11.0.4: 5c75c0cd1
+        @SAVE_REGISTERS(QID)
+        tbl_discard_fresh_component(ld)
+        @LOAD_REGISTERS(QID)
+    end
     bt_outofstack = ld.outofstack                   # outofstack = LD->outofstack
     ld.outofstack = nothing                         # LD->outofstack = NULL
 

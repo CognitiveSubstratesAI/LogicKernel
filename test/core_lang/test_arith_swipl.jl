@@ -1855,7 +1855,7 @@ const _A_ARITHC_CASES = Any[
     (:erfc, 1 // big(3)), (:erfc, Inf), (:erfc, -Inf), (:erfc, NaN), (:erfc, nothing),
     (:erfc, :a), (:erfc, 3.0), (:erfc, 6.0), (:erfc, 26.0), (:erfc, 27.0), (:erfc, 26.55),
     (:erfc, 30.0), (:erfc, -30.0), (:erfc, (:+, 0.25, 0.25)),
-    # D-0040: where `1 - erf` and the C library's erfc differ (erfc(10.0): 0.0 against 2.09e-45) — swipl's 0.0
+    # SYNC 11.0.4: b5003fb35: the C library's erfc; 10.1.20's `1 - erf` lost the low bits
     (:erfc, 4.0), (:erfc, 10.0),
     (:+, (:erfc, 0.5), (:erfc, 0.25)),
     # log10/1
@@ -2606,12 +2606,12 @@ const _A_ARITHC_EXPECT = String[
     "ok:F3fe0a7ef5c18edd2",  # erf(+(0.25,0.25))
     "ok:F3fe97f99cd3258d6",  # +(erf(0.5),erf(0.25))
     "ok:F3ff0000000000000",  # erfc(0)
-    "ok:F3fc4226162fbddd4",  # erfc(1)
+    "ok:F3fc4226162fbddd5",  # erfc(1)
     "ok:F3ffd7bb3d3a08446",  # erfc(-1)
-    "ok:F3d7b0c0000000000",  # erfc(5)
+    "ok:F3d7b0c1a759f773a",  # erfc(5)
     "ok:F3fdeb02147ce245c",  # erfc(0.5)
     "ok:F3ff853f7ae0c76e9",  # erfc(-0.5)
-    "ok:F3f3aab859b20b000",  # erfc(2.5)
+    "ok:F3f3aab859b20ac9e",  # erfc(2.5)
     "ok:F3ff0000000000000",  # erfc(-0.0)
     "ok:F3ff0000000000000",  # erfc(1.0e-320)
     "ok:F0",  # erfc(710.0)
@@ -2626,16 +2626,16 @@ const _A_ARITHC_EXPECT = String[
     "err:ca[101, 118, 97, 108, 117, 97, 116, 105, 111, 110, 95, 101, 114, 114, 111, 114]/1(a[117, 110, 100, 101, 102, 105, 110, 101, 100])@ca[58]/2(a[115, 121, 115, 116, 101, 109],ca[47]/2(a[105, 115],i2))@_",  # erfc(1.5NaN)
     "err:a[105, 110, 115, 116, 97, 110, 116, 105, 97, 116, 105, 111, 110, 95, 101, 114, 114, 111, 114]@ca[58]/2(a[115, 121, 115, 116, 101, 109],ca[47]/2(a[105, 115],i2))@_",  # erfc(_)
     "err:ca[116, 121, 112, 101, 95, 101, 114, 114, 111, 114]/2(a[101, 118, 97, 108, 117, 97, 98, 108, 101],ca[47]/2(a[97],i0))@ca[58]/2(a[115, 121, 115, 116, 101, 109],ca[47]/2(a[105, 115],i2))@_",  # erfc(a)
-    "ok:F3ef729df65038000",  # erfc(3.0)
-    "ok:F0",  # erfc(6.0)
-    "ok:F0",  # erfc(26.0)
-    "ok:F0",  # erfc(27.0)
-    "ok:F0",  # erfc(26.55)
+    "ok:F3ef729df65034229",  # erfc(3.0)
+    "ok:F3c78cf81557d20b7",  # erfc(6.0)
+    "ok:F2a284bfe1cdea24",  # erfc(26.0)
+    "ok:F19e0f",  # erfc(27.0)
+    "ok:Fb2ee03853bf83",  # erfc(26.55)
     "ok:F0",  # erfc(30.0)
     "ok:F4000000000000000",  # erfc(-30.0)
     "ok:F3fdeb02147ce245c",  # erfc(+(0.25,0.25))
-    "ok:F3e508ddd14000000",  # erfc(4.0) — 1 - erf: the low bits lost (D-0040)
-    "ok:F0",  # erfc(10.0) — swipl's 0.0, the C library's 2.09e-45 (D-0040)
+    "ok:F3e508ddd13bd35e7",  # erfc(4.0)
+    "ok:F36a7d8a7f2a8a2d0",  # erfc(10.0)
     "ok:F3ff340331966d395",  # +(erfc(0.5),erfc(0.25))
     "ok:F0",  # log10(1)
     "ok:F3ff0000000000000",  # log10(10)

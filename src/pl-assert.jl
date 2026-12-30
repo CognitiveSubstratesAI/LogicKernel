@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-assert.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-assert.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -17,6 +17,7 @@
 
 # PORT: pl-assert.c __assert_fail
 # (swipl-devel 18168e629eab, src/pl-assert.c:76-88)
+# SYNC 11.0.4: ab9128de5 (the 30 second timer of the fatal errors, src/pl-init.jl)
 # DIVERGES: see the file's header. `line` is upstream's `unsigned int` printed by `%d`, so a value above `typemax(Int32)` prints as a negative number.
 """
     __assert_fail(gd, ld, assertion, file, line, function_, print_fatal_context)
@@ -29,6 +30,7 @@ function __assert_fail(
     line::UInt32,
     function_::String, print_fatal_context::F
 )::Nothing where {T, F}
+    set_cleanup_timeout(gd, 30)                         # printing the context may deadlock
     _qlf_Sdprintf!(
         ld,
         string(

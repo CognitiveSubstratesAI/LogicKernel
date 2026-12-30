@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/derive.pl @ d7109d7704c1
+# UPSTREAM: swipl-bench programs/derive.pl @ bc3479d90837
 # CLASS: design
 #
 # The van Roy "deriv" benchmark (David H. D. Warren, 1989): symbolic differentiation of three
@@ -42,6 +42,50 @@ log10_input() = foldl((t, _) -> _e(_s(:log), t), 1:10; init=_x())
 "`d(((((((((x/x)/x)/x)/x)/x)/x)/x)/x)/x, x, _)`"
 divide10() = d(divide10_input(), _x())
 divide10_input() = foldl((t, _) -> _e(_s(:/), t, _x()), 1:9; init=_x())
+
+# PORT: derive.pl verify
+"`verify :- verify_ops8, verify_log10, verify_divide10.` — checks the answer of the benchmark."
+verify()::Bool = verify_ops8() && verify_log10() && verify_divide10()
+
+_same(a::T, b::T)::Bool = compareStandard(a, b) == 0     # `==`
+_op(f::Symbol, a::T, b::T)::T = _e(_s(f), a, b)
+
+# PORT: derive.pl verify_ops8
+"`D == (1+0)*((x^2+2)*(x^3+3)) + (x+1)*((1*2*x^1+0)*(x^3+3)+(x^2+2)*(1*3*x^2+0))`"
+function verify_ops8()::Bool
+    x = _x()
+    x2, x3 = _op(:^, x, _g(2)), _op(:^, x, _g(3))
+    a, b = _op(:+, x2, _g(2)), _op(:+, x3, _g(3))        # x^2+2, x^3+3
+    da = _op(:+, _op(:*, _op(:*, _g(1), _g(2)), _op(:^, x, _g(1))), _g(0))       # 1*2*x^1+0
+    db = _op(:+, _op(:*, _op(:*, _g(1), _g(3)), x2), _g(0))                      # 1*3*x^2+0
+    return _same(ops8(),
+        _op(:+, _op(:*, _op(:+, _g(1), _g(0)), _op(:*, a, b)),
+            _op(:*, _op(:+, x, _g(1)), _op(:+, _op(:*, da, b), _op(:*, a, db)))))
+end
+
+# PORT: derive.pl verify_log10
+"`D == 1/x/log(x)/log(log(x))/…`, the last divisor with nine `log`s"
+function verify_log10()::Bool
+    expected, divisor = _op(:/, _g(1), _x()), _x()
+    for _ in 1:9
+        divisor = _e(_s(:log), divisor)
+        expected = _op(:/, expected, divisor)
+    end
+    return _same(log10(), expected)
+end
+
+# PORT: derive.pl verify_divide10
+"`D == (…((1*x-x*1)/x^2*x-x/x*1)/x^2*x-…-x/x/x/x/x/x/x/x/x*1)/x^2`, nine quotients"
+function verify_divide10()::Bool
+    x = _x()
+    expected, quotient = _g(1), x
+    for _ in 1:9
+        expected = _op(:/, _op(:-, _op(:*, expected, x), _op(:*, quotient, _g(1))),
+            _op(:^, x, _g(2)))
+        quotient = _op(:/, quotient, x)
+    end
+    return _same(divide10(), expected)
+end
 
 # PORT: derive.pl d
 """

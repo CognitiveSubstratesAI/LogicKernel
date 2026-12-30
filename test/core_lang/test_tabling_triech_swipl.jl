@@ -5,9 +5,10 @@
 #   * LIM     a tabled predicate of three answers run under `table_space` = (space in use) + D, D = 200..1000 one byte at a time, each run on a table of its own, the
 #             answer a run-length list of (outcome, bytes left charged): the refusals at the variant nodes, the answer trie's struct (pl-trie.c:238, `get_answer_table`
 #             ignoring a refused answer trie is TC-X), the root's blocks (pl-trie.c:869, :886: TC-H, TC-I) and the nodes. A mutant that ignores a refusal throws or leaves a
-#             charge, and moves a run. D < 200 is not swept (a sweep below 200 is not pinned: see the private register).
+#             charge, and moves a run. SYNC 11.0.4 (40ffd489f): the bytes of an abolished table that waits for its symbol's sweep may exceed the limit; m01 has the
+#             sweep that `requestLocalSweep` asks for (`agc_margin` 10000), m02 has none (0). D < 200 is not swept (a sweep below 200 is not pinned: see the private register).
 #   * MONOSP  `table_space_used` of a monotonic table whose rule calls its own table twice: the second dependency builds the index trie (`mono_index_build`,
-#             pl-tabling.c:10118), charged to the answer trie's pool (TC-W: an index trie without a pool leaves its 152 bytes and nodes uncharged).
+#             pl-tabling.c:10118), charged to the answer trie's pool (TC-W: an index trie without a pool leaves its 160 bytes and nodes uncharged).
 #   * white-box (hand-written from the C text; swipl reaches no `ld`-less caller and no concurrent trie with a pool by a program):
 #             TC-H / TC-I / TC-R  a refused block in `insert_child` (pl-trie.c:869, :886, :1575): the child is destroyed, its charge given back;
 #             TC-J                `replace_block` of a pool that cannot hold the compacted block keeps the old one (pl-trie.c:921);
@@ -54,11 +55,20 @@ tl_same([P|T], P, N0, N, Rest) :- !, N1 is N0+1, tl_same(T, P, N1, N, Rest).
 tl_same(Rest, _, N, N, Rest).
 tl_warm :- findall(X, tl_t3(w, X), _).
 """,
-    cases=[("m01", "tl_warm, tl_sweep(200, 1000, R)")],
-    pinned=[
-        "[run(res,144,1),run(res,192,31),run(res,232,40),run(res,272,40),run(res,312,40),run(res,352,152),run(res,304,320),run(ok(3),760,177)]"
+    cases=[
+        # the flag agc_margin at swipl's default: a database of ours starts with 0 (`do_init_atoms!`, DIVERGES), which turns the local sweep off
+        ("m01", "set_prolog_flag(agc_margin, 10000), tl_warm, tl_sweep(200, 1000, R)"),
+        # at 0 there is no sweep: the garbage of the abolished tables stays, and every run may exceed the limit by it
+        (
+            "m02",
+            "set_prolog_flag(agc_margin, 0), garbage_collect_atoms, tl_warm, tl_sweep(200, 1000, R)"
+        )
     ],
-    kill=[1]
+    pinned=[
+        "[run(res,144,1),run(res,200,39),run(res,240,40),run(res,280,40),run(res,320,40),run(res,360,160),run(res,320,1),run(res,160,159),run(ok(3),616,160),run(ok(3),776,161)]",
+        "[run(res,144,1),run(res,360,159),run(res,320,2),run(ok(3),776,639)]"
+    ],
+    kill=[1, 2]
 )
 
 const _TL_MONOSP = (
@@ -81,7 +91,7 @@ sp(U) :- statistics(table_space_used, U).
         ),
         ("w3", "abolish_all_tables, sp(U), R = U")
     ],
-    pinned=["r(0,[a-b,a-c,b-c],5512)", "r(6,8152)", "1672"],
+    pinned=["r(0,[a-b,a-c,b-c],5584)", "r(6,8248)", "1760"],
     kill=[1, 2]
 )
 
@@ -188,13 +198,13 @@ _tl_check_unit(_TL_MONOSP)
 # NOT VACUOUS: the pins hold what each mutant moves
 @testset "TRIECH rows are not vacuous" begin
     # LIM: the sweep sees refusals (res) and, past the last, the full table (ok(3)); a run that charged nothing leaves 0 (never pinned: a table refused at its first
-    # charge), the ladder of left charges rises with D until the answer trie's struct fits (the 352-byte run of 152 limits)
+    # charge), the ladder of left charges rises with D until the answer trie's struct fits (the 360-byte run of 160 limits)
     pin = _TL_LIM.pinned[1]
-    @test occursin("run(ok(3),760,177)", pin) && count("run(res,", pin) == 7
+    @test occursin("run(ok(3),776,161)", pin) && count("run(res,", pin) == 8
     @test !occursin("other", pin)
-    # MONOSP: the index trie's charge shows between the first evaluation and the abolish (the residue of the abolish stays: 1672)
-    @test _TL_MONOSP.pinned == ["r(0,[a-b,a-c,b-c],5512)", "r(6,8152)", "1672"]
-    @test 8152 > 5512 > 1672
+    # MONOSP: the index trie's charge shows between the first evaluation and the abolish (the residue of the abolish stays: 1760)
+    @test _TL_MONOSP.pinned == ["r(0,[a-b,a-c,b-c],5584)", "r(6,8248)", "1760"]
+    @test 8248 > 5584 > 1760
 end
 
 # ---- white-box rows (hand-written from the C text) ----

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-allocpool.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-allocpool.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2019, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -22,22 +22,54 @@ function new_alloc_pool(
 end
 
 # ORIGINAL: the addition to `size` of `alloc_from_pool` and `free_to_pool` (upstream: an atomic one).
-"Add `bytes` (negative: give back) to `pool.size` unless a charge exceeds the limit; false then."
-function pool_add!(pool::alloc_pool, bytes::Int)::Bool
-    (bytes < 0 || pool.size + bytes <= pool.limit) || return false
+# SYNC 11.0.4: 40ffd489f (the limit may be exceeded by the reclaimable bytes; `ld`, upstream's `LD`, is asked for a sweep then)
+"Add `bytes` (negative: give back) to `pool.size` unless a charge exceeds the limit and the garbage of the pool; false then."
+function pool_add!(
+    pool::alloc_pool, bytes::Int, ld::Union{Nothing, PL_local_data}=nothing
+)::Bool
+    if bytes >= 0 && pool.size + bytes > pool.limit
+        pool.size + bytes <= pool.limit + pool.reclaimable || return false
+        pool.size += bytes                              # see pool_add_reclaimable()
+        ld === nothing || requestLocalSweep(ld)
+        return true
+    end
     pool.size += bytes
 
     return true
 end
 
+# PORT: pl-allocpool.c pool_add_reclaimable
+# SYNC 11.0.4: 40ffd489f
+# DIVERGES: the addition is not atomic, as that to the `size` of a private pool: only private tries have reclaimable bytes.
+"""
+Count `bytes` of `pool` as garbage that is only released by atom-GC (pl-allocpool.c). This is the case for abolished private answer tries that
+are owned by their symbol (see `release_local_trie`). Such memory does not count for the limit. If we exceed the limit using this memory, we
+ask for a local sweep, which reclaims the tries whose symbols are no longer referenced.
+"""
+function pool_add_reclaimable(pool::alloc_pool, bytes::Int)::Nothing
+    pool.reclaimable += bytes
+    return nothing
+end
+
+# PORT: pl-allocpool.c pool_sub_reclaimable
+# SYNC 11.0.4: 40ffd489f
+"Undo `pool_add_reclaimable` for `bytes` that are released (pl-allocpool.c)."
+function pool_sub_reclaimable(pool::alloc_pool, bytes::Int)::Nothing
+    @assert bytes <= pool.reclaimable
+    pool.reclaimable -= bytes
+    return nothing
+end
+
 # ORIGINAL: `pool_add!` under the lock of a pool that threads share.
 "As `pool_add!`, under `pool.lock` when the pool has one."
-function pool_charge!(pool::alloc_pool, bytes::Int)::Bool
+function pool_charge!(
+    pool::alloc_pool, bytes::Int, ld::Union{Nothing, PL_local_data}=nothing
+)::Bool
     lk = pool.lock
-    lk === nothing && return pool_add!(pool, bytes)
+    lk === nothing && return pool_add!(pool, bytes, ld)
     lock(lk)
     try
-        return pool_add!(pool, bytes)
+        return pool_add!(pool, bytes, ld)
     finally
         unlock(lk)
     end
@@ -59,7 +91,7 @@ function alloc_from_pool(
     ld::PL_local_data{T}, pool::Union{Nothing, alloc_pool}, bytes::Int
 )::Bool where {T}
     if pool !== nothing
-        if !pool_charge!(pool, bytes)
+        if !pool_charge!(pool, bytes, ld)
             PL_resource_error(ld, pool.name)
             return false
         end

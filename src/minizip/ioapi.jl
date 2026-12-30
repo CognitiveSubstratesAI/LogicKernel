@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/minizip/ioapi.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/minizip/ioapi.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/minizip/ioapi.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/minizip/ioapi.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
 # COPYRIGHT: Modifications for Zip64 support Copyright (C) 2009-2010 Mathias Svensson ( http://result42.com )

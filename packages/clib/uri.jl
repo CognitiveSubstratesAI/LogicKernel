@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/uri.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/uri.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2025, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

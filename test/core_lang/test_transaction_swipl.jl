@@ -11,19 +11,18 @@
 #     test_tabling_variant_swipl.jl's (`enc`oded answers: a row prints the answer of `t_<id>(R)`, or nothing when it fails).
 #   * Every answer line is swipl's, PINNED (swipl 10.1.20, two byte-identical runs; evidence/TX1/tx1f_cases.py and
 #     tx1f_run_swipl.py make the lines); with `swipl` on PATH the live answers are compared with the pins too.
-#   * UPSTREAM QUIRKS pinned as is: (1) `transaction(Goal, Options)` has no meta-predicate declaration in boot/syspred.pl (only
-#     `transaction(0)` and `transaction(0,0,+)`), so an unqualified goal runs in `$syspreds`: txc12 asserts into the wrong module
-#     and the clause is not seen; txc13/txc14 qualify the goal with `user:`. (2) `bulk(true)` on an OUTERMOST transaction raises
-#     the update events DURING the goal (the outer branch never sets the transaction's flags) and again at the commit: txe03
-#     (two assertz: two events in the goal, four at the end); `bulk(false)` and `[]` raise them in the goal only (txe04, txe05).
+#   * UPSTREAM QUIRKS pinned as is: (1) none since swipl-devel d5640a01b (11.0.4), which declares `transaction(0,+)`: the unqualified
+#     goal of txc12 runs in the caller's module, as the qualified ones of txc13/txc14; 10.1.20 ran it in `$syspreds`. (2) `bulk(true)` on an OUTERMOST transaction raises
+#     the update events at the commit only since swipl-devel 723bb3e91 (11.0.4): txe03; 10.1.20 raised them during the goal too;
+#     `bulk(false)` and `[]` raise them in the goal only (txe04, txe05).
 #     (3) a nested `bulk(true)` transaction whose parent has no changed clauses yet hands its clauses to the parent and raises
 #     no event at all, not even at the outer commit: txe08. (4) `current_transaction/1` repeats the parent goal at depth 2 and
 #     deeper (the redo context is never advanced): only depth 1 is enumerated here (txr05), deeper rows take the first answer.
 #   * txx rows: the rollback events of ONE discard come in the order of upstream's clause table (a hash of clause POINTERS; two runs of
 #     the same row differ), so the listener of txx10/txx12/txx15 (`tx_evf`, logged by `tx_flog`) sorts them; `current_transaction/1`
 #     at depth 2 repeats the parent's goal (quirk 4): txx11 takes three answers with findnsols/4, never `findall`.
-#     The listener `tx_evg` (txx17) raises from its At-th event on: a bulk outermost transaction raises the events in the goal and
-#     again at the commit (quirk 2), so At = 2 is a raise AT the commit (the transaction is discarded: `[]`, the exception comes out).
+#     The listener `tx_evg` (txx17) raises from its At-th event on: a bulk outermost transaction raises the events at the commit
+#     (2), so txx17f and txx17g raise AT the commit (the transaction is discarded: `[]`, the exception comes out).
 #   * Rows left out: an undo goal that RAISES (`undo(1)`, `undo(_)`, `undo(throw(boom))`: the error comes out of the
 #     backtracking that runs the hook, `'$run_undo'/1` calls `'$urgent_exception'/3`): a named refusal of the kernel, owner P3.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
@@ -568,6 +567,14 @@ const _TX_CASES = [
     (
         "txx17e",
         raw"tx_gclean(3), catch(transaction(user:(assertz(tx_g(1)), assertz(tx_g(2))), [bulk(true)]), E, true), nb_getval(tx_gn, N), tx_all(tx_g, L), R = r(E, N, L)"
+    ),
+    (
+        "txx17f",
+        raw"tx_gclean(1), catch(transaction(user:assertz(tx_g(1)), [bulk(true)]), E, true), nb_getval(tx_gn, N), tx_all(tx_g, L), R = r(E, N, L)"
+    ),
+    (
+        "txx17g",
+        raw"tx_gclean(2), catch(transaction(user:(assertz(tx_g(1)), assertz(tx_g(2))), [bulk(true)]), E, true), nb_getval(tx_gn, N), tx_all(tx_g, L), R = r(E, N, L)"
     )
 ]
 
@@ -584,7 +591,7 @@ const _TX_PINNED = [
     "t_txc09 c[116,95,116,120,99,48,57]/1(c[114]/2(a[110,111],nil))",
     "t_txc10 c[116,95,116,120,99,49,48]/1(c[114]/2(a[110,111],c[91,124,93]/2(i1,nil)))",
     "t_txc11 c[116,95,116,120,99,49,49]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil))))",
-    "t_txc12 c[116,95,116,120,99,49,50]/1(nil)",
+    "t_txc12 c[116,95,116,120,99,49,50]/1(c[91,124,93]/2(i9,nil))",
     "t_txc13 c[116,95,116,120,99,49,51]/1(c[91,124,93]/2(i9,nil))",
     "t_txc14 c[116,95,116,120,99,49,52]/1(c[91,124,93]/2(i9,nil))",
     "t_txc15 c[116,95,116,120,99,49,53]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[98,111,111,108],a[109,97,121,98,101]))",
@@ -664,16 +671,16 @@ const _TX_PINNED = [
     "t_txd22 c[116,95,116,120,100,50,50]/1(c[114]/2(c[91,124,93]/2(a[97],nil),c[91,124,93]/2(i1,nil)))",
     "t_txe01 c[116,95,116,120,101,48,49]/1(c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))",
     "t_txe02 c[116,95,116,120,101,48,50]/1(c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))",
-    "t_txe03 c[116,95,116,120,101,48,51]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil)),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))))))",
+    "t_txe03 c[116,95,116,120,101,48,51]/1(c[114]/2(nil,c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))))",
     "t_txe04 c[116,95,116,120,101,48,52]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil)),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))))",
     "t_txe05 c[116,95,116,120,101,48,53]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil)),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))))",
     "t_txe06 c[116,95,116,120,101,48,54]/1(c[114]/2(a[110,111],c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[114,111,108,108,98,97,99,107],nil))))",
     "t_txe07 c[116,95,116,120,101,48,55]/1(c[91,124,93]/2(a[114,101,116,114,97,99,116],nil))",
     "t_txe08 c[116,95,116,120,101,48,56]/1(c[114]/2(nil,nil))",
     "t_txe09 c[116,95,116,120,101,48,57]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil)),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil))))",
-    "t_txe10 c[116,95,116,120,101,49,48]/1(c[114]/2(a[110,111],c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[114,111,108,108,98,97,99,107],nil))))",
+    "t_txe10 c[116,95,116,120,101,49,48]/1(c[114]/2(a[110,111],nil))",
     "t_txe11 c[116,95,116,120,101,49,49]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],nil),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[114,111,108,108,98,97,99,107],nil))))",
-    "t_txe12 c[116,95,116,120,101,49,50]/1(c[91,124,93]/2(a[114,101,116,114,97,99,116,97,108,108],c[91,124,93]/2(a[114,101,116,114,97,99,116],c[91,124,93]/2(a[114,101,116,114,97,99,116,97,108,108],c[91,124,93]/2(a[101,114,97,115,101,100],nil)))))",
+    "t_txe12 c[116,95,116,120,101,49,50]/1(c[91,124,93]/2(a[114,101,116,114,97,99,116,97,108,108],c[91,124,93]/2(a[114,101,116,114,97,99,116,97,108,108],c[91,124,93]/2(a[114,101,116,114,97,99,116],nil))))",
     "t_txx01 c[116,95,116,120,120,48,49]/1(c[114]/2(a[110,111],c[91,124,93]/2(i1,nil)))",
     "t_txx02 c[116,95,116,120,120,48,50]/1(nil)",
     "t_txx03 c[116,95,116,120,120,48,51]/1(nil)",
@@ -698,13 +705,15 @@ const _TX_PINNED = [
     "t_txx14 c[116,95,116,120,120,49,52]/1(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[101,114,97,115,101,100],nil)))",
     "t_txx14b c[116,95,116,120,120,49,52,98]/1(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[97,115,115,101,114,116,97],c[91,124,93]/2(a[101,114,97,115,101,100],c[91,124,93]/2(a[97,115,115,101,114,116,122],nil)))))",
     "t_txx15 c[116,95,116,120,120,49,53]/1(nil)",
-    "t_txx15b c[116,95,116,120,120,49,53,98]/1(c[114]/2(nil,c[91,124,93]/2(a[101,114,97,115,101,100],nil)))",
-    "t_txx15c c[116,95,116,120,120,49,53,99]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[101,114,97,115,101,100],nil)),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[101,114,97,115,101,100],nil))))",
+    "t_txx15b c[116,95,116,120,120,49,53,98]/1(c[114]/2(nil,c[91,124,93]/2(a[114,101,116,114,97,99,116],nil)))",
+    "t_txx15c c[116,95,116,120,120,49,53,99]/1(c[114]/2(c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[114,101,116,114,97,99,116],nil)),c[91,124,93]/2(a[97,115,115,101,114,116,122],c[91,124,93]/2(a[114,101,116,114,97,99,116],nil))))",
     "t_txx17a c[116,95,116,120,120,49,55,97]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i1),i1,nil))",
-    "t_txx17b c[116,95,116,120,120,49,55,98]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i2),i2,nil))",
-    "t_txx17c c[116,95,116,120,120,49,55,99]/1(c[114]/3(a[110,111],i2,nil))",
-    "t_txx17d c[116,95,116,120,120,49,55,100]/1(c[114]/2(i2,c[91,124,93]/2(i1,nil)))",
-    "t_txx17e c[116,95,116,120,120,49,55,101]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i3),i3,nil))"
+    "t_txx17b c[116,95,116,120,120,49,55,98]/1(c[114]/3(V0,i1,c[91,124,93]/2(i1,nil)))",
+    "t_txx17c c[116,95,116,120,120,49,55,99]/1(c[114]/3(a[121,101,115],i1,c[91,124,93]/2(i1,nil)))",
+    "t_txx17d c[116,95,116,120,120,49,55,100]/1(c[114]/2(i1,c[91,124,93]/2(i1,nil)))",
+    "t_txx17e c[116,95,116,120,120,49,55,101]/1(c[114]/3(V0,i2,c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil))))",
+    "t_txx17f c[116,95,116,120,120,49,55,102]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i1),i1,nil))",
+    "t_txx17g c[116,95,116,120,120,49,55,103]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i2),i2,nil))"
 ]
 
 "The program text with the cases appended."
@@ -783,8 +792,9 @@ end
         l = only(filter(l -> l == "t_$id" || startswith(l, "t_$id "), _TX_PINNED))
         return length(split(l, " "; limit=2)) == 2 ? split(l, " "; limit=2)[2] : "FAILS"
     end
+    val(id) = (l=ans(id); l == "FAILS" ? l : l[(findfirst('(', l) + 1):(end - 1)])       # the answer without the `t_<id>/1(` wrapper
     @test ans("txc01") != ans("txc02")          # a transaction that succeeds keeps its clauses, one that fails drops them
-    @test ans("txc12") != ans("txc13")          # transaction/2 with an unqualified goal runs in `$syspreds` (upstream quirk)
+    @test val("txc12") == val("txc13") == "c[91,124,93]/2(i9,nil)"          # transaction/2 runs an unqualified goal in the caller's module (d5640a01b)
     @test ans("txs01") != ans("txc05")          # snapshot discards, transaction commits
     @test ans("txn02") != ans("txn03")          # a failed nested transaction is dropped alone; a failed outer drops the nested one
     @test ans("txu01") != ans("txu03")          # an assert and a retract of the same clause leave no update
@@ -792,17 +802,16 @@ end
     @test ans("txr01") != ans("txr02")          # no transaction: no answer; one: its goal
     @test ans("txd01") != ans("txd03")          # the undo goal runs on backtracking, not on the way forward
     @test ans("txd01") != ans("txd02")          # two undo goals run newest first
-    @test ans("txe03") != ans("txe04")          # bulk(true): the events again at the commit
+    @test ans("txe03") != ans("txe04")          # bulk(true): the events at the commit only
     @test ans("txe08") != ans("txe09")          # a nested bulk(true) in a fresh outer raises no event (upstream quirk)
-    val(id) = (l=ans(id); l == "FAILS" ? l : l[(findfirst('(', l) + 1):(end - 1)])       # the answer without the `t_<id>/1(` wrapper
     @test val("txx02") == "nil"                 # a nested retract of the parent's own clause: the parent no longer sees it
     @test val("txx01") != val("txx02")          # ... and when that nested level is discarded the clause is back
     @test val("txx05") == "c[114]/3(a[108,116],a[101,113],a[108,116])"      # r(lt, eq, lt): a commit and a retract move the last-modified generation, a snapshot does not
     @test val("txx05c") == "a[101,113]"         # a discard leaves it as it was (eq)
     @test val("txx05d") == "a[61]"              # so does the discard of an assert and its retract: the retract took a transaction generation
     @test val("txx05e") == "a[60]"              # ... which is later than the assert's
-    @test val("txx17b") == "c[114]/3(c[116,120,95,98,111,111,109]/1(i2),i2,nil)"   # a listener that raises AT the commit: the exception, two events, no clause
-    @test val("txx17d") == "c[114]/2(i2,c[91,124,93]/2(i1,nil))"            # one that does not: the clause is kept
+    @test val("txx17f") == "c[114]/3(c[116,120,95,98,111,111,109]/1(i1),i1,nil)"   # a listener that raises AT the commit: the exception, one event, no clause
+    @test val("txx17d") == "c[114]/2(i1,c[91,124,93]/2(i1,nil))"            # one that does not: the clause is kept
     @test val("txx12") != val("txx15")          # the log after a bulk nested level (assertz) is not the log of a discarded bulk level (nothing)
 end
 

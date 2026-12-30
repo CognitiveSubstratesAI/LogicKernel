@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-bench programs/nreverse.pl @ d7109d7704c1
+# UPSTREAM: swipl-bench programs/nreverse.pl @ bc3479d90837
 # CLASS: design
 #
 # The van Roy "nreverse" benchmark (David H. D. Warren, 1989): naive reverse of a 30-element list.
@@ -28,6 +28,10 @@ top() = nreverse()
 # PORT: nreverse.pl nreverse
 "`nreverse :- nreverse([1,…,30], _).` — here returning the reversed list."
 nreverse() = nreverse(_list([_g(i) for i in 1:30]))
+
+# PORT: nreverse.pl verify
+"`verify`: the reversed list is `[30,29,…,1]`."
+verify()::Bool = compareStandard(nreverse(), _list([_g(i) for i in 30:-1:1])) == 0
 
 # PORT: nreverse.pl nreverse
 "`nreverse([X|L0],L) :- nreverse(L0,L1), concatenate(L1,[X],L).` and `nreverse([],[]).`"

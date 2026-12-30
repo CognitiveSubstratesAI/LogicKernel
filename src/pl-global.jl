@@ -1,18 +1,18 @@
-# UPSTREAM: swipl-devel src/pl-global.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-init.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-locale.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-variant.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-qlf.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-os.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-os.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-term.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-load.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trace.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-global.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-init.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-locale.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-variant.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-file.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-qlf.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-os.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-os.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-term.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-load.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trace.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-tabling.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -1048,6 +1048,7 @@ mutable struct ld_tabling{T}
     dyn_orphan_events::Int                                      # Dynamic nodes that lost a dependent
     concurrent_idg_nodes::Int                                   # Private IDG nodes with shared children
     has_scheduling_component::Bool                              # A leader was created
+    fresh_component::Union{Nothing, tbl_component{T}}           # Created, leader not running (SYNC 11.0.4: 5c75c0cd1)
     in_answer_completion::Bool                                  # Running answer completion
     in_assert_propagation::Int32                                # Running propagate_assert/1 (a count)
     flags::UInt32                                               # Global flags (TF_*)
@@ -1070,7 +1071,8 @@ mutable struct ld_tabling{T}
     mdep_ref_serial::Int
 end
 ld_tabling{T}() where {T} = ld_tabling{T}(
-    nothing, nothing, 0, 0, 0, nothing, nothing, nothing, 0, 0, false, false, Int32(0),
+    nothing, nothing, 0, 0, 0, nothing, nothing, nothing, 0, 0, false, nothing, false,
+    Int32(0),
     UInt32(0),
     0, 0,
     tbl_free_objects{T}(), tbl_restraint{T}(),
@@ -1169,6 +1171,15 @@ mutable struct qlf_state{T}
     previous::Union{Nothing, qlf_state{T}}          # previous saved state (reentrance)
 end
 
+# PORT: pl-qlf.c qlf_part_module
+# (V11.0.4:src/pl-qlf.c:266-269) SYNC 11.0.4: 5a0e251b8
+# DIVERGES: the module is its index in the module table.
+"The module of a part of the state file being written, and the part around it (pl-qlf.c `struct qlf_part_module`)."
+struct qlf_part_module
+    module_::Int                                    # module of the part
+    parent::Union{Nothing, qlf_part_module}         # enclosing part
+end
+
 # PORT: pl-qlf.c wic_state as wic_state
 # DIVERGES: the three file names are `String`s and the stream an `IOSTREAM` (`nothing`: NULL); `currentPred` and `currentSource` are a
 # `Definition` and a `SourceFile`; `savedXRTable` and `idMap` are tables without hooks (see above) and with `freeMapping`, so the hook
@@ -1181,6 +1192,7 @@ mutable struct wic_state{T}
 
     currentPred::Union{Nothing, Definition{T}}      # current procedure
     currentSource::Union{Nothing, SourceFile{T}}    # current source file
+    part_module::Union{Nothing, qlf_part_module}    # see openPredicateWic (SYNC 11.0.4: 5a0e251b8)
 
     idMap::Union{Nothing, Table{Nothing, typeof(freeMapping)}}      # mapped identifiers
     savedXRTable::Union{Nothing, Table{Nothing, Nothing}}           # saved XR entries
@@ -1206,7 +1218,7 @@ end
 "A `wic_state` with every field zero or NULL."
 function wic_state{T}() where {T}
     return wic_state{T}(
-        nothing, nothing, nothing, nothing, nothing, nothing, nothing, 0,
+        nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, 0,
         nothing, nothing, false, 0, 0, 0, nothing, nothing, 0, nothing
     )
 end
@@ -1571,6 +1583,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     op_enums::foreign_state_pool{op_enum{T}}                    # (current_op/3's and $local_op/3's REDO_PTR states, NF3)
     prolog_flag_mask::UInt64                                    # prolog_flag.mask: the bits truePrologFlag reads (R2 F1a)
     prolog_flag_table::Union{Nothing, prolog_flag_table{T}}     # prolog_flag.table: the thread's own flags, nothing for NULL (S13DIVFLAG)
+    const prolog_flag_cache::flag_cache{T}                      # prolog_flag.cache: see lookupFlag() (SYNC 11.0.4: d05ef95f5)
     locale_current::Union{Nothing, PL_locale_rec{T}}            # locale.current: the thread's current locale (pl-global.h:906; S13DIVFLAG2)
     os_rand_initialised::Bool                                   # os.rand_initialised: have we initialised random? (pl-global.h:781; S13DIVFLAG3)
     prolog_flag_enums::foreign_state_pool{prolog_flag_enum}     # (current_prolog_flag/2's REDO_PTR states, R2 F1a)
@@ -1816,6 +1829,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         foreign_state_pool{op_enum{T}}(),       # current_op/3's states: none
         gd.prolog_flag.mask,                    # prolog_flag.mask: the database's (pl-thread.c copies the creating thread's)
         nothing,                                # prolog_flag.table: NULL, made by register_local_flag
+        flag_cache{T}(),                        # prolog_flag.cache: empty
         nothing,                                # locale.current: NULL, set by PL_local_data{T}(gd) or copy_local_data!
         false,                                  # os.rand_initialised: the generator is not seeded (pl-os.c _PL_Random)
         foreign_state_pool{prolog_flag_enum}(),  # current_prolog_flag/2's states: none

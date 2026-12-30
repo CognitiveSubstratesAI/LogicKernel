@@ -198,11 +198,22 @@ end
     @test r.addrs[1:257] == 5:261
     resize!(r.addrs, LK.GEN_REMEMBERED_MAX)
     r.count = LK.GEN_REMEMBERED_MAX
-    r.addrs[end] = 1
+    r.addrs .= 1:LK.GEN_REMEMBERED_MAX                  # no duplicates: a full set is compacted before it grows (8043c926e)
     LK.gen_remember(ld, 2)
     @test r.overflow && r.count == length(r.addrs) == LK.GEN_REMEMBERED_MAX
     LK.gen_forget(ld)
     @test r.count == 0 && !r.overflow
+
+    # a full set of few cells is compacted and does not grow (pl-gc.c gen_compact_remembered, swipl-devel 8043c926e)
+    resize!(r.addrs, 256)
+    foreach(i -> LK.gen_remember(ld, isodd(i) ? 7 : 3), 1:256)
+    @test r.count == 256 == length(r.addrs)
+    LK.gen_remember(ld, 5)
+    @test r.addrs[1:(r.count)] == [3, 7, 5] && length(r.addrs) == 256
+    LK.gen_remember(ld, 3)
+    LK.gen_compact_remembered(ld)
+    @test r.addrs[1:(r.count)] == [3, 5, 7]
+    LK.gen_forget(ld)
 
     m = LK.Mark(ld)
     LK.allocGlobalCells!(ld, 8)

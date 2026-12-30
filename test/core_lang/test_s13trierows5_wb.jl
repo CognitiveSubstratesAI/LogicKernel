@@ -301,8 +301,9 @@ end
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.simplify_component(ld, _t5_component(wla))
     @test _t5_refs(ld, bw) == 1
-    @test _t5_refs(ld, cw) == 0
-    @test (@atomic ld.atoms_unregistering) == cw
+    # 11.0.4: remove_conditional_answer calls trie_delete(.., false) (pl-tabling.c:2140): the node is not pruned, its atom stays
+    @test _t5_refs(ld, cw) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
 end
 
 # `a`'s answer is positive undefined in the list, but it has no value: it is false, and so is `b`'s, conditional on it.
@@ -318,8 +319,9 @@ end
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.simplify_component(ld, _t5_component(wla))
     @test isempty(wla.pos_undefined)
-    @test _t5_refs(ld, bw) == 0
-    @test (@atomic ld.atoms_unregistering) == bw
+    # 11.0.4: remove_conditional_answer calls trie_delete(.., false) (pl-tabling.c:2140): the node is not pruned, its atom stays
+    @test _t5_refs(ld, bw) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
 end
 
 # An unconditional answer forced false: its value is removed, the node stays.

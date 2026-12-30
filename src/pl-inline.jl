@@ -1,9 +1,9 @@
-# UPSTREAM: swipl-devel src/pl-inline.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-data.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-gvar.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-wam.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-vmi.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-inline.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-data.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-gvar.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-wam.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-vmi.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -1425,17 +1425,19 @@ end
 
 # PORT: pl-incl.h f_hasSpace
 # QUIRK, as upstream: the distance is signed and `esize` unsigned, so C converts a NEGATIVE distance
-# (`here` above `top`) to a huge unsigned one, and the answer is `true`. Callers that can see
-# `lTop > lMax` test that first (`ENSURE_LOCAL_SPACE`, vmi:142).
+# (`here` above `top`) to a huge unsigned one, and the answer is `true`. A caller for which `here` can be
+# above `top` tests that first (S_STATIC, vmi:3554); `hasLocalSpace` does not use it (18437a273).
 "Whether `nelem` elements of `esize` fit between `here` and `top` (pl-incl.h)."
 function f_hasSpace(here::Int, top::Int, nelem::Int, esize::Int)::Bool
     return reinterpret(UInt, top - here) ÷ UInt(esize) >= UInt(nelem)
 end
 
 # PORT: pl-incl.h hasLocalSpace
+# (V11.0.4:src/pl-incl.h:2860-2865) SYNC 11.0.4: 18437a273
 # DIVERGES: `n` is in positions, where upstream's is in bytes.
-"Whether `n` positions are free above `lTop` (pl-incl.h)."
-hasLocalSpace(ld::PL_local_data, n::Int)::Bool = f_hasSpace(ld.lTop, ld.lMax, n, 1)
+# It must be false if `lTop` is above `lMax`; `f_hasSpace` would see plenty of space there.
+"Whether `n` positions are free above `lTop`; false when `lTop` is above `lMax` (pl-incl.h)."
+hasLocalSpace(ld::PL_local_data, n::Int)::Bool = ld.lMax - ld.lTop >= n
 
 # PORT: pl-incl.h DiscardMark
 "Abandon mark `m` without undoing to it: `mark_bar` back to what `m` replaced, not below the frozen bar (pl-incl.h `DiscardMark`)."

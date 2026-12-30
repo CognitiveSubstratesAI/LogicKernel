@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/os/pl-files.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-files.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-file.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-files.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-files.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-file.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-file.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

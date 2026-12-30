@@ -337,7 +337,10 @@ do_xref(Src, Options) :-
     setup_call_cleanup(
         xref_setup(Src, In, Options, State),
         collect(Src, Src, In, Options),
-        xref_cleanup(State)).
+        ( xref_cleanup(State),
+          retractall(deferred_meta_call(_, _, Src, _)),
+          retractall(qp_foreign_head(_, Src, _))
+        )).
 
 last_modified(Source, Modified) :-
     prolog:xref_source_time(Source, Modified),
@@ -758,7 +761,9 @@ xref_defined_class(Source, Class, file(File)) :-
 :- thread_local
     current_cond/1,
     source_line/1,
-    current_test_unit/2.
+    current_test_unit/2,
+    deferred_meta_call/4,           % Goal, Origin, Src, Line
+    qp_foreign_head/3.              % Head, Src, Line
 
 current_source_line(Line) :-
     source_line(Var),
@@ -972,7 +977,37 @@ process(M:(Head :- Body), Src) :-
     !,
     process((M:Head :- M:Body), Src).
 process(Head, Src) :-
-    assert_defined(Src, Head).
+    assert_defined(Src, Head),
+    qp_foreign_declaration(Head, Src).
+
+%!  qp_foreign_declaration(+Head, +Src) is det.
+%
+%   Record the predicate declared by a clause foreign/2,3 for
+%   library(qpforeign).  It becomes a foreign predicate of Src if Src
+%   calls load_foreign_resource/1,2 (see process_qp_foreign/1).
+
+qp_foreign_declaration(foreign(_Function, PredSpec), Src) :-
+    !,
+    qp_foreign_head(PredSpec, Src).
+qp_foreign_declaration(foreign(_Function, _Lang, PredSpec), Src) :-
+    !,
+    qp_foreign_head(PredSpec, Src).
+qp_foreign_declaration(_, _).
+
+qp_foreign_head(PredSpec, Src) :-
+    callable(PredSpec),
+    !,
+    generalise(PredSpec, Head),
+    current_source_line(Line),
+    assertz(qp_foreign_head(Head, Src, Line)).
+qp_foreign_head(_, _).
+
+process_qp_foreign(Src) :-
+    forall(retract(qp_foreign_head(Head, Src, Line)),
+           (   foreign(Head, Src, _)
+           ->  true
+           ;   assert(foreign(Head, Src, Line))
+           )).
 
 
                  /*******************************
@@ -1247,8 +1282,42 @@ process_meta_head(Src, Decl) :-         % swapped arguments for maplist
     ->  true
     ;   warn_late_meta_predicate(Decl, Src),
         retractall(meta_goal(Head, _, Src)),
-        assert(meta_goal(Head, Meta, Src))
+        assert(meta_goal(Head, Meta, Src)),
+        process_deferred_meta_calls(Head, Src)
     ).
+
+%!  defer_meta_call(+Goal, +Origin, +Src, +Line) is det.
+%!  process_deferred_meta_calls(+Head, +Src) is det.
+%
+%   A goal that is not known to be a  meta-predicate may become one by a
+%   later meta_predicate/1 declaration.  If such a goal has an argument
+%   that may be a goal or closure, we remember it.  If a later
+%   declaration makes it a meta-predicate, we process its meta-arguments
+%   as if the declaration preceded the goal.
+
+defer_meta_call(Goal, Origin, Src, Line) :-
+    compound(Goal),
+    Goal \= _:_,
+    arg(_, Goal, A),
+    nonvar(A),
+    callable(A),
+    !,
+    assertz(deferred_meta_call(Goal, Origin, Src, Line)).
+defer_meta_call(_, _, _, _).
+
+process_deferred_meta_calls(Head, Src) :-
+    compound_name_arity(Head, Name, Arity),
+    compound_name_arity(Goal, Name, Arity),
+    forall(retract(deferred_meta_call(Goal, Origin, Src, Line)),
+           setup_call_cleanup(
+               asserta(source_line(Line), Ref),
+               ignore(process_deferred_meta_call(Goal, Origin, Src)),
+               erase(Ref))).
+
+process_deferred_meta_call(Goal, Origin, Src) :-
+    xref_meta_src(Goal, Metas, Src),
+    forall(limit(100, process_called_list(Metas, Origin, Src, _)),
+           true).
 
 meta_args(I, Arity, _, _, []) :-
     I > Arity,
@@ -1655,6 +1724,10 @@ process_goal(use_foreign_library(File), _Origin, Src, _) :-
     process_foreign(File, Src).
 process_goal(use_foreign_library(File, _Init), _Origin, Src, _) :-
     process_foreign(File, Src).
+process_goal(load_foreign_resource(_Resource), _Origin, Src, _) :-
+    process_qp_foreign(Src).
+process_goal(load_foreign_resource(_Resource, _Dir), _Origin, Src, _) :-
+    process_qp_foreign(Src).
 process_goal(Goal, Origin, Src, P) :-
     xref_meta_src(Goal, Metas, Src),
     !,
@@ -1670,7 +1743,8 @@ process_goal(Goal, Origin, Src, _) :-
 process_goal(Goal, Origin, Src, P) :-
     partial_evaluate(Goal, P),
     current_source_line(Here),
-    assert_called(Src, Origin, Goal, Here).
+    assert_called(Src, Origin, Goal, Here),
+    defer_meta_call(Goal, Origin, Src, Here).
 
 disjunction(Var)   --> {var(Var), !}, [Var].
 disjunction((A;B)) --> !, disjunction(A), disjunction(B).
@@ -2348,7 +2422,8 @@ public_decls(A) -->
 %!  public_list_from_index(+Path, -Module, -Meta, -Exports, -Public) is semidet.
 %
 %   Read the exports for  Path  from  the   INDEX.pl  file  in  the same
-%   directory.
+%   directory.  Fails if the index marks the module as reexporting:
+%   reexported predicates are not in the index.
 
 public_list_from_index(Path, Module, Meta, Export, Public) :-
     file_name_extension(BasePath, _Ext, Path),
@@ -2369,6 +2444,9 @@ index_public_list(In, Base, Module, Meta, Export, Public) :-
     index_public_list(Term, In, Base, Module, Meta, Export, Public).
 
 index_public_list(end_of_file, _In, _Base, _Module, [], [], []).
+index_public_list(index(reexport:true, Module, Base), _In, Base, Module, _, _, _) :-
+    !,
+    fail.                               % the index lacks the reexports
 index_public_list(index(op:Op, Module, Base), In, Base, Module, Meta, [Op|Export], Public) :-
     !,
     read_term(In, Term, []),

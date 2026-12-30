@@ -214,7 +214,7 @@ end
     hd = LK.create_thread_handle(gd2, id)
     gd2.halt_cleaning = LK.CLN_PROLOG
     @test LK.release_thread_handle(gd2, hd.symbol)
-    @test id.symbol == UInt64(0)
+    @test id.symbol == UInt64(0) && id.discarded === nothing    # SYNC 11.0.4: swipl-devel 821c07e15 (free_released_handle)
     @test gd2.thread.handles[hd.serial] === nothing
     @test gd2.thread.gced_threads === nothing
     # gc_thread itself: normal mode chains, terminating frees
@@ -304,12 +304,12 @@ end
     @test !ie.detached
     @test ie.status == LK.PL_THREAD_UNUSED && ts.infos[ie.pl_tid] === nothing
     @test lk_lock_free(gd, LK.L_THREAD)
-    # not alive and detached: it joins nobody, the record is freed all the same
+    # not alive and detached: left alone, it reclaims itself (SYNC 11.0.4: swipl-devel 96e0943d3)
     iff = _dead_info!(gd)
     iff.detached = true
     LK.discard_thread(gd, LK.create_thread_handle(gd, iff))
     @test iff.joining_by == 0
-    @test iff.status == LK.PL_THREAD_UNUSED && ts.infos[iff.pl_tid] === nothing
+    @test iff.status == LK.PL_THREAD_SUCCEEDED && ts.infos[iff.pl_tid] === iff
     # someone joins already: the joiner is kept, and it reclaims the record (11.1.0); the handle lets go of it
     ig = _dead_info!(gd)
     ig.joining_by = 5
@@ -402,8 +402,10 @@ end
     LK.release_thread_handle(gd2, g1.symbol)
     LK.release_thread_handle(gd2, g2.symbol)
     gd2.halt_cleaning = LK.CLN_IO
+    @test j1.discarded === g1 && j2.discarded === g2
     LK.thread_gc_loop(gd2)
     @test ts2.handles[g1.serial] === nothing && ts2.handles[g2.serial] === nothing
+    @test j1.discarded === nothing && j2.discarded === nothing  # SYNC 11.0.4: swipl-devel 821c07e15 (free_released_handle)
     @test j1.status == LK.PL_THREAD_SUCCEEDED && ts2.infos[j1.pl_tid] === j1
     @test j2.status == LK.PL_THREAD_SUCCEEDED && ts2.infos[j2.pl_tid] === j2
     @test ts2.gced_threads === nothing && !ts2.thread_gc_running

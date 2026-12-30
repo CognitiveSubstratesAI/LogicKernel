@@ -21,4 +21,4 @@ t_call 0,0,0
 t_ref 1,1,1
 t_vm_assert 1,0,0
 t_codes 1,0,0
-t_codes_vm 2
+t_codes_vm 1

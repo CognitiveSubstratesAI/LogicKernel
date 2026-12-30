@@ -42,6 +42,7 @@
 :- use_module(library(thread)).
 :- endif.
 :- use_module(library(yall)).
+:- use_module(library(gensym)).
 
 /** <module> Test garbage collection of modules
 
@@ -115,7 +116,7 @@ test(pinned) :-
     other_meta_call,
     collect(_),
     current_module(M).
-test(compiled_ref, true) :-
+test(compiled_ref, [cleanup(retractall(mgc_cr_caller))]) :-
     assertz(mgc_cr_caller :- mgc_cr:p),
     assertz(mgc_cr:p),
     abolish_module(mgc_cr),
@@ -123,6 +124,18 @@ test(compiled_ref, true) :-
     collect(_),
     assertz(mgc_cr:p),
     mgc_cr_caller.
+test(replaced_clause_ref, P == M:mgc_imp/1) :-
+    replaced_clause_ref(M, Ref),
+    other_meta_call,
+    collect(_),
+    clause_property(Ref, predicate(P)).
+test(replaced_clause_ref_collected, fail) :-
+    replaced_clause_ref(M, _),
+    other_meta_call,
+    garbage_collect,
+    garbage_collect_atoms,
+    collect(_),
+    current_module(M).
 test(running, X == done) :-
     assertz(mgc_run:(r(X) :-
                        abolish_module(mgc_run),
@@ -138,6 +151,21 @@ test(context_collected, fail) :-
     other_meta_call,
     collect(_),
     current_module(M).
+test(engine_context,                    % catch/3 runs in the context of M
+     [ condition(current_prolog_flag(engines, true)),
+       Alive == true
+     ]) :-
+    fresh(mgc_eng, M),
+    findall(E0, ( engine_create(X, M:catch(between(1, 2, X), _, true), E0),
+                  engine_next(E0, _)
+                ), [E]),
+    other_meta_call,
+    collect(_),
+    (   current_module(M)
+    ->  Alive = true
+    ;   Alive = false
+    ),
+    engine_destroy(E).
 test(threads, [true, condition(current_prolog_flag(threads, true))]) :-
     numlist(1, 50, L),
     maplist([I,M]>>atom_concat(mgc_t_, I, M), L, Pool),
@@ -177,7 +205,24 @@ loop(Prefix, Goal) :-
 %   source are pinned by goal expansion.
 
 fresh(Prefix, Module) :-
-    atom_concat(Prefix, '_', Module).
+    atom_concat(Prefix, '_', Base),
+    gensym(Base, Module).               % new when the tests run again
+
+%   replaced_clause_ref(-Module, -Ref)
+%
+%   Ref is a reference to a clause of a predicate in the temporary
+%   module Module.  The predicate is abolished and replaced by an import
+%   before Module is destroyed.  The clause keeps pointing at the
+%   replaced predicate.
+
+mgc_imp(imported).
+
+replaced_clause_ref(M, Ref) :-
+    in_temporary_module(M, true,
+                        ( assertz(M:mgc_imp(1), Ref),
+                          abolish(M:mgc_imp/1),
+                          @(import(test_module_gc:mgc_imp/1), M)
+                        )).
 
 collect(Modules) :-
     garbage_collect_clauses,

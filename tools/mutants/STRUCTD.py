@@ -84,8 +84,8 @@ MUTANTS = [
     # unallocDefinition!
     dict(id="STRUCTD-U1 unallocDefinition!: the update listeners are not destroyed (KILL `unallocDefinition!: the listeners, the supervisor and the own lingering list go`)",
          file=P, targets=UNALLOC,
-         old='    destroy_event_list!(ld === nothing ? gd : ld, def)  # if ( def->events ) destroy_event_list(&def->events)\n    freeCodesDefinition!(gd, def, false, ld)\n',
-         new='    freeCodesDefinition!(gd, def, false, ld)\n'),
+         old='        destroy_event_list!(ld === nothing ? gd : ld, def)  # if ( def->events && owner ) destroy_event_list(&def->events)\n    end\n    freeCodesDefinition!(gd, def, false, ld)\n',
+         new='    end\n    freeCodesDefinition!(gd, def, false, ld)\n'),
     dict(id="STRUCTD-U2 unallocDefinition!: the supervisor is not reset (KILL `unallocDefinition!`)",
          file=P, targets=UNALLOC,
          old='freeCodesDefinition!(gd, def, false, ld)\n    free_lingering!(def, GEN_MAX, gd, ld)',
@@ -165,12 +165,12 @@ MUTANTS = [
     # freeLingeringDefinitions, unallocModule
     dict(id="STRUCTD-F1 freeLingeringDefinitions: only the first cell is visited (KILL `freeLingeringDefinitions, unallocModule: every lingering definition is unallocated and the list dropped`)",
          file=M, targets=MOD,
-         old='        unallocDefinition!(gd, c.value, ld)               # Definition def = c->value; n = c->next\n        c = c.next',
-         new='        unallocDefinition!(gd, c.value, ld)               # Definition def = c->value; n = c->next\n        c = nothing'),
+         old='        c = c.next                                      # n = c->next',
+         new='        c = nothing'),
     dict(id="STRUCTD-F2 freeLingeringDefinitions: no definition is unallocated (KILL `freeLingeringDefinitions, unallocModule`)",
          file=M, targets=MOD,
-         old='        unallocDefinition!(gd, c.value, ld)               # Definition def = c->value; n = c->next',
-         new="        nothing                                         # Definition def = c->value; n = c->next"),
+         old='            unallocDefinition!(gd, def, ld)\n        end\n        c = c.next ',
+         new="            nothing\n        end\n        c = c.next "),
     dict(id="STRUCTD-F3 unallocModule: the lingering definitions are not freed (KILL `freeLingeringDefinitions, unallocModule`)",
          file=M, targets=MOD,
          old=(

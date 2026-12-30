@@ -172,7 +172,7 @@ end
         @info "AR1 DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         sw = swipl_lines(_AR_PL, names)
-        @test sw == expected                                       # the .out is swipl's, still
+        @test sw == expected       # the .out is swipl's, still
     end
 end
 

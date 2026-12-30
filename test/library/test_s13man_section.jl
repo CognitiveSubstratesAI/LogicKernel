@@ -104,12 +104,15 @@ if _S13MAN_HAVE || get(ENV, "CI", "") == "true"
         @test allunique((s.dir, s.out) for s in steps)
         # man/lib/library.plx reads each lib/*.tex with \input{x} or \InputIfFileExists{x}{}{}: each is made by a step
         made = Set(basename(s.out) for s in first(parts).steps)
-        for m in eachmatch(
-            r"^\\(?:input|InputIfFileExists)\{([^}]+)\}"m,
-            read(joinpath(man, "lib", "library.plx"), String)
-        )
-            @test m[1] * ".tex" in made
-        end
+        inputs = [
+            m[1] * ".tex" for m in eachmatch(
+                r"^\\(?:input|InputIfFileExists)\{([^}]+)\}"m,
+                read(joinpath(man, "lib", "library.plx"), String)
+            )
+        ]
+        @test length(inputs) > 50
+        # 11.0.4's library.plx:68-69 reads two chapters that the release has no source and no build rule for
+        @test filter(!in(made), inputs) == ["prologautotable.tex", "prologcallcycles.tex"]
         # every .plx of man/ is read by a step, but the guides of other systems and the two chapters upstream does not read either
         read_ = Set(basename(a) for a in sources)
         @test sort!([f for f in readdir(man) if endswith(f, ".plx") && !(f in read_)]) ==

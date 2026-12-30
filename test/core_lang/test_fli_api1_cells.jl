@@ -1674,7 +1674,7 @@ end
 # tables, here of the kernel's (other numbers); any other selector 0; C returns `unsigned int` (pl-fli.c:6166). swipl: flag version 100120, `--abi-version` swipl-abi-2-68-af434211-e5ee110c.
 @testset "LK-ONLY: PL_version_info (pl-fli.c:6167)" begin
     V = LK.PL_version_info
-    @test V(LK.PL_VERSION_SYSTEM) === UInt32(110100)
+    @test V(LK.PL_VERSION_SYSTEM) === UInt32(110004)
     @test V(LK.PL_VERSION_FLI) === UInt32(2)
     @test V(LK.PL_VERSION_REC) === UInt32(3)
     @test V(LK.PL_VERSION_QLF) === UInt32(73)
@@ -1700,7 +1700,7 @@ end
     @test Q(LK.PL_QUERY_MIN_INTEGER) === 0
     @test Q(LK.PL_QUERY_MAX_TAGGED_INT) === 36028797018963967
     @test Q(LK.PL_QUERY_MIN_TAGGED_INT) === -36028797018963968
-    @test Q(LK.PL_QUERY_VERSION) === 110100
+    @test Q(LK.PL_QUERY_VERSION) === 110004
     @test Q(LK.PL_QUERY_ENCODING) === Int(LK.ENC_UTF8)
     ld.encoding = LK.ENC_ISO_LATIN_1                                # LD->encoding, what the flag `encoding` sets
     @test Q(LK.PL_QUERY_ENCODING) === Int(LK.ENC_ISO_LATIN_1)

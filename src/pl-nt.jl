@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-nt.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/windows/uxnt.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-nt.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/windows/uxnt.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1995-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

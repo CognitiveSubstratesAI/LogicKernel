@@ -50,7 +50,9 @@ test_db :-
 		    retractall,
 		    dynamic,
 		    protect,
-		    res_compiler
+		    res_compiler,
+		    copy_predicate_clauses,
+		    vm_assert
 		  ]).
 
 :- begin_tests(assert).
@@ -296,6 +298,77 @@ test(make_dynamic, [true, cleanup(abolish(Name, 1))]) :-
 	catch(Term, _, true),
 	assertz(Term),
 	Term.
+% thread_local/1 changes the predicate in place, so the predicate may
+% not be in use.  Declaring it dynamic first is fine.
+test(thread_local_after_call,
+     [ error(permission_error(modify, procedure, _)),
+       cleanup(abolish(Name, 1))
+     ]) :-
+	gensym(tlpred, Name),
+	dynamic(Name/1),
+	Term =.. [Name, a],
+	\+ Term,
+	thread_local(Name/1).
+test(thread_local_after_dynamic, [true, cleanup(retractall(Term))]) :-
+	gensym(tlpred, Name),
+	dynamic(Name/1),
+	thread_local(Name/1),
+	Term =.. [Name, a],
+	assertz(Term),
+	Term,
+	predicate_property(Term, thread_local).
+% abolish/1 resets the predicate, but its erased clauses remain until
+% clause GC reclaimed them.
+test(thread_local_after_abolish, [true, cleanup(retractall(Term))]) :-
+	gensym(tlpred, Name),
+	dynamic(Name/1),
+	Term =.. [Name, a],
+	\+ Term,
+	abolish(Name/1),
+	thread_local(Name/1),
+	assertz(Term),
+	Term.
+% While a clause of the abolished predicate is running, its erased
+% clauses cannot be reclaimed and thread_local/1 must raise an error.
+% The choice point keeps the frame that runs the clause.
+test(thread_local_while_running, E == in_use) :-
+	gensym(tlpred, Name),
+	dynamic(Name/1),
+	Term =.. [Name, X],
+	A =.. [Name, a], assertz(A),
+	B =.. [Name, b], assertz(B),
+	Term,
+	abolish(Name/1),
+	catch(thread_local(Name/1),
+	      error(permission_error(modify, procedure, _), _),
+	      E = in_use),
+	X == a,
+	!.
+% After clause GC reclaimed the erased clauses, thread_local/1 is
+% allowed.  Clause GC is conservative: it may find stale frames on the
+% local stack.  So, we only test this if SWIPL_TEST_FAIL_ON_UNLIKELY is
+% `y`.
+test(thread_local_after_gc,
+     [ condition(getenv('SWIPL_TEST_FAIL_ON_UNLIKELY', y)),
+       setup(stop_gc_thread(Old)),
+       cleanup(( retractall(Term),
+		 set_prolog_gc_thread(Old) )),
+       true
+     ]) :-
+	gensym(tlpred, Name),
+	dynamic(Name/1),
+	Term =.. [Name, a],
+	assertz(Term),
+	once(Term),
+	abolish(Name/1),
+	garbage_collect_clauses,
+	thread_local(Name/1),
+	predicate_property(Term, thread_local).
+test(dynamic_as_local, true) :-
+	gensym(tlpred, Name),
+	dynamic([Name/1], [thread(local)]),
+	Term =.. [Name, a],
+	predicate_property(Term, thread_local).
 
 :- end_tests(dynamic).
 
@@ -349,3 +422,90 @@ test(big_clause,
 	test_big_clause(60000).
 
 :- end_tests(res_compiler).
+
+%   Tests that need clause GC to complete stop the gc thread
+
+stop_gc_thread(Old) :-
+	current_prolog_flag(gc_thread, Old),
+	set_prolog_gc_thread(false).
+
+:- begin_tests(copy_predicate_clauses).
+
+:- dynamic
+	cp_from/1, cp_to/1.
+
+cp_from(1).
+cp_from(2).
+cp_from(X) :- X > 2.
+
+:- dynamic
+	cp_rule/1, cp_rule_copy/1.
+
+cp_rule(X) :- X > 2, succ(X, _).
+
+set_break(Head, Ref, PC) :-
+	clause(Head, _, Ref),
+	once('$break_pc'(Ref, PC, _)),
+	'$break_at'(Ref, PC, true).
+
+%   Copies are accounted in the module and freed after they are
+%   retracted.
+
+test(program_size, S1 == S0) :-
+	context_module(M),
+	copy_predicate_clauses(cp_from(_), cp_to(_)), % one-time allocations
+	retractall(cp_to(_)),
+	module_property(M, program_size(S0)),
+	copy_predicate_clauses(cp_from(_), cp_to(_)),
+	retractall(cp_to(_)),
+	module_property(M, program_size(S1)).
+test(breakpoint,			% copy has no D_BREAK
+     [ setup(set_break(cp_rule(_), Ref, PC)),
+       cleanup('$break_at'(Ref, PC, false))
+     ]) :-
+	copy_predicate_clauses(cp_rule(_), cp_rule_copy(_)),
+	cp_rule_copy(3).
+test(free_copies,
+     [ setup(stop_gc_thread(Old)),
+       cleanup(set_prolog_gc_thread(Old)),
+       C1 == C0
+     ]) :-
+	garbage_collect_clauses,
+	statistics(clauses, C0),
+	copy_predicate_clauses(cp_from(_), cp_to(_)),
+	retractall(cp_to(_)),
+	garbage_collect_clauses,
+	statistics(clauses, C1).
+
+:- end_tests(copy_predicate_clauses).
+
+:- begin_tests(vm_assert).
+
+:- dynamic
+	vma/1.
+
+%   '$vm_assert'/3 accounts the VM codes of the new clause once
+
+test(codes,
+     [ setup(stop_gc_thread(Old)),
+       cleanup((retractall(vma(_)), set_prolog_gc_thread(Old))),
+       VMAsserted == Asserted
+     ]) :-
+	vm_codes(vma(a), Codes),
+	statistics(codes, C0),
+	assertz(vma(a)),
+	statistics(codes, C1),
+	'$vm_assert'(vma(_), Codes, _),
+	statistics(codes, C2),
+	Asserted is C1-C0,
+	VMAsserted is C2-C1.
+
+vm_codes(Fact, Codes) :-
+	assertz(Fact),
+	clause(Fact, true, Ref),
+	'$fetch_vm'(Ref, 0, PC, I1),
+	'$fetch_vm'(Ref, PC, _, I2),
+	Codes = [I1,I2],
+	retractall(Fact).
+
+:- end_tests(vm_assert).

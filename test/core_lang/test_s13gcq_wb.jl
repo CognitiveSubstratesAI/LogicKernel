@@ -103,6 +103,6 @@ end
     w = _gq_unheld(ld, "gcq_flag")
     LK.setPrologFlag(gd, "gcq_flag", UInt32(LK.FT_INTEGER), 1)
     @test refs(w) == 1
-    LK.setPrologFlag(gd, "gcq_flag", UInt32(LK.FT_INTEGER), 2)    # it exists: the C's PL_new_atom counts again
-    @test refs(w) == 2
+    LK.setPrologFlag(gd, "gcq_flag", UInt32(LK.FT_INTEGER), 2)    # it exists: 11.0.4 gives its PL_new_atom back
+    @test refs(w) == 1                                            # ("the table has a reference"; 11.1.0 keeps it)
 end

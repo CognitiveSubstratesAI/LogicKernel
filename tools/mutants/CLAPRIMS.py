@@ -1,10 +1,10 @@
 # ORIGINAL: CLAPRIMS's mutant list — no swipl-devel counterpart.
-# tools/mutants/CLAPRIMS.py — the mutation battery of the three class-A rows of src/pl-prims.c ported by wip/cla-prims:
-# `$term_id`/2 (src/pl-prims.jl `pl_term_id2_va`), `var_number`/2 (`pl_var_number2_va`), `'$unbind_template'`/1
-# (`pl_unbind_template1_va`, REPLAY-EASY's function in this tree: the U rows were re-fitted to its text on the c1 stack) and their entries in `PL_predicates_from_prims`; run ONCE, in CI (.github/workflows/mutation.yml;
+# tools/mutants/CLAPRIMS.py — the mutation battery of the class-A rows of src/pl-prims.c ported by wip/cla-prims:
+# `$term_id`/2 (src/pl-prims.jl `pl_term_id2_va`), `var_number`/2 (`pl_var_number2_va`)
+# (the U rows went with '$unbind_template'/1, swipl-devel 19dfef4da) and their entries in `PL_predicates_from_prims`; run ONCE, in CI (.github/workflows/mutation.yml;
 # locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as Q10.py): `id`, `file`, `old` (must occur EXACTLY once),
 # `new`, optional `equivalent` and `targets`. Killed by test/core_lang/test_term_id_var_number_swipl.jl (rows named in each id's
-# KILL: vn_* = var_number, ub_* = '$unbind_template', ti_* = '$term_id'). Verdicts: written by the battery, not yet run.
+# KILL: vn_* = var_number, ti_* = '$term_id'). Verdicts: written by the battery, not yet run.
 # The `old` strings are written in the repo's formatted style BEFORE `tools/warm.sh fmt` ran (the coding agent had no daemon):
 # RE-FIT any that fmt rewraps (mutate_drive.py refuses a string that does not occur exactly once). Every `old` was checked to
 # occur exactly once in src/pl-prims.jl (a text count, no Julia).
@@ -58,28 +58,4 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="PL_extension(\"var_number\", 2, pl_var_number2_va, PL_FA_VARARGS)",
          new="PL_extension(\"var_number_\", 2, pl_var_number2_va, PL_FA_VARARGS)"),
-    dict(id="CLAPRIMS-U1 the cell a template argument references is not reset (KILL ub_roundtrip)",
-         file=P, targets=TARGETS,
-         old="                ld.gstack[unRef(c)] = word(0)           # setVar(*tp)\n",
-         new="                nothing           # setVar(*tp)\n"),
-    dict(id="CLAPRIMS-U2 a template argument that is no reference is skipped, not a type error (KILL ub_arg_atom)",
-         file=P, targets=TARGETS,
-         old="            else\n                return PL_type_error(ld, \"template\", A1) ? FTRUE : FFALSE\n",
-         new="            else\n                continue\n"),
-    dict(id="CLAPRIMS-U3 a non-compound, non-atom template is accepted (KILL ub_int, ub_var, ub_string)",
-         file=P, targets=TARGETS,
-         old="    elseif !(k == DU_WORD && isAtomW(w))                # !isAtom(*p)\n",
-         new="    elseif false                # !isAtom(*p)\n"),
-    dict(id="CLAPRIMS-U4 an atom template is a type error (KILL ub_atom, ub_nil)",
-         file=P, targets=TARGETS,
-         old="    elseif !(k == DU_WORD && isAtomW(w))                # !isAtom(*p)\n",
-         new="    elseif true                # !isAtom(*p)\n"),
-    dict(id="CLAPRIMS-U5 the last argument of the template is not reset (KILL ub_roundtrip)",
-         file=P, targets=TARGETS,
-         old="        for i in 1:arity\n            c = ld.gstack[q + i]                        # w = f->arguments[i]\n",
-         new="        for i in 1:(arity - 1)\n            c = ld.gstack[q + i]                        # w = f->arguments[i]\n"),
-    dict(id="CLAPRIMS-U6 `$unbind_template` is registered with arity 2: every ub_ row is undefined (KILL ub_*)",
-         file=P, targets=TARGETS,
-         old="PL_extension(\"\\$unbind_template\", 1, pl_unbind_template1_va, PL_FA_VARARGS)",
-         new="PL_extension(\"\\$unbind_template\", 2, pl_unbind_template1_va, PL_FA_VARARGS)"),
 ]

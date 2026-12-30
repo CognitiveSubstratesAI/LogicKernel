@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/xmlns.h @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/xmlns.h @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2011, University of Amsterdam
 #

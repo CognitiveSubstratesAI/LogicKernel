@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/semweb/atom_map.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/atom_map.c @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

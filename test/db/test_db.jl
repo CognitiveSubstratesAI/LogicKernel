@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/db/test_db.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel tests/db/test_db.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2020, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

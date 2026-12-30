@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/clib/socket.c @ ed3593ebb246
-# UPSTREAM: swipl-devel packages/clib/sockcommon.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/socket.c @ 451560f033f4
+# UPSTREAM: swipl-devel packages/clib/sockcommon.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

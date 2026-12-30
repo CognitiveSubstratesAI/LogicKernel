@@ -15,7 +15,7 @@ MUTANTS = [
          file="src/pl-gvar.jl", targets=GV,
          old="            ld.slots[shared + 1] = old ", new="            ld.slots[shared + 1] = new "),
     dict(id="S13RULE1F-E1 the event is raised while the data is cleaned up (KILL `nb_getval(s13r1f, 0)`)", file="src/pl-event.jl", targets=EV,
-         old="!== nothing &&\n        gd.halt_cleaning != CLN_DATA\n", new="!== nothing\n"),
+         old="    if hasEventHook(gd, ld, ev) && gd.halt_cleaning != CLN_DATA\n", new="    if hasEventHook(gd, ld, ev)\n"),
     dict(id="S13RULE1F-S1 emptied stacks leave the global variables (KILL `isempty(ld.gvar_nb_vars)`)", file="src/pl-setup.jl", targets=GV,
          old="    destroyGlobalVars!(ld)                                     # destroyGlobalVars():", new="    # destroyGlobalVars():"),
     dict(id="S13RULE1F-P1 the collector stays blocked (KILL `== (0, 0, 0)`)", file="src/pl-pro.jl", targets=PR,

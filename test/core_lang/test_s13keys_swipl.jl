@@ -63,8 +63,8 @@ end
     _ky_table("sset", 37)
 end
 
-@testset "an undefined predicate asks the exception hook again: last call, pending signal" begin
-    _ky_table("undef", 5)
+@testset "an undefined predicate asks the exception hook again: last call, pending signal, debugger" begin
+    _ky_table("undef", 6)
 end
 
 @testset "the properties and options of threads, engines, queues and mutexes" begin

@@ -157,7 +157,7 @@ function _ptclean(f)
     end
 end
 
-# pl-thread.c:783-790. The call tree is not asserted: the C stops the profiler there and resets nothing.
+# pl-thread.c:783-790. SYNC 11.0.4: 79a3eb92a: the exit frees the call tree too and gives procedure GC back.
 @testset "S13PROF1: a thread that exits stops its profiler" begin
     T = _PT
     _ptclean() do
@@ -171,6 +171,8 @@ end
         @test LK.PL_thread_destroy_engine()
         @test e.profile.active == LK.PROF_INACTIVE
         @test gd.profile.thread === nothing
+        @test e.profile.nodes == 0 && !e.profile.gc_disabled
+        @test (@atomic gd.modules.gc_sync.procedures_disabled) == 0
     end
 end
 

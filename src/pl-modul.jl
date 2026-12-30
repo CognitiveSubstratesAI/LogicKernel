@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-modul.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-util.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-modul.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-util.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-table.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -1741,20 +1741,48 @@ releaseModuleCodeRef(gd::PL_global_data{T}, m::module_t{T}) where {T} =
 # PORT: pl-modul.c freeLingeringDefinitions
 # DIVERGES: MEMORY: `freeHeap(c, sizeof(*c))` of each cell is the garbage collector's (the caller drops the list). The database is an
 # argument (`unallocDefinition!`), and `ld` the running engine, `nothing` without one.
-"Unallocate every definition of the lingering list `c` of a destroyed module (pl-modul.c)."
+# SYNC 11.0.4: d6b2849fc
+"""
+Unallocate every definition of the lingering list `c` of a destroyed module (pl-modul.c). A lingering definition may still be referenced from
+clauses that are kept by a clause reference (see `releaseDefinition!`). Module GC does not collect the module in that case, so we only get here
+with such a definition while cleaning up at halt. We detach it from the module and leave it to the last of these clauses to free it.
+"""
 function freeLingeringDefinitions(
     gd::PL_global_data{T}, c::Union{Nothing, list_cell{Definition{T}}},
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
     while c !== nothing                                 # for(; c; c=n)
-        if (c.value.flags & P_LOCALISED) == 0           # see lingerDefinition() (SYNC: 11.1.0 77c3148da)
-            dm = _definition_module(gd, c.value)
-            dm === nothing || (@atomic dm.definitions += 1)
+        def = c.value
+        if LOAD_SEQ_CST(def, Val(:clause_refs)) > 1
+            def.module_ = 0                             # not counted; see lingerDefinition()
+            releaseDefinition!(gd, def, ld)
+        else
+            if (def.flags & P_LOCALISED) == 0           # see lingerDefinition() (SYNC: 11.1.0 77c3148da)
+                dm = _definition_module(gd, def)
+                dm === nothing || (@atomic dm.definitions += 1)
+            end
+            unallocDefinition!(gd, def, ld)
         end
-        unallocDefinition!(gd, c.value, ld)               # Definition def = c->value; n = c->next
-        c = c.next
+        c = c.next                                      # n = c->next
     end
     return nothing
+end
+
+# PORT: pl-modul.c hasReferencedLingeringDefinition
+# SYNC 11.0.4: d6b2849fc
+"""
+True if a clause that is kept by a clause reference points at a lingering definition of `m` (pl-modul.c). The clause is used to find its
+predicate and module, so we must keep both. The module remains a candidate for module GC, which collects it after the last of these clauses is
+freed.
+"""
+function hasReferencedLingeringDefinition(m::module_t)::Bool
+    l = m.lingering
+    while l !== nothing
+        LOAD_SEQ_CST(l.value, Val(:clause_refs)) > 1 && return true
+        l = l.next
+    end
+
+    return false
 end
 
 # PORT: pl-modul.c unallocModule
@@ -1924,18 +1952,30 @@ function unlinkSourceFilesModule(
     return nothing
 end
 
+# PORT: pl-modul.c AM_LOCAL
+# SYNC 11.0.4: 029dff8fd
+"Flag of `abolishModule`: abolish thread-local predicates that no other thread or engine uses (pl-modul.c)."
+const AM_LOCAL = 0x1
+# PORT: pl-modul.c AM_UNPIN
+# SYNC 11.0.4: 029dff8fd
+"Flag of `abolishModule`: unpin the procedures (pl-modul.c)."
+const AM_UNPIN = 0x2
+
 # PORT: pl-modul.c abolishProceduresModule
 # SYNC: 11.1.0 534ec274c 4f52c2a1c
-"Abolish the procedures of `m`, dropping their pins if `unpin` (pl-modul.c)."
+# SYNC 11.0.4: 029dff8fd
+"Abolish the procedures of `m` as `how` says (`AM_LOCAL`, `AM_UNPIN`; pl-modul.c)."
 function abolishProceduresModule(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, unpin::Bool
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, how::UInt8
 )::Nothing where {T}
     for (name, proc) in m.procedures
         (isVolatileProcedure(proc) || !acquireTableProcedure(m, name, proc)) && continue
         def = proc.definition
         if !(def.module_ == m.index && (def.flags & P_THREAD_LOCAL) != 0)
-            unpin && unpinProcedure(gd, proc, m)
+            how & AM_UNPIN != 0 && unpinProcedure(gd, proc, m)
             abolishProcedure!(gd, ld, proc, m)
+        elseif how & AM_LOCAL != 0
+            abolishThreadLocalProcedure(gd, ld, proc, m, how & AM_UNPIN != 0)
         end
         releaseProcedureRef(proc)
     end
@@ -1951,7 +1991,7 @@ const MODULE_RESET_FLAGS = M_WAITED_FOR
 # SYNC: 11.1.0 534ec274c
 # DIVERGES: the database and the local data are arguments; no debug message; no `hook` (see `unallocModule`).
 """
-    abolishModule(gd, ld, m, unpin) -> Bool
+    abolishModule(gd, ld, m, how) -> Bool
 
 abolish_module/1 (pl-modul.c): reset the module to the state of a new module.
 
@@ -1963,14 +2003,15 @@ abolish_module/1 (pl-modul.c): reset the module to the state of a new module.
   - Class and flags are reset.
 
 The module keeps its identity. This is safe while code of the module is running and if clauses of other modules refer to its predicates.
-If `unpin` is true, we are called by `'\$destroy_module'/1` for a temporary module and also drop the pins of its procedures (see
-`unpinProcedure`).
+Thread-local predicates are not abolished (see below). `'\$destroy_module'/1` for a temporary module passes `how`: `AM_LOCAL`, also abolish
+thread-local predicates that no other thread or engine uses (see `abolishThreadLocalProcedure`), and `AM_UNPIN`, also drop the pins of the
+procedures (see `unpinProcedure`; SYNC 11.0.4: 029dff8fd).
 """
 function abolishModule(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, unpin::Bool
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, how::UInt8
 )::Bool where {T}
     unlinkSourceFilesModule(gd, ld, m)                  # before procedure GC may
-    abolishProceduresModule(gd, ld, m, unpin)           # collect the procedures
+    abolishProceduresModule(gd, ld, m, how)             # collect the procedures
     _clear_public!(m)                                   # clearHTableWP(m->public)
     clearOperatorsModule(gd, m)
 
@@ -2103,12 +2144,14 @@ end
 
 # PORT: pl-modul.c keepReferencedModule
 # SYNC: 11.1.0 77c3148da
+# SYNC 11.0.4: d6b2849fc
 """
 After setting MG_DESTROY, check that no counted reference exists (pl-modul.c). This pairs with `protectModule`, which increments the
-references before checking MG_DESTROY. If we keep it, clear MG_DESTROY.
+references before checking MG_DESTROY. We also keep the module if a clause still uses one of its lingering definitions. If we keep it, clear
+MG_DESTROY.
 """
 function keepReferencedModule(m::module_t)::Bool
-    if (@atomic m.gc_references) > 0
+    if (@atomic m.gc_references) > 0 || hasReferencedLingeringDefinition(m)
         @atomic m.gc_flags &= ~MG_DESTROY
         return true
     end
@@ -2340,7 +2383,7 @@ function destroyTemporaryModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Bool where {T}
     soft = (@atomic m.gc_flags) & MG_TEMPORARY != 0
-    rc = abolishModule(gd, ld, m, soft)
+    rc = abolishModule(gd, ld, m, soft ? AM_LOCAL | AM_UNPIN : AM_LOCAL)
 
     if soft
         @atomic m.gc_flags &= ~(MG_PINNED | MG_TEMPORARY)
@@ -2409,7 +2452,7 @@ function pl_abolish_module1_va(
         return FFALSE
     end
 
-    rc = abolishModule(gd, ld, m, false)
+    rc = abolishModule(gd, ld, m, 0x00)
     moduleGCCandidate(gd, m)
     releaseModuleRef(ref)
 

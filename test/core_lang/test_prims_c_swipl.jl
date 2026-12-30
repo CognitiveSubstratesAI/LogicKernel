@@ -1,12 +1,12 @@
-# ORIGINAL: a differential of pl-prims.c's functor/4, nonground/2, '$filled_array'/4, '$unbind_template'/1, '$is_char_code'/1, '$is_char'/1, '$is_code_list'/2, '$is_char_list'/2 and collation_key/2 against swipl at the pin; test/core_lang/test_dwim_swipl.jl's harness
-# test/core_lang/test_prims_c_swipl.jl — the nine pl-prims.c predicates of PRIMS-C, through a PROGRAM (the pattern of
+# ORIGINAL: a differential of pl-prims.c's functor/4, nonground/2, '$filled_array'/4, '$is_char_code'/1, '$is_char'/1, '$is_code_list'/2, '$is_char_list'/2 and collation_key/2 against swipl at the pin; test/core_lang/test_dwim_swipl.jl's harness
+# test/core_lang/test_prims_c_swipl.jl — the eight pl-prims.c predicates of PRIMS-C, through a PROGRAM (the pattern of
 # test/core_lang/test_dwim_swipl.jl): test_prims_c_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults
 # the program and enumerates every solution of every tN/1, and its lines are compared with test_prims_c_swipl.out — swipl
 # 10.1.20's own, printed by the driver below (`ok`, then one line per row: its name and every solution). When `swipl` is
 # on PATH the .out is checked against a live run as well, so it cannot go stale.
 # A case answers `ok(Goal)`, `fail(Goal)` or `err(Formal, Goal)`; the goal is printed after it ran, so the bindings and the
 # sharing of its variables are in the line. Rows t0-t4 are functor/4, t5-t6 nonground/2, t7-t8 '$filled_array'/4, t9
-# '$unbind_template'/1, t10-t13 '$is_code_list'/2 and '$is_char_list'/2 (t12, t13: the 1000th-element cycle check),
+# was '$unbind_template'/1 (gone in 11.0.4, swipl-devel 19dfef4da), t10-t13 '$is_code_list'/2 and '$is_char_list'/2 (t12, t13: the 1000th-element cycle check),
 # t14 '$is_char_code'/1, t15 '$is_char'/1, t16-t17 collation_key/2 under the "C" collate locale.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -152,11 +152,11 @@ end
 # ONE extractor for both sides: how many times a line holds an atom (as `enc` writes it)
 _pc_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=0)
 
-@testset "PRIMS-C: functor/4, nonground/2, \$filled_array/4, \$unbind_template/1, \$is_char_code/1, \$is_char/1, \$is_code_list/2, \$is_char_list/2, collation_key/2 == swipl's answers (the .out), through a program" begin
+@testset "PRIMS-C: functor/4, nonground/2, \$filled_array/4, \$is_char_code/1, \$is_char/1, \$is_code_list/2, \$is_char_list/2, collation_key/2 == swipl's answers (the .out), through a program" begin
     names = _pc_names()
     expected = String.(readlines(_PC_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 18 && names == ["t$i" for i in 0:17]
+    @test length(names) == 17 && names == ["t$i" for i in 0:17 if i != 9]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]

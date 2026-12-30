@@ -38,7 +38,12 @@
                                                 % -HdrExtra, -Context
             in_or_exclude_backtrace/2           % +Error, -CleanedError
           ]).
-:- use_module(library(settings), [current_setting/1, setting/2]).
+:- use_module(library(settings)).
+:- autoload(library(random), [random_between/3]).
+
+:- setting(http:server_error_details, boolean, true,
+           'If false, do not send details on internal errors (500) to \c
+           the client').
 
 /** <module> Map Prolog exceptions to HTTP errors
 
@@ -153,7 +158,23 @@ map_exception_to_http_status(E,
               server_error(E2),
               [connection(close)],
               []) :-
-    in_or_exclude_backtrace(E, E2).
+    (   setting(http:server_error_details, true)
+    ->  in_or_exclude_backtrace(E, E2)
+    ;   hide_server_error(E, E2)
+    ).
+
+%!  hide_server_error(+Error, -Hidden) is det.
+%
+%   If the setting `http:server_error_details` is `false`, internal
+%   errors are not reported to the client as they may reveal details
+%   about the server.  Instead, the error is printed using
+%   print_message/2 with a random reference that is also sent to the
+%   client.
+
+hide_server_error(E, error(http_internal_error(Ref), _)) :-
+    random_between(0, 0xffffffff, Ref0),
+    format(atom(Ref), '~16r', [Ref0]),
+    print_message(error, http_internal_error(Ref, E)).
 
 is_resource_error(error(resource_error(_), _)).
 
@@ -249,3 +270,18 @@ keep_alive(switching_protocols(_Goal, _)).
 
 prolog:general_exception(http_reply(_), http_reply(_)).
 prolog:general_exception(http_reply(_,_), http_reply(_,_)).
+
+
+                 /*******************************
+                 *           MESSAGES           *
+                 *******************************/
+
+:- multifile
+    prolog:message//1,
+    prolog:error_message//1.
+
+prolog:message(http_internal_error(Ref, E)) -->
+    [ 'Internal server error (reference ~w): '-[Ref] ],
+    '$messages':translate_message(E).
+prolog:error_message(http_internal_error(Ref)) -->
+    [ 'Internal server error (reference ~w)'-[Ref] ].

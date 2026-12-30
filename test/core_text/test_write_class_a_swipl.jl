@@ -356,7 +356,7 @@ _wa_atom_text(bytes::AbstractVector, len::Int, enc::LK.IOENC) =
         "日本" => "日本",
         "_x" => "'_x'",
         "a\u200db" => "'a\u200db'",             # a zero-width joiner: quoted
-        "a\u00a0b" => "'a\u00a0b'"             # a no-break space is not a solo or a symbol char
+        "a\u00a0b" => "'a\\xA0\\b'"            # U+00A0 is escaped: swipl 11.0.4 (11.1.0 writes the character)
     ]
     for (text, want) in rows
         @testset "$(repr(text)) as UTF-8" begin

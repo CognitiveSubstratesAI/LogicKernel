@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/minizip/unzip.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/minizip/unzip.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/minizip/unzip.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/minizip/unzip.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
 # COPYRIGHT: Modifications of Unzip for Zip64 Copyright (C) 2007-2008 Even Rouault

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/http/cgi_stream.c @ 445e5152c5f7
-# UPSTREAM: swipl-devel packages/http/http_stream.c @ 445e5152c5f7
+# UPSTREAM: swipl-devel packages/http/cgi_stream.c @ 26d3ef27a859
+# UPSTREAM: swipl-devel packages/http/http_stream.c @ 26d3ef27a859
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

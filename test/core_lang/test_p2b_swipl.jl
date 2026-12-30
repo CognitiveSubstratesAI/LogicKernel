@@ -2,8 +2,8 @@
 # (pl-prims.c 3005-3030) — against swipl at the pin: rows q01-q37 (sub_atom_icasechk/3) and q40-q59 ('$seek_list'/4), as
 # test_p2_swipl.jl's driver (a program consulted by the kernel's loader; cases `t_<id>(R)` run in order, each wrapped in
 # `catch(Goal, error(E, _), R = raised(E))`; every answer line is swipl's, PINNED, two runs byte-identical, evidence/F6/gen_p2b.py).
-#   * q08 and q17 pin swipl's own quirk: the narrow loop compares a needle character with the haystack's `toLower`, which is `c + 32`
-#     for EVERY character (pl-ctype.h), so a needle '@' matches a haystack ' ' and a needle NUL matches the byte 0xE0.
+#   * q08, q17, q35 and q37 fail since swipl-devel 9c5dd06b4 (11.0.4): 10.1.20 compared an ISO Latin-1 needle with `c + 32` of EVERY
+#     haystack character, so '@' matched ' '.
 #   * UNVERIFIED on the kernel: gate decides (nothing was compiled when these rows were written): every kernel answer.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -180,7 +180,7 @@ const _P2B_PINNED = [
     "t_q05 c[116,95,113,48,53]/1(i1)",
     "t_q06 c[116,95,113,48,54]/1(i1)",
     "t_q07",
-    "t_q08 c[116,95,113,48,56]/1(i0)",
+    "t_q08",
     "t_q09 c[116,95,113,48,57]/1(i0)",
     "t_q10",
     "t_q11 c[116,95,113,49,49]/1(a[121,101,115])",
@@ -189,7 +189,7 @@ const _P2B_PINNED = [
     "t_q14 c[116,95,113,49,52]/1(i1)",
     "t_q15 c[116,95,113,49,53]/1(i0)",
     "t_q16 c[116,95,113,49,54]/1(i0)",
-    "t_q17 c[116,95,113,49,55]/1(i0)",
+    "t_q17",
     "t_q18 c[116,95,113,49,56]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
     "t_q19 c[116,95,113,49,57]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[115,116,114,105,110,103],c[102]/1(a[120]))))",
     "t_q20 c[116,95,113,50,48]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],a[97])))",
@@ -207,9 +207,9 @@ const _P2B_PINNED = [
     "t_q32 c[116,95,113,51,50]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[115,116,114,105,110,103],c[102]/1(a[120]))))",
     "t_q33 c[116,95,113,51,51]/1(a[121,101,115])",
     "t_q34",
-    "t_q35 c[116,95,113,51,53]/1(i0)",
+    "t_q35",
     "t_q36 c[116,95,113,51,54]/1(a[121,101,115])",
-    "t_q37 c[116,95,113,51,55]/1(i0)",
+    "t_q37",
     "t_q40 c[116,95,113,52,48]/1(c[45]/2(i0,c[91,124,93]/2(a[99],nil)))",
     "t_q41 c[116,95,113,52,49]/1(c[45]/2(i3,nil))",
     "t_q42 c[116,95,113,52,50]/1(c[45]/2(i0,c[91,124,93]/2(a[97],c[91,124,93]/2(a[98],nil))))",
@@ -326,10 +326,24 @@ end
     @test count(l -> occursin("/1(i", l) || occursin("/1(c[45]/2(i", l), _P2B_PINNED) >= 20
     @test any(l -> !occursin(" ", l) && startswith(l, "t_q"), _P2B_PINNED)           # a row without an answer: it failed
     @test count(l -> occursin("[114,97,105,115,101,100]", l), _P2B_PINNED) >= 8   # the error rows (raised)
-    for id in ("q01", "q08", "q15", "q17", "q35", "q36", "q37", "q40", "q41", "q54")
+    for id in ("q01", "q15", "q16", "q36", "q40", "q41", "q54")
         @test any(l -> startswith(l, "t_$id ") && occursin(" ", l), _P2B_PINNED)   # an answer
     end
-    for id in ("q04", "q07", "q10", "q24", "q25", "q31", "q34", "q50", "q58")
+    for id in (
+        "q04",
+        "q07",
+        "q08",
+        "q10",
+        "q17",
+        "q35",
+        "q37",
+        "q24",
+        "q25",
+        "q31",
+        "q34",
+        "q50",
+        "q58"
+    )
         @test any(l -> l == "t_$id", _P2B_PINNED)                                   # no answer: it failed
     end
 end

@@ -556,6 +556,11 @@ index(progman_make_group(?,?), progman, progman).
 index(progman_make_item(?,?,?,?), progman, progman).
 index(progman_make_item(?,?,?,?,?), progman, progman).
 index(progman_setup, progman, progman).
+index(auto_table, prolog_auto_table, prolog_auto_table).
+index(auto_table(?), prolog_auto_table, prolog_auto_table).
+index(auto_table_analysis(?,?,?), prolog_auto_table, prolog_auto_table).
+index(auto_table_learn(?,?), prolog_auto_table, prolog_auto_table).
+index(auto_table_learn(?,?,?), prolog_auto_table, prolog_auto_table).
 index(autoload_all, prolog_autoload, prolog_autoload).
 index(autoload_all(?), prolog_autoload, prolog_autoload).
 index(set_breakpoint(?,?,?,?), prolog_breakpoints, prolog_breakpoints).
@@ -563,6 +568,11 @@ index(set_breakpoint(?,?,?,?,?), prolog_breakpoints, prolog_breakpoints).
 index(set_breakpoint_condition(?,?), prolog_breakpoints, prolog_breakpoints).
 index(delete_breakpoint(?), prolog_breakpoints, prolog_breakpoints).
 index(breakpoint_property(?,?), prolog_breakpoints, prolog_breakpoints).
+index(call_graph(-,:), prolog_call_cycles, prolog_call_cycles).
+index(call_graph_sccs(-,:), prolog_call_cycles, prolog_call_cycles).
+index(call_graph_sccs(?,?,?), prolog_call_cycles, prolog_call_cycles).
+index(left_recursion(-,:), prolog_call_cycles, prolog_call_cycles).
+index(left_recursion(?,?,?), prolog_call_cycles, prolog_call_cycles).
 index(clause_info(?,?,?,?), prolog_clause, prolog_clause).
 index(clause_info(?,?,?,?,?), prolog_clause, prolog_clause).
 index(initialization_layout(?,?,?,?), prolog_clause, prolog_clause).

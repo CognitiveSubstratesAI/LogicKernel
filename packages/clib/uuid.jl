@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/uuid.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/uuid.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2012-2021, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -129,7 +129,9 @@ function pl_uuid2_va(
         nsarg = x500
     end
     if nsarg != 0
-        s = PL_get_chars(ld, nsarg, UInt32(CVT_ATOM | CVT_EXCEPTION))
+        # SYNC 11.0.4: fc16309 (any text, hashed as UTF-8)
+        flags = UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)
+        s = PL_get_chars(ld, nsarg, flags)
         s === nothing && return FFALSE
         str = push!(collect(UInt8, s), 0x00)
         if mode == UUID_MAKE_V1

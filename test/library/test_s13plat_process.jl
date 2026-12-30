@@ -36,6 +36,35 @@ end
     @test !any(LK.batch_safe_arg ∘ w16, ["a\"", "%a", "a!", "a\r", "a\n"])
 end
 
+# swipl-devel packages/clib 4501cd6 (11.0.4): upstream has no test for it; the expected values are read off process.c win_create_process.
+@testset "win_create_process: a refused CREATE_BREAKAWAY_FROM_JOB is left out" begin
+    away, other = LK.CREATE_BREAKAWAY_FROM_JOB, UInt32(0x400)
+    done = (Ptr{Cvoid}(1), Ptr{Cvoid}(2), 77)
+    # the answer, and the creation flags of each call; the call fails with `err` while its flags hold a bit of `refuse`
+    function start(flags, refuse, err)
+        seen = UInt32[]
+        w = (
+            create_process=(exe, line, fl, env, cwd, si) -> begin
+                @test exe == w16("a.exe") && line == w16("a") && env === nothing &&
+                    cwd === nothing
+                push!(seen, fl)
+                (fl & refuse) == 0 ? done : nothing
+            end,
+            last_error=() -> err
+        )
+        return (
+            LK.win_create_process(
+                w, w16("a.exe"), w16("a"), flags, nothing, nothing, LK.StartupInfoW()
+            ), seen
+        )
+    end
+    @test start(away | other, UInt32(0), 5) == (done, [away | other])
+    @test start(away | other, away, 5) == (done, [away | other, other])     # ERROR_ACCESS_DENIED: once more without it
+    @test start(away | other, away, 2) == (nothing, [away | other])         # another error is the answer
+    @test start(other, other, 5) == (nothing, [other])                      # the flag was not there
+    @test start(away | other, other, 5) == (nothing, [away | other, other]) # and never a third time
+end
+
 @testset "texts and the environment block" begin
     @test LK._proc_units(UInt32[0x61, 0x1f600, 0, 0x62]) == w16("a😀")
     @test LK._proc_units(UInt8[0x61, 0xc3, 0xa9, 0]) == w16("aé")

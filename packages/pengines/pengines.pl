@@ -780,7 +780,8 @@ pengine_unregister(Id) :-
     ),
     retractall(current_pengine(Id, _, Me, _, _, _)),
     retractall(pengine_user(Id, _)),
-    retractall(pengine_data(Id, _)).
+    retractall(pengine_data(Id, _)),
+    unregister_client(Id).
 
 pengine_unregister_remote(Id) :-
     retractall(current_pengine(Id, _Parent, 0, _, _, _)).
@@ -891,6 +892,10 @@ current_pengine_application(Application) :-
            'Maximum stack sizes for pengines this application can run.').
 :- setting(slave_limit, integer, 3,
            'Maximum number of slave pengines a master pengine can create.').
+:- setting(session_limit, nonneg, 0,
+           'Maximum number of pengines per HTTP session (0: no limit)').
+:- setting(peer_limit, nonneg, 0,
+           'Maximum number of pengines per client IP address (0: no limit)').
 :- setting(time_limit, number, 300,
            'Maximum time to wait for output').
 :- setting(idle_limit, number, 300,
@@ -930,6 +935,16 @@ system:term_expansion((:- pengine_application(Application)), Expanded) :-
                             'Maximum number of local slave pengines \c
                             a master pengine can create.')),
                 SlaveLimitSetting),
+    expand_term((:- setting(Application:session_limit, nonneg,
+                            setting(pengines:session_limit),
+                            'Maximum number of pengines per HTTP \c
+                            session (0: no limit)')),
+                SessionLimitSetting),
+    expand_term((:- setting(Application:peer_limit, nonneg,
+                            setting(pengines:peer_limit),
+                            'Maximum number of pengines per client IP \c
+                            address (0: no limit)')),
+                PeerLimitSetting),
     expand_term((:- setting(Application:time_limit, number,
                             setting(pengines:time_limit),
                             'Maximum time to wait for output')),
@@ -970,6 +985,8 @@ system:term_expansion((:- pengine_application(Application)), Expanded) :-
               ThreadPoolSizeSetting,
               ThreadPoolStacksSetting,
               SlaveLimitSetting,
+              SessionLimitSetting,
+              PeerLimitSetting,
               TimeLimitSetting,
               IdleLimitSetting,
               SafeGoalLimitSetting,
@@ -2368,20 +2385,80 @@ http_pengine_create(Request, Application, Format, Dict) :-
     dict_to_options(Dict, Application, CreateOptions0),
     append(UserOptions, CreateOptions0, CreateOptions),
     pengine_uuid(Pengine),
-    message_queue_create(Queue, [max_size(25)]),
-    setting(Application:time_limit, TimeLimit),
-    get_time(Now),
-    asserta(pengine_queue(Pengine, Queue, TimeLimit, Now)),
-    broadcast(pengine(create(Pengine, Application, CreateOptions))),
-    create(Queue, Pengine, CreateOptions, http, Application),
-    create_wait_and_output_result(Pengine, Queue, Format,
-                                  TimeLimit, Dict),
-    gc_abandoned_queues.
+    register_client(Request, Application, Pengine, Status),
+    (   Status == true
+    ->  message_queue_create(Queue, [max_size(25)]),
+        setting(Application:time_limit, TimeLimit),
+        get_time(Now),
+        asserta(pengine_queue(Pengine, Queue, TimeLimit, Now)),
+        broadcast(pengine(create(Pengine, Application, CreateOptions))),
+        create(Queue, Pengine, CreateOptions, http, Application),
+        (   current_pengine(Pengine, _, _, _, _, _)
+        ->  true
+        ;   unregister_client(Pengine)     % creation failed
+        ),
+        create_wait_and_output_result(Pengine, Queue, Format,
+                                      TimeLimit, Dict),
+        gc_abandoned_queues
+    ;   Status = error(Error),
+        output_result(Pengine, Format, error(Pengine, error(Error, _)))
+    ).
 http_pengine_create(_Request, Application, Format, _Dict) :-
     Error = existence_error(pengine_application, Application),
     pengine_uuid(ID),
     output_result(ID, Format, error(ID, error(Error, _))).
 
+
+%!  register_client(+Request, +Application, +Pengine, -Status) is det.
+%
+%   Register the client that creates Pengine over HTTP and verify the
+%   `session_limit` and `peer_limit` settings of Application.  These
+%   limit the number of concurrently existing pengines that are created
+%   from the same HTTP session or the same IP address.  This avoids a
+%   single client using all threads of the application's thread pool.
+%   Status is `true` if the pengine may be  created and error(Error) if
+%   a limit is exceeded.
+%
+%   The session is only used if library(http/http_session) is loaded.
+%   The IP address is determined using http_peer/2.
+
+:- dynamic
+    pengine_client/3.                   % Pengine, Application, Client
+
+register_client(Request, Application, Pengine, Status) :-
+    findall(Client-Limit,
+            ( client(Request, Client),
+              client_limit(Client, Application, Limit)
+            ),
+            Clients),
+    with_mutex(pengine_client,
+               register_client_sync(Clients, Application, Pengine, Status)).
+
+register_client_sync(Clients, Application, Pengine, Status) :-
+    (   member(Client-Limit, Clients),
+        Limit > 0,
+        aggregate_all(count, pengine_client(_, Application, Client), Count),
+        Count >= Limit
+    ->  functor(Client, Type, _),
+        Status = error(resource_error(pengine_client_limit(Type, Limit)))
+    ;   forall(member(Client-_, Clients),
+               assertz(pengine_client(Pengine, Application, Client))),
+        Status = true
+    ).
+
+client_limit(session(_), Application, Limit) :-
+    setting(Application:session_limit, Limit).
+client_limit(peer(_), Application, Limit) :-
+    setting(Application:peer_limit, Limit).
+
+client(_Request, session(Session)) :-
+    current_predicate(http_session:http_in_session/1),
+    http_session:http_in_session(Session).
+client(Request, peer(Peer)) :-
+    http_peer(Request, Peer).
+
+unregister_client(Pengine) :-
+    retractall(pengine_client(Pengine, _, _)).
 
 dict_to_options(Dict, Application, CreateOptions) :-
     dict_pairs(Dict, _, Pairs),

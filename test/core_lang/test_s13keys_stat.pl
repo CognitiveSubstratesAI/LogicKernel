@@ -37,7 +37,7 @@ t_refused(R) :- q(assertz((sk_refused:-1)), R).
 t_call(R) :- q(call((true, true)), R).
 t_ref(R) :- q(( assertz(user:sk_ref(1), Ref), erase(Ref) ), R).
 t_vm_assert(R) :- q('$vm_assert'(user:sk_dyn/3, [i_exitfact], _), R).
-% the code words: up with a clause, down when it is collected; both counts of '$vm_assert'/3
+% the code words: up with a clause, down when it is collected; '$vm_assert'/3 counts them once (swipl-devel 49e6c7c03; 11.1.0 answers 2)
 t_codes(R) :-
     c(codes, A), assertz(ska:p(3)), c(codes, B), retract(ska:p(3)), c(codes, C), gc, c(codes, D),
     X is B-A, sgn(X, U), V is C-B, W is D-A, format(atom(R), "~d,~d,~d", [U, V, W]).

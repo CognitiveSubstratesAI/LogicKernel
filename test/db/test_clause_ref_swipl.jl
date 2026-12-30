@@ -625,6 +625,7 @@ end
         @test LK.PL_get_dbref(gd, ld, t) == (LK.DB_REF_CLAUSE, c1) &&
             LK.PL_get_clref(gd, ld, t) == (1, c1)
         d.flags |= LK.P_LOCALISED
+        shared, d.shared = d.shared, 0                         # `local_tid`: the instance of no thread (SYNC 11.0.4: 3e6d374f2)
         @test LK.foreignLocalClause(gd, ld, c1)                # no definition of this thread
         @test LK.PL_get_dbref(gd, ld, t) === nothing && LK.PL_exception(ld, 0) != 0
         LK.PL_clear_exception(ld)
@@ -642,7 +643,10 @@ end
             ["permission_error", "access", "thread_local_clause"]
         @test sym_key(child(formal, 4)) == sym_key(r1)
         LK.PL_clear_exception(ld)
+        d.shared = ld.thread_info.pl_tid
+        @test !LK.foreignLocalClause(gd, ld, c1)
         d.flags &= ~LK.P_LOCALISED
+        d.shared = shared
     end
     # the mark: set by the first reference (`acquire_clause_blob`), cleared by `release_clause_blob`
     @test (c1.flags & LK.DBREF_CLAUSE) != 0 && (c2.flags & LK.DBREF_CLAUSE) != 0

@@ -39,7 +39,7 @@ MUTANTS = [
          old="            if !m.anonymous\n",
          new="            if m.anonymous\n"),
     dict(id="AGCR6-9 a named listener does not register its name", file=E, targets=TE,
-         old="    name === nothing || _registered_atom_word!(gd.atoms, gd.atom_symbols, name, ld)   # free_event_callback unregisters\n",
+         old="        _registered_atom_word!(gd.atoms, gd.atom_symbols, name, ld)     # free_event_callback unregisters\n",
          new=""),
     dict(id="AGCR6-10 freeing a callback keeps its name's reference", file=E, targets=TE,
          old="    if name !== nothing\n        PL_unregister_atom(\n",

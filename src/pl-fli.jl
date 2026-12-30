@@ -1,10 +1,10 @@
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-text.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-atom.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-file.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-text.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1996-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -3378,6 +3378,7 @@ function _agc_run(
             atoms, atoms.invalid_atoms, nothing, w -> _agc_may_free(ld, atoms, w),
             invalid -> clear_atom_holders!(atoms, gd.atom_symbols, invalid), gd
         )
+        atoms.local_hole_scan = 0                   # see holeLocalChunk(). SYNC 11.0.4: d0b5bf606
         atoms.collected += reclaimed
         @atomic atoms.statistics_atoms -= reclaimed         # ATOMIC_SUB(&GD->statistics.atoms, reclaimed)
         t = CpuTime(ld, CPU_USER) - t

@@ -67,8 +67,17 @@ vidx([X|_], V, I, I) :- X == V, !.
 vidx([_|Xs], V, I0, I) :- I1 is I0+1, vidx(Xs, V, I1, I).
 fz_pred(N) :-
     format("~w", [N]), functor(G, N, 1),
-    catch(findnsols(50, G, G, Gs), _, Gs = [exception]),
+    % no findall/3 or findnsols/4 here: since 0434f6498 a shift does not pass them, and the kernel's runner calls the row without one
+    Acc = s(0, []),
+    catch(fz_sols(G, Acc), _, nb_setarg(2, Acc, [exception])),
+    arg(2, Acc, Gs0), reverse(Gs0, Gs),
     forall(member(S, Gs), ( S == exception -> write(' exception') ; write(' '), enc(S) )), nl.
+fz_sols(G, Acc) :-
+    call(G),
+    arg(1, Acc, N0), N is N0+1, nb_setarg(1, Acc, N),
+    arg(2, Acc, L), nb_setarg(2, Acc, [G|L]),
+    N >= 50, !.
+fz_sols(_, _).
 fz_run(File, Ns) :-
     catch(( consult(File), S = ok ), E, S = exc(E)),
     ( S == ok -> writeln(ok) ; S = exc(B), write('exc '), enc(B), nl ),
@@ -79,11 +88,14 @@ function _cr_swipl_lines(path::String, names::Vector{String})::Vector{String}
         f = joinpath(d, "drv.pl")
         write(
             f,
-            _CR_DRIVER * ":- initialization((fz_run('$path', [" * join(names, ",") *
-            "]), halt)).\n"
+            _CR_DRIVER * "go :- fz_run('$path', [" * join(names, ",") * "]).\n"
         )
         read(
-            pipeline(addenv(`swipl -q $f`, "LC_ALL" => "C"); stdin=devnull, stderr=devnull),
+            # by -g, not initialization/1: the load runs that under sig_atomic/1, which a shift names since 0434f6498
+            pipeline(
+                addenv(`swipl -q -g go -t halt $f`, "LC_ALL" => "C");
+                stdin=devnull, stderr=devnull
+            ),
             String
         )
     end
@@ -275,7 +287,7 @@ const _CR_CASES = [
     # reset/3 (r_tbl_outer, r_tbl_ball: the call returns shifted, answers missing), or, past a reset/3 whose ball does not unify, finds no frame
     # (r_tbl_inner_no). r_tbl_shift, r_tbl_shift_fc: a user ball shifted from inside a tabled predicate goes to the tabling frame, not to the
     # outer reset/3 (swipl: the call fails, no answer line). Pinned from swipl 10.1.20 (the pinned binary, this program and driver, LC_ALL=C,
-    # two runs byte-identical; evidence/TAB1/cont1_s4_probe/pin1.txt, pin2.txt); the file's other pins are 10.1.19's.
+    # two runs byte-identical; evidence/TAB1/cont1_s4_probe/pin1.txt, pin2.txt). All pins were asked again of 11.0.4.
     ("r_tbl_left", raw"findall(X, crt_tp(X), L0), msort(L0, R)"),
     (
         "r_tbl_ball",
@@ -293,7 +305,8 @@ const _CR_CASES = [
     ("r_tbl_cc", raw"findall(X, crt_tv(X), R)")
 ]
 
-# swipl 10.1.19's answers (the driver's whole output: `ok`, then one line per case of _CR_CASES)
+# (t_r_shift_findall_msg: the text of 11.0.4, src/pl-cont.c `shift`, 0434f6498)
+# swipl 10.1.19's answers, asked again of 11.0.4: the same but that row (the driver's whole output: `ok`, then one line per case of _CR_CASES)
 const _CR_PINNED = [
     raw"ok",
     raw"t_r_noshift t_r_noshift(-(V0,0))",
@@ -304,7 +317,7 @@ const _CR_PINNED = [
     raw"t_r_var_goal t_r_var_goal(raised(instantiation_error))",
     raw"t_r_shift_out t_r_shift_out(raised(existence_error(reset,a)))",
     raw"t_r_shift_out_msg t_r_shift_out_msg(No matching reset/3 call)",
-    raw"t_r_shift_findall_msg t_r_shift_findall_msg(Cannot catch continuation through findall/3)",
+    raw"t_r_shift_findall_msg t_r_shift_findall_msg(Cannot capture continuation through findall/3)",
     raw"t_r_shift_findall t_r_shift_findall(raised(existence_error(reset,s(a))))",
     raw"t_r_nested t_r_nested(outer)",
     raw"t_r_nested_inner t_r_nested_inner(-(-(V0,0),call_continuation([])))",

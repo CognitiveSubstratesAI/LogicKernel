@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/crypt_blowfish.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/crypt_blowfish.c @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Written by Solar Designer <solar at openwall.com> in 1998-2014.
 # COPYRIGHT: No copyright is claimed, and the software is hereby placed in the public

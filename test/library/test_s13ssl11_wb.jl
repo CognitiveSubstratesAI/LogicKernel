@@ -52,6 +52,31 @@ function _ssl11_config(ld, role::String, options::String)
     return LK.get_conf(ld, config)
 end
 
+# 11.0.4 (packages-ssl 3d73eb0): the host flags of a connection. `ssl_ssl_bio` sets them before the handshake, which fails in these tests
+# and frees the connection: libssl's info callback reads them on the way.
+const _SSL11_HOSTFLAGS = Ref{Cuint}(0xff)
+function _ssl11_info(ssl::Ptr{Cvoid}, ::Cint, ::Cint)::Cvoid
+    param = ccall((:SSL_get0_param, LK.libssl), Ptr{Cvoid}, (Ptr{Cvoid},), ssl)
+    _SSL11_HOSTFLAGS[] = ccall(
+        (:X509_VERIFY_PARAM_get_hostflags, LK.libcrypto), Cuint, (Ptr{Cvoid},), param
+    )
+    return nothing
+end
+
+"The host flags of a connection that a client with the configuration `conf` starts."
+function _ssl11_hostflags(ld, conf)
+    ccall(
+        (:SSL_CTX_set_info_callback, LK.libssl), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), conf.ctx,
+        @cfunction(_ssl11_info, Cvoid, (Ptr{Cvoid}, Cint, Cint))
+    )
+    _SSL11_HOSTFLAGS[] = 0xff
+    swrite, bufp, sizep = _ssl11_sink()
+    @test LK.ssl_ssl_bio(ld, conf, LK.Sopen_string(UInt8[0x00], 0, "r"), swrite) === nothing
+    LK.PL_exception(ld, 0) == 0 || LK.PL_clear_exception(ld)
+    _ssl11_written(swrite, bufp, sizep)
+    return _SSL11_HOSTFLAGS[]
+end
+
 @testset "S13SSL11 ssl4pl wire" begin
     gd = LK.PL_global_data{_SSL11}()
     ld = LK.PL_local_data{_SSL11}(gd)
@@ -103,6 +128,23 @@ end
         @test length(hello) > 5
         @test hello[1:min(2, end)] == UInt8[0x16, 0x03]        # a handshake record
         @test occursin("s13ssl11.example", String(copy(hello)))
+    end
+
+    @testset "always_check_subject and groups: the options, and a copy of the context (11.0.4)" begin
+        plain = _ssl11_config(ld, "client", "[host(localhost)]")
+        @test !plain.always_check_subject && plain.groups === nothing
+        @test _ssl11_hostflags(ld, plain) == 0
+        conf = _ssl11_config(
+            ld, "client",
+            "[host(localhost), always_check_subject(true), groups('P-256:P-384')]"
+        )
+        @test conf.always_check_subject && conf.groups == codeunits("P-256:P-384")
+        @test _ssl11_hostflags(ld, conf) == 1           # X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT
+        from, to = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
+        @test LK.PL_put_atom_api(ld, from, conf.atom)
+        @test LK.pl_ssl_copy_context(ld, from, to) == LK.FTRUE
+        new = LK.get_conf(ld, to)
+        @test new !== conf && new.always_check_subject && new.groups == conf.groups
     end
 
     @testset "a server that reads no TLS raises an SSL error" begin

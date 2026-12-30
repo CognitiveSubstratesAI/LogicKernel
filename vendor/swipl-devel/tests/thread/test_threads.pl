@@ -67,8 +67,68 @@ test(anonymous) :-
 	assertion(current_blob(Id, thread)),
 	thread_join(Id, Status),
 	assertion(Status == true).
+test(detached_exit_status, Status == exited(done)) :-
+	detached_exit_status(thread_exit(done), Status).
+test(detached_exception_status, Status == exception(stopit)) :-
+	detached_exit_status(throw(stopit), Status).
+test(unalias_self, Alias == none) :-
+	thread_self(Me),
+	thread_create(( set_thread(self, alias([])),
+			thread_self(Self),
+			(   thread_property(Self, alias(A))
+			->  thread_send_message(Me, alias(Self, A))
+			;   thread_send_message(Me, alias(Self, none))
+			)
+		      ), _, [alias(unalias_self_test)]),
+	thread_get_message(Me, alias(Handle, Alias), [timeout(10)]),
+	thread_join(Handle).
+test(unalias_at_exit, Status == true) :-
+	thread_self(Me),
+	thread_create(true, _,
+		      [ alias(unalias_restart_test),
+			detached(true),
+			at_exit(( set_thread(self, alias([])),
+				  thread_create(true, New,
+						[alias(unalias_restart_test)]),
+				  thread_send_message(Me, new(New))
+				))
+		      ]),
+	thread_get_message(Me, new(New), [timeout(10)]),
+	thread_join(New, Status).
+test(unalias_other, error(permission_error(unalias, thread, _))) :-
+	thread_self(Me),
+	thread_create(thread_get_message(Me, done), Id,
+		      [alias(unalias_other_test)]),
+	call_cleanup(set_thread(Id, alias([])),
+		     ( thread_send_message(Me, done),
+		       thread_join(Id)
+		     )).
+test(unalias_main, error(permission_error(unalias, thread, main))) :-
+	thread_create(set_thread(main, alias([])), Id, []),
+	thread_join(Id, exception(E)),
+	throw(E).
 
 :- end_tests(thread_create).
+
+%   The at_exit goal of a detached thread sees its status, also if the
+%   thread ended with an exception.  The status was exception(_).
+
+detached_exit_status(Goal, Status) :-
+	thread_self(Me),
+	thread_create(Goal, _,
+		      [ detached(true),
+			at_exit(send_status(Me))
+		      ]),
+	thread_get_message(Me, exit_status(Status), [timeout(10)]).
+
+send_status(To) :-
+	thread_self(Me),
+	thread_property(Me, status(Status)),
+	thread_send_message(To, exit_status(Status)).
+
+:- multifile user:message_hook/3.
+user:message_hook(abnormal_thread_completion(_, exception(stopit)),
+		  warning, _).
 
 :- begin_tests(thread_output).
 
@@ -92,6 +152,21 @@ test(inherit_capture, Len =:= 5*Lines) :-
 	split_string(S, "\n", "", Parts),
 	length(Parts, Len0),
 	Len is Len0-1.
+
+% #1051: a thread inherits the output of with_output_to/2.  If that
+% stream is closed before the thread uses it, current_output/1 must
+% raise an existence error rather than make the closed stream known to
+% Prolog again.
+test(erased_inherited_output,
+     Status = exception(error(existence_error(stream, current_output), _))) :-
+	message_queue_create(Queue),
+	with_output_to(string(_),
+		       thread_create((thread_get_message(Queue, go),
+				      current_output(_)),
+				     Thread, [])),
+	thread_send_message(Queue, go),
+	thread_join(Thread, Status),
+	message_queue_destroy(Queue).
 
 :- end_tests(thread_output).
 

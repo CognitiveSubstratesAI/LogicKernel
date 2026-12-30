@@ -1,6 +1,6 @@
 # ORIGINAL: S13TRIEAGB — white-box test of `LD->atoms.unregistering` at the atom releases of pl-tabling.c, on every term type:
 # tt_free_table_symbol (through tbl_trail_free), mono_index_release, the lost compare-and-swap of
-# get_answer_table (install_shared_table) and remove_conditional_answer (through trie_delete).
+# get_answer_table (install_shared_table) and prune_trie after remove_conditional_answer.
 # The field is no answer of swipl, so the expected values are read from the C code at the pin 18168e629eab: `unregister_atom`
 # (pl-atom.c) stores the atom when its count reaches 0 and the thread has an LD.
 # NOT RUN when written (edit-only lane).
@@ -96,7 +96,8 @@ end
     end
 end
 
-@testset "remove_conditional_answer releases the key of the deleted answer" begin
+# since 11.0.4 (8c0816087) the node of a removed answer stays until the trie is pruned or emptied, which releases the key
+@testset "remove_conditional_answer keeps the node of the deleted answer, prune_trie releases its key" begin
     for with_ld in (true, false)
         gd, ld = _tb_new(_TT)
         answers = LK.trie_create(_TT)
@@ -111,10 +112,11 @@ end
         di.variant = answers.serial
         LK.set_node_delayinfo(gd, answers, nid, di)
         agenda = LK.init_spf_agenda(_TT)
-        got = _tb_run(
-            l -> LK.remove_conditional_answer(gd, agenda, answers, nid, l), ld, with_ld
-        )
+        LK.remove_conditional_answer(gd, agenda, answers, nid, with_ld ? ld : nothing)
         @test agenda.done == 1
+        @test answers.nodes[nid].value == 0
+        @test _tb_refs(ld, w) == 1
+        got = _tb_run(l -> LK.prune_trie(gd, answers, 1, nothing, l), ld, with_ld)
         @test _tb_refs(ld, w) == 0
         @test got == (with_ld ? w : 0)
     end

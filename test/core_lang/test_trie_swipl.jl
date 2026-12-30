@@ -12,7 +12,7 @@
 #     abstraction, a cyclic term, indirect values; trie_insert_flat; trie_lookup_flat;
 #   * THE INDIRECT TABLE: equal values one handle, the tag by number kind, a wildcard `gnd_key` (a payload without a grounded key);
 #   * THE BLOB REGISTRY and the errors: trie_symbol / symbol_trie / get_trie / get_trie_noex / trie_error;
-#   * the SIZES: stat_trie (upstream's constants 40 / 152 / 16 / 32) and trie_table_size.
+#   * the SIZES: stat_trie (upstream's constants 40 / 160 / 16 / 32) and trie_table_size.
 # Every expected value is derived from upstream's code (each row names the function it checks); nothing here is compared with swipl (part B).
 # Kill rows are @test INSIDE a @testset (a failing top-level @test gives no verdict in CI mode).
 # Mutants proposed for tools/mutants/TRIE1.py (a later step): see the STATUS A2d section of evidence/TAB1/tr1_partA_status.md.
@@ -815,21 +815,21 @@ end
 end
 
 function _tr_stat_rows(::Type{T}) where {T}
-    # SIZEOF_TRIE 152, SIZEOF_TRIE_NODE 40, SIZEOF_TRIE_CHILD 16, SIZEOF_TRIE_CHILDREN_BLOCK 32 (checked with a C file at the pin)
+    # SIZEOF_TRIE 160, SIZEOF_TRIE_NODE 40, SIZEOF_TRIE_CHILD 16, SIZEOF_TRIE_CHILDREN_BLOCK 32 (checked with a C file at the pin)
     @test (
         LK.SIZEOF_TRIE,
         LK.SIZEOF_TRIE_NODE,
         LK.SIZEOF_TRIE_CHILD,
         LK.SIZEOF_TRIE_CHILDREN_BLOCK
-    ) == (152, 40, 16, 32)
+    ) == (160, 40, 16, 32)
     @test LK.block_size(2, 0) == 32 + 2 * 16 && LK.block_size(8, 0) == 32 + 8 * 16 &&
         LK.block_size(16, 5) == 32 + 16 * 16 + 32 * 4
     @test LK.block_size(32, 6) == 32 + 32 * 16 + 64 * 4
     tr = LK.trie_create(T)
     gd = LK.PL_global_data{T}()
-    st = LK.stat_trie(gd, tr)                           # the embedded root: 152 - 40 + 40
-    @test (st.bytes, st.nodes, st.hashes, st.values) == (152, 1, 0, 0) &&
-        LK.trie_table_size(tr) == 152 + 40
+    st = LK.stat_trie(gd, tr)                           # the embedded root: 160 - 40 + 40
+    @test (st.bytes, st.nodes, st.hashes, st.values) == (160, 1, 0, 0) &&
+        LK.trie_table_size(tr) == 160 + 40
     # 30 children: 31 nodes (the root and 8 individual ones, 22 chunked in one chunk of 1024), a block of 32 entries with a 64-slot index
     tr, ids = _tr_fan(T, 30)
     tr.nodes[ids[3]].value = UInt64(5)
@@ -837,8 +837,8 @@ function _tr_stat_rows(::Type{T}) where {T}
     tr.nodes[ids[4]].value = UInt64(6)                  # a value without TN_PRIMARY is not counted
     st = LK.stat_trie(gd, tr)
     @test st.nodes == 31 && st.hashes == 1 && st.values == 1
-    @test st.bytes == (152 - 40) + 40 * 9 + (32 + 32 * 16 + 64 * 4) + 1024
-    @test LK.trie_table_size(tr) == 152 + 31 * 40
+    @test st.bytes == (160 - 40) + 40 * 9 + (32 + 32 * 16 + 64 * 4) + 1024
+    @test LK.trie_table_size(tr) == 160 + 31 * 40
     # a block of 2 (not hashed) and a single child are counted as well
     tr = LK.trie_create(T)
     a = LK.insert_child(tr, 1, _tk(1))
@@ -846,11 +846,11 @@ function _tr_stat_rows(::Type{T}) where {T}
     LK.insert_child(tr, a, _tk(3))
     st = LK.stat_trie(gd, tr)
     @test (st.nodes, st.hashes, st.values) == (4, 0, 0) &&
-        st.bytes == 112 + 40 * 4 + (32 + 2 * 16)
+        st.bytes == 120 + 40 * 4 + (32 + 2 * 16)
     # a TRIE_CONCURRENT trie has no chunks: every node is counted at 40
     tr, ids = _tr_fan(T, 30; flags=LK.TRIE_CONCURRENT)
     st = LK.stat_trie(gd, tr)
-    @test st.nodes == 31 && st.bytes == 112 + 40 * 31 + (32 + 32 * 16 + 64 * 4)
+    @test st.nodes == 31 && st.bytes == 120 + 40 * 31 + (32 + 32 * 16 + 64 * 4)
     return nothing
 end
 

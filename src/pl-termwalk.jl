@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-termwalk.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-termwalk.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2009-2016, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

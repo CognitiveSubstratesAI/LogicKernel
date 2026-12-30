@@ -53,7 +53,7 @@ MUTANTS = [
     m("S13TGTM-R5 force_major stays set (KILL gen_minor_gc)", D, "        ld.gc.force_major = false\n        return false\n", "        return false\n"),
     # ---- the versions
     m("S13TGTM-V1 PLVERSION one lower (KILL PLVERSION is the version tools/SWIPL_VERSION names)", "src/os/pl-prologflag.jl",
-      "const PLVERSION = 110100\n", "const PLVERSION = 110099\n", [AT]),
+      "const PLVERSION = 110004\n", "const PLVERSION = 110003\n", [AT]),
     m("S13TGTM-V2 a SYNC_TARGET without a commit is no sync (KILL NEW_AT_TARGET, the reader)", "tools/sync_target.jl",
       "    length(found) == 1 ||\n", "    isempty(found) && return nothing\n    length(found) == 1 ||\n", [PC]),
     m("S13TGTM-V3 the first of two commits is taken (KILL NEW_AT_TARGET, the reader)", "tools/sync_target.jl",

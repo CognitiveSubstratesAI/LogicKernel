@@ -287,7 +287,13 @@ end
     LK.putSlotValue!(ld, b + 1, _yf(:error, _ys(:boom), _yv(2)))
     LK.PL_raise_exception(ld, b)
     @test ld.exception_term == ld.exception_bin
+    # PL_open_query answers 0 with an exception pending and leaves no query (pl-wam.c, swipl-devel 888c722f7)
     qid, a, fid = _yopen(p[:f], _yv(1); flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
+    @test qid == 0 && ld.query == 0 && ld.nqueries == 0 && ld.environment_frame == 0
+    LK.PL_close_foreign_frame(ld, fid)
+    LK.PL_clear_exception(ld)
+    qid, a, fid = _yopen(p[:f], _yv(1); flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
+    LK.PL_raise_exception(ld, b)
     @test fatal_text(() -> LK.PL_new_term_ref_api(ld), ld) == _Q_NO_ENV_REF      # no foreign frame above the query's
     LK.PL_raise_exception(ld, b)                    # again: the report of the fatal error writes the goals, which ends the pending one
     # a foreign frame opened above the query's frame: the stub's check passes there (ENG3: the running
@@ -364,13 +370,13 @@ end
         cl.codes[1] = op                                    # …its first word, no instruction
         fid = LK.PL_open_foreign_frame(ld)
         a = LK.PL_new_term_ref(ld)
-        if pending
-            ball = LK.PL_new_term_ref(ld)
-            LK.putSlotValue!(ld, ball + 1, _yf(:error, _ys(:boom), _yv(2)))
+        ball = LK.PL_new_term_ref(ld)
+        LK.putSlotValue!(ld, ball + 1, _yf(:error, _ys(:boom), _yv(2)))
+        qid = LK.PL_open_query(db.gd, ld, nothing, LK.PL_Q_NORMAL, r.proc, a)
+        if pending                                          # after the open: PL_open_query answers 0 with an exception pending
             LK.PL_raise_exception(ld, ball)
             @test ld.exception_term == ld.exception_bin && ld.exception_processing
         end
-        qid = LK.PL_open_query(db.gd, ld, nothing, LK.PL_Q_NORMAL, r.proc, a)
         err = try
             LK.PL_next_solution(db.gd, ld, qid)
             nothing

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-srcfile.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-srcfile.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2014-2026, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -519,6 +519,7 @@ end
 # (swipl-devel cbf4e189, src/pl-srcfile.c:900-953)
 # DIVERGES: no allocation failure (`PL_no_memory`); the database and the local data are arguments. `startConsult` calls it
 # on a second consult.
+# SYNC 11.0.4: a12a08301
 "Start reloading `sf`: its clauses are marked erased at the reload generation, a reload context is made (pl-srcfile.c)."
 function startReconsultFile(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
@@ -549,6 +550,10 @@ function startReconsultFile(
             end
             set(def, P_RELOADING)
             clear(def, P_DISCONTIGUOUS)                   # will be reinstantiated
+            # The thread reloading no longer sees the old clauses, but S_TRUSTME and S_LIST run their clauses without checking
+            if (def.flags & (P_DYNAMIC | P_LOCKED_SUPERVISOR)) == 0
+                freeCodesDefinition!(gd, def, true)
+            end
         end
         if (def.flags & P_AUTOLOAD) != 0
             clear(def, P_AUTOLOAD)                        # should be be more selective?
@@ -842,7 +847,7 @@ function setMetapredicateSource(
         end
         reload.flags |= P_META
     else
-        setMetapredicateMask(proc.definition, args)
+        setMetapredicateMask(gd, proc.definition, args)
     end
 
     return true
@@ -879,7 +884,7 @@ function fix_metapredicate(gd::PL_global_data{T}, r::p_reload{T})::Nothing where
             if (def.flags & P_META) != 0 && (r.flags & P_META) == 0
                 clear_meta_declaration(def)
             elseif (r.flags & P_META) != 0
-                setMetapredicateMask(def, r.args::Vector{arg_info})
+                setMetapredicateMask(gd, def, r.args::Vector{arg_info})
             end
             clear(def, P_TRANSPARENT)
             set(def, r.flags & P_TRANSPARENT)
@@ -887,7 +892,7 @@ function fix_metapredicate(gd::PL_global_data{T}, r::p_reload{T})::Nothing where
             freeCodesDefinition!(gd, def, true)
         end
     elseif (r.flags & P_META) != 0
-        setMetapredicateMask(def, r.args::Vector{arg_info})
+        setMetapredicateMask(gd, def, r.args::Vector{arg_info})
         freeCodesDefinition!(gd, def, true)
     elseif (r.flags & P_TRANSPARENT) != 0
         set(def, P_TRANSPARENT)

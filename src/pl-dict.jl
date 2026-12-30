@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-dict.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-dict.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-index.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-dict.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-dict.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-index.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

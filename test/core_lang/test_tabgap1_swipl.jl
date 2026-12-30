@@ -289,11 +289,11 @@ const _TGM = LK.idg_mdep{_TG, _TGN}
     @test m.magic == LK.IDG_MDEP_MAGIC && length(m.queue) == 3
     @test LK.free_mdep(ld, m) === nothing
     @test isempty(q) && m.queue === q                           # the queue is emptied, not replaced
-    @test m.magic == Int32(0)
+    @test m.magic == LK.IDG_MDEP_DEAD                           # 11.0.4 marks it dead for a walk that may still hold it
     # a dependency with an empty queue is freed as well
     m2 = _TGM(LK.IDG_MDEP_MAGIC, false, UInt32(0), nothing, c, Int[], 0, nothing)
     @test LK.free_mdep(ld, m2) === nothing
-    @test m2.magic == Int32(0) && isempty(m2.queue)
+    @test m2.magic == LK.IDG_MDEP_DEAD && isempty(m2.queue)
 end
 
 @testset "tg06: table_needs_work is true for an incomplete table, a complete one with falsecount > 0 or re-evaluating (pl-tabling.c:11974-11989)" begin

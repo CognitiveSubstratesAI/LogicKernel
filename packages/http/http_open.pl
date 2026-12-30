@@ -46,7 +46,7 @@
 :- use_module(library(debug),[debug/3,debugging/1]).
 :- autoload(library(error),
 	    [ domain_error/2, must_be/2, existence_error/2, instantiation_error/1,
-	      resource_error/1
+	      resource_error/1, permission_error/3
 	    ]).
 :- autoload(library(lists),[last/2,member/2]).
 :- autoload(library(option),
@@ -208,6 +208,7 @@ Title = 'Free Online Version - Learn Prolog
                        output(-stream),
                        timeout(number),
                        unix_socket(+atom),
+                       address_filter(callable),
                        proxy(atom, integer),
                        proxy_authorization(compound),
                        bypass_proxy(boolean),
@@ -262,6 +263,23 @@ user_agent('SWI-Prolog').
 %     original host as normal TCP connection is used to handle
 %     the redirect.  This option is inspired by curl(1)'s option
 %     `--unix-socket`.
+%
+%     * address_filter(:Filter)
+%     Only connect to IP addresses for which call(Filter, Host, IP)
+%     succeeds.  See tcp_connect/3 and ip_class/2.  The filter is
+%     applied to every connection, including those for redirects,
+%     and on the resolved address, so it is not affected by a host
+%     name that resolves differently later.  With this option,
+%     unix_socket(Path) is refused and connections from the
+%     keep-alive pool are not reused.  If a proxy is used, the
+%     filter applies to the proxy address and the proxy is
+%     responsible for the target.  Use this option to fetch URLs
+%     provided by an untrusted party without giving access to
+%     services on the local host or the local network, e.g.
+%
+%         http_open(URL, In, [address_filter(public_address)])
+%
+%         public_address(_Host, IP) :- ip_class(IP, global).
 %
 %     * connection(+Connection)
 %     Specify the =Connection= header.  Default is =close=.  The
@@ -497,6 +515,7 @@ try_http_proxy(Method, Parts, Stream, Options0) :-
     Context = Method-Scheme,
     (   option(connection(Connection), Options0),
         keep_alive(Connection),
+        \+ option(address_filter(_), Options0),
         get_from_pool(Host:Port, Context, StreamPair),
         debug(http(keep_alive), 'Trying Keep-alive to ~p using ~p',
               [ Host:Port, StreamPair ]),
@@ -545,6 +564,10 @@ proxy_request_uri(_, Parts, RequestURI) :-
 http:http_connection_over_proxy(unix_socket(Path), _, _,
                                 StreamPair, Options, Options) :-
     !,
+    (   option(address_filter(_), Options)
+    ->  permission_error(connect, unix_socket, Path)
+    ;   true
+    ),
     unix_domain_socket(Socket),
     tcp_connect(Socket, Path),
     tcp_open_socket(Socket, In, Out),
@@ -595,6 +618,7 @@ merge_options_rev(Old, New, Merged) :-
 
 is_meta(pem_password_hook).             % SSL plugin callbacks
 is_meta(cert_verify_hook).
+is_meta(address_filter).
 
 
 http:http_protocol_hook(http, _, StreamPair, StreamPair, _).

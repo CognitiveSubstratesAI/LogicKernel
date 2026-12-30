@@ -65,6 +65,19 @@ test(mode, Mode == 0o600) :-
     files_ex:file_mode_(Dst, Mode0),
     Mode is Mode0 /\ 0o777,
     delete_directory_and_contents(Dir).
+test(source_mode, [ forall(member(Mode0, [0o444, 0o640, 0o755])),
+                    Mode-Content == Mode0-"hello"
+                  ]) :-
+    tmp_file(copy, Dir), make_directory(Dir),
+    directory_file_path(Dir, src, Src),
+    directory_file_path(Dir, dst, Dst),
+    setup_call_cleanup(open(Src, write, Out), format(Out, hello, []), close(Out)),
+    chmod(Src, Mode0),
+    copy_file(Src, Dst),
+    files_ex:file_mode_(Dst, Mode1),
+    Mode is Mode1 /\ 0o777,
+    read_file_to_string(Dst, Content, []),
+    delete_directory_and_contents(Dir).
 test(self, Size-E == 6-permission_error(overwrite, source_file, Dst)) :-
     tmp_file(copy, Dir), make_directory(Dir),
     directory_file_path(Dir, src, Src),

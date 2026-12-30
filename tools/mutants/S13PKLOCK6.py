@@ -12,8 +12,8 @@ TARGETS = sorted(set(DISCARD + FREE + JOIN))
 
 MUTANTS = [
     dict(id="S13PKLOCK6-L1 discard_thread keeps L_THREAD after an error (KILL the discard_thread row)", file=F, targets=DISCARD,
-         old="    finally\n        PL_UNLOCK(gd, L_THREAD)\n    end\n    info = info::PL_thread_info{T}\n\n    if !alive\n",
-         new="    catch\n        rethrow()\n    end\n    PL_UNLOCK(gd, L_THREAD)\n    info = info::PL_thread_info{T}\n\n    if !alive\n"),
+         old="    finally\n        PL_UNLOCK(gd, L_THREAD)\n    end\n    info = info::PL_thread_info{T}\n\n    if join ",
+         new="    catch\n        rethrow()\n    end\n    PL_UNLOCK(gd, L_THREAD)\n    info = info::PL_thread_info{T}\n\n    if join "),
     dict(id="S13PKLOCK6-L2 discard_thread keeps the handles' mutex after an error (KILL the discard_thread row)", file=F, targets=DISCARD,
          old="# see free_thread_info()\n                finally\n                    unlock(handle_mutex)\n                end\n",
          new="# see free_thread_info()\n                    unlock(handle_mutex)\n                finally\n                end\n"),

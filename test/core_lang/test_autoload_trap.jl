@@ -305,6 +305,28 @@ end
     @test length(db.ld.input_context_stack) == nctx
     @test LK.PL_exception(db.ld, 0) != 0                         # PL_Q_PASS_EXCEPTION: the ball is left pending (UNVERIFIED)
     LK.PL_clear_exception(db.ld)
+    # trapUndefined keeps the supervisor and leaves the ball to its caller; PL_open_query opens no query then
+    # (V11.0.4:src/pl-proc.c:4882, src/pl-wam.c:3086, swipl-devel 888c722f7)
+    def = _at_proc(db, :thr).definition
+    @test LK.trapUndefined(db.gd, db.ld, def) === def
+    @test def.codes[1] == LK.S_VIRGIN
+    @test LK.PL_exception(db.ld, 0) != 0
+    LK.PL_clear_exception(db.ld)
+    q0 = db.ld.query
+    @test LK.PL_open_query(
+        db.gd, db.ld, nothing, LK.PL_Q_PASS_EXCEPTION, _at_proc(db, :thr), 0
+    ) == 0
+    @test db.ld.query == q0 && LK.PL_exception(db.ld, 0) != 0
+    LK.PL_clear_exception(db.ld)
+    # the host's entry throws the ball
+    @test_throws LK.PrologException LK.query_answers(db.ld, _rs(:thr))
+    @test db.ld.query == q0 && LK.PL_exception(db.ld, 0) == 0
+    @test def.codes[1] == LK.S_VIRGIN
+    # S_VIRGIN of a call in a body throws the ball and installs no supervisor (V11.0.4:src/pl-vmi.c:3421)
+    @test_throws LK.PrologException LK.query_answers(
+        db.ld, _rf(",", _rs(:thr), _rs("true"))
+    )
+    @test def.codes[1] == LK.S_VIRGIN
 end
 
 @testset "the autoload flag false: the hook is not called; the boot session: the Q3 error" begin

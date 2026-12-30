@@ -113,10 +113,11 @@ end
     b, nid, w, _ = _s4_answer(gd, ld, "s4_simplified", LK.delay(a.serial, 2))
     push!(wla.delays, LK.delay(b.serial, nid))
     @atomic ld.atoms_unregistering = LK.word(0)
-    @test LK.simplify_answer(ld, wla, 2, false)         # answer 2 of `a` is false
+    @test LK.simplify_answer(ld, wla, 2, false, false)         # answer 2 of `a` is false
     @test isempty(wla.delays)
-    @test _s4_refs(ld, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    # 11.0.4: remove_conditional_answer calls trie_delete(.., false) (pl-tabling.c:2140): the node is not pruned, its atom stays
+    @test _s4_refs(ld, w) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
 end
 
 "Call `'\$tbl_force_truth_value'(AnswerNode, false, Count)`; `(succeeded, Count)`."
@@ -137,8 +138,9 @@ end
     rc, count = _s4_force(gd, ld, LK.answer_ref(b.serial, nid))
     @test rc
     @test count == 1
-    @test _s4_refs(ld, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    # 11.0.4: remove_conditional_answer calls trie_delete(.., false) (pl-tabling.c:2140): the node is not pruned, its atom stays
+    @test _s4_refs(ld, w) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
 end
 
 @testset "\$tbl_force_truth_value/3 propagates the removal with ld" begin
@@ -149,9 +151,10 @@ end
     rc, count = _s4_force(gd, ld, LK.answer_ref(b.serial, nid))
     @test rc
     @test count == 2
-    @test _s4_refs(ld, w) == 0
-    @test _s4_refs(ld, cw) == 0
-    @test (@atomic ld.atoms_unregistering) == cw                  # the propagated answer goes last
+    # 11.0.4: remove_conditional_answer calls trie_delete(.., false) (pl-tabling.c:2140): the node is not pruned, its atom stays
+    @test _s4_refs(ld, w) == 1
+    @test _s4_refs(ld, cw) == 1
+    @test (@atomic ld.atoms_unregistering) == 0
 end
 
 @testset "transaction commit and rollback free the table trail with ld" begin

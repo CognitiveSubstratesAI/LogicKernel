@@ -129,7 +129,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "`buflen` before any read (the buffer grows when it is not smaller, as upstream's loop)"
     ),
     "pl-arith.jl ccall" => (
-        20,
+        21,
+        "SYNC 11.0.4: erfc, Float64 in and out. " *
         "the C library's libm (arith-b; arith-c adds sinh, cosh, tanh, asinh, acosh, atanh, erf, " *
         "log10, lgamma): sin, cos, tan, asin, acos, atan, atan2, exp, log, sqrt, pow… as swipl calls them (Julia's own differ from glibc in the last digit and throw where " *
         "C gives a NaN); each passes and returns Float64 values only — no pointer, no buffer"
@@ -171,8 +172,15 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         1,
         "setRandom: GetTickCount, no argument, a number back; behind `Sys.iswindows()`"
     ),
+    "os/pl-prologflag.jl @inbounds" => (
+        4,
+        "lookupFlag's flag cache (SYNC 11.0.4): the index is `indexAtom(key) & (FLAG_CACHE_SIZE - 1)` plus one, and both vectors are " *
+        "made with FLAG_CACHE_SIZE entries and never resized (src/pl-incl.jl, flag_cache)"
+    ),
     "os/pl-os.jl ccall" => (
-        23,
+        26,
+        "SYNC 11.0.4: MonotonicTimeNS: clock_gettime(CLOCK_MONOTONIC) into a Ref of two Int64; on Windows QueryPerformanceFrequency " *
+        "and QueryPerformanceCounter, each into a Ref of an Int64. " *
         "CpuCount: sysconf(_SC_NPROCESSORS_ONLN), an integer in, an integer out. " *
         "(On Windows srand and rand, integers only.) " *
         "S13DIVFLAG3: getrlimit (FreeMemory: RLIMIT_DATA in, a Ref of the two UInt64s of `struct rlimit` the call fills, an Int32 out). " *
@@ -314,7 +322,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "opaque `void *` the registrant gave, and returns a Cint; the pointer is only ever the one `register_halt` stored"
     ),
     "pl-prof.jl ccall" => (
-        31,
+        28,
         "S13PROF1 (pl-prof.c). The functions of a foreign profile type (SWI-Prolog.h PL_prof_type_t), C function pointers a host or a C " *
         "extension registered, called as upstream calls them: `unify`, `get`, `release` (only when not NULL) and `activate`. " *
         "The clocks: clock_gettime(2) into a `Ref` of two Int64, LLVM's readcyclecounter (__rdtsc) and libjulia's jl_cpuid into a " *

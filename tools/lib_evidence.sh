@@ -108,6 +108,27 @@ print(c.get("Version", "").split("+")[0])' "$db" "$spec")
     return 0
 }
 
+# _check_tag_commit TAG COMMIT WHO — the pin's `commit:` is the commit of its `tag:` (audit D-1748: the tag alone is not enough): 1 when COMMIT
+# is no full commit, or when the upstream clone at hand (LOGICKERNEL_UPSTREAM_SWIPL_DEVEL) has TAG on another one. A clone that does not
+# have the tag (CI's, one commit deep) cannot be asked, and that is said; tools/build_oracle.sh compares the two before every build.
+# GIT_DIR of a calling git hook would name this repository instead of the clone.
+_check_tag_commit() {
+    local up="${LOGICKERNEL_UPSTREAM_SWIPL_DEVEL:-}" at
+    if ! printf '%s' "$2" | grep -qE '^[0-9a-f]{40}$'; then
+        echo "$3: tools/SWIPL_VERSION: \`tag: $1\` without the tag's commit (\`commit: <40 hex>\`)" >&2
+        return 1
+    fi
+    [ -n "$up" ] && [ -e "$up/.git" ] || return 0
+    at="$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$up" rev-parse -q --verify "refs/tags/$1^{commit}" 2>/dev/null)"
+    if [ -z "$at" ]; then
+        echo "$3: the clone $up has no tag $1: the pin's commit is not compared with it" >&2
+    elif [ "$at" != "$2" ]; then
+        echo "$3: tools/SWIPL_VERSION: \`tag: $1\` is $at in $up, not \`commit: $2\`" >&2
+        return 1
+    fi
+    return 0
+}
+
 # _check_swipl_pin ROOT WHO — 0 when the `swipl` on THIS PATH is THE ORACLE (tools/SWIPL_VERSION):
 # its `--version` is the pinned version AND its `version_git` flag names the pinned commit — a
 # build of exactly the commit the ports cite (tools/build_oracle.sh; user, 2026-10-11). A release
@@ -141,8 +162,22 @@ _check_swipl_pin() {
            return 1 ;;
     esac
     vg="$(swipl -g "current_prolog_flag(version_git, G), writeln(G)" -t halt 2>/dev/null)"
+    # A pin on a release tag (`tag: V<version>`): `git describe` of that commit is the tag alone, so version_git is its text
+    # without the `V`, and nothing else is accepted. A tag that is not the pinned version's names no build.
+    local tag
+    tag="$(_swipl_pin "$1" tag)"
+    if [ -n "$tag" ] && { [ "$tag" != "V$ver" ] || [ -n "$orc" ]; }; then
+        echo "$2: tools/SWIPL_VERSION: \`tag: $tag\` must be V$ver, and a pin with backports has no tag" >&2
+        return 1
+    fi
+    [ -z "$tag" ] || _check_tag_commit "$tag" "$commit" "$2" || return 1
     sfx="${vg##*-g}"
-    if [ "$sfx" = "$vg" ] || [ "${#sfx}" -lt 7 ] || [ "${commit#"$sfx"}" = "$commit" ]; then
+    if [ -n "$tag" ]; then
+        if [ "$vg" != "$ver" ]; then
+            echo "$2: the oracle must be a BUILD OF THE PINNED TAG $tag (tools/SWIPL_VERSION); the swipl at $(command -v swipl) says version_git '${vg:-none}' — build it: tools/build_oracle.sh PREFIX" >&2
+            return 1
+        fi
+    elif [ "$sfx" = "$vg" ] || [ "${#sfx}" -lt 7 ] || [ "${commit#"$sfx"}" = "$commit" ]; then
         echo "$2: the oracle must be a BUILD OF THE PINNED COMMIT ${commit:0:12} (tools/SWIPL_VERSION); the swipl at $(command -v swipl) says version_git '${vg:-none}' — build it: tools/build_oracle.sh PREFIX" >&2
         return 1
     fi

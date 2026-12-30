@@ -592,6 +592,46 @@ end
     end
 end
 
+# WHITE BOX: V11.0.4:src/pl-qlf.c:3171-3212, 3226 (swipl-devel 5a0e251b8)
+@testset "openPredicateWic: P only if the open part is of the source module too, else O and the module" begin
+    db = _RDB()
+    ld = db.ld
+    m8 = LK.lookupModule(db.gd, _s8_atom("qmod8"))
+    q8(n) = LK.lookupProcedure(_s8_atom(n), 0, m8).definition
+    sclass = _s8_atom("development")
+    mark(st, d) = begin
+        n = Int(LK.Stell(st.wicFd))
+        LK.openPredicateWic(ld, st, d, sclass)
+        n
+    end
+    at = Int[]
+    r, bytes = _s8_run() do st
+        ld.modules_source = m8.index
+        push!(at, mark(st, q8("qa8")))                  # no part is open: P
+        LK.closePredicateWic(st)
+        ld.modules_source = db.user.index
+        @test LK.qlfStartSubModule(ld, st, db.user)     # a part of `user`
+        ld.modules_source = m8.index                    # as expand_goal/2 does for qmod8:Goal
+        push!(at, mark(st, q8("qb8")))                  # O
+        LK.closePredicateWic(st)
+        @test LK.qlfStartSubModule(ld, st, m8)          # a part of qmod8 inside it
+        push!(at, mark(st, q8("qc8")))                  # P
+        LK.closePredicateWic(st)
+        @test LK.qlfEndPart(st)
+        push!(at, mark(st, q8("qd8")))                  # the part of `user` again: O
+        LK.closePredicateWic(st)
+        @test st.part_module.module_ == db.user.index && st.part_module.parent === nothing
+        LK.push_part_module(st, m8.index)
+        LK.free_part_modules(st)
+        @test st.part_module === nothing
+        LK.pop_part_module(st)                          # with no part open: nothing
+        @test st.part_module === nothing
+        nothing
+    end
+    @test r === nothing
+    @test [Char(bytes[n + 1]) for n in at] == ['P', 'O', 'P', 'O']
+end
+
 @testset "writeWicHeader (pl-qlf.c:3180-3196): the magic and a NUL, the version, the VM signature, the home; the XR administration started" begin
     db = _RDB()
     ld = db.ld
@@ -680,7 +720,7 @@ end
             st.source_mark_tail.file_index > 1
     end
     # qlfStartFile: 'Q' and the entry of the file
-    r, bytes = _s8_run(st -> LK.qlfStartFile(st, sf))
+    r, bytes = _s8_run(st -> LK.qlfStartFile(ld, st, sf))
     @test r === true &&
         bytes == vcat(
         UInt8['Q', 'F'], _s8_str("/q8/src.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')]
@@ -716,7 +756,7 @@ end
     x = _s8_xr()
     r, bytes = _s8_run() do st
         LK.openPredicateWic(ld, st, def, _s8_atom("development"))
-        LK.qlfStartFile(st, sf)
+        LK.qlfStartFile(ld, st, sf)
     end
     @test bytes == vcat(
         UInt8['P'],
@@ -808,7 +848,7 @@ end
         sf.isfile = true
         sf.system = false
         sf.mtime = 2.5
-        @test LK.qlfStartFile(st, sf)
+        @test LK.qlfStartFile(ld, st, sf)
         mark = length(hdr) + 1
         @test st.source_mark_head !== nothing && st.source_mark_head.file_index == mark
         @test LK.qlfClose(ld, st)

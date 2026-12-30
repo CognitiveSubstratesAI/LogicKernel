@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-gc.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -260,7 +260,9 @@ end
     mergeTrailedAssignments(ld, st, top, mark, assignments)
 
 If a location is trailed by `TrailAssignment()` more than once within one choicepoint's trail range
-`mark..top`, only the first entry is needed: delete the later pairs (pl-gc.c).
+`mark..top`, only the first entry is needed: delete the later pairs (pl-gc.c). The first cell of the global stack holds the
+goal list of `undo/1`: undoing each trailed assignment to it schedules the goal at its head (`__do_undo`, src/pl-inline.jl), so every
+assignment to that cell is kept, not only the oldest.
 """
 function mergeTrailedAssignments(
     ld::PL_local_data{T}, st::gc_mark_counts, top::Int, mark::Int, assignments::Int
@@ -271,6 +273,7 @@ function mergeTrailedAssignments(
         p = _trail_loc(trail[te])                       # Word p = valPtr(te->as_word)
         if te + 1 <= length(trail) && isTrailVal(trail[te + 1])     # ttag(te[1].as_word) == TAG_TRAILVAL
             assignments -= 1
+            p == ld.undo_list && continue               # p == gBase: the undo/1 list. SYNC 11.0.4: a01e51a42
             if is_first(_gc_get(ld, p))
                 trail[te] = word(0)                     # te->as_word = 0
                 trail[te + 1] = word(0)                 # te[1].as_word = 0

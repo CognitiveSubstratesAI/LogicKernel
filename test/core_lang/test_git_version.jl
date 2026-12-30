@@ -10,12 +10,12 @@ const _GV = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 @testset "setGITVersion sets the read-only flag version_git" begin
     gd = LK.PL_global_data{_GV}()
     flag() = LK.current_prolog_flag(gd, "version_git")
-    @test lk_name(flag().a) == Symbol("11.1.0-10-gaf9e2e7e")
+    @test lk_name(flag().a) == Symbol("11.0.4")
     # overwrite the flag, then the call must put the build's value back
     LK.setPrologFlag(gd, "version_git", LK.FT_ATOM | LK.FF_READONLY, "other")
     @test lk_name(flag().a) === :other
     LK.setGITVersion(gd)
-    @test lk_name(flag().a) == Symbol("11.1.0-10-gaf9e2e7e")
+    @test lk_name(flag().a) == Symbol("11.0.4")
     @test (flag().flags & LK.FF_READONLY) != 0
     @test (flag().flags & LK.FT_MASK) == LK.FT_ATOM
 end

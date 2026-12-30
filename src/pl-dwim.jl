@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-dwim.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-dwim.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2006, University of Amsterdam
 #

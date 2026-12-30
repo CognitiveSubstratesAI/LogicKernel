@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/http/websocket.c @ 445e5152c5f7
+# UPSTREAM: swipl-devel packages/http/websocket.c @ 26d3ef27a859
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2014-2017, VU University Amsterdam
 #

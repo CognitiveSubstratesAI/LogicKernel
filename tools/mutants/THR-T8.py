@@ -45,21 +45,20 @@ MUTANTS = [
     dict(
         id='T8-M4 the thread_exit/1 ball keeps its thread_exit() wrapper (KILL b4: exited(thread_exit(foo)))',
         file=T,
-        old='                _PL_get_arg(ld, 1, inner, inner)        # get rid of thread_exit()\n',
-        new='                true                                    # get rid of thread_exit()\n',
+        old='                _PL_get_arg(ld, 1, inner, inner)            # get rid of thread_exit()\n',
+        new='                true                                        # get rid of thread_exit()\n',
     ),
     dict(
         id='T8-M5 an exception is recorded as EXITED (KILL b3, T9 r01)',
         file=T,
-        old='                    info.return_value = PL_record(ld, ex)\n                    info.status = PL_THREAD_EXCEPTION\n',
-        new='                    info.return_value = PL_record(ld, ex)\n                    info.status = PL_THREAD_EXITED\n',
+        old='                info.return_value = PL_record(ld, ex)\n                info.status = PL_THREAD_EXCEPTION\n',
+        new='                info.return_value = PL_record(ld, ex)\n                info.status = PL_THREAD_EXITED\n',
     ),
     dict(
-        id="T8-M6 a detached thread's exception is recorded like another's",
+        id="T8-M6 a detached thread's ball is not recorded (KILL T8 r09; swipl-devel 70c967359)",
         file=T,
-        old='            if info.detached\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n',
-        new='            if false\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n',
-        # kills: refuted equivalence (the GitHub battery of 2026-12-20: the mutant's run failed, so a test already kills it)
+        old='            inner = PL_new_term_ref(ld)\n            if classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&\n',
+        new='            inner = PL_new_term_ref(ld)\n            if info.detached\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n            elseif classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&\n',
     ),
     dict(
         id='T8-M7 freePrologThread! counts no finished thread (KILL b1-b4 count, T8)',

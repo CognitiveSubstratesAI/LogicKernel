@@ -60,7 +60,7 @@ MUTANTS = [
       "        delayEvents(ld)\n        PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def)\n",
       "        PL_LOCK(gd, L_PREDICATE)                            # LOCKDEF(def)\n"),
     m("DP-M14 a destroyed module keeps its procedures (KILL a destroyed temporary module: PROC_VOLATILE, isempty)", M,
-      "    abolishProceduresModule(gd, ld, m, unpin)           # collect the procedures\n", "    nothing                                             # collect the procedures\n"),
+      "    abolishProceduresModule(gd, ld, m, how)             # collect the procedures\n", "    nothing                                             # collect the procedures\n"),
     m("DP-M15 a collected module is still counted (KILL the same: _statistics_modules == n)", M,
       "    @atomic gd.modules.gc_sync.statistics_modules -= 1\n", "    nothing\n"),
     m("DP-M16 acquireModulePtr counts nothing (KILL the same: gc_references == 2)", M,

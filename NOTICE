@@ -139,49 +139,46 @@ https://github.com/SWI-Prolog/swipl-devel (the submodules packages/<name>: https
 =====================================================================================================
 
 Beside the Julia ports, packages/<name>/ holds library, test, example and data files of SWI-Prolog's packages at the commits
-swipl-devel 18168e62 records as its submodules (tools/SWIPL_VERSION) — copied READ-ONLY: every file tools/package_blobs.txt lists is
+swipl-devel b610936f (V11.0.4) records as its submodules (tools/SWIPL_VERSION) — copied READ-ONLY: every file tools/package_blobs.txt lists is
 upstream's, byte for byte (test/test_vendored_packages.jl holds each to upstream's blob id). The commits:
 
-    packages/PDT         3a22d42614d703aec9448002c2dacd73eadef0dd
-    packages/RDF         3684e99b7fe72f89f3d0403ec7a15b5bdf6eb07b
-    packages/archive     13a3f4af8f8219e10faf4895ce9fb189bc6aaefd
-    packages/bdb         94ebd05997e45bb37a2224ecd9586267d6347551
-    packages/chr         c2d3ccbf3ec0a288e25a4e0e5b99f9851ad33b8b
-    packages/clib        1bf95202fc6bc0c0e1bc7acc655f3483d3bdb31d
+    packages/PDT         b85e1811220cc8ea79a407c4e68d822130fe26fd
+    packages/RDF         6ee4d36d28586a2faecd19c484065affb6acc849
+    packages/archive     b2895d7bb3e4b1bd14843b309d631bb0d2380f61
+    packages/bdb         4e7a3a012df513f0b15e041b0cea61c0b588f66c
+    packages/chr         3f81d6be337cd547b218922e1f4fd36121472bf1
+    packages/clib        451560f033f4ee9a106bc9be1d63c8677cd5642e
     packages/clpqr       82094966ecc4562aef53e5eac7db9b6cd914de3a
-    packages/cpp         362e083c11f790e033bfab5f00787eed16393e7e
-    packages/cql         66f916527b5fe873a7a30226924ef26a142f2704
-    packages/http        0070431d9b4cf9c92330fa6975fd1e9165d882f2
-    packages/inclpr      3c7a2c7064a7175019e1683af1db0e66ef0b68bf
-    packages/jpl         f225c2a78bc6d3f1de515dcb9e8b4d878456422c
-    packages/json        131f0c660286fd178be7e3f78f2109ba1902d8d0
-    packages/libedit     e61e7798bb286f8231951b15d03a0a6c8557ef41
-    packages/ltx2htm     b98007b7529046093eb435a7f27719a02e6c71ae
-    packages/mqi         e16fcf23c77a1eacf427df1fe717b0857cc885c9
-    packages/nlp         7e3802e5d8ae1ffaa2569d252a38bc797a0e6608
-    packages/odbc        8bc416c67403b18ae4bd8064bcd8504b7c9d4ed2
+    packages/cpp         264f8d3b74d529be671182326fd4b525727a5508
+    packages/cql         243ffb9eda08ebe012bda5b1b643f0a47d8bb116
+    packages/graphviz    84c2fdf3cfb44c3c4698dd424d13a99b48d6fd30
+    packages/http        26d3ef27a85952af9cc01945dc96ad2bd6015901
+    packages/inclpr      7080a556978461c3e3aba0869adf4dd9481a01ba
+    packages/jpl         4acce94b5e8079e399495f1341c8b392b4197c65
+    packages/json        8be86c195c4aeec339abdbbe15e2110d2e3fd419
+    packages/libedit     93ce36effec26f36d2b3ef6e098c8b424da21fa6
+    packages/ltx2htm     77513ddd5e3818a068005a3649484e0557e09feb
+    packages/mqi         8391433c7c83eaa0351b2aa9800e5332acbbffa0
+    packages/nlp         b8570e77640733c4a829414586c6d4e1df514a21
+    packages/odbc        86c46b486439cc75182b0cc6207435e34d095fbe
     packages/paxos       151c7bd0878e08109d766d9f45586ae2090c55a0
-    packages/pcre        52a0e9486c4770f2fbfac3f4fb8a1cd9e8c77af1
-    packages/pengines    3e4c1e14f6bbd2026057d247e5fed5c33b28420d
-    packages/pldoc       02b6fb8cf42771cf80b9f5490265da674028d3bb
-    packages/protobufs   534af356789f86a04640c7cd77c004af40efd32d
-    packages/redis       ca26fa6836be0b91c2b1683f0d84a99eaac10aa6
-    packages/semweb      273ae2b588c1cc83e6615bb558c642b737df5d28
-    packages/sgml        8161f403ecdb6bb1fb5ac0deaba2f06c63323a55
-    packages/ssl         56a624510a2dd6a412860a4b8e04529fa0cd5448
-    packages/stomp       d3fea5500b879f9c92da090114a7e1c4d68eaabe
-    packages/sweep       4e1c7c975f4d6960f4c8d3695088b7054523a93d
-    packages/swipy       b0356a16284b88cf9b9cd8c18bb42cca877c54ff
-    packages/table       7f46221b8b58f566213cb7864c90ad6510fd9a52
-    packages/tipc        aade2981e6223b09736b6262e0b8ad76ae916a8e
-    packages/utf8proc    670634305216cb0c8e85812d3b4972fb65d5b93b
-    packages/windows     7b675977619981f162b68eafa45a20dc5bb31410
-    packages/yaml        6095ffe54f29dc5dc0afbf59b5335b633d502761
-    packages/zlib        866a5e39f7315ae9f26dda15c398c3a240831efb
-
-packages/graphviz (graphviz.pl, test_graphviz.pl) is not a submodule of that commit: it came with swipl-devel 10.1.21, at
-
-    packages/graphviz    339d59372f1e6feb9878bc79486c533886fd9d6e
+    packages/pcre        a5e4c885e372f434868ea827b155427360381124
+    packages/pengines    60f3bdeef2438cab654aa778ed43d2bf4745b820
+    packages/pldoc       b20e55e877c50f9ab77ec5a3ae5b3b7ed90e3391
+    packages/protobufs   7ac0bc3a1865af7cc4eb87ea685dd52c511f0722
+    packages/redis       7d9f58d29672009c46c5a1945d080e54524c5f7f
+    packages/semweb      7b58a73542586f425105a01c1547e3ce30b87524
+    packages/sgml        53077a4ec574b2c4b33d96e081f3e46b0781509d
+    packages/ssl         ce1078cfc0357987e69ac9740328b2ef3e867a04
+    packages/stomp       3cbc93b7a58c038791f5251d3d702d63017be15a
+    packages/sweep       e537066dca3997d485295653ad4f345df66ecca9
+    packages/swipy       d554b7d5d28db51c0acb87023ff9941ccfbdd997
+    packages/table       377d072b779032b240a7dd36aa7b4d6e41a6c6bd
+    packages/tipc        b3d430490875f89aabec74030dc11594bca05c6e
+    packages/utf8proc    a110320c71810a14ecdff5037a1bb17fd92246b2
+    packages/windows     be0ec6148b9a4fc376737967937a9c88789b28fa
+    packages/yaml        0ce45ecf61807b011cbbcfdb97452ec6c96e2f05
+    packages/zlib        9f4be6fe8c63ae0784c6917ed26faa7ebd2bef20
 
 No source of a manual is copied (swipl-devel's man/ is under CC BY-SA 3.0): tools/build_doc.jl reads them from an upstream checkout.
 

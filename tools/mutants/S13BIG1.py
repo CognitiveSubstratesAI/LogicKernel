@@ -32,7 +32,7 @@ MUTANTS = [
       "    if flags & PROC_CANDIDATE == 0\n        cell = proc_candidate{T}(proc, gd.modules[proc.definition.module_], nothing)\n",
       "    if false\n        cell = proc_candidate{T}(proc, gd.modules[proc.definition.module_], nothing)\n"),
     m("S13BIG1-7 the profiler does not stop procedure GC (KILL bg5)",
-      "    gcCodeLevel(sync) >= GC_CODE_PROCEDURE && !(@atomic sync.procedures_disabled)\n",
+      "    gcCodeLevel(sync) >= GC_CODE_PROCEDURE && (@atomic sync.procedures_disabled) == 0\n",
       "    gcCodeLevel(sync) >= GC_CODE_PROCEDURE\n"),
     m("S13BIG1-8 purging drops the candidates of the other modules (KILL bg6)",
       "            if c.module_ !== m\n                keep_tail === nothing && (keep_tail = c)\n",

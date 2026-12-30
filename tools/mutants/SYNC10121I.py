@@ -45,11 +45,7 @@ MUTANTS = [
     m('SYI-L7 the reclaimed clauses are not counted (KILL lc03)', P, '    cl.reclaimed += removed\n', ''),
     m('SYI-G1 the global clause GC skips the local one (KILL lc06)', P, '    ld.clauses_local.erased != 0 && localClauseGC(gd, ld)   # SYNC', '    # SYNC'),
     m('SYI-G2 a clause erased at the start generation is kept (KILL lc10)', P, '    if erased > start\n', '    if erased >= start\n'),
-    m('SYI-C1 a critical section leaves the signal alone (KILL lc07)', S, '            criticalClauseGC(ld)\n', '            nothing\n'),
-    m('SYI-C2 a listener does not postpone it (KILL lc08)', S,
-      'event_location{T}(PLEV_ERASED_CLAUSE, nothing)) !== nothing', 'event_location{T}(PLEV_ERASED_CLAUSE, nothing)) === missing'),
-    m('SYI-C3 the signal is cleared with dirty predicates (KILL lc07)', S, '    if gcByGCThread(ld) || ndirty == 0\n', '    if true\n'),
-    m('SYI-C4 the signal is never cleared (KILL lc07)', S, '    if gcByGCThread(ld) || ndirty == 0\n', '    if gcByGCThread(ld)\n'),
+    # SYI-C1..C4 mutated criticalClauseGC, which 208da714f removed: S13S1104A4-18..20 are for the code of 11.0.4
     m('SYI-H1 the handler ignores the gc thread (KILL lc09)', S,
       '    if gcByGCThread(ld)\n        localClauseGCDue(ld) && gcCodeLevel(gd.modules.gc_sync) != GC_CODE_FALSE &&\n            localClauseGC(gd, ld)\n', '    if false\n        localClauseGCDue(ld) && gcCodeLevel(gd.modules.gc_sync) != GC_CODE_FALSE &&\n            localClauseGC(gd, ld)\n'),
     m('SYI-H2 the handler does not ask whether it is due (KILL lc09)', S,

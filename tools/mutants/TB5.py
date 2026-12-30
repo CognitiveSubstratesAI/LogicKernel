@@ -402,8 +402,8 @@ MUTANTS = [
          new="        freeCodesDefinition!(def, !isnew)\n"),
     dict(id="TB5-P7 the abolish path of src/pl-proc.jl takes the method without a database for the dynamic reset (" + WRAP + ")",
          file=PROC, targets=DYN,
-         old='            _setDynamicDefinition!(gd, def, false)     # setDynamicDefinition_unlocked(def, false): the lock is held\n            resetProcedure!(gd, proc, false)\n',
-         new='            _setDynamicDefinition!(nothing, def, false)\n            resetProcedure!(proc, false)\n'),
+         old='            _setDynamicDefinition!(gd, def, false, ld) # setDynamicDefinition_unlocked(def, false): the lock is held\n            events = resetProcedure!(gd, proc, false)\n',
+         new='            _setDynamicDefinition!(nothing, def, false)\n            events = resetProcedure!(proc, false)\n'),
 ]
 
 # TAB1 GATE: the files of evidence/TAB1/tab1_late.md are not in the gate tree (they stay on wip/tab1-late, each with the line it waits for): a target that is not in the tree makes the

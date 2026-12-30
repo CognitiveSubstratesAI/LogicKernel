@@ -20,7 +20,7 @@
 #   txx09 the clause count after a discard   (D1)   txx10 the whole rollback events of one discard, sorted   (D2)
 #   txx11, txx11b, txx11c current_transaction/1 at depth 2 (findnsols/4: findall never ends upstream) and after a nested level   (T13, P6, P7)
 #   txx12, txx12b flags after a bulk nested level   (T14)     txx13, txx13b gen_nest restored   (T15)     txx14, txx14b the updates sorted   (U7)
-#   txx15, txx15b, txx15c no event in a bulk level   (H11)    txx17a-e a listener that raises at the commit of a bulk outermost transaction   (T17)
+#   txx15, txx15b, txx15c no event in a bulk level   (H11)    txx17f, txx17g a listener that raises at the commit of a bulk outermost transaction   (T17)
 #   txx16 the white-box testset: the schedule is empty right after the backtrack   (E4)
 #   txx18a-c the white-box testset at the end of the file: push_undo on a hand-written cell: a non-atom head (a), another functor (b), the control that a list cell with an atom head is scheduled (c)   (N1, N2)
 # TARGETS (audit D-0238): TX is the only file that runs a transaction or undo/1 (grepped 2026-11-10: `transaction(` and `undo(` in test/). The engine-hook mutants
@@ -266,7 +266,7 @@ MUTANTS = [
          file=PT, targets=TXS,
          old="        if rc && constraint != 0\n            rc = callProlog(gd, ld, 0, constraint, PL_Q_PASS_EXCEPTION)\n        end\n        discard = true",
          new="        discard = true"),
-    dict(id="TX1-T17 transaction, outer: a listener that raises at the bulk commit is ignored, announce_updates' result dropped (KILL txx17b: the exception of the listener at the bulk commit is ignored, the clause is kept)",
+    dict(id="TX1-T17 transaction, outer: a listener that raises at the bulk commit is ignored, announce_updates' result dropped (KILL txx17f: the exception of the listener at the bulk commit is ignored, the clause is kept)",
          file=PT, targets=TXS,
          old="                rc = announce_updates(gd, ld, updates)\n",
          new="                announce_updates(gd, ld, updates)\n"),
@@ -438,7 +438,7 @@ MUTANTS = [
          file=PP, targets=TDB,
          old="    if ld.transaction.generation != 0 && (def.flags & P_TRANSACT) != 0\n        rc = transaction_retract_clause(gd, ld, clause)\n",
          new="    if false\n        rc = transaction_retract_clause(gd, ld, clause)\n"),
-    dict(id="TX1-H11 retractClauseDefinition!: the retract event is raised in a bulk level too, the TR_BULK test dropped (KILL txx15b, txx15c: a retract in a bulk level raises its event, [erased] in the log for [])",
+    dict(id="TX1-H11 retractClauseDefinition!: the retract event is raised in a bulk level too, the TR_BULK test dropped (KILL txx15b, txx15c: a retract in a bulk level raises its event, [retract] in the log for [])",
          file=PP, targets=TDB,
          old="    if def.events !== nothing && notify && (ld.transaction.flags & TR_BULK) == 0 &&\n",
          new="    if def.events !== nothing && notify &&\n"),

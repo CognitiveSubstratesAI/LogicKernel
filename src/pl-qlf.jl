@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/pl-qlf.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-vmi.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-qlf.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-vmi.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -199,7 +199,7 @@ end
 # DIVERGES: the method for a boot that writes no state file (LD2: `state` is `nothing`, the template's `boot_from_source!`):
 # `closePredicateWic`, `Sputc('Q', fd)` and `qlfSaveSource` write nothing. The method with a `wic_state` below is upstream's.
 "Start the part of the state file for the source file `f` (pl-qlf.c); with no state, nothing to write."
-qlfStartFile(state::Nothing, f::SourceFile)::Bool = true
+qlfStartFile(ld::PL_local_data, state::Nothing, f::SourceFile)::Bool = true
 
 # PORT: pl-qlf.c qlfEndPart
 # (swipl-devel cbf4e189, src/pl-qlf.c:4081-4089)
@@ -284,7 +284,7 @@ function compileFile(
     else
         _qlf_Sdprintf!(ld, "Failed to get time from $path\n")
     end
-    qlfStartFile(state, sf)
+    qlfStartFile(ld, state, sf)
 
     while true
         cid = PL_open_foreign_frame(ld)
@@ -378,6 +378,7 @@ function compileFileList(
     end
 
     ld.qlf_write_state = nothing
+    state === nothing || free_part_modules(state)              # SYNC 11.0.4: 5a0e251b8
     return rc
 end
 
@@ -541,6 +542,7 @@ function drop_boot_atom_pool!(ld::PL_local_data{T})::Nothing where {T}
         end
     end
     empty!(atoms.local_pool)
+    atoms.local_hole_scan = 0                           # a started process has scanned nothing (holeLocalChunk)
     return nothing
 end
 
@@ -657,7 +659,7 @@ function pl_qlf_start_file1_va(
         a = PL_get_atom_ex(ld, PL__t0)
         a === nothing && return FFALSE
         sf = lookupSourceFile(_query_gd(ld), a, true)::SourceFile{T}
-        return qlfStartFile(state, sf) ? FTRUE : FFALSE
+        return qlfStartFile(ld, state, sf) ? FTRUE : FFALSE
     end
     return FTRUE
 end
@@ -1028,6 +1030,7 @@ function pl_close_wic0_va(
     state === nothing && return FFALSE
     writeWicTrailer(ld, state)
     ld.qlf_write_state = state.parent
+    free_part_modules(state)                        # SYNC 11.0.4: 5a0e251b8
     return FTRUE
 end
 
@@ -1289,6 +1292,7 @@ function qlfCleanup(ld::PL_local_data{T})::Nothing where {T}
         end
 
         ld.qlf_write_state = state.parent
+        free_part_modules(state)                    # SYNC 11.0.4: 5a0e251b8
     end
     return nothing
 end
@@ -4824,8 +4828,51 @@ end
 
 # ── the predicate record and the header of a state file being written (QLFB8b; pl-qlf.c:3144-3196) ─────────────────────────────────────
 
+# `P` defines a predicate in the module the loader is in at that point. That is normally the source module while writing, which directives that
+# are replayed when loading may change. The source module may also be changed temporarily: expand_goal/2 makes M the source module while expanding
+# M:Goal. Auxiliary clauses compiled while expanding (compile_aux_clauses/1) are defined in M, but the loader is in the module of the enclosing
+# part. `P` is used only if both agree, else `O`, which names the module.
+# PORT: pl-qlf.c wic_load_module
+# (V11.0.4:src/pl-qlf.c:3181-3187) SYNC 11.0.4: 5a0e251b8
+# DIVERGES: `LD` is the argument `ld`; modules are compared by their index.
+"Whether the loader will be in the module of `def` when it reads its record: `def` is of the source module, and the open part is too (pl-qlf.c)."
+function wic_load_module(ld::PL_local_data, state::wic_state, def::Definition)::Bool
+    pm = state.part_module
+    return def.module_ == ld.modules_source &&
+           (pm === nothing || pm.module_ == ld.modules_source)
+end
+
+# PORT: pl-qlf.c push_part_module
+# (V11.0.4:src/pl-qlf.c:3189-3196) SYNC 11.0.4: 5a0e251b8
+"A part of the state file of the module with index `m` starts (pl-qlf.c)."
+function push_part_module(state::wic_state, m::Int)::Nothing
+    state.part_module = qlf_part_module(m, state.part_module)
+    return nothing
+end
+
+# PORT: pl-qlf.c pop_part_module
+# (V11.0.4:src/pl-qlf.c:3198-3206) SYNC 11.0.4: 5a0e251b8
+# DIVERGES: `freeHeap` has nothing to release.
+"The current part of the state file ends: the part around it is the current one; with no part open, nothing (pl-qlf.c)."
+function pop_part_module(state::wic_state)::Nothing
+    pm = state.part_module
+    pm === nothing || (state.part_module = pm.parent)
+    return nothing
+end
+
+# PORT: pl-qlf.c free_part_modules
+# (V11.0.4:src/pl-qlf.c:3208-3212) SYNC 11.0.4: 5a0e251b8
+"End every open part of the state file (pl-qlf.c)."
+function free_part_modules(state::wic_state)::Nothing
+    while state.part_module !== nothing
+        pop_part_module(state)
+    end
+    return nothing
+end
+
 # PORT: pl-qlf.c openPredicateWic
 # (pl-qlf.c:3145-3167)
+# SYNC 11.0.4: 5a0e251b8 (wic_load_module)
 # DIVERGES: `GET_LD` is the argument `ld`; `def->module` is the index `def.module_` in the database's module table and `LD->modules.source` the index
 # `ld.modules_source`; the module's name is the atom word of `m.atom`; the functor of the definition is looked up by its name and arity
 # (`lookupFunctorDef`, as `saveXRProc`); `sclass` is the class atom (`ATOM_development` from `addClauseWic`), compared by `predicateFlags`. A definition
@@ -4844,7 +4891,7 @@ function openPredicateWic(
         def.module_ == 0 && error(
             "openPredicateWic: the definition of $(_message_text(def.name))/$(def.arity) has no module"
         )
-        if def.module_ != ld.modules_source
+        if !wic_load_module(ld, state, def)
             Sputc(Int('O'), fd)
             saveXR(ld, state, _atom_word!(ld, _query_gd(ld).modules[def.module_].atom))
         else
@@ -4933,6 +4980,7 @@ function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     destroyXR(ld, state)
 
     ld.qlf_write_state = state.parent               # LD->qlf.write_state = state->parent
+    free_part_modules(state)                        # SYNC 11.0.4: 5a0e251b8
 
     return rc == 0
 end
@@ -4972,6 +5020,7 @@ function qlfStartModule(
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)
+    push_part_module(state, m.index)                # SYNC 11.0.4: 5a0e251b8
     Sputc(Int('Q'), fd)
     Sputc(Int('M'), fd)
     saveXR(ld, state, _atom_word!(ld, m.atom))
@@ -5015,6 +5064,7 @@ function qlfStartSubModule(
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)
+    push_part_module(state, m.index)                # SYNC 11.0.4: 5a0e251b8
     Sputc(Int('M'), fd)
     saveXR(ld, state, _atom_word!(ld, m.atom))
 
@@ -5023,11 +5073,15 @@ end
 
 # PORT: pl-qlf.c qlfStartFile
 # (pl-qlf.c:4069-4079)
+# DIVERGES: `GET_LD` is the argument `ld`.
 "Start the part of the source file `f` in the state file: `Q` and the source entry (pl-qlf.c)."
-function qlfStartFile(state::wic_state{T}, f::SourceFile{T})::Bool where {T}
+function qlfStartFile(
+    ld::PL_local_data{T}, state::wic_state{T}, f::SourceFile{T}
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)
+    push_part_module(state, ld.modules_source)      # SYNC 11.0.4: 5a0e251b8
     Sputc(Int('Q'), fd)
     qlfSaveSource(state, f)
 
@@ -5041,6 +5095,7 @@ function qlfEndPart(state::wic_state)::Bool
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)
+    pop_part_module(state)                          # SYNC 11.0.4: 5a0e251b8
     Sputc(Int('X'), fd)
 
     return true

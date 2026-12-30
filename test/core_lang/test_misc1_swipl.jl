@@ -369,7 +369,7 @@ end
 @testset "MISC1: cleanupFunctors and maybe_free_functor_tables (pl-funct.c)" begin
     f = LK.initFunctors!(LK.functors_t())
     nbuilt = length(LK._BUILTIN_FUNCTORS)
-    @test nbuilt == 340 && f.statistics_functors == nbuilt                  # the `F` lines of ATOMS at af9e2e7e (10.1.20: 336)
+    @test nbuilt == 344 && f.statistics_functors == nbuilt                  # the `F` lines of ATOMS at V11.0.4 (10.1.20: 336)
     @test f.table.buckets == LK.FUNCTORHASHSIZE
     @test f.array[1] !== nothing && count(b -> b !== nothing, f.array) >= 1
     @test LK.maybe_free_functor_tables(f) === nothing                       # no previous table is kept: nothing to free

@@ -1,7 +1,7 @@
-# UPSTREAM: swipl-devel src/os/pl-text.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-text.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-text.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-text.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-atom.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

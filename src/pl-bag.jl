@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/pl-bag.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-bag.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

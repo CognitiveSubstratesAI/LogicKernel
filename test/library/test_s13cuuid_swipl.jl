@@ -148,14 +148,21 @@ const _UU_NAMED = (
     ("oid(abc)", "5557cd36-6b67-38ac-83fe-825f5905fc15"),
     ("x500(abc), version(3)", "589392cb-93e1-392c-a846-367c45ed1ecc"),
     ("dns(abc), format(integer)", "122073187107961797828640834553953854878"),
-    ("version(1), dns(abc)", "5bd670ce-29c8-3369-a8a1-10ce44c7259e")
+    ("version(1), dns(abc)", "5bd670ce-29c8-3369-a8a1-10ce44c7259e"),
+    # 11.0.4 (swipl-devel packages/clib fc16309): any text. The first two are the values of dns(abc), the last is upstream's test_uuid.pl v5_utf8
+    ("dns(\"abc\")", "5bd670ce-29c8-3369-a8a1-10ce44c7259e"),
+    ("dns([a,b,c]), version(5)", "6cb8e707-0fc5-5f55-88d4-d4fed43e64a8"),
+    (
+        "version(5), url(\"https://example.org/caf\\u00e9\")",
+        "277a1537-6be0-5f8f-a54f-e346dcd07e4e"
+    )
 )
 const _UU_ERRORS = (
     ("version(6)", "domain_error(uuid_version,6)"),
     ("version(a)", "type_error(integer,a)"),
     ("format(text)", "domain_error(uuid_format,text)"),
     ("format(1)", "type_error(atom,1)"),
-    ("dns(1)", "type_error(atom,1)"),
+    ("dns(1)", "type_error(string,1)"),              # 11.0.4 (fc16309): CVT_STRING is among the flags; 11.1.0: type_error(atom,1)
     ("version(3)", "existence_error(uuid_context,[version(3)])")
 )
 
@@ -259,6 +266,11 @@ const _UU_STAND_IN_ROWS = (
     ("x500", "x500(abc)", "'2 ns:X500 abc'"),
     ("v3", "version(3),dns(abc)", "'2 ns:DNS abc'"),
     ("v5", "version(5),dns(abc)", "'8 ns:DNS abc'"),
+    # any text, as UTF-8 (11.0.4, fc16309); the name comes back byte for byte as ISO Latin-1
+    ("string", "dns(\"abc\")", "'2 ns:DNS abc'"),
+    ("codes", "url([97,98,99])", "'2 ns:URL abc'"),
+    ("utf8", "url(\"caf\\u00e9\")", "'2 ns:URL caf\u00c3\u00a9'"),
+    ("no_text", "dns(1)", "type_error(string,1)"),
     ("integer", "version(4),format(integer)", "2"),
     ("no_version", "version(6)", "domain_error(uuid_version,6)"),
     ("no_format", "format(text)", "domain_error(uuid_format,text)"),

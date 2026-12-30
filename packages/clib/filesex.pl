@@ -427,9 +427,11 @@ copy_to(In, From, Dest) :-
 copy_to(In, From, Dest) :-
     file_mode_(From, Mode0),
     Mode is Mode0 /\ 0o777,
-    setup_call_cleanup(                 % create without permissions
-        open(Dest, write, Out, [type(binary), create([])]),
-        copy_stream_data(In, Out),
+    setup_call_cleanup(
+        open(Dest, write, Out, [type(binary)]),
+        ( chmod_(Dest, 0o600),          % private before writing data
+          copy_stream_data(In, Out)
+        ),
         ( close(Out),
           chmod_(Dest, Mode)
         )).

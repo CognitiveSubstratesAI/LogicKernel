@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/cgi.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/cgi.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

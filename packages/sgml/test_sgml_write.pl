@@ -45,8 +45,14 @@
 :- dynamic failed/2.
 
 test_sgml_write :-                              % default test
-    fp('Test'),
+    test_input('Test', Dir),
+    fp(Dir),
     run_tests(sgml_write_escape).
+
+test_input(Name, Path) :-
+    source_file(test_sgml_write, MyFile),
+    file_directory_name(MyFile, MyDir),
+    atomic_list_concat([MyDir, Name], /, Path).
 
 test(File) :-
     file_name_extension(_, xml, File),
@@ -314,6 +320,8 @@ test(element_name, error(domain_error(xml_name, _))) :-
     xml_string(element('a><b', [], []), _).
 test(attribute_name, error(domain_error(xml_name, _))) :-
     xml_string(element(a, ['x="1" y'=v], []), _).
+test(unicode_name, S == "<Человек имя=\"x\"/>") :-
+    xml_string(element('Человек', ['имя'=x], []), S).
 test(prefixed_name, S == "<a xml:lang=\"en\"/>") :-
     xml_string(element(a, [xml:lang=en], []), S).
 test(pi, error(domain_error(processing_instruction, _))) :-

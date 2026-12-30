@@ -19,9 +19,9 @@ def m(id, file, old, new, targets):
 MUTANTS = [
     m("S13TGTTHR-1 symbol_thread_handle: NULL_ATOM is looked up", "src/pl-thread.jl",
       "    w == 0 && return nothing                        # a && ...: NULL_ATOM\n", "", [A3]),
-    m("S13TGTTHR-2 discard_thread: a record someone joins is freed", "src/pl-thread.jl",
+    m("S13TGTTHR-2 discard_thread: the handle of a record someone joins keeps it", "src/pl-thread.jl",
       "                h.info = nothing\n                info.discarded = nothing\n                unlock(handle_mutex)\n                return nothing\n",
-      "                h.info = nothing\n                info.discarded = nothing\n                unlock(handle_mutex)\n", [D]),
+      "                info.discarded = nothing\n                unlock(handle_mutex)\n                return nothing\n", [D]),
     m("S13TGTTHR-3 Sgetcode: a wide character that is no code point is given", "src/os/pl-stream.jl",
       '    if !VALID_CODE_POINT(c)\n        Sseterr(s, SIO_WARN, "Illegal UCS character")\n        return UTF8_MALFORMED_REPLACEMENT\n    end\n    return c\n',
       "    return c\n", [WC]),

@@ -492,6 +492,8 @@ ported files' headers to either.
   each evidence worker, the warm daemon, CI): `swipl --version` is the pinned version AND the
   binary's `version_git` flag names the pinned commit. A release binary has no such flag and is
   refused; so is a build of another commit.
+  A pin on a release tag has a line `tag: V<version>` (V11.0.4, S13S1104P): `git describe` of that
+  commit is the tag alone, so `version_git` must then be exactly `<version>`.
 * **Every ported file cites it** (port_check `PIN-MISMATCH`): a `# UPSTREAM: swipl-devel … @
   <commit>` header at another commit is a violation.
 * **A sync** moves the pin and the oracle FIRST, then ports upstream's changes file by file:
@@ -1370,6 +1372,7 @@ graph LR
     term_interface --> ___packages_swipy_janus_run
     term_interface --> ___packages_ltx2htm_tex_build
     term_interface --> ___packages_semweb_rdf_db_types
+    term_interface --> ___packages_semweb_rdf_db_search
     term_interface --> ___packages_json_json
     default_term --> term_interface
     default_term --> pl_incl
@@ -1411,6 +1414,7 @@ graph LR
     os_pl_utf8 --> ___packages_swipy_janus_run
     os_pl_utf8 --> ___packages_ltx2htm_tex_build
     os_pl_utf8 --> ___packages_semweb_atom
+    os_pl_utf8 --> ___packages_semweb_rdf_db_search
     os_pl_utf8 --> ___packages_json_json
     pl_umap --> default_term
     pl_umap --> pl_incl
@@ -1447,9 +1451,11 @@ graph LR
     os_pl_stream --> os_pl_text
     os_pl_stream --> os_pl_os
     os_pl_stream --> os_pl_files
+    os_pl_stream --> os_pl_cstack
     os_pl_stream --> os_pl_table
     os_pl_stream --> os_pl_file
     os_pl_stream --> pl_setup
+    os_pl_stream --> pl_event
     os_pl_stream --> pl_tabling
     os_pl_stream --> pl_trie
     os_pl_stream --> pl_write
@@ -1484,6 +1490,7 @@ graph LR
     os_pl_stream --> ___packages_ssl_ssl4pl_preds
     os_pl_stream --> ___packages_ltx2htm_tex_build
     os_pl_stream --> ___packages_semweb_atom
+    os_pl_stream --> ___packages_semweb_rdf_db_search
     os_pl_stream --> ___packages_http_multipart
     os_pl_stream --> ___packages_json_json
     os_pl_stream --> ___packages_zlib_zlib4pl
@@ -1512,6 +1519,7 @@ graph LR
     pl_incl --> pl_arith
     pl_incl --> os_pl_text
     pl_incl --> os_pl_table
+    pl_incl --> pl_event
     pl_incl --> pl_tabling
     pl_incl --> pl_wrap
     pl_incl --> pl_trie
@@ -1530,6 +1538,7 @@ graph LR
     pl_incl --> ___packages_semweb_atom
     pl_incl --> ___packages_semweb_rdf_db_types
     pl_incl --> ___packages_semweb_rdf_db_save
+    pl_incl --> ___packages_semweb_rdf_db_search
     pl_incl --> ___packages_semweb_rdf_db_cursor
     pl_incl --> ___packages_json_json
     pl_incl --> ___packages_nlp_porter_stem
@@ -1647,6 +1656,7 @@ graph LR
     pl_index --> ___packages_ltx2htm_tex_build
     pl_index --> ___packages_semweb_atom
     pl_index --> ___packages_semweb_rdf_db_types
+    pl_index --> ___packages_semweb_rdf_db_search
     pl_index --> ___packages_json_json
     pl_index --> ___packages_nlp_porter_stem
     pl_funct --> term_interface
@@ -1765,6 +1775,7 @@ graph LR
     pl_modul --> ___packages_semweb_atom
     pl_modul --> ___packages_semweb_rdf_db_types
     pl_modul --> ___packages_semweb_rdf_db
+    pl_modul --> ___packages_semweb_rdf_db_search
     pl_modul --> ___packages_json_json
     pl_modul --> ___packages_nlp_porter_stem
     pl_modul --> ___packages_nlp_stemmer_modules_utf8
@@ -1827,11 +1838,13 @@ graph LR
     pl_prims --> os_pl_prologflag
     pl_prims --> os_pl_text
     pl_prims --> os_pl_os
+    pl_prims --> os_pl_glob
     pl_prims --> os_pl_cstack
     pl_prims --> os_pl_file
     pl_prims --> pl_setup
     pl_prims --> pl_proc
     pl_prims --> pl_main
+    pl_prims --> pl_tabling
     pl_prims --> pl_read
     pl_prims --> pl_string
     pl_prims --> os_pl_tai
@@ -1864,6 +1877,7 @@ graph LR
     pl_ressymbol --> ___packages_swipy_janus_call
     pl_ressymbol --> ___packages_swipy_janus_run
     pl_ressymbol --> ___packages_ltx2htm_tex_build
+    pl_ressymbol --> ___packages_semweb_rdf_db_search
     pl_ressymbol --> ___packages_json_json
     pl_ressymbol --> ___packages_nlp_porter_stem
     pl_comp --> term_interface
@@ -1994,6 +2008,7 @@ graph LR
     pl_rec --> ___packages_semweb_atom
     pl_rec --> ___packages_semweb_rdf_db_types
     pl_rec --> ___packages_semweb_rdf_db_save
+    pl_rec --> ___packages_semweb_rdf_db_search
     pl_rec --> ___packages_json_json
     pl_rec --> ___packages_nlp_porter_stem
     pl_rec --> minizip_unzip
@@ -2061,6 +2076,7 @@ graph LR
     pl_bisim --> ___packages_ltx2htm_tex_build
     pl_bisim --> ___packages_semweb_atom
     pl_bisim --> ___packages_semweb_rdf_db_types
+    pl_bisim --> ___packages_semweb_rdf_db_search
     pl_bisim --> ___packages_json_json
     pl_bisim --> ___packages_nlp_porter_stem
     pl_bisim --> ___packages_utf8proc_unicode_security4pl
@@ -2153,7 +2169,6 @@ graph LR
     pl_thread --> pl_setup
     pl_thread --> pl_proc
     pl_thread --> pl_main
-    pl_thread --> pl_supervisor
     pl_thread --> pl_trace
     pl_thread --> pl_pro
     pl_thread --> pl_init
@@ -2255,6 +2270,7 @@ graph LR
     pl_gctrail --> ___packages_swipy_mod_swipl
     pl_gctrail --> ___packages_swipy_janus_run
     pl_gctrail --> ___packages_ltx2htm_tex_build
+    pl_gctrail --> ___packages_semweb_rdf_db_search
     pl_gctrail --> ___packages_json_json
     pl_gcsweep --> default_term
     pl_gcsweep --> os_pl_stream
@@ -2295,6 +2311,7 @@ graph LR
     pl_gccompact --> ___packages_swipy_mod_swipl
     pl_gccompact --> ___packages_swipy_janus_run
     pl_gccompact --> ___packages_ltx2htm_tex_build
+    pl_gccompact --> ___packages_semweb_rdf_db_search
     pl_gccompact --> ___packages_json_json
     pl_gccompact --> ___packages_nlp_porter_stem
     pl_gcdriver --> term_interface
@@ -2528,6 +2545,7 @@ graph LR
     pl_fli --> ___packages_semweb_rdf_db_types
     pl_fli --> ___packages_semweb_rdf_db
     pl_fli --> ___packages_semweb_rdf_db_save
+    pl_fli --> ___packages_semweb_rdf_db_search
     pl_fli --> ___packages_json_json
     pl_fli --> ___packages_nlp_porter_stem
     pl_fli --> ___packages_nlp_stemmer_modules_utf8
@@ -2589,6 +2607,7 @@ graph LR
     pl_error --> ___packages_nlp_porter_stem
     pl_allocpool --> os_pl_stream
     pl_allocpool --> pl_incl
+    pl_allocpool --> pl_atom
     pl_allocpool --> pl_global
     pl_allocpool --> pl_error
     pl_segstack --> default_term
@@ -2628,7 +2647,6 @@ graph LR
     pl_dbref --> pl_comp
     pl_dbref --> pl_rec
     pl_dbref --> pl_thread
-    pl_dbref --> pl_wam
     pl_dbref --> pl_fli
     pl_dbref --> pl_error
     pl_dbref --> pl_proc
@@ -2641,9 +2659,9 @@ graph LR
     pl_dbref --> ___packages_swipy_janus_run
     pl_dbref --> ___packages_ltx2htm_tex_build
     pl_dbref --> ___packages_semweb_rdf_db_types
+    pl_dbref --> ___packages_semweb_rdf_db_search
     pl_dbref --> ___packages_json_json
     pl_dbref --> ___packages_nlp_porter_stem
-    pl_dbref --> ___packages_nlp_stemmer_modules_utf8
     pl_gmp --> term_interface
     pl_gmp --> default_term
     pl_gmp --> pl_hash
@@ -2669,6 +2687,7 @@ graph LR
     pl_gmp --> ___packages_swipy_janus_run
     pl_gmp --> ___packages_ltx2htm_tex_build
     pl_gmp --> ___packages_semweb_atom
+    pl_gmp --> ___packages_semweb_rdf_db_search
     pl_gmp --> ___packages_json_json
     pl_gmp --> ___packages_nlp_porter_stem
     pl_gmp --> minizip_unzip
@@ -2820,6 +2839,7 @@ graph LR
     os_pl_text --> ___packages_odbc_odbc
     os_pl_text --> ___packages_ltx2htm_tex_build
     os_pl_text --> ___packages_semweb_rdf_db_types
+    os_pl_text --> ___packages_semweb_rdf_db_search
     os_pl_text --> ___packages_json_json
     os_pl_text --> ___packages_nlp_porter_stem
     os_pl_text --> minizip_unzip
@@ -2836,6 +2856,7 @@ graph LR
     os_pl_os --> pl_global
     os_pl_os --> pl_inline
     os_pl_os --> pl_comp
+    os_pl_os --> pl_prof
     os_pl_os --> pl_thread
     os_pl_os --> pl_wam
     os_pl_os --> pl_fli
@@ -2860,6 +2881,7 @@ graph LR
     os_pl_os --> ___packages_swipy_janus_run
     os_pl_os --> ___packages_ltx2htm_tex_build
     os_pl_os --> ___packages_semweb_rdf_db_save
+    os_pl_os --> ___packages_semweb_rdf_db_search
     os_pl_os --> ___packages_json_json
     os_pl_os --> ___packages_nlp_porter_stem
     os_pl_os --> pl_nt_win
@@ -2922,6 +2944,7 @@ graph LR
     os_pl_glob --> ___packages_swipy_janus_run
     os_pl_glob --> ___packages_ltx2htm_tex_build
     os_pl_glob --> ___packages_semweb_rdf_db_types
+    os_pl_glob --> ___packages_semweb_rdf_db_search
     os_pl_glob --> ___packages_json_json
     os_pl_glob --> minizip_unzip
     os_pl_cstack --> default_term
@@ -2948,10 +2971,12 @@ graph LR
     os_pl_cstack --> ___packages_ltx2htm_tex_build
     os_pl_cstack --> ___packages_semweb_atom
     os_pl_cstack --> ___packages_semweb_rdf_db_types
+    os_pl_cstack --> ___packages_semweb_rdf_db_search
     os_pl_cstack --> ___packages_json_json
     os_pl_cstack --> ___packages_nlp_porter_stem
     pl_assert --> pl_global
     pl_assert --> os_pl_cstack
+    pl_assert --> pl_init
     pl_assert --> pl_qlf
     os_pl_table --> default_term
     os_pl_table --> os_pl_stream
@@ -2993,6 +3018,7 @@ graph LR
     os_pl_file --> os_pl_text
     os_pl_file --> os_pl_os
     os_pl_file --> os_pl_files
+    os_pl_file --> os_pl_cstack
     os_pl_file --> pl_setup
     os_pl_file --> pl_main
     os_pl_file --> pl_trace
@@ -3016,6 +3042,7 @@ graph LR
     os_pl_file --> ___packages_swipy_janus_run
     os_pl_file --> ___packages_ltx2htm_tex_build
     os_pl_file --> ___packages_semweb_rdf_db_save
+    os_pl_file --> ___packages_semweb_rdf_db_search
     os_pl_file --> ___packages_json_json
     os_pl_file --> ___packages_nlp_porter_stem
     os_pl_file --> ___packages_libedit_libedit4pl
@@ -3259,6 +3286,7 @@ graph LR
     pl_trace --> ___packages_swipy_janus_run
     pl_trace --> ___packages_ltx2htm_tex_build
     pl_trace --> ___packages_semweb_rdf_db_types
+    pl_trace --> ___packages_semweb_rdf_db_search
     pl_trace --> ___packages_json_json
     pl_trace --> ___packages_nlp_porter_stem
     pl_trace --> ___packages_nlp_stemmer_modules_utf8
@@ -3401,11 +3429,11 @@ graph LR
     pl_event --> os_pl_tai
     pl_event --> ___packages_sgml_sgml2pl
     pl_event --> ___packages_sgml_prolog
+    pl_event --> ___packages_semweb_atom
     pl_event --> ___packages_semweb_rdf_db
     pl_event --> ___packages_nlp_porter_stem
     pl_event --> ___packages_nlp_stemmer_modules_utf8
     pl_event --> ___packages_sweep_sweep
-    pl_event --> minizip_unzip
     pl_transaction --> term_interface
     pl_transaction --> default_term
     pl_transaction --> pl_incl
@@ -3451,6 +3479,7 @@ graph LR
     pl_undo --> ___packages_swipy_janus_call
     pl_undo --> ___packages_swipy_janus_run
     pl_undo --> ___packages_ltx2htm_tex_build
+    pl_undo --> ___packages_semweb_rdf_db_search
     pl_undo --> ___packages_json_json
     pl_undo --> ___packages_nlp_porter_stem
     pl_mutex --> term_interface
@@ -3534,6 +3563,7 @@ graph LR
     pl_list --> ___packages_swipy_janus_run
     pl_list --> ___packages_ltx2htm_tex_build
     pl_list --> ___packages_semweb_atom
+    pl_list --> ___packages_semweb_rdf_db_search
     pl_list --> ___packages_json_json
     pl_list --> ___packages_nlp_porter_stem
     pl_dict --> term_interface
@@ -3565,6 +3595,7 @@ graph LR
     pl_dict --> ___packages_swipy_janus_call
     pl_dict --> ___packages_swipy_janus_run
     pl_dict --> ___packages_ltx2htm_tex_build
+    pl_dict --> ___packages_semweb_rdf_db_search
     pl_dict --> ___packages_json_json
     pl_dict --> ___packages_nlp_porter_stem
     pl_dict --> minizip_unzip
@@ -3590,6 +3621,7 @@ graph LR
     pl_btree --> ___packages_swipy_janus_call
     pl_btree --> ___packages_swipy_janus_run
     pl_btree --> ___packages_ltx2htm_tex_build
+    pl_btree --> ___packages_semweb_rdf_db_search
     pl_btree --> ___packages_json_json
     pl_tabling --> term_interface
     pl_tabling --> default_term
@@ -3648,6 +3680,7 @@ graph LR
     pl_tabling --> ___packages_semweb_atom
     pl_tabling --> ___packages_semweb_rdf_db_types
     pl_tabling --> ___packages_semweb_rdf_db_save
+    pl_tabling --> ___packages_semweb_rdf_db_search
     pl_tabling --> ___packages_semweb_rdf_db_cursor
     pl_tabling --> ___packages_json_json
     pl_tabling --> ___packages_nlp_porter_stem
@@ -3724,6 +3757,7 @@ graph LR
     pl_trie --> ___packages_ltx2htm_tex_build
     pl_trie --> ___packages_semweb_atom
     pl_trie --> ___packages_semweb_rdf_db_types
+    pl_trie --> ___packages_semweb_rdf_db_search
     pl_trie --> ___packages_json_json
     pl_trie --> ___packages_nlp_porter_stem
     pl_trie --> ___packages_nlp_stemmer_modules_utf8
@@ -3816,6 +3850,7 @@ graph LR
     pl_write --> ___packages_ltx2htm_tex_build
     pl_write --> ___packages_semweb_atom
     pl_write --> ___packages_semweb_rdf_db_types
+    pl_write --> ___packages_semweb_rdf_db_search
     pl_write --> ___packages_http_multipart
     pl_write --> ___packages_json_json
     pl_write --> ___packages_zlib_zlib4pl
@@ -3872,6 +3907,7 @@ graph LR
     pl_dde --> ___packages_swipy_mod_swipl
     pl_dde --> ___packages_swipy_janus_run
     pl_dde --> ___packages_ltx2htm_tex_build
+    pl_dde --> ___packages_semweb_rdf_db_search
     pl_dde --> ___packages_json_json
     pl_dde --> ___packages_nlp_porter_stem
     pl_dde --> ___packages_libedit_libedit4pl
@@ -3895,6 +3931,7 @@ graph LR
     pl_ntconsole --> ___packages_swipy_janus_call
     pl_ntconsole --> ___packages_swipy_janus_run
     pl_ntconsole --> ___packages_ltx2htm_tex_build
+    pl_ntconsole --> ___packages_semweb_rdf_db_search
     pl_ntconsole --> ___packages_json_json
     pl_ntconsole --> ___packages_nlp_porter_stem
     pl_ntconsole --> pl_nt_win
@@ -3955,6 +3992,7 @@ graph LR
     pl_read --> ___packages_odbc_odbc
     pl_read --> ___packages_ltx2htm_tex_build
     pl_read --> ___packages_semweb_atom
+    pl_read --> ___packages_semweb_rdf_db_search
     pl_read --> ___packages_json_json
     pl_read --> ___packages_nlp_porter_stem
     pl_read --> ___packages_nlp_stemmer_modules_utf8
@@ -4014,6 +4052,7 @@ graph LR
     pl_qlf --> ___packages_semweb_rdf_db_types
     pl_qlf --> ___packages_semweb_rdf_db
     pl_qlf --> ___packages_semweb_rdf_db_save
+    pl_qlf --> ___packages_semweb_rdf_db_search
     pl_qlf --> ___packages_json_json
     pl_qlf --> ___packages_nlp_porter_stem
     pl_qlf --> ___packages_nlp_stemmer_modules_utf8
@@ -4079,6 +4118,7 @@ graph LR
     os_pl_fmt --> ___packages_swipy_janus_run
     os_pl_fmt --> ___packages_ltx2htm_tex_build
     os_pl_fmt --> ___packages_semweb_rdf_db_types
+    os_pl_fmt --> ___packages_semweb_rdf_db_search
     os_pl_fmt --> ___packages_json_json
     os_pl_fmt --> ___packages_nlp_porter_stem
     pl_dwim --> term_interface
@@ -4128,6 +4168,7 @@ graph LR
     os_pl_ctype_pred --> ___packages_swipy_janus_run
     os_pl_ctype_pred --> ___packages_ltx2htm_tex_build
     os_pl_ctype_pred --> ___packages_semweb_rdf_db_types
+    os_pl_ctype_pred --> ___packages_semweb_rdf_db_search
     os_pl_ctype_pred --> ___packages_json_json
     os_pl_libtai --> default_term
     os_pl_libtai --> pl_incl
@@ -4157,6 +4198,7 @@ graph LR
     os_pl_tai --> ___packages_swipy_janus_call
     os_pl_tai --> ___packages_swipy_janus_run
     os_pl_tai --> ___packages_ltx2htm_tex_build
+    os_pl_tai --> ___packages_semweb_rdf_db_search
     os_pl_tai --> ___packages_json_json
     os_pl_tai --> ___packages_nlp_porter_stem
     os_pl_tai --> minizip_unzip
@@ -4213,6 +4255,7 @@ graph LR
     pl_term --> ___packages_swipy_janus_call
     pl_term --> ___packages_swipy_janus_run
     pl_term --> ___packages_ltx2htm_tex_build
+    pl_term --> ___packages_semweb_rdf_db_search
     pl_term --> ___packages_json_json
     pl_term --> ___packages_nlp_porter_stem
     pl_term --> minizip_unzip
@@ -4270,6 +4313,7 @@ graph LR
     os_windows_uxnt --> ___packages_swipy_janus_run
     os_windows_uxnt --> ___packages_ltx2htm_tex_build
     os_windows_uxnt --> ___packages_semweb_rdf_db_types
+    os_windows_uxnt --> ___packages_semweb_rdf_db_search
     os_windows_uxnt --> ___packages_json_json
     os_windows_uxnt --> ___packages_nlp_porter_stem
     os_windows_uxnt --> minizip_unzip
@@ -4353,6 +4397,7 @@ graph LR
     os_windows_pl_ntconsole_win --> ___packages_ssl_ssl4pl_io
     os_windows_pl_ntconsole_win --> ___packages_ssl_ssl4pl_preds
     os_windows_pl_ntconsole_win --> ___packages_ltx2htm_tex_build
+    os_windows_pl_ntconsole_win --> ___packages_semweb_rdf_db_search
     os_windows_pl_ntconsole_win --> ___packages_http_multipart
     os_windows_pl_ntconsole_win --> ___packages_json_json
     os_windows_pl_ntconsole_win --> ___packages_zlib_zlib4pl
@@ -4428,6 +4473,7 @@ graph LR
     ___packages_clib_form --> ___packages_swipy_janus_run
     ___packages_clib_form --> ___packages_ltx2htm_tex_build
     ___packages_clib_form --> ___packages_semweb_rdf_db_types
+    ___packages_clib_form --> ___packages_semweb_rdf_db_search
     ___packages_clib_form --> ___packages_json_json
     ___packages_clib_cgi --> default_term
     ___packages_clib_cgi --> pl_incl
@@ -4479,6 +4525,7 @@ graph LR
     ___packages_clib_unix --> ___packages_ssl_ssl4pl_io
     ___packages_clib_unix --> ___packages_ssl_ssl4pl_preds
     ___packages_clib_unix --> ___packages_ltx2htm_tex_build
+    ___packages_clib_unix --> ___packages_semweb_rdf_db_search
     ___packages_clib_unix --> ___packages_http_multipart
     ___packages_clib_unix --> ___packages_json_json
     ___packages_clib_unix --> ___packages_zlib_zlib4pl
@@ -4540,6 +4587,7 @@ graph LR
     ___packages_clib_uri --> ___packages_swipy_janus_run
     ___packages_clib_uri --> ___packages_ltx2htm_tex_build
     ___packages_clib_uri --> ___packages_semweb_rdf_db_types
+    ___packages_clib_uri --> ___packages_semweb_rdf_db_search
     ___packages_clib_uri --> ___packages_json_json
     ___packages_clib_uri --> ___packages_nlp_porter_stem
     ___packages_clib_uri --> pl_ext
@@ -4571,6 +4619,7 @@ graph LR
     ___packages_clib_sha --> ___packages_swipy_janus_call
     ___packages_clib_sha --> ___packages_swipy_janus_run
     ___packages_clib_sha --> ___packages_ltx2htm_tex_build
+    ___packages_clib_sha --> ___packages_semweb_rdf_db_search
     ___packages_clib_sha --> ___packages_json_json
     ___packages_clib_sha --> ___packages_nlp_porter_stem
     ___packages_clib_sha --> minizip_unzip
@@ -4681,6 +4730,7 @@ graph LR
     ___packages_clib_process --> ___packages_ssl_ssl4pl_io
     ___packages_clib_process --> ___packages_ssl_ssl4pl_preds
     ___packages_clib_process --> ___packages_ltx2htm_tex_build
+    ___packages_clib_process --> ___packages_semweb_rdf_db_search
     ___packages_clib_process --> ___packages_http_multipart
     ___packages_clib_process --> ___packages_json_json
     ___packages_clib_process --> ___packages_zlib_zlib4pl
@@ -4857,6 +4907,7 @@ graph LR
     ___packages_clib_streaminfo --> ___packages_swipy_janus_call
     ___packages_clib_streaminfo --> ___packages_swipy_janus_run
     ___packages_clib_streaminfo --> ___packages_ltx2htm_tex_build
+    ___packages_clib_streaminfo --> ___packages_semweb_rdf_db_search
     ___packages_clib_streaminfo --> ___packages_json_json
     ___packages_clib_streaminfo --> ___packages_nlp_porter_stem
     ___packages_clib_streaminfo --> pl_ext
@@ -4961,6 +5012,7 @@ graph LR
     ___packages_clib_socket --> ___packages_ssl_ssl4pl_io
     ___packages_clib_socket --> ___packages_ssl_ssl4pl_preds
     ___packages_clib_socket --> ___packages_ltx2htm_tex_build
+    ___packages_clib_socket --> ___packages_semweb_rdf_db_search
     ___packages_clib_socket --> ___packages_http_multipart
     ___packages_clib_socket --> ___packages_json_json
     ___packages_clib_socket --> ___packages_zlib_zlib4pl
@@ -5085,6 +5137,7 @@ graph LR
     ___packages_sgml_utf8 --> ___packages_swipy_janus_run
     ___packages_sgml_utf8 --> ___packages_ltx2htm_tex_build
     ___packages_sgml_utf8 --> ___packages_semweb_atom
+    ___packages_sgml_utf8 --> ___packages_semweb_rdf_db_search
     ___packages_sgml_utf8 --> ___packages_json_json
     ___packages_sgml_util --> default_term
     ___packages_sgml_util --> os_pl_stream
@@ -5100,6 +5153,7 @@ graph LR
     ___packages_sgml_util --> ___packages_swipy_janus_call
     ___packages_sgml_util --> ___packages_swipy_janus_run
     ___packages_sgml_util --> ___packages_ltx2htm_tex_build
+    ___packages_sgml_util --> ___packages_semweb_rdf_db_search
     ___packages_sgml_util --> ___packages_json_json
     ___packages_sgml_util --> ___packages_nlp_porter_stem
     ___packages_sgml_model_h --> pl_tabling
@@ -5220,6 +5274,7 @@ graph LR
     ___packages_sgml_parser --> ___packages_ltx2htm_tex_build
     ___packages_sgml_parser --> ___packages_semweb_atom
     ___packages_sgml_parser --> ___packages_semweb_rdf_db_save
+    ___packages_sgml_parser --> ___packages_semweb_rdf_db_search
     ___packages_sgml_parser --> ___packages_json_json
     ___packages_sgml_parser --> ___packages_nlp_porter_stem
     ___packages_sgml_parser --> ___packages_sweep_sweep
@@ -5245,6 +5300,7 @@ graph LR
     ___packages_sgml_xsd --> ___packages_swipy_mod_swipl
     ___packages_sgml_xsd --> ___packages_swipy_janus_run
     ___packages_sgml_xsd --> ___packages_ltx2htm_tex_build
+    ___packages_sgml_xsd --> ___packages_semweb_rdf_db_search
     ___packages_sgml_xsd --> ___packages_json_json
     ___packages_sgml_xsd --> ___packages_nlp_porter_stem
     ___packages_sgml_xsd --> minizip_unzip
@@ -5308,6 +5364,7 @@ graph LR
     ___packages_sgml_sgml2pl --> ___packages_semweb_atom
     ___packages_sgml_sgml2pl --> ___packages_semweb_rdf_db_types
     ___packages_sgml_sgml2pl --> ___packages_semweb_rdf_db
+    ___packages_sgml_sgml2pl --> ___packages_semweb_rdf_db_search
     ___packages_sgml_sgml2pl --> ___packages_http_multipart
     ___packages_sgml_sgml2pl --> ___packages_json_json
     ___packages_sgml_sgml2pl --> ___packages_zlib_zlib4pl
@@ -5338,6 +5395,7 @@ graph LR
     ___packages_sgml_sgml --> ___packages_swipy_mod_swipl
     ___packages_sgml_sgml --> ___packages_swipy_janus_run
     ___packages_sgml_sgml --> ___packages_ltx2htm_tex_build
+    ___packages_sgml_sgml --> ___packages_semweb_rdf_db_search
     ___packages_sgml_sgml --> ___packages_json_json
     ___packages_sgml_prolog --> default_term
     ___packages_sgml_prolog --> pl_incl
@@ -5360,6 +5418,7 @@ graph LR
     ___packages_sgml_prolog --> ___packages_swipy_janus_run
     ___packages_sgml_prolog --> ___packages_ltx2htm_tex_build
     ___packages_sgml_prolog --> ___packages_semweb_atom
+    ___packages_sgml_prolog --> ___packages_semweb_rdf_db_search
     ___packages_sgml_prolog --> ___packages_json_json
     ___packages_sgml_prolog --> ___packages_nlp_porter_stem
     ___packages_sgml_prolog --> ___packages_sweep_sweep
@@ -5462,6 +5521,7 @@ graph LR
     ___packages_http_cgi_stream --> ___packages_ssl_ssl4pl_io
     ___packages_http_cgi_stream --> ___packages_ssl_ssl4pl_preds
     ___packages_http_cgi_stream --> ___packages_ltx2htm_tex_build
+    ___packages_http_cgi_stream --> ___packages_semweb_rdf_db_search
     ___packages_http_cgi_stream --> ___packages_http_multipart
     ___packages_http_cgi_stream --> ___packages_json_json
     ___packages_http_cgi_stream --> ___packages_zlib_zlib4pl
@@ -5595,6 +5655,7 @@ graph LR
     ___packages_bdb_bdb4pl --> ___packages_ltx2htm_tex_build
     ___packages_bdb_bdb4pl --> ___packages_semweb_rdf_db_types
     ___packages_bdb_bdb4pl --> ___packages_semweb_query
+    ___packages_bdb_bdb4pl --> ___packages_semweb_rdf_db_search
     ___packages_bdb_bdb4pl --> ___packages_json_json
     ___packages_bdb_bdb4pl --> ___packages_nlp_porter_stem
     ___packages_bdb_bdb4pl --> pl_ext
@@ -5626,6 +5687,7 @@ graph LR
     ___packages_redis_redis4pl --> ___packages_swipy_janus_run
     ___packages_redis_redis4pl --> ___packages_ssl_ssl4pl
     ___packages_redis_redis4pl --> ___packages_ltx2htm_tex_build
+    ___packages_redis_redis4pl --> ___packages_semweb_rdf_db_search
     ___packages_redis_redis4pl --> ___packages_json_json
     ___packages_redis_redis4pl --> ___packages_nlp_porter_stem
     ___packages_redis_redis4pl --> pl_ext
@@ -5715,6 +5777,7 @@ graph LR
     ___packages_swipy_janus_call --> ___packages_swipy_janus_run
     ___packages_swipy_janus_call --> ___packages_ltx2htm_tex_build
     ___packages_swipy_janus_call --> ___packages_semweb_atom
+    ___packages_swipy_janus_call --> ___packages_semweb_rdf_db_search
     ___packages_swipy_janus_call --> ___packages_json_json
     ___packages_swipy_janus_call --> pl_nt_win
     ___packages_swipy_janus_call --> pl_load
@@ -5748,6 +5811,7 @@ graph LR
     ___packages_swipy_mod_swipl --> ___packages_ltx2htm_tex_build
     ___packages_swipy_mod_swipl --> ___packages_semweb_rdf_db_types
     ___packages_swipy_mod_swipl --> ___packages_semweb_rdf_db
+    ___packages_swipy_mod_swipl --> ___packages_semweb_rdf_db_search
     ___packages_swipy_mod_swipl --> ___packages_json_json
     ___packages_swipy_mod_swipl --> ___packages_nlp_porter_stem
     ___packages_swipy_mod_swipl --> pl_nt_win
@@ -5779,6 +5843,7 @@ graph LR
     ___packages_swipy_mod_swipl_module --> ___packages_swipy_janus_run
     ___packages_swipy_mod_swipl_module --> ___packages_ltx2htm_tex_build
     ___packages_swipy_mod_swipl_module --> ___packages_semweb_rdf_db_types
+    ___packages_swipy_mod_swipl_module --> ___packages_semweb_rdf_db_search
     ___packages_swipy_mod_swipl_module --> ___packages_json_json
     ___packages_swipy_mod_swipl_module --> ___packages_nlp_porter_stem
     ___packages_swipy_mod_swipl_module --> pl_nt_win
@@ -5845,6 +5910,7 @@ graph LR
     ___packages_swipy_janus_run --> ___packages_ltx2htm_tex_build
     ___packages_swipy_janus_run --> ___packages_semweb_atom
     ___packages_swipy_janus_run --> ___packages_semweb_rdf_db_types
+    ___packages_swipy_janus_run --> ___packages_semweb_rdf_db_search
     ___packages_swipy_janus_run --> ___packages_json_json
     ___packages_swipy_janus_run --> ___packages_nlp_porter_stem
     ___packages_swipy_janus_run --> pl_nt_win
@@ -5893,6 +5959,7 @@ graph LR
     ___packages_ssl_cryptolib --> ___packages_swipy_janus_call
     ___packages_ssl_cryptolib --> ___packages_swipy_janus_run
     ___packages_ssl_cryptolib --> ___packages_ltx2htm_tex_build
+    ___packages_ssl_cryptolib --> ___packages_semweb_rdf_db_search
     ___packages_ssl_cryptolib --> ___packages_json_json
     ___packages_ssl_cryptolib --> pl_nt_win
     ___packages_ssl_cryptolib --> pl_load
@@ -5954,6 +6021,7 @@ graph LR
     ___packages_ssl_crypto4pl --> ___packages_ssl_ssl4pl_preds
     ___packages_ssl_crypto4pl --> ___packages_ltx2htm_tex_build
     ___packages_ssl_crypto4pl --> ___packages_semweb_rdf_db
+    ___packages_ssl_crypto4pl --> ___packages_semweb_rdf_db_search
     ___packages_ssl_crypto4pl --> ___packages_http_multipart
     ___packages_ssl_crypto4pl --> ___packages_json_json
     ___packages_ssl_crypto4pl --> ___packages_zlib_zlib4pl
@@ -6004,6 +6072,7 @@ graph LR
     ___packages_ssl_ssl4pl --> ___packages_ssl_ssl4pl_config
     ___packages_ssl_ssl4pl --> ___packages_ssl_ssl4pl_io
     ___packages_ssl_ssl4pl --> ___packages_ltx2htm_tex_build
+    ___packages_ssl_ssl4pl --> ___packages_semweb_rdf_db_search
     ___packages_ssl_ssl4pl --> ___packages_json_json
     ___packages_ssl_ssl4pl --> ___packages_nlp_porter_stem
     ___packages_ssl_ssl4pl --> ___packages_utf8proc_uniname4pl
@@ -6035,7 +6104,9 @@ graph LR
     ___packages_ssl_ssl4pl_config --> ___packages_ssl_crypto4pl
     ___packages_ssl_ssl4pl_config --> ___packages_ssl_ssl4pl
     ___packages_ssl_ssl4pl_config --> ___packages_ltx2htm_tex_build
+    ___packages_ssl_ssl4pl_config --> ___packages_semweb_rdf_db_search
     ___packages_ssl_ssl4pl_config --> ___packages_json_json
+    ___packages_ssl_ssl4pl_config --> ___packages_nlp_porter_stem
     ___packages_ssl_ssl4pl_config --> pl_dde_win
     ___packages_ssl_ssl4pl_config --> minizip_unzip
     ___packages_ssl_ssl4pl_io --> default_term
@@ -6121,6 +6192,7 @@ graph LR
     ___packages_ssl_ssl4pl_preds --> ___packages_ssl_ssl4pl_config
     ___packages_ssl_ssl4pl_preds --> ___packages_ssl_ssl4pl_io
     ___packages_ssl_ssl4pl_preds --> ___packages_ltx2htm_tex_build
+    ___packages_ssl_ssl4pl_preds --> ___packages_semweb_rdf_db_search
     ___packages_ssl_ssl4pl_preds --> ___packages_http_multipart
     ___packages_ssl_ssl4pl_preds --> ___packages_json_json
     ___packages_ssl_ssl4pl_preds --> ___packages_zlib_zlib4pl
@@ -6180,6 +6252,7 @@ graph LR
     ___packages_odbc_odbc --> ___packages_odbc_odbc_data
     ___packages_odbc_odbc --> ___packages_ltx2htm_tex_build
     ___packages_odbc_odbc --> ___packages_semweb_atom
+    ___packages_odbc_odbc --> ___packages_semweb_rdf_db_search
     ___packages_odbc_odbc --> ___packages_json_json
     ___packages_odbc_odbc --> ___packages_nlp_porter_stem
     ___packages_odbc_odbc --> pl_nt_win
@@ -6227,6 +6300,7 @@ graph LR
     ___packages_odbc_odbc_data --> ___packages_ltx2htm_tex_build
     ___packages_odbc_odbc_data --> ___packages_semweb_atom
     ___packages_odbc_odbc_data --> ___packages_semweb_rdf_db_types
+    ___packages_odbc_odbc_data --> ___packages_semweb_rdf_db_search
     ___packages_odbc_odbc_data --> ___packages_json_json
     ___packages_odbc_odbc_data --> ___packages_nlp_porter_stem
     ___packages_odbc_odbc_install --> pl_incl
@@ -6313,6 +6387,7 @@ graph LR
     ___packages_ltx2htm_tex_build --> ___packages_ltx2htm_tex_read
     ___packages_ltx2htm_tex_build --> ___packages_ltx2htm_tex_parse
     ___packages_ltx2htm_tex_build --> ___packages_ltx2htm_tex_write
+    ___packages_ltx2htm_tex_build --> ___packages_semweb_rdf_db_search
     ___packages_ltx2htm_tex_build --> ___packages_json_json
     ___packages_ltx2htm_tex_build --> ___packages_nlp_porter_stem
     ___packages_ltx2htm_tex_build --> ___packages_libedit_libedit4pl
@@ -6359,6 +6434,7 @@ graph LR
     ___packages_yaml_yaml4pl --> ___packages_swipy_janus_run
     ___packages_yaml_yaml4pl --> ___packages_ltx2htm_tex_build
     ___packages_yaml_yaml4pl --> ___packages_semweb_atom
+    ___packages_yaml_yaml4pl --> ___packages_semweb_rdf_db_search
     ___packages_yaml_yaml4pl --> ___packages_json_json
     ___packages_yaml_yaml4pl --> ___packages_nlp_porter_stem
     ___packages_yaml_yaml4pl --> pl_nt_win
@@ -6408,6 +6484,7 @@ graph LR
     ___packages_semweb_atom --> ___packages_ltx2htm_tex_build
     ___packages_semweb_atom --> ___packages_semweb_murmur
     ___packages_semweb_atom --> ___packages_semweb_unicode_map
+    ___packages_semweb_atom --> ___packages_semweb_rdf_db_search
     ___packages_semweb_atom --> ___packages_json_json
     ___packages_semweb_atom --> ___packages_nlp_porter_stem
     ___packages_semweb_xsd --> default_term
@@ -6670,6 +6747,7 @@ graph LR
     ___packages_semweb_turtle --> ___packages_semweb_atom
     ___packages_semweb_turtle --> ___packages_semweb_rdf_db_types
     ___packages_semweb_turtle --> ___packages_semweb_turtle_types
+    ___packages_semweb_turtle --> ___packages_semweb_rdf_db_search
     ___packages_semweb_turtle --> ___packages_semweb_rdf_db_query
     ___packages_semweb_turtle --> ___packages_json_json
     ___packages_semweb_turtle --> ___packages_nlp_porter_stem
@@ -6726,6 +6804,7 @@ graph LR
     ___packages_semweb_rdf_db_save --> ___packages_semweb_error
     ___packages_semweb_rdf_db_save --> ___packages_semweb_resource
     ___packages_semweb_rdf_db_save --> ___packages_semweb_query
+    ___packages_semweb_rdf_db_save --> ___packages_semweb_rdf_db_search
     ___packages_semweb_rdf_db_save --> ___packages_json_json
     ___packages_semweb_rdf_db_save --> ___packages_nlp_porter_stem
     ___packages_semweb_rdf_db_search --> term_interface
@@ -6742,10 +6821,15 @@ graph LR
     ___packages_semweb_rdf_db_search --> os_pl_text
     ___packages_semweb_rdf_db_search --> pl_transaction
     ___packages_semweb_rdf_db_search --> pl_tabling
+    ___packages_semweb_rdf_db_search --> pl_trie
+    ___packages_semweb_rdf_db_search --> pl_dde
     ___packages_semweb_rdf_db_search --> pl_read
     ___packages_semweb_rdf_db_search --> ___packages_sgml_sgml2pl
+    ___packages_semweb_rdf_db_search --> ___packages_swipy_janus_call
     ___packages_semweb_rdf_db_search --> ___packages_swipy_mod_swipl
+    ___packages_semweb_rdf_db_search --> ___packages_swipy_janus_run
     ___packages_semweb_rdf_db_search --> ___packages_semweb_ntriples
+    ___packages_semweb_rdf_db_search --> ___packages_ltx2htm_tex_build
     ___packages_semweb_rdf_db_search --> ___packages_semweb_atom
     ___packages_semweb_rdf_db_search --> ___packages_semweb_rdf_db_types
     ___packages_semweb_rdf_db_search --> ___packages_semweb_debug
@@ -6755,6 +6839,7 @@ graph LR
     ___packages_semweb_rdf_db_search --> ___packages_semweb_query
     ___packages_semweb_rdf_db_search --> ___packages_semweb_rdf_db_args
     ___packages_semweb_rdf_db_search --> ___packages_semweb_rdf_db_save
+    ___packages_semweb_rdf_db_search --> ___packages_json_json
     ___packages_semweb_rdf_db_search --> ___packages_nlp_porter_stem
     ___packages_semweb_rdf_db_search --> ___packages_nlp_stemmer_modules_utf8
     ___packages_semweb_rdf_db_admin --> term_interface
@@ -6960,6 +7045,7 @@ graph LR
     ___packages_http_multipart --> ___packages_ssl_ssl4pl_io
     ___packages_http_multipart --> ___packages_ssl_ssl4pl_preds
     ___packages_http_multipart --> ___packages_ltx2htm_tex_build
+    ___packages_http_multipart --> ___packages_semweb_rdf_db_search
     ___packages_http_multipart --> ___packages_json_json
     ___packages_http_multipart --> ___packages_zlib_zlib4pl
     ___packages_http_multipart --> ___packages_nlp_porter_stem
@@ -6986,6 +7072,7 @@ graph LR
     ___packages_json_json --> ___packages_swipy_janus_call
     ___packages_json_json --> ___packages_swipy_janus_run
     ___packages_json_json --> ___packages_ltx2htm_tex_build
+    ___packages_json_json --> ___packages_semweb_rdf_db_search
     ___packages_json_json --> ___packages_nlp_porter_stem
     ___packages_json_json --> pl_ext
     ___packages_zlib_zlib4pl --> term_interface
@@ -7063,6 +7150,7 @@ graph LR
     ___packages_nlp_porter_stem --> ___packages_swipy_janus_call
     ___packages_nlp_porter_stem --> ___packages_swipy_janus_run
     ___packages_nlp_porter_stem --> ___packages_ltx2htm_tex_build
+    ___packages_nlp_porter_stem --> ___packages_semweb_rdf_db_search
     ___packages_nlp_porter_stem --> ___packages_json_json
     ___packages_nlp_porter_stem --> pl_ext
     ___packages_nlp_double_metaphone --> default_term
@@ -7401,6 +7489,7 @@ graph LR
     ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_swipy_janus_call
     ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_swipy_janus_run
     ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_ltx2htm_tex_build
+    ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_semweb_rdf_db_search
     ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_json_json
     ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_nlp_libstemmer
     ___packages_nlp_libstemmer_c_examples_stemwords --> ___packages_nlp_snowball
@@ -7449,6 +7538,7 @@ graph LR
     ___packages_pcre_pcre4pl --> ___packages_swipy_mod_swipl
     ___packages_pcre_pcre4pl --> ___packages_swipy_janus_run
     ___packages_pcre_pcre4pl --> ___packages_ltx2htm_tex_build
+    ___packages_pcre_pcre4pl --> ___packages_semweb_rdf_db_search
     ___packages_pcre_pcre4pl --> ___packages_json_json
     ___packages_pcre_pcre4pl --> ___packages_nlp_porter_stem
     ___packages_pcre_pcre4pl --> minizip_unzip
@@ -7473,6 +7563,7 @@ graph LR
     ___packages_utf8proc_unicode4pl --> ___packages_swipy_janus_run
     ___packages_utf8proc_unicode4pl --> ___packages_ltx2htm_tex_build
     ___packages_utf8proc_unicode4pl --> ___packages_semweb_rdf_db
+    ___packages_utf8proc_unicode4pl --> ___packages_semweb_rdf_db_search
     ___packages_utf8proc_unicode4pl --> ___packages_json_json
     ___packages_utf8proc_unicode4pl --> ___packages_nlp_porter_stem
     ___packages_utf8proc_unicode4pl --> minizip_unzip
@@ -7525,6 +7616,7 @@ graph LR
     ___packages_utf8proc_unicode_security4pl --> ___packages_swipy_mod_swipl
     ___packages_utf8proc_unicode_security4pl --> ___packages_swipy_janus_run
     ___packages_utf8proc_unicode_security4pl --> ___packages_ltx2htm_tex_build
+    ___packages_utf8proc_unicode_security4pl --> ___packages_semweb_rdf_db_search
     ___packages_utf8proc_unicode_security4pl --> ___packages_json_json
     ___packages_utf8proc_unicode_security4pl --> ___packages_nlp_porter_stem
     ___packages_utf8proc_unicode_security4pl --> ___packages_utf8proc_unicode4pl
@@ -7572,6 +7664,7 @@ graph LR
     ___packages_tipc_tipc --> ___packages_ssl_ssl4pl_io
     ___packages_tipc_tipc --> ___packages_ssl_ssl4pl_preds
     ___packages_tipc_tipc --> ___packages_ltx2htm_tex_build
+    ___packages_tipc_tipc --> ___packages_semweb_rdf_db_search
     ___packages_tipc_tipc --> ___packages_http_multipart
     ___packages_tipc_tipc --> ___packages_json_json
     ___packages_tipc_tipc --> ___packages_zlib_zlib4pl
@@ -7595,6 +7688,7 @@ graph LR
     ___packages_tipc_tipcutils_tipc_config --> ___packages_swipy_janus_run
     ___packages_tipc_tipcutils_tipc_config --> ___packages_ltx2htm_tex_build
     ___packages_tipc_tipcutils_tipc_config --> ___packages_semweb_rdf_db_types
+    ___packages_tipc_tipcutils_tipc_config --> ___packages_semweb_rdf_db_search
     ___packages_tipc_tipcutils_tipc_config --> ___packages_json_json
     ___packages_tipc_tipcutils_tipc_config --> ___packages_nlp_porter_stem
     ___packages_tipc_tipcutils_tipc_config --> ___packages_tipc_tipc
@@ -7618,6 +7712,7 @@ graph LR
     ___packages_jpl_jpl --> ___packages_swipy_mod_swipl
     ___packages_jpl_jpl --> ___packages_swipy_janus_run
     ___packages_jpl_jpl --> ___packages_ltx2htm_tex_build
+    ___packages_jpl_jpl --> ___packages_semweb_rdf_db_search
     ___packages_jpl_jpl --> ___packages_json_json
     ___packages_jpl_jpl_convert --> term_interface
     ___packages_jpl_jpl_convert --> default_term
@@ -7689,6 +7784,7 @@ graph LR
     ___packages_jpl_jpl_jvm --> ___packages_swipy_janus_call
     ___packages_jpl_jpl_jvm --> ___packages_swipy_janus_run
     ___packages_jpl_jpl_jvm --> ___packages_ltx2htm_tex_build
+    ___packages_jpl_jpl_jvm --> ___packages_semweb_rdf_db_search
     ___packages_jpl_jpl_jvm --> ___packages_json_json
     ___packages_jpl_jpl_jvm --> ___packages_nlp_porter_stem
     ___packages_jpl_jpl_jvm --> ___packages_jpl_jpl
@@ -7916,6 +8012,7 @@ graph LR
     ___packages_libedit_libedit4pl --> ___packages_semweb_atom
     ___packages_libedit_libedit4pl --> ___packages_semweb_rdf_db_types
     ___packages_libedit_libedit4pl --> ___packages_semweb_rdf_db_save
+    ___packages_libedit_libedit4pl --> ___packages_semweb_rdf_db_search
     ___packages_libedit_libedit4pl --> ___packages_http_multipart
     ___packages_libedit_libedit4pl --> ___packages_json_json
     ___packages_libedit_libedit4pl --> ___packages_zlib_zlib4pl
@@ -7983,6 +8080,7 @@ graph LR
     ___packages_PDT_pdt_console --> ___packages_ssl_ssl4pl_io
     ___packages_PDT_pdt_console --> ___packages_ssl_ssl4pl_preds
     ___packages_PDT_pdt_console --> ___packages_ltx2htm_tex_build
+    ___packages_PDT_pdt_console --> ___packages_semweb_rdf_db_search
     ___packages_PDT_pdt_console --> ___packages_http_multipart
     ___packages_PDT_pdt_console --> ___packages_json_json
     ___packages_PDT_pdt_console --> ___packages_zlib_zlib4pl
@@ -8105,6 +8203,7 @@ graph LR
     ___packages_cpp_test_ffi --> ___packages_swipy_janus_call
     ___packages_cpp_test_ffi --> ___packages_swipy_janus_run
     ___packages_cpp_test_ffi --> ___packages_ltx2htm_tex_build
+    ___packages_cpp_test_ffi --> ___packages_semweb_rdf_db_search
     ___packages_cpp_test_ffi --> ___packages_json_json
     ___packages_cpp_test_ffi --> ___packages_nlp_porter_stem
     ___packages_cpp_test_ffi --> pl_load
@@ -8239,6 +8338,7 @@ graph LR
     ___packages_clib_process_win --> ___packages_swipy_mod_swipl
     ___packages_clib_process_win --> ___packages_swipy_janus_run
     ___packages_clib_process_win --> ___packages_ltx2htm_tex_build
+    ___packages_clib_process_win --> ___packages_semweb_rdf_db_search
     ___packages_clib_process_win --> ___packages_json_json
     ___packages_clib_process_win --> ___packages_nlp_porter_stem
     ___packages_clib_nonblockio_win --> default_term
@@ -8438,6 +8538,7 @@ graph LR
     swipl_ld --> ___packages_swipy_janus_run
     swipl_ld --> ___packages_ltx2htm_tex_build
     swipl_ld --> ___packages_semweb_rdf_db_types
+    swipl_ld --> ___packages_semweb_rdf_db_search
     swipl_ld --> ___packages_json_json
     swipl_ld --> ___packages_nlp_porter_stem
     swipl_ld --> minizip_unzip
@@ -8459,6 +8560,7 @@ graph LR
     mkvmi --> ___packages_swipy_janus_call
     mkvmi --> ___packages_swipy_janus_run
     mkvmi --> ___packages_ltx2htm_tex_build
+    mkvmi --> ___packages_semweb_rdf_db_search
     mkvmi --> ___packages_json_json
     defatom_main --> default_term
     defatom_main --> defatom
@@ -8676,7 +8778,7 @@ or platform, with the step that owns the rest. The upstream side is the committe
 to its generator, here and in CI. The history of this block in git is the burn-down.
 
 <!-- BEGIN GENERATED R2 status by tools/port_check.jl --write-inventory — do not hand-edit -->
-Generated from `docs/r2_upstream.tsv` (swipl-devel `af9e2e7e`: 1058 definitions), `docs/r2_owners.tsv` and the kernel's `src/`.
+Generated from `docs/r2_upstream.tsv` (swipl-devel `b610936f`: 1061 definitions), `docs/r2_owners.tsv` and the kernel's `src/`.
 A row is **done** (registered, defined or marked in the kernel), **refused** (the kernel raises the refusal on purpose), **missing**,
 or **platform** (a Windows or macOS definition, or one its owner line refuses as absent in the pin: out of the count). **NO OWNER** counts missing and refused rows no step owns yet.
 
@@ -8694,7 +8796,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | file | state | done | missing | platform |
 |---|---|---:|---:|---:|
-| `boot/init.pl` | loaded | 162 | 0 | 0 |
+| `boot/init.pl` | loaded | 163 | 0 | 0 |
 | `boot/load.pl` | loaded | 5 | 0 | 0 |
 | `boot/gc.pl` | loaded | 9 | 0 | 0 |
 | `boot/expand.pl` | loaded | 55 | 0 | 0 |
@@ -8704,7 +8806,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/messages.pl` | loaded | 89 | 0 | 0 |
 | `boot/toplevel.pl` | loaded | 101 | 0 | 0 |
 | `boot/attvar.pl` | loaded | 31 | 0 | 0 |
-| `boot/bags.pl` | loaded | 22 | 0 | 0 |
+| `boot/bags.pl` | loaded | 23 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
 | `boot/history.pl` | loaded | 21 | 0 | 0 |
 | `boot/dwim.pl` | loaded | 31 | 0 | 0 |
@@ -8716,7 +8818,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/packs.pl` | loaded | 23 | 0 | 0 |
 | `boot/dicts.pl` | loaded | 22 | 0 | 0 |
 | `boot/engines.pl` | loaded | 10 | 0 | 0 |
-| `boot/tabling.pl` | loaded | 139 | 0 | 0 |
+| `boot/tabling.pl` | loaded | 138 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
 | `boot/threads.pl` | loaded | 0 | 0 | 0 |
 | `library/debug.pl` | loaded | 25 | 0 | 0 |
@@ -13515,7 +13617,7 @@ paths with (`atomic_list_concat/2,3`, `sub_atom/5`) and boot/messages.pl its mes
 - **Registration**: the five entries sit in `PL_predicates_from_strings` beside `sub_string/5` (as T2 placed `string_length/2`),
   so the dispatch indices of the earlier tables stay as they were.
 - **Left to R3** (the boot never calls them): `$filled_array/4`, `$is_char/1`, `$is_char_code/1`, `$is_char_list/2`,
-  `$is_code_list/2`, `$seek_list/4`, `$unbind_template/1`, `collation_key/2`, `sub_atom_icasechk/3`.
+  `$is_code_list/2`, `$seek_list/4`, `$unbind_template/1` (gone in 11.0.4), `collation_key/2`, `sub_atom_icasechk/3`.
 
 Tests: test/core_lang/test_p2_swipl.jl (rows p01-p70; pins from swipl 10.1.19, two byte-identical runs; generator
 evidence/P2/gen_rows.py). Mutants: tools/mutants/P2.py.
@@ -14258,7 +14360,7 @@ Part A is the algorithm file and its records; part B (the PRED_IMPLs `trie_new/1
      `trie_deref` (its own dereference: a numbered-variable cell is final); the abstraction parameter is named `abstraction` because `abstract` is a Julia keyword; the results are TUPLES, `(rc, node)` for `trie_lookup_abstract` and `trie_insert_flat`,
      `(rc, start, node)` for `trie_lookup_flat` (`rc` 1, 0, or the TRIE_* code; upstream returns the int and fills `*nodep`/`*startp`). `vars` is a `Vector{Int}` of locations (a slot's variable is never unbound, so position 0 writes nothing).
      `trie_lookup_flat` takes the databases because the names of the module and of the predicate are read from them. `map_trie_node`'s function returns `nothing` to go on (it gets a context as upstream's, or none), `stat_trie` returns the statistics (upstream fills `*stats`).
-  9. **`stat_trie` counts upstream's bytes**, from `SIZEOF_TRIE_NODE` = 40, `SIZEOF_TRIE` = 152, `SIZEOF_TRIE_CHILD` = 16, `SIZEOF_TRIE_CHILDREN_BLOCK` = 32 and the chunk header 72 (a C file copying the pl-trie.h structs measured them), not what the records take.
+  9. **`stat_trie` counts upstream's bytes**, from `SIZEOF_TRIE_NODE` = 40, `SIZEOF_TRIE` = 160, `SIZEOF_TRIE_CHILD` = 16, `SIZEOF_TRIE_CHILDREN_BLOCK` = 32 and the chunk header 72 (a C file copying the pl-trie.h structs measured them), not what the records take.
   10. **`trie{T}` sits after TB0's tabling structs** (src/pl-incl.jl, after `tbl_worklist`): `worklist` is `Union{Nothing, tbl_worklist{T}}` and `predicate` is `Union{Nothing, definition{T}}` (the TR1 rebase on TB0 widened them); `IDG` stays a `Nothing` slot until TB6 (TB0 leaves the IDG node records to it), a field typed `Any` fails the gate of nonconcrete fields. There is no `alloc_pool` field: only a table's trie has a pool, TB1 adds it with the charges (`trie_new/1` passes NULL).
   11. **`cell_agenda_P`** (src/pl-termwalk.jl:203, `nextCellAgenda_P!` :228): upstream's `term_agenda_P` (`AC_TERM_WALK_POP`) on the cells, with the POP count as the second result of `nextCellAgenda_P!`; the src/pl-termwalk.jl header names the variant.
   12. **Records live in `trie.records`** (part B; src/pl-incl.jl:1464-1465, src/pl-trie.jl:1484-1516): upstream keeps a `record_t` pointer in the node value and tells it from an atom or tagged integer by the low two bits being 0 (`isRecord`); a node value that is a record is `index << 2` into `trie.records` (`new_record_value!`, `record_of_value`, `erase_value!`: a freed slot is `nothing` and on `free_records`), so `isRecord` is the same test. For this the `record{T}` struct MOVED above `trie{T}` in src/pl-incl.jl (a field type must precede it); `variantRecords` (src/pl-rec.jl:363) compares two `record{T}` (the code, `gsize`, `nvars`, the indirects in the type's identity).

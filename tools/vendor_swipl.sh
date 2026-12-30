@@ -7,6 +7,9 @@
 #   tools/vendor_swipl.sh boot          vendor/swipl-devel/boot/*.pl, LICENSE and PIN
 #   tools/vendor_swipl.sh library       vendor/swipl-devel/library/**
 #   tools/vendor_swipl.sh app           vendor/swipl-devel/app/*
+#   tools/vendor_swipl.sh take COMMIT PATH…  the given files of boot/, library/ or tests/ as they are in COMMIT, a commit AFTER the pin whose
+#                                       changes are being ported: the file is written and its row of the list replaced or added. Until the pin
+#                                       moves to that commit `verify` and test/test_vendored_swipl.jl's comparison with the pin name these files
 #   tools/vendor_swipl.sh customize     vendor/swipl-devel/customize/*
 #   tools/vendor_swipl.sh demo          vendor/swipl-devel/demo/*
 #   tools/vendor_swipl.sh libtai        vendor/swipl-devel/src/libtai/{check.in,check.out,leapsecs.txt}: the vectors of libtai's check program and its table
@@ -123,6 +126,27 @@ tests)
     (( $# )) || { echo "vendor_swipl: tests needs the upstream paths (tests/…)" >&2; exit 2; }
     tree "$@" | cut -f2 | while read -r p; do put "$p"; done
     ;;
+take)
+    shift
+    (( $# > 1 )) || { echo "vendor_swipl: take needs a commit and the upstream paths" >&2; exit 2; }
+    pin="$(git -C "$up" rev-parse --verify "$1^{commit}")"
+    shift
+    for p in "$@"; do
+        row="$(git -C "$up" ls-tree "$pin" -- ":(literal)$p")"
+        [[ "$row" =~ ^100644\ blob\ [0-9a-f]{40}$'\t'(boot|library|tests)/ && "${row#*$'\t'}" == "$p" ]] || {
+            echo "vendor_swipl: not one file of boot/, library/ or tests/ in $pin: $p" >&2
+            exit 2
+        }
+        put "$p"
+        # the header, the rows in git's order with this path's row put in, the GENERATED section
+        {
+            sed -n '/^#/!q;p' "$manifest"
+            { sed "/^$marker/,\$d" "$manifest" | grep -v '^#' | awk -F'\t' -v p="$p" '$2 != p'; echo "$row"; } | LC_ALL=C sort -t $'\t' -k2,2
+            sed -n "/^$marker/,\$p" "$manifest"
+        } > "$manifest.new"
+        mv "$manifest.new" "$manifest"
+    done
+    ;;
 app | customize | demo)
     tree "$1" | cut -f2 | while read -r p; do put "$p"; done
     ;;
@@ -163,7 +187,7 @@ verify)
     exit $bad
     ;;
 *)
-    sed -n '2,28p' "${BASH_SOURCE[0]}" >&2
+    sed -n '2,31p' "${BASH_SOURCE[0]}" >&2
     exit 2
     ;;
 esac

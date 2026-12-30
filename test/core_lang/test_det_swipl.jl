@@ -104,8 +104,7 @@ function _rdt_goals()
             _rf("t20", _rs("a"), E), _rf("t20", _rs("b"), E), _rf("t21", _rs("b"), E),
             _rf("t25", _rg(1), E), _rf("t25", _rg(2), E), _rf("t28", _rg(2), E),
             _rf("t17", _rg(2), E), _rf("t1", _rg(2), E), _rf("t12", _rg(2), E),
-            # no clause of w3/1 matches: the frame's `CHP_DEBUG` choice point (S_STATIC) reports,
-            # and under `warning` the failing frame reports again — twice, as swipl
+            # no clause of w3/1 matches: the failing frame reports, once (see _rdt_reported_twice)
             _rf("t21", _rs("c"), E),
             # upstream's units: det (1), nondet (2: two clauses match), fail (3: none does)
             _rf("t33", _rg(1), E), _rf("t33", _rg(2), E), _rf("t33", _rg(3), E),
@@ -192,9 +191,39 @@ user:message_hook(error(determinism_error(A, B, C, D), _), warning, _) :-
     assertz(rdt_warned(determinism_error(A, B, C, D))).
 """
 
+"The swipl program that runs `goals` and then writes the terms the hook collected."
+function _rdt_warned_main(goals)::String
+    return "main :- " * join(("r($(_rsrc(g)))" for g in goals), ", ") *
+           ", forall(rdt_warned(W), (write_canonical(W), nl))."
+end
+
+# SYNC 11.0.4: 3a1317686. No clause matches through indexing for these: up to 11.1.0 the frame's `CHP_DEBUG` choice point reported and then the
+# frame that failed did; 11.0.4 reports once.
+_rdt_reported_twice() = _R[_rf("t21", _rs("c"), _rv(52)), _rf("t33", _rg(3), _rv(52))]
+
+@testset "determinism_error = warning: a failure through indexing is reported once" begin
+    clauses = _rdt_clauses()
+    for g in _rdt_reported_twice()
+        _, _, msgs = _rdt_ours(clauses, _R[g], :warning)
+        @test length(msgs) == 1
+        reported = [_rcanonical(child(msg, 2)) for (_, msg) in msgs]
+        @test all(l -> occursin(",det,fail,guard_in_caller)", l), reported)
+        if _R_SWIPL                                             # 10.1.20 writes the same term twice
+            theirs = _rswipl(
+                clauses, _R[g]; extra=_RDT_HOOK, main_text=_rdt_warned_main(_R[g])
+            )
+            @test reported == unique(filter(l -> occursin("determinism_error", l), theirs))
+        elseif _R_SWIPL_REQUIRED
+            @test false
+        end
+    end
+end
+
 @testset "determinism_error = warning: the same answers, and the reported terms equal swipl's, in order" begin
     clauses = _rdt_clauses()
-    goals = _rdt_goals()
+    twice = _rsrc.(_rdt_reported_twice())
+    goals = filter(g -> !(_rsrc(g) in twice), _rdt_goals())
+    @test length(goals) == length(_rdt_goals()) - 2
     ours, db, msgs = _rdt_ours(clauses, goals, :warning)
     @test !any(l -> occursin("determinism_error", l), ours)
     reported = String[]
@@ -206,10 +235,9 @@ user:message_hook(error(determinism_error(A, B, C, D), _), warning, _) :-
     end
     @test length(reported) >= 15
     if _R_SWIPL
-        main =
-            "main :- " * join(("r($(_rsrc(g)))" for g in goals), ", ") *
-            ", forall(rdt_warned(W), (write_canonical(W), nl))."
-        theirs = _rswipl(clauses, goals; extra=_RDT_HOOK, main_text=main)
+        theirs = _rswipl(
+            clauses, goals; extra=_RDT_HOOK, main_text=_rdt_warned_main(goals)
+        )
         _rdt_compare([ours; reported], theirs)
     elseif _R_SWIPL_REQUIRED
         @test false

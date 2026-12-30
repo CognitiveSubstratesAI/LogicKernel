@@ -34,7 +34,7 @@ t33 []
 t34 []
 t35 []
 t36 []
-t37 []
+t37 raised(type_error(list,abc))
 t38 []
 t39 []
 t40 [=]

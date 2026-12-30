@@ -512,9 +512,16 @@ module_info(File, [module(Module), public(Exports)|Options], Options) :-
     findall(PI, xref_exported_pi(File, PI), Exports).
 module_info(_, Options, Options).
 
-xref_exported_pi(Src, Name/Arity) :-
+xref_exported_pi(Src, PI) :-
     xref_exported(Src, Head),
-    functor(Head, Name, Arity).
+    (   Head = M:Plain
+    ->  atom(M),
+        callable(Plain),
+        functor(Plain, Name, Arity),
+        PI = M:Name/Arity
+    ;   functor(Head, Name, Arity),
+        PI = Name/Arity
+    ).
 
 %!  doc_hide_private(+Objs, +Public, +Options)
 %
@@ -977,6 +984,10 @@ undocumented_predicates([H|T], Options) -->
     undocumented_pred(H, Options),
     undocumented_predicates(T, Options).
 
+undocumented_pred(M:Name/Arity, Options) -->
+    !,
+    { functor(Head, Name, Arity) },
+    html(dt(class=undoc, \pred_mode(M:Head, [], _, Options))).
 undocumented_pred(Name/Arity, Options) -->
     { functor(Head, Name, Arity) },
     html(dt(class=undoc, \pred_mode(Head, [], _, Options))).
@@ -1086,7 +1097,9 @@ object_page(Obj, Options) -->
     object_page_footer(Obj, Options).
 object_page(M:Name/Arity, Options) -->          % specified module, but public
     { functor(Head, Name, Arity),
-      (   predicate_property(M:Head, exported)
+      (   (   predicate_property(M:Head, exported)
+          ;   predicate_property(M:Head, multifile) % hook, e.g. error:has_type/2
+          )
       ->  module_property(M, class(library))
       ;   \+ predicate_property(M:Head, defined)
       )
@@ -2492,9 +2505,13 @@ object_name(_, directory(Dir), _) -->
     { file_base_name(Dir, Base) },
     html(Base).
 object_name(_, module(Title), _Options) -->
+    !,
     { print_message(warning,
 		    pldoc(module_comment_outside_module(Title)))
     }.
+object_name(_, Obj, _Options) -->       % e.g., a removed manual section
+    { format(string(Label), '~q', [Obj]) },
+    html(Label).
 
 pi(title, PI, Options) -->
     pi_type(PI),

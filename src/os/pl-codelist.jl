@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-codelist.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-codelist.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-codelist.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-codelist.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2014, University of Amsterdam
 #

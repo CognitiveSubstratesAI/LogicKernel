@@ -56,9 +56,9 @@ MUTANTS = [
          old="        return PL_error(\n            ld, ERR_DOMAIN, mk_sym(T, :file_name_case_handling), _flag_atom_ref(ld, a)\n        )\n",
          new="        PL_error(\n            ld, ERR_DOMAIN, mk_sym(T, :file_name_case_handling), _flag_atom_ref(ld, a)\n        )\n        return true\n"),
     dict(id="LEFT3-M14 set_flag_value ignores the setter's answer: a refused atom is stored (KILL l05)", file=C,
-         old="            setFileNameCaseHandling(ld, a) || return false\n",
-         new="            setFileNameCaseHandling(ld, a)\n"),
+         old='return SETRC(setFileNameCaseHandling(ld, v.a))',
+         new='return (setFileNameCaseHandling(ld, v.a); FLAG_SET_STORE)'),
     dict(id="LEFT3-M15 set_flag_value does not call the setter for the key (KILL l05)", file=C,
-         old="            setFileNameCaseHandling(ld, a) || return false\n",
-         new="            nothing\n"),
+         old='return SETRC(setFileNameCaseHandling(ld, v.a))',
+         new='return FLAG_SET_STORE'),
 ]

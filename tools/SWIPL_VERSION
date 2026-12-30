@@ -5,6 +5,8 @@
 #   commit:   the swipl-devel commit — the ported files' `# UPSTREAM: … @ <commit>` headers cite it
 #             (tools/port_check.jl), and the oracle is a BUILD OF IT (tools/build_oracle.sh, the
 #             same recipe here and in CI, cached there by commit + build flags)
+#   tag:      present only when `commit` is a release tag: its name, whose text without the `V` is the build's version_git;
+#             `commit` is then the tag's commit (`git rev-parse <tag>^{commit}` in the upstream clone), and a tag without it is refused
 #   sync-from: present only DURING a sync: the previous pin, which a ported file's header may
 #             still cite until its upstream changes are ported. The sync's last commit removes the
 #             line, and from then on every header is at `commit`.
@@ -12,7 +14,7 @@
 # EVERY GATE ASSERTS IT WHERE IT RUNS (tools/lib_evidence.sh `_check_swipl_pin`, tools/swipl_pin.jl:
 # the runner, each evidence worker, the warm daemon, CI's analysis job): `swipl --version` is
 # `version`, and the binary's `version_git` flag — `<version>-<n>-g<sha>`, written into a build
-# from a git checkout — names `commit`. A release binary has no such flag and is refused: the
+# from a git checkout — names `commit` (or is the text of `tag:`, when the pin has that line). A release binary has no such flag and is refused: the
 # oracle and the ported source cannot drift apart.
 #
 # HISTORY. Until 2026-10-11 the pin was a version alone, 10.1.16: the local oracle was a build of
@@ -58,8 +60,13 @@
 # after the tag, so version_git names the commit). ONE commit moves version, commit, plunit, the package lines, PLVERSION, GIT_VERSION and
 # every header; tools/SYNC_TARGET, which named the target while the changes were ported, is gone with it. The upstream commits of the range that
 # were read one by one: evidence/S13SYNC*, S13SYNCHK in lk-channel.
-version: 11.1.0
-commit: af9e2e7ed0be4e80d2b60b70bb09e91fa087d116
+# The move to the stable line 11.0.4 (S13S1104P): af9e2e7e -> b610936f = the tag V11.0.4 itself, on upstream's stable branch, so the VERSION
+# NUMBER GOES DOWN from 11.1.0. A build of a tagged commit says `11.0.4` in version_git, without a commit; `tag:` names that tag, and the pin
+# checks then ask for exactly its text (a build with changed files says `11.0.4-DIRTY`, a later commit `11.0.4-<n>-g<sha>`). That the tag is
+# `commit` is compared by tools/build_oracle.sh, and by the pin checks where the upstream clone is at hand (D-1748). The commits of the range: evidence/S13S1104 in lk-channel.
+version: 11.0.4
+commit: b610936f1d70b87876fb9ccb1e7ea7824e79e34d
+tag: V11.0.4
 plunit: 5d986bf9e8f22777103f230472505834e28986c8
 # packages (audit D-1644 item 4): every directory of packages/ with a file records the commit that `commit` has as that
 # submodule (`git ls-tree <commit> packages/`); tools/port_check.jl holds the headers under packages/<name>/ to it.
@@ -69,34 +76,34 @@ RDF: 6ee4d36d28586a2faecd19c484065affb6acc849
 archive: b2895d7bb3e4b1bd14843b309d631bb0d2380f61
 bdb: 4e7a3a012df513f0b15e041b0cea61c0b588f66c
 chr: 3f81d6be337cd547b218922e1f4fd36121472bf1
-clib: ed3593ebb2463903c7d28ed7a4231a79fa0b3d0c
+clib: 451560f033f4ee9a106bc9be1d63c8677cd5642e
 clpqr: 82094966ecc4562aef53e5eac7db9b6cd914de3a
 cpp: 264f8d3b74d529be671182326fd4b525727a5508
-cql: 66f916527b5fe873a7a30226924ef26a142f2704
-graphviz: c44e7eaba59288b1efc1b8b62030de9b2ba69865
-http: 445e5152c5f7662d9e19800652c97d148474aea0
+cql: 243ffb9eda08ebe012bda5b1b643f0a47d8bb116
+graphviz: 84c2fdf3cfb44c3c4698dd424d13a99b48d6fd30
+http: 26d3ef27a85952af9cc01945dc96ad2bd6015901
 inclpr: 7080a556978461c3e3aba0869adf4dd9481a01ba
 jpl: 4acce94b5e8079e399495f1341c8b392b4197c65
 json: 8be86c195c4aeec339abdbbe15e2110d2e3fd419
-libedit: 5fef39cef0719f1f8d242e33d45cfd97a883b499
+libedit: 93ce36effec26f36d2b3ef6e098c8b424da21fa6
 ltx2htm: 77513ddd5e3818a068005a3649484e0557e09feb
 mqi: 8391433c7c83eaa0351b2aa9800e5332acbbffa0
 nlp: b8570e77640733c4a829414586c6d4e1df514a21
 odbc: 86c46b486439cc75182b0cc6207435e34d095fbe
 paxos: 151c7bd0878e08109d766d9f45586ae2090c55a0
 pcre: a5e4c885e372f434868ea827b155427360381124
-pengines: 9035f5c42c2dad67c2fad773be2307a78cd771cd
-pldoc: d7728a2b69ffe26aa27eb5afafc121eaa962b4ab
+pengines: 60f3bdeef2438cab654aa778ed43d2bf4745b820
+pldoc: b20e55e877c50f9ab77ec5a3ae5b3b7ed90e3391
 protobufs: 7ac0bc3a1865af7cc4eb87ea685dd52c511f0722
-redis: 7482ccc00c72f7d604bd68d8994b1f3797284937
-semweb: b8907abd09d8d606e4f768d881b9878f82edbbdb
-sgml: 13697a6fbd5b7fec4563a19995607942ee9cbc19
-ssl: 5c57311a9f8c95875fef3bfe4a7acef6938cac23
+redis: 7d9f58d29672009c46c5a1945d080e54524c5f7f
+semweb: 7b58a73542586f425105a01c1547e3ce30b87524
+sgml: 53077a4ec574b2c4b33d96e081f3e46b0781509d
+ssl: ce1078cfc0357987e69ac9740328b2ef3e867a04
 stomp: 3cbc93b7a58c038791f5251d3d702d63017be15a
 sweep: e537066dca3997d485295653ad4f345df66ecca9
-swipy: 96e02ac79f99013fa0414a52f967530907c79586
+swipy: d554b7d5d28db51c0acb87023ff9941ccfbdd997
 table: 377d072b779032b240a7dd36aa7b4d6e41a6c6bd
-tipc: 55403caaa318408fe7552701f930c1b1727992a4
+tipc: b3d430490875f89aabec74030dc11594bca05c6e
 utf8proc: a110320c71810a14ecdff5037a1bb17fd92246b2
 windows: be0ec6148b9a4fc376737967937a9c88789b28fa
 yaml: 0ce45ecf61807b011cbbcfdb97452ec6c96e2f05

@@ -30,7 +30,7 @@ t29 []
 t30 [16-"alice:30:1.5:ff"]
 t31 []
 t32 []
-t33 []
+t33 raised(domain_error(encoding,nosuch))
 t34 []
 t35 ['a\\'-'b\tc']
 t36 [record(abc_de)]

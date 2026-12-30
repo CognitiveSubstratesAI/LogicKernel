@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-trie.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-trie.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-indirect.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-tabling.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-trie.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-trie.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-indirect.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-tabling.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-table.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2016-2025, VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
@@ -149,6 +149,33 @@ function trie_alloc_from_pool(
     return pool_charge!(pool, bytes)
 end
 
+# PORT: pl-trie.c trie_alloc_bytes
+# SYNC 11.0.4: 40ffd489f
+"Account `bytes` allocated for the non-concurrent trie `t` (pl-trie.c). If the trie is orphaned, its memory is reclaimable garbage of the pool (see `release_local_trie`)."
+@inline function trie_alloc_bytes(t::trie, bytes::Int)::Nothing
+    if t.flags & TRIE_CONCURRENT == 0
+        t.bytes += bytes
+        pool = t.alloc_pool
+        t.flags & TRIE_ORPHANED != 0 && pool !== nothing &&
+            pool_add_reclaimable(pool, bytes)
+    end
+    return nothing
+end
+
+# PORT: pl-trie.c trie_free_bytes
+# SYNC 11.0.4: 40ffd489f
+"Undo `trie_alloc_bytes` for `bytes` that are freed (pl-trie.c)."
+@inline function trie_free_bytes(t::trie, bytes::Int)::Nothing
+    if t.flags & TRIE_CONCURRENT == 0
+        @assert bytes <= t.bytes
+        t.bytes -= bytes
+        pool = t.alloc_pool
+        t.flags & TRIE_ORPHANED != 0 && pool !== nothing &&
+            pool_sub_reclaimable(pool, bytes)
+    end
+    return nothing
+end
+
 # PORT: pl-trie.c trie_create
 # DIVERGES: the term type is the argument; the root is node 1; this method is for a trie without a pool (`trie_new/1` passes NULL),
 # the next one takes the pool.
@@ -163,7 +190,7 @@ function trie_create(::Type{T})::trie{T} where {T}
         0, 0, nothing, 0, nothing, nothing, 0,                  # lookups, gen_call, worklist, variant, IDG, predicate, serial
         trie_arena{Union{Nothing, record{T}}}(), Int[],           # records, free_records
         trie_table{trie{T}}(),                                  # registry (TB1: set to `gd.tries` by variant_table / get_answer_table)
-        nothing,                                                # alloc_pool
+        nothing, 0,                                             # alloc_pool, bytes
         0, 0, 0                                                 # tid, stats_wait, stats_deadlock (TABWAIT1)
     )
 end
@@ -238,6 +265,8 @@ function release_local_trie(
     gd::PL_global_data{T}, t::trie{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
     set(t, TRIE_ORPHANED)
+    pool = t.alloc_pool                                         # see pool_add_reclaimable(). SYNC 11.0.4: 40ffd489f
+    pool === nothing || pool_add_reclaimable(pool, t.bytes + SIZEOF_TRIE)
 
     while true
         symbol = t.symbol
@@ -499,6 +528,10 @@ function trie_destroy(
     tr.magic = TRIE_CMAGIC
     trie_empty(gd, tr, ld)
     free_lingering_blocks(tr)
+    pool = tr.alloc_pool                                        # SYNC 11.0.4: 40ffd489f
+    if tr.flags & TRIE_ORPHANED != 0 && pool !== nothing
+        pool_sub_reclaimable(pool, tr.bytes + SIZEOF_TRIE)      # see release_local_trie()
+    end
     if (tr.flags & TRIE_ISTABLE) != 0
         idg_free_or_defer(free_trie_struct, tr, tr.alloc_pool)  # pl-trie.c:267
     else
@@ -509,11 +542,17 @@ function trie_destroy(
 end
 
 # PORT: pl-trie.c trie_clean
-"Empty `tr` if it is destroyed (pl-trie.c)."
+# SYNC 11.0.4: a7ed11c0f
+"Empty `tr` if it is destroyed; prune it if nodes were deleted while it was in use (pl-trie.c)."
 function trie_clean(
     gd::PL_global_data{T}, tr::trie{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
-    tr.magic == TRIE_CMAGIC && trie_empty(gd, tr, ld)
+    if tr.magic == TRIE_CMAGIC
+        trie_empty(gd, tr, ld)
+    elseif (tr.flags & TRIE_NEEDS_PRUNE) != 0
+        clear(tr, TRIE_NEEDS_PRUNE)
+        prune_trie(gd, tr, 1, nothing, ld)
+    end
     return nothing
 end
 
@@ -708,7 +747,9 @@ end
 # DIVERGES: the slot is reused; the bytes of the block go back to the pool (pl-trie.c:729).
 "Free the block `bid` (pl-trie.c `free_block`): its bytes go back to the pool, its slot is reused."
 function free_block(tr::trie{T}, bid::Int)::Nothing where {T}
-    free_to_pool(tr.alloc_pool, sizeof_block(block_at(tr, bid)))  # pl-trie.c:729
+    size = sizeof_block(block_at(tr, bid))
+    trie_free_bytes(tr, size)                                   # SYNC 11.0.4: 40ffd489f
+    free_to_pool(tr.alloc_pool, size)                           # pl-trie.c:729
     m = lock_arena(tr)
     try
         tr.blocks[bid] = nothing
@@ -759,7 +800,9 @@ function new_block(
     tr::trie{T}, capacity::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Int where {T}
     bits = capacity <= TRIE_LINEAR_MAX ? 0 : MSB(capacity) + 1
-    trie_alloc_from_pool(tr, block_size(capacity, bits), ld) || return 0   # pl-trie.c:772
+    size = block_size(capacity, bits)
+    trie_alloc_from_pool(tr, size, ld) || return 0              # pl-trie.c:772
+    trie_alloc_bytes(tr, size)                                  # SYNC 11.0.4: 40ffd489f
     b = trie_children_block(
         0, capacity, 0, UInt32(0), UInt32(0), bits,
         fill(trie_child(UInt64(0), 0), capacity),
@@ -1034,11 +1077,13 @@ function alloc_trie_node(
         end
     elseif tr.node_count <= TRIE_SINGLE_NODES
         trie_alloc_from_pool(tr, SIZEOF_TRIE_NODE, ld) || return nothing    # pl-trie.c:1105
+        trie_alloc_bytes(tr, SIZEOF_TRIE_NODE)                  # SYNC 11.0.4: 40ffd489f
         return (0, nothing, false)
     end
     bytes = c !== nothing ? Int(c.bytes) * 2 : TRIE_CHUNK_MIN
     bytes > TRIE_CHUNK_MAX && (bytes = TRIE_CHUNK_MAX)
     trie_alloc_from_pool(tr, bytes, ld) || return nothing                   # pl-trie.c:1113
+    trie_alloc_bytes(tr, bytes)                                 # SYNC 11.0.4: 40ffd489f
     size = (bytes - OFFSETOF_TRIE_NODE_CHUNK_NODES) ÷ SIZEOF_TRIE_NODE
     nc = trie_node_chunk(
         c, 0, nothing, nothing, tr.alloc_pool, UInt16(0), UInt16(0), UInt32(bytes),
@@ -1138,6 +1183,7 @@ function free_trie_node(
             sweep_node_chunks(tr, gd, ld)
         end
     else
+        trie_free_bytes(tr, SIZEOF_TRIE_NODE)                   # SYNC 11.0.4: 40ffd489f
         free_to_pool(tr.alloc_pool, SIZEOF_TRIE_NODE)           # pl-trie.c:1200
         m = lock_arena(tr)
         try
@@ -1217,6 +1263,11 @@ function free_node_chunks(
     all = tr.chunks
     all === nothing && return nothing
     tr.chunks = nothing
+    c = all
+    while c !== nothing                                         # SYNC 11.0.4: 40ffd489f
+        trie_free_bytes(tr, Int(c.bytes))
+        c = c.next
+    end
     free_chunk_list(tr, all, gd, ld)
     return nothing
 end
@@ -1259,6 +1310,7 @@ function sweep_node_chunks(
             prev.next = next
             c.next = empty
             empty = c
+            trie_free_bytes(tr, Int(c.bytes))                   # SYNC 11.0.4: 40ffd489f
         else
             prev = c
         end
@@ -2466,6 +2518,11 @@ trie_release_value(
 
 # PORT: pl-trie.c trie_delete
 # DIVERGES: the database is an argument (for `trie_discard_clause`); node id; `prune_node` takes the trie.
+# SYNC 11.0.4: a7ed11c0f
+# If pruning a private variant table is asked for while it is in use (references > 0, e.g. while tables are abolished from trie_gen/3 on
+# the variant trie), TRIE_NEEDS_PRUNE is set and `trie_clean` prunes the trie on the last `release_trie`. Removing the value has already
+# released the answer table (`release_variant_table_node`), so no reference to the deleted nodes remains. Not done for answer tries, whose
+# deleted nodes may still be in the delay lists of a worklist.
 "Delete the value of node `nid` of `tr`: with `prune` the branch leading to it is pruned up to the next node still in use (pl-trie.c)."
 function trie_delete(
     gd::PL_global_data{T}, tr::trie{T}, nid::Int, prune::Bool,
@@ -2478,6 +2535,10 @@ function trie_delete(
         if prune && (@atomic tr.references) == 0
             prune_node(gd, tr, nid, ld)
         else
+            if prune && (tr.flags & TRIE_ISVARIANT) != 0 &&
+                (tr.flags & TRIE_CONCURRENT) == 0
+                set(tr, TRIE_NEEDS_PRUNE)                       # prune on last release_trie()
+            end
             release_node(gd, tr, nid, ld)
             v = n.value
             if v != 0
@@ -3632,13 +3693,16 @@ end
 
 # ORIGINAL: pl-trie.c `unify_data` (a function pointer and a context in upstream) as a data kind: 1 unifies `Data` with the node's
 # handle (`unify_node_id`, `PL_unify_pointer`), `TRIE_GEN_DELAY_INFO` (2, TB3) with the answer's condition (`unify_delay_info`,
-# `skel` is upstream's `ctx.skel`), `TRIE_GEN_UPDATE_DL` (4, TB4) pushes the answer's delay on the global delay list
+# `skel` is upstream's `ctx.skel`), `TRIE_GEN_DELAY_INFO_AC` (5) the same with `ctx.tries`, `TRIE_GEN_UPDATE_DL` (4, TB4) pushes the answer's delay on the global delay list
 # (`answer_update_delay_list`, `Data` is the wrapper); the two constants are src/pl-tabling.jl's.
 "The data step of `trie_gen_raw` for the answer `nid` of `tr` (see the kinds above)."
 function trie_gen_unify_data(
     ld::PL_local_data{T}, tr::trie{T}, nid::Int, skel::term_t, Data::term_t, data_kind::Int
 )::Bool where {T}
-    data_kind == TRIE_GEN_DELAY_INFO && return unify_delay_info(ld, Data, tr, nid, skel)
+    data_kind == TRIE_GEN_DELAY_INFO &&
+        return unify_delay_info(ld, Data, tr, nid, skel, false)
+    data_kind == TRIE_GEN_DELAY_INFO_AC &&
+        return unify_delay_info(ld, Data, tr, nid, skel, true)
     data_kind == TRIE_GEN_UPDATE_DL && return answer_update_delay_list(ld, Data, tr, nid)
     data_kind == TRIE_GEN_DELAY_INFO_DL && return unify_delay_info_dl(ld, Data, tr, nid)
     return unify_node_id(ld, Data, tr, nid, nothing)

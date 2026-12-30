@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/swipy/janus/mod_swipl.c @ 96e02ac79f99
+# UPSTREAM: swipl-devel packages/swipy/janus/mod_swipl.c @ d554b7d5d28d
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2025, SWI-Prolog Solutions b.v.
 #

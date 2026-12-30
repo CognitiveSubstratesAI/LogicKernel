@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-wrap.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-wrap.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-wrap.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-wrap.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2019-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -75,6 +75,7 @@ function unify_closure(
     cdef.last_modified = def.last_modified                      # c.def = *def copies it
     cdef.last_erased = def.last_erased                          # and these two (SYNC: 11.1.0 bc07dc370)
     @atomic cdef.erased_args = @atomic def.erased_args
+    clear(cdef, P_THREAD_LOCAL)                                 # impl is not impl.local: S_WRAP gets the thread's copy through def (SYNC 11.0.4: b78a4ab42)
     refs = supervisor_table(supervisor, supervisor_crefs)
     c = closure{T}(cdef, def, supervisor, refs, nothing)        # impl.wrapped.predicate / .supervisor
     number = registry_add!(gd.closure_refs, c)                  # two threads that wrap get two numbers

@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-umap.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/Unicode/prolog_syntax_map.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-umap.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/Unicode/prolog_syntax_map.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

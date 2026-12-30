@@ -2,6 +2,8 @@
 # that are new or changed between 18168e629eab (10.1.20) and af9e2e7e (11.1.0), byte for byte (vendor/swipl-devel/tests), run by
 # test/core_lang/up_tests_runner.jl. 4 files.
 # NOT RUN when written (edit-only, S13TGTN): swipl 11.1.0 passes every file here; every kernel answer is UNVERIFIED: gate decides.
+# SYNC 11.0.4 (S13S1104T): `passed` is the number of the file's test clauses whose condition holds here, counted in V11.0.4's text,
+# Confirmed by running the files in swipl 11.0.4 (S13S1104P).
 
 using Test, LogicKernel
 const LK = LogicKernel
@@ -12,8 +14,8 @@ include("up_tests_runner.jl")
 const _UPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "upstream tests/GC, 2 [$(nameof(_UPT))]" begin
-    up_run_test_file(_UPT, "GC", "test_abolish_module.pl")
-    up_run_test_file(_UPT, "GC", "test_module_gc.pl")
+    up_run_test_file(_UPT, "GC", "test_abolish_module.pl"; passed=14)
+    up_run_test_file(_UPT, "GC", "test_module_gc.pl"; passed=20)
     up_run_test_file(_UPT, "GC", "test_proc_gc.pl")
-    up_run_test_file(_UPT, "GC", "test_tmp_module_gc.pl")
+    up_run_test_file(_UPT, "GC", "test_tmp_module_gc.pl"; passed=16)
 end

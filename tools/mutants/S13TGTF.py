@@ -56,7 +56,7 @@ MUTANTS = [
     m('TGF-D1 a volatile procedure is answered (KILL sys2)', '(isVolatileProcedure(proc) || !acquireTableProcedure(m, key, proc)) && continue',
       '!acquireTableProcedure(m, key, proc) && continue', file='src/pl-dwim.jl', targets=[SMALL, DWIM]),
     m('TGF-D2 the reference is kept (KILL sys2)', '        releaseProcedureRef(proc)\n        found &&', '        found &&', file='src/pl-dwim.jl', targets=[SMALL, DWIM]),
-    m('TGF-P1 the profiler leaves procedure GC on (KILL sys3)', '    active != PROF_INACTIVE && disableProcedureGC(gd) ', '    nothing ', file='src/pl-prof.jl',
+    m('TGF-P1 the profiler leaves procedure GC on (KILL sys3)', '        disableProcedureGC(gd)                              # until', '        nothing                                             # until', file='src/pl-prof.jl',
       targets=[SMALL, "test/core_lang/test_prof1_swipl.jl"]),
     m('TGF-C1 the local clause GC runs with gc_code false (KILL lc09)', 'localClauseGCDue(ld) && gcCodeLevel(gd.modules.gc_sync) != GC_CODE_FALSE &&',
       'localClauseGCDue(ld) &&', file='src/pl-setup.jl', targets=[LCGC]),

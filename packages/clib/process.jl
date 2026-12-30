@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/process.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/process.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

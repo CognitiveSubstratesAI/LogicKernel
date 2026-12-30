@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-termset.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-termset.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-termset.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-termset.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

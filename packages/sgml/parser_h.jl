@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/parser.h @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/parser.h @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2014, University of Amsterdam
 #

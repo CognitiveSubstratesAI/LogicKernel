@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/prolog_stream.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/prolog_stream.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2015-2016, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

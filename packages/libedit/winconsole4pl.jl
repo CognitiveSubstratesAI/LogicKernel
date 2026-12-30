@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/libedit/winconsole4pl.c @ 5fef39cef071
+# UPSTREAM: swipl-devel packages/libedit/winconsole4pl.c @ 93ce36effec2
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 # AUTHOR: Jan Wielemaker

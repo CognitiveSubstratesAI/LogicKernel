@@ -146,7 +146,26 @@ in_thread(Goal) :-                      % single threaded: use an engine
     engine_create(Goal, Goal, E),
     call_cleanup(engine_next(E, Goal), engine_destroy(E)).
 
-:- begin_tests(local_blobs, [cleanup(retractall(kept(_)))]).
+%   Stop the gc thread, so garbage_collect_atoms/0 does the work.
+
+stop_gc_thread(Old) :-
+    current_prolog_flag(gc_thread, Old),
+    set_prolog_gc_thread(false).
+
+:- begin_tests(local_blobs, [cleanup(local_blobs_cleanup)]).
+
+local_blobs_cleanup :-
+    retractall(kept(_)),
+    nb_setval(test_local_blobs_done, true).
+
+%   first_run
+%
+%   The chunk tests depend on the chunks that earlier tests left.  When
+%   the test suite runs again in the same process, the sweep keeps more
+%   sparse chunks than they allow, so we only run them the first time.
+
+first_run :-
+    \+ nb_current(test_local_blobs_done, true).
 
 test(reclaim, [true(Collected > 15_000), true(Live < 2_048)]) :-
     in_thread(( reclaimed(20_000, Collected), % fresh sweep threshold
@@ -185,14 +204,17 @@ test(global_agc_skips, true(Collected > 400)) :-
 %   chunks as such.  If there are more chunks, Result reports how many
 %   slots they have.
 
-test(empty_chunks_returned, [true(Held > 300), true(Result == ok)]) :-
+test(empty_chunks_returned, [ condition(first_run),
+                              true(Held > 300), true(Result == ok)
+                            ]) :-
     held_chunks(20_000, Held),		% about 313 chunks
     garbage_collect,			% remove the list from the stack
     garbage_collect_atoms,
     chunks_kept(Result).
 %   Chunks lose the slots of promoted atoms.  The sweep must keep the
 %   new chunks rather than these sparse ones.
-test(sparse_chunks_returned, [ cleanup(retractall(kept(_))),
+test(sparse_chunks_returned, [ condition(first_run),
+                               cleanup(retractall(kept(_))),
                                true(Result == ok)
                              ]) :-
     sparse_chunks(200),
@@ -214,6 +236,43 @@ test(pool_reuse, [condition(current_prolog_flag(threads, true)),
     hold_in_thread(20_000, Id2),
     release_thread(Id2),
     '$local_atoms'(pool, Pool2).
+%   #1668: a thread sends all blobs it creates to us.  Promotion lowers
+%   its `live`, so it never sweeps.  It must still drop the slots of the
+%   promoted blobs and reuse them after global AGC reclaimed them, so
+%   neither its chunks nor the atom array grow with each batch.
+test(promoted_reused, [ condition(current_prolog_flag(threads, true)),
+                        setup(stop_gc_thread(Old)),
+                        cleanup(set_prolog_gc_thread(Old)),
+                        true(Chunks < 100), true(Grown < 10_000)
+                      ]) :-
+    thread_self(Me),
+    thread_create(produce_batches(Me), Id),
+    get_batches(Id, 10),
+    '$local_atoms'(highest, H0),
+    get_batches(Id, 40),
+    '$local_atoms'(highest, H1),
+    thread_send_message(Id, stop),
+    thread_get_message(chunks(Chunks)),
+    thread_join(Id),
+    Grown is H1-H0.
+
+get_batches(Id, N) :-
+    forall(between(1, N, _),
+           ( thread_send_message(Id, batch),
+             thread_get_message(batch(_)),
+             garbage_collect_atoms
+           )).
+
+produce_batches(To) :-
+    thread_get_message(Request),
+    (   Request == stop
+    ->  '$local_atoms'(chunks, Chunks),
+        thread_send_message(To, chunks(Chunks))
+    ;   length(L, 1_000),
+        maplist('$local_test_blob', L),
+        thread_send_message(To, batch(L)),
+        produce_batches(To)
+    ).
 test(findall, Type == local_test) :-
     findall(B, '$local_test_blob'(B), [B1]),
     churn(20_000),
@@ -881,10 +940,6 @@ cgc_in_sig_atomic(Collections) :-
 
 %   Without a gc thread, SIG_CLAUSE_GC may also ask for the global clause
 %   GC, which must wait until the critical section ends.
-
-stop_gc_thread(Old) :-
-    current_prolog_flag(gc_thread, Old),
-    set_prolog_gc_thread(false).
 
 %   Run clause and atom GC until at least Min more local atoms have been
 %   collected since C0.  Freeing retracted clauses may take more than

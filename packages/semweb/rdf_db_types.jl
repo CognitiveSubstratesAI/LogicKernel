@@ -1,14 +1,14 @@
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/deferfree.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/memory.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/error.c @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/query.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/buffer.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/atom.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/resource.h @ b8907abd09d8
-# UPSTREAM: swipl-devel packages/semweb/resource.c @ b8907abd09d8
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/deferfree.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/memory.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/error.c @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/query.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/buffer.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/snapshot.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/atom.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/rdf_db.c @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/resource.h @ 7b58a7354258
+# UPSTREAM: swipl-devel packages/semweb/resource.c @ 7b58a7354258
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2003-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

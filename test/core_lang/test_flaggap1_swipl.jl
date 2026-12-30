@@ -367,7 +367,7 @@ end
     LK.clean_prolog_flag(ld, f)
     @test f.oneof === of2 && of2.references == 1 && length(of2.values) == 2
 
-    # set_oneof, through create_prolog_flag/3 twice: the first oneof loses its last reference, keeps its values; the flag holds the second
+    # set_oneof, through create_prolog_flag/3 with other atoms: the first oneof loses its last reference, keeps its values; the flag holds the second
     d = mktempdir()
     write(
         joinpath(d, "one.pl"), ":- create_prolog_flag(zz_o3, a, [type(oneof([a, b]))]).\n"
@@ -375,14 +375,21 @@ end
     write(
         joinpath(d, "two.pl"), ":- create_prolog_flag(zz_o3, b, [type(oneof([a, b]))]).\n"
     )
+    write(
+        joinpath(d, "three.pl"),
+        ":- create_prolog_flag(zz_o3, b, [type(oneof([a, b, c]))]).\n"
+    )
     @test LK.load_file!(gd, ld, joinpath(d, "one.pl"))[1] === :ok
     old = LK.current_prolog_flag(gd, "zz_o3").oneof
     @test old !== nothing && old.references == 1 && length(old.values) == 2
+    # the same atoms: the flag keeps its oneof (`oneof_equal`, swipl-devel 8f911f8a6, 11.0.4: the flag may be a published one)
     @test LK.load_file!(gd, ld, joinpath(d, "two.pl"))[1] === :ok
+    @test LK.current_prolog_flag(gd, "zz_o3").oneof === old && old.references == 1
+    @test LK.load_file!(gd, ld, joinpath(d, "three.pl"))[1] === :ok
     now = LK.current_prolog_flag(gd, "zz_o3").oneof
     @test now !== nothing && now !== old
     @test old.references == 0 && length(old.values) == 2
-    @test length(now.values) == 2
+    @test length(now.values) == 3
 end
 
 @testset "freePrologFlag, freeSymbolPrologFlagTable and copySymbolPrologFlagTable act on the flag and its pushed values" begin

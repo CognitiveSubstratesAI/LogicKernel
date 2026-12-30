@@ -85,7 +85,7 @@ end
     @test LK.Sinput(ld) === in && LK.Soutput(ld) === out && LK.Serror(ld) === err
 end
 
-# pl-file.c:188-189: `Sdprintf("WARNING: created stream context for erased stream\\n")`
+# pl-file.c getStreamContext, SYNC 11.0.4: 244c67ec1: the stream address, where to report, a backtrace
 @testset "S13DIVSTR12: an erased stream that is made known again gives a warning" begin
     _, ld = _ds12_engine()
     io = IOBuffer()
@@ -96,7 +96,10 @@ end
     s = _ds12_stream(ld, LK.SIO_OUTPUT)
     s.erased = true
     LK.getStreamContext(ld, s)
-    @test String(take!(io)) == "WARNING: created stream context for erased stream\n"
+    @test occursin(
+        r"^WARNING: created stream context for closed stream 0x[0-9a-f]+\.  Please report at:\nWARNING:   https://github\.com/SWI-Prolog/swipl-devel/issues\n",
+        String(take!(io))
+    )
 end
 
 # pl-os.c:612-623 and pl-file.c:3960-3976

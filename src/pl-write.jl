@@ -1,8 +1,8 @@
-# UPSTREAM: swipl-devel src/pl-write.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-fli.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-atom.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-write.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-fli.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-atom.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -818,10 +818,6 @@ end
 # PORT: pl-write.c PutCloseBrace
 "Write `)` (pl-write.c)."
 PutCloseBrace(s::IOSTREAM)::Bool = Putc(Int(')'), s)
-
-# PORT: pl-write.c unicode_quoted_escape
-"Must `c` be escaped in a quoted atom or string: its width is undefined (pl-write.c)?"
-unicode_quoted_escape(c::Int)::Bool = PL_wcwidth(c) < 0
 
 # PORT: pl-write.c putQuoted
 # SYNC: 10.1.21

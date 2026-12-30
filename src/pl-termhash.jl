@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-termhash.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-termhash.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-termhash.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-termhash.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2010-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

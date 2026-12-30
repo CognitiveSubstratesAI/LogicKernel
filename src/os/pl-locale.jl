@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/os/pl-locale.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-thread.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-thread.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-locale.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-thread.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-thread.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2022, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

@@ -127,7 +127,7 @@ MUTANTS = [
          new=""),
     dict(id="S13DIVQLF-B5 the file's part is not started (KILL the bytes after the header)",
          file=P, targets=TARGETS,
-         old="    qlfStartFile(state, sf)\n\n    while true",
+         old="    qlfStartFile(ld, state, sf)\n\n    while true",
          new="    while true"),
     dict(id="S13DIVQLF-B6 compileFile takes the name as Julia's abspath (KILL the file_name_variables row)",
          file=P, targets=TARGETS,

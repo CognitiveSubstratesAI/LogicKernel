@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/sgml/xmlns.c @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/xmlns.c @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2023, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

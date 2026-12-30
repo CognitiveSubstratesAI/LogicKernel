@@ -483,8 +483,8 @@ end
     @test arch_text == LK.PLARCH * "\n"
     @test arch_text == string(Sys.ARCH, "-", lowercase(string(Sys.KERNEL)), "\n")   # the expression the `arch` flag has
     ver_text = _lb7_user_output_of(LK.version, _LB7)
-    @test ver_text == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"
-    @test LK.PLVERSION == 110100 && isempty(LK.PLVERSION_TAG)
+    @test ver_text == "SWI-Prolog version 11.0.4 for " * LK.PLARCH * "\n"
+    @test LK.PLVERSION == 110004 && isempty(LK.PLVERSION_TAG)
     @test count(==('\n'), ver_text) == 1 && count(==('\n'), arch_text) == 1
     @test ver_text != arch_text
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
@@ -944,7 +944,7 @@ end
     r, txt = _lb7_stream_text(
         l -> LK.giveVersionInfo(l, "--version"), _LB7, LK.SNO_USER_OUTPUT
     )
-    @test r === true && txt == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"
+    @test r === true && txt == "SWI-Prolog version 11.0.4 for " * LK.PLARCH * "\n"
     # `is_longopt` accepts `-` for `_`, and only the whole word: `--arch=x` leaves a rest, so it is no `--arch`
     r, txt = _lb7_stream_text(
         l -> LK.giveVersionInfo(l, "--arch=x"), _LB7, LK.SNO_USER_OUTPUT
@@ -1313,8 +1313,7 @@ end
 end
 
 # pl-init.c:1778-1795 version, :1826-1832 arch: the text goes to Soutput; captured on a memory stream.
-# Expected values from the source: the kernel's PLVERSION is 11.1.0 (the pin's `swipl --version` says 11.1.0-10-gaf9e2e7e with a git
-# describe suffix this build does not add; PLVERSION_TAG is "" in the pin's build). The architecture is the flag `arch`'s.
+# Expected values from the source: the kernel's PLVERSION is 11.0.4 (PLVERSION_TAG is "" in the pin's build). The architecture is the flag `arch`'s.
 @testset "version, arch" begin
     gd = LK.PL_global_data{_LB7}()
     ld = LK.PL_local_data{_LB7}(gd)
@@ -1336,8 +1335,8 @@ end
         return (b === nothing || sizep[] == 0) ? "" : String(b[1:sizep[]])
     end
     v = captured(LK.version)
-    @test v == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"
-    @test LK.PLVERSION == 110100 && LK.PLVERSION_TAG == ""
+    @test v == "SWI-Prolog version 11.0.4 for " * LK.PLARCH * "\n"
+    @test LK.PLVERSION == 110004 && LK.PLVERSION_TAG == ""
     @test captured(LK.arch) == LK.PLARCH * "\n"
     f = LK.current_prolog_flag(gd, "arch")
     @test f !== nothing && sym_text(f.a) * "\n" == captured(LK.arch)   # both sides non-empty

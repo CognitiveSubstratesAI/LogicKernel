@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-idgset.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-idgset.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-idgset.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-idgset.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2026, SWI-Prolog Solutions b.v.
 # allow-new-artifact: a 1:1 port of swipl-devel src/pl-idgset.c (766 lines, read at the pin; new at 10.1.20, T1 of evidence/TAB1/decomposition.md; the IDG edges of pl-tabling.c need it, TAB1 TB6)

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam
@@ -555,10 +555,12 @@ function pl_ssl_copy_context(
 
     new.password = attr_set_string(old.password)
     new.host = attr_set_string(old.host)
+    new.always_check_subject = old.always_check_subject # SYNC 11.0.4: 3d73eb0
     new.certificate_file = attr_set_string(old.certificate_file)
     new.key_file = attr_set_string(old.key_file)
     new.cipher_list = attr_set_string(old.cipher_list)
     new.ecdh_curve = attr_set_string(old.ecdh_curve)
+    new.groups = attr_set_string(old.groups)            # SYNC 11.0.4: ce1078c
 
     new.cacerts = dup_cacert_stack(old.cacerts)
 

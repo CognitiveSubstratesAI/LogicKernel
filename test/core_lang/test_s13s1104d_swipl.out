@@ -1,0 +1,15 @@
+t_same_reload yes
+t_copy_breakpoint yes
+t_vm_assert_erased yes
+t_temporary_module_clause_ref yes
+t_pgc_w yes
+t_abolish_modes yes
+t_retractall_end yes
+t_retry_after_exception yes
+t_retry_call yes
+t_retry_last_call yes
+t_retry_meta_call yes
+t_retry_signal yes
+t_retry_debug yes
+t_fail_idx yes
+t_fail_idx_warning yes

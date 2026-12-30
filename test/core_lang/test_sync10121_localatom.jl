@@ -31,7 +31,9 @@ _la_stats(ld) = @atomic ld.atoms.statistics_atoms
 _la_unique(ld) = @atomic ld.atoms.local_unique
 function _la_engine()
     gd = LK.PL_global_data{_LAT}()
-    return gd, LK.PL_local_data{_LAT}(gd)
+    ld = LK.PL_local_data{_LAT}(gd)
+    ld.atoms.local_hole_scan = 1 << 40                          # chunks are new ones, no holes of the boot's atoms (la27 has those)
+    return gd, ld
 end
 "Give one reference back and forget the word the engine noted (`LD->atoms.unregistering`), which the sweep marks."
 function _la_drop(ld, w)
@@ -112,6 +114,21 @@ end
     LK.promoteAtomIfLocal(ld.atoms, c, ld)                      # marked: the collector may have passed it by
     @test !_la_local(ld, c) && LK.ATOM_IS_MARKED(_la_ref(ld, c))
     @atomic ld.atoms.gc_active = false
+end
+
+@testset "la05b: a promotion that loses the race counts nothing (swipl-devel 491c26769)" begin
+    _, ld = _la_engine()
+    LK.PL_register_blob_type(ld.atoms, _LA_BLOB)
+    reg = LK._blob_registration(ld.atoms, _LA_BLOB)
+    a = _la_new(ld, "abc")
+    rec = _la_rec(ld, a)
+    counts() = ((@atomic reg.live), (@atomic reg.space), _la_stats(ld), ld.atoms_local.live)
+    n = counts()
+    stale = _la_ref(ld, a) + UInt32(1)
+    @test !LK.promote_local_atom(ld.atoms, rec, stale, _LA_BLOB, ld)
+    @test _la_local(ld, a) && counts() == n
+    @test LK.promote_local_atom(ld.atoms, rec, _la_ref(ld, a), _LA_BLOB, ld)
+    @test !_la_local(ld, a) && counts() == (n[1] + 1, n[2] + 3, n[3] + 1, n[4] - 1)
 end
 
 @testset "la06: shareLocalBlob, newSharedBlob, discardBlob" begin
@@ -291,21 +308,22 @@ end
     @test LK.pl_local_atoms2_va(ld, t, 2, ctx) == LK.FFALSE && ld.exception_term != 0
 end
 
-@testset "la16: SIG_ATOM_GC in a critical region: the local sweep runs, a collection waits" begin
+# SYNC 11.0.4: 208da714f: the handler runs there as usual (before: a collection waited)
+@testset "la16: SIG_ATOM_GC in a critical region: the local sweep runs, a collection too" begin
     _, ld = _la_engine()
     _la_new(ld, "a")
     ld.atoms_local.units_due = true
     ld.critical = 1
     LK.raiseSignal(ld, LK.SIG_ATOM_GC)
-    @test LK.handleSignals(ld) == 0
+    @test LK.handleSignals(ld) == 1
     @test ld.atoms_local.sweeps == 1 && LK.pendingSignal(ld, LK.SIG_ATOM_GC) == 0
     LK.raiseSignal(ld, LK.SIG_ATOM_GC)
     ld.atoms.margin = 1
     @atomic ld.atoms.unregistered = ld.atoms.non_garbage + 1_000_000
     ld.atoms_local.units_due = true
     @test LK.AGC_wanted(ld.atoms)
-    @test LK.handleSignals(ld) == 0
-    @test ld.atoms_local.sweeps == 1 && LK.pendingSignal(ld, LK.SIG_ATOM_GC) == 1
+    @test LK.handleSignals(ld) == 1
+    @test !LK.AGC_wanted(ld.atoms) && LK.pendingSignal(ld, LK.SIG_ATOM_GC) == 0
 end
 
 @testset "la17: PL_TRYLOCK" begin
@@ -426,7 +444,13 @@ end
     sweeps = (
         ld -> LK.collectLocalAtoms(ld), ld -> LK.idleLocalSweep(ld),        # thread_idle/2, PL_set_engine
         ld -> (ld.atoms_local.units_due=true; LK.agc_handler(ld, 0, false)),  # the signal
-        ld -> (ld.atoms_local.units_due=true; LK.criticalAtomGC(ld))      # the signal inside sig_atomic/1
+        function (ld)                                                       # the signal inside sig_atomic/1
+            ld.atoms_local.units_due = true
+            LK.startCritical(ld)
+            LK.raiseSignal(ld, LK.SIG_ATOM_GC)
+            LK.handleSignals(ld)
+            LK.endCritical(ld)
+        end
     )
     for sweep in sweeps
         n = ld.atoms_local.sweeps
@@ -475,8 +499,39 @@ end
     @test all(c -> (@atomic c.owner) === nothing && c.avail == 0, Iterators.flatten(blocks))
 end
 
+@testset "la27: slots of promoted atoms are shed, and a chunk is made of holes (swipl-devel d0b5bf606)" begin
+    _, ld = _la_engine()
+    al, atoms = ld.atoms_local, ld.atoms
+    first_chunk = [_la_new(ld, "p") for _ in 1:64]
+    chunk = LK.indexAtom(first_chunk[1]) >> 6
+    c = LK.localChunk(atoms, chunk)
+    @test al.chunks == [chunk] && c.used == c.avail == typemax(UInt64)
+    foreach(w -> LK.promoteLocalAtom(atoms, _la_rec(ld, w), ld), first_chunk)
+    @test al.promoted == 64 && al.live == 0
+    w = _la_new(ld, "q")                                        # a new chunk is needed: the promoted slots go first
+    @test al.promoted == 0 && !(chunk in al.chunks) && length(al.chunks) == 1
+    @test c.used == c.avail == 0 && (@atomic c.owner) === nothing &&
+        isempty(atoms.local_pool)
+    # as the collector leaves the slots: 20 holes, enough for a chunk; 4 are too few
+    free(n) = foreach(
+        i ->
+            (@atomic LK.fetchAtomArray(atoms, (chunk << 6) + i).references = UInt32(0)),
+        0:(n - 1)
+    )
+    free(4)
+    atoms.no_hole_before = chunk << 6
+    atoms.local_hole_scan = chunk
+    high = @atomic atoms.highest
+    @test LK.holeLocalChunk(atoms) == 0 && atoms.local_hole_scan == high >> 6
+    free(20)
+    atoms.local_hole_scan = chunk
+    @test LK.holeLocalChunk(atoms) == chunk && atoms.local_hole_scan == chunk + 1
+    @test c.avail == (UInt64(1) << 20) - 1 && (@atomic atoms.highest) == high
+    @test LK.holeLocalChunk(atoms) != chunk
+end
+
 # Upstream fills the database with the engine that boots it, so that engine's batch goes on. The set-up here makes engines of its own.
-@testset "la27: setupProlog leaves no slot reserved for an engine that is gone" begin
+@testset "la27b: setupProlog leaves no slot reserved for an engine that is gone" begin
     atoms = LK.setupProlog(_LAT).atoms
     refs = [
         (@atomic LK.fetchAtomArray(atoms, i).references) for

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel tests/core_text/test_read.pl @ af9e2e7ed0be
+# UPSTREAM: swipl-devel tests/core_text/test_read.pl @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

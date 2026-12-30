@@ -53,7 +53,7 @@ MUTANTS = [
     keep("P1 activateProfiler keeps L_THREAD after an error (KILL the profiler row)", PROF, T_PROF,
          "                gd.profile.thread = nothing\n            end\n        end\n", "L_THREAD"),
     dict(id="S13PKLOCK7-P2 activateProfiler raises no error when another thread profiles (KILL the refusal row)", file=PROF, targets=T_PROF,
-         old="    if refused\n        return PL_error(", new="    if false\n        return PL_error("),
+         old="    if refused\n        if gc_disabled\n", new="    if false\n        if gc_disabled\n"),
     keep("D1 $local_definitions/2 keeps L_THREAD after an error (KILL its row)", PROC, T_PROC,
          "ld, pair, _message_term(ld, :-, tit, _err_int(ld, cc))\n                                )\n                        end\n                    end\n", "L_THREAD", 16),
     keep_value("Q1 message_queue_create/1 keeps L_THREAD after an error (KILL the queue row)", THR, T_THR,

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ 5c57311a9f8c
+# UPSTREAM: swipl-devel packages/ssl/ssl4pl.c @ ce1078cfc035
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2004-2025, SWI-Prolog Foundation
 # COPYRIGHT: VU University Amsterdam

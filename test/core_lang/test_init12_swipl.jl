@@ -303,7 +303,7 @@ end
         @test out == read(`swipl --arch`, String)                   # the oracle's architecture
     end
     r, out = _i12_out(() -> LK.giveVersionInfo(ld, "--version", "K2"), ld)
-    @test r === true && out == "SWI-Prolog version 11.1.0 for " * LK.PLARCH * "\n"   # swipl --version
+    @test r === true && out == "SWI-Prolog version 11.0.4 for " * LK.PLARCH * "\n"   # swipl --version
     r, out = _i12_err(() -> LK.giveVersionInfo(ld, "--help", "K2"), ld)
     @test r === true && out == LK.usage_text() && !isempty(out)
     # not a version option: false, nothing written
@@ -502,6 +502,14 @@ end
                 @test LK.findHome(gd, ld, exe, ["swipl", "--home=home"], _I12_KEY) ==
                     joinpath(pwd(), "home")
             end
+            delete!(ENV, "SWI_HOME_DIR")
+            # the home the database was booted from: its ABI file is not asked for (DIVERGES at `findHome`; swipl's home has one, so swipl
+            # is silent for its own home too), and a child that gets it from process_create/3 (packages/clib) writes no warning
+            gdb, ldb = _i12_dbs()
+            own = gdb.defaults_home::String
+            nb = length(ldb.messages)
+            @test LK.findHome(gdb, ldb, exe, ["swipl", "--home=" * own], _I12_KEY) == own
+            @test isempty(_i12_msgs(ldb, nb)) && ENV["SWI_HOME_DIR"] == own
             delete!(ENV, "SWI_HOME_DIR")
             # a name that does not fit: fatalError (the seam records the status of PL_abort_process)
             gd2, ld2 = _i12_dbs()

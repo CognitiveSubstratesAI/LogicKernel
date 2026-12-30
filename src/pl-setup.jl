@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/pl-setup.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-incl.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-setup.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-incl.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -105,6 +105,7 @@ function freeStacks!(ld::PL_local_data{T})::Nothing where {T}
         empty!(ld.trail)                                    # stack_free(tBase); tTop = NULL; tBase = NULL
         ld.trail_size = 0
     end
+    ld.gc.gen_roots = Int[]                                 # free(LD->gc.gen_roots.addrs): see gen_roots_to_term_refs(). SYNC 11.0.4: 30ff2866c
     ld.gc.remembered = gc_remembered()                      # free(LD->gc.remembered.addrs): see gen_remember() (11.1.0 e7955051e)
     if !isempty(ld.astack) || ld.aTop != 0                  # if ( aBase )
         empty!(ld.astack)                                   # stack_free(aBase); aTop = NULL; aBase = NULL
@@ -538,6 +539,16 @@ function agc_handler(ld::PL_local_data{T}, sig::Int, agc_wanted::Bool)::Bool whe
     return false
 end
 
+# PORT: pl-setup.c is_gc_signal
+# SYNC 11.0.4: 208da714f
+"""
+Whether `sig` is one of the GC signals, which are handled in a critical section (`sig_atomic/1`, loading a file, cleanup handlers): the section only
+blocks signals that may abandon it, such as ^C, timeouts and thread signals (pl-setup.c).
+"""
+is_gc_signal(sig::Int)::Bool =
+    sig == SIG_GC || sig == SIG_CLAUSE_GC || sig == SIG_TUNE_GC || sig == SIG_TRACE_GC ||
+    sig == SIG_ATOM_GC
+
 # PORT: pl-setup.c dispatch_signal
 # (pl-setup.c:486-633 at the pin 18168e629eab)
 # DIVERGES: the engine is the argument (`GET_LD`), so the `!LD` branch (a signal on a thread without an engine) has no twin; the database is
@@ -571,7 +582,10 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
         )
     end
 
-    if (ld.critical != 0 || ((sh.flags & PLSIG_SYNC) != 0 && !sync)) &&
+    if (
+            (ld.critical != 0 && !is_gc_signal(sig)) || # (the GC signals: SYNC 11.0.4: 208da714f)
+            ((sh.flags & PLSIG_SYNC) != 0 && !sync)
+        ) &&
         sh.handler != SIGH_INTERRUPT &&             # sh->handler != PL_interrupt
         !is_fatal_signal(sig)
         PL_raise(ld, sig)                           # wait for better times!
@@ -591,6 +605,8 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
     sync || blockGC(ld, 0)
     ld.signal_current = sig
     ld.signal_is_sync = sync
+    saved_fresh = ld.tabling.fresh_component        # see src/pl-tabling.jl
+    ld.tabling.fresh_component = nothing
 
     # DIVERGES (S13FOLD2): the thread also prints its stack here when the stack signal asked for it, whatever handler the signal has
     sig == SIG_THREAD_SIGNAL && print_requested_backtrace(gd, ld, false)
@@ -635,6 +651,7 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
 
     ld.signal_current = saved_current_signal
     ld.signal_is_sync = saved_sync
+    ld.tabling.fresh_component = saved_fresh
     if sync
         PL_close_foreign_frame(ld, fid)
     else
@@ -701,69 +718,33 @@ function _run_signal_handler(
     return nothing
 end
 
-# PORT: pl-setup.c criticalAtomGC
-# SYNC: 10.1.21
-"""
-`SIG_ATOM_GC` in a critical section such as `sig_atomic/1` (pl-setup.c): the local sweep calls no Prolog, so it is done now. A collection of
-all atoms may print messages, so it must wait: then the signal stays pending until the section ends.
-"""
-function criticalAtomGC(ld::PL_local_data)::Nothing
-    AGC_wanted(ld.atoms) && !gcByGCThread(ld) && return nothing
-
-    @atomic ld.gc.sig_pending &= ~SIGMASK_MASK(SIG_ATOM_GC)     # WSIGMASK_CLEAR(LD->signal.pending, SIG_ATOM_GC)
-    if ld.gc.status.blocked == 0 && localSweepWanted(ld)
-        considerLocalSweep(ld)
-    end
-    updateAlerted(ld)
-    return nothing
-end
-
-# PORT: pl-setup.c criticalClauseGC
-# SYNC: 10.1.21
-# DIVERGES: the size of `GD->procedures.dirty` is read under L_TABLE, as in `pl_garbage_collect_clauses!`.
-"""
-`SIG_CLAUSE_GC` in a critical section (pl-setup.c). The local clause GC calls no Prolog unless there is an event hook for erased clauses. If it
-cannot run, we postpone it. The global clause GC must wait, so without a gc thread the signal remains pending if there are dirty predicates.
-"""
-function criticalClauseGC(ld::PL_local_data{T})::Nothing where {T}
-    gd = _query_gd(ld)
-    if localClauseGCDue(ld)
-        if event_list_at(gd, ld, event_location{T}(PLEV_ERASED_CLAUSE, nothing)) !== nothing
-            postponeLocalClauseGC(ld)
-        else
-            # (inference barrier, docs/architecture.md "The recursive group")
-            Base.invokelatest(localClauseGC, gd, ld)::Int
-        end
-    end
-    PL_LOCK(gd, L_TABLE)
-    ndirty = length(gd.procedures_dirty)
-    PL_UNLOCK(gd, L_TABLE)
-    if gcByGCThread(ld) || ndirty == 0
-        @atomic ld.gc.sig_pending &= ~SIGMASK_MASK(SIG_CLAUSE_GC)   # WSIGMASK_CLEAR(LD->signal.pending, SIG_CLAUSE_GC)
-        updateAlerted(ld)
-    end
-    return nothing
-end
-
 # PORT: pl-setup.c handleSignals
 # (pl-setup.c:1225-1270 at the pin)
 # DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (`SIGMASK_MASK`: one word,
 # `SIGMASK_WORDS` 1, the first signal `MINSIGNAL`), dispatched by `dispatch_signal`. `HAS_LD` always holds; `handleSigInt` is not
 # Unix's. `LD->critical` is read (THR-T1); its writers are `startCritical`/`endCritical` below.
+# SYNC 11.0.4: 208da714f: in a critical section the GC signals run their handlers as usual; `criticalAtomGC` and `criticalClauseGC` are gone.
 "Run the handlers of the pending signals; the number handled, 0 while an exception is pending, -1 when a handler raised one (pl-setup.c `handleSignals`)."
 function handleSignals(ld::PL_local_data)::Int
     done = 0
     is_signalled(ld) || return 0                    # if ( !is_signalled() ) return 0;
     ld.exception_term != 0 && return 0              # signals are not handled while an exception is pending (SYNC: 10.1.21 f135e5790)
-    if ld.critical != 0                             # if ( LD->critical )
-        # SYNC: 10.1.21
-        if ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(SIG_ATOM_GC)) != 0
-            criticalAtomGC(ld)
+    if ld.critical != 0                             # if ( LD->critical ): only the GC signals
+        for sig in (SIG_GC, SIG_CLAUSE_GC, SIG_TUNE_GC, SIG_TRACE_GC, SIG_ATOM_GC)
+            mask = SIGMASK_MASK(sig)
+            if ((@atomic :monotonic ld.gc.sig_pending) & mask) != 0
+                @atomic ld.gc.sig_pending &= ~mask  # WSIGMASK_CLEAR(LD->signal.pending, sig)
+                done += 1
+                Base.invokelatest(dispatch_signal, ld, sig, true)::Nothing  # (inference barrier, as below)
+                ld.exception_term != 0 && return -1 # if ( exception_term ) return -1;
+            end
         end
-        if ((@atomic :monotonic ld.gc.sig_pending) & SIGMASK_MASK(SIG_CLAUSE_GC)) != 0
-            criticalClauseGC(ld)
+        if is_signalled(ld)                         # the others wait for the end of the section, which sets
+            alertSignal(ld, false)                  # ALERT_SIGNAL again
+        elseif done != 0
+            updateAlerted(ld)
         end
-        return 0
+        return done
     end
     while (@atomic :monotonic ld.gc.sig_pending) != 0  # while( LD->signal.pending[i] )
         sig = MINSIGNAL                             # int sig = MINSIGNAL+SIGMASK_WIDTH*i;
@@ -797,12 +778,15 @@ end
 #     if ( --LD->critical == 0 && LD->alerted && exception_term ) return false;
 #     return true;
 # THR-T1)
+# SYNC 11.0.4: 208da714f: `if ( --LD->critical == 0 ) { if ( is_signalled() ) alertSignal(LD, true); if ( LD->alerted && exception_term ) .. }`
 "Leave a critical region; false when an exception is pending now that signals may be handled again (pl-setup.c `endCritical`)."
 function endCritical(ld::PL_local_data)::Bool
     ld.critical -= 1                                # --LD->critical
-    return !(
-        ld.critical == 0 && (@atomic :monotonic ld.alerted) != 0 && ld.exception_term != 0
-    )
+    if ld.critical == 0
+        is_signalled(ld) && alertSignal(ld, true)   # see handleSignals()
+        (@atomic :monotonic ld.alerted) != 0 && ld.exception_term != 0 && return false
+    end
+    return true
 end
 
 # PORT: pl-setup.c PL_handle_signals

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/redis/redis4pl.c @ 7482ccc00c72
+# UPSTREAM: swipl-devel packages/redis/redis4pl.c @ 7d9f58d29672
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2020, SWI-Prolog Solutions b.v.
 #
@@ -143,8 +143,11 @@ end
 #                    ******************************
 
 # PORT: redis4pl.c protocol_error
+# If the stream is in error state, the read failed due to an I/O error or an exception raised while waiting for input (e.g.,
+# unwind(halt(_)) from halt/1): no protocol error then, so that PL_release_stream() reports the real problem. SYNC 11.0.4: 7d9f58d
 "Raise the syntax error `msg` of the stream; false (redis4pl.c)."
 function protocol_error(ld::PL_local_data{T}, in::IOSTREAM, msg::String)::Bool where {T}
+    Sferror(in) != 0 && return false
     PL_syntax_error(ld, msg, in)
     return false
 end
@@ -1072,8 +1075,8 @@ function pl_redis_read_msg5_va(
             redis_read_stream(ld, s, msg, error_t, tail, rt, 1, 0) != 0 &&
             PL_unify_nil(ld, tail)
 
-        if rc
-            rc = PL_release_stream(ld, s)
+        if rc || Sferror(s) != 0                        # SYNC 11.0.4: 7d9f58d
+            rc = PL_release_stream(ld, s) && rc
         else
             PL_release_stream_noerror(ld, s)
         end
@@ -1129,8 +1132,8 @@ function pl_redis_resync2_va(
             end
         end
 
-        if rc
-            rc = PL_release_stream(ld, s)
+        if rc || Sferror(s) != 0                        # SYNC 11.0.4: 7d9f58d
+            rc = PL_release_stream(ld, s) && rc
         else
             PL_release_stream_noerror(ld, s)
         end

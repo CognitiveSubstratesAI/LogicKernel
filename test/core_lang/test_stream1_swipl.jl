@@ -51,8 +51,11 @@ end
     @test isempty(take!(io))                 # no context: no warning
     s.context = 3                            # a stream Prolog still knows
     @test LK.unallocStream(s, io) === true
-    # the C: Sdprintf("WARNING: unallocStream(): stream has context??\n")
-    @test String(take!(io)) == "WARNING: unallocStream(): stream has context??\n"
+    # the C: Sdprintf("WARNING: unallocStream(): stream %p has context??\n", s) (SYNC 11.0.4: 244c67ec1)
+    @test occursin(
+        r"^WARNING: unallocStream\(\): stream 0x[0-9a-f]+ has context\?\?\n$",
+        String(take!(io))
+    )
     @test s.context == 3                     # the function clears nothing
     s.flags |= LK.SIO_STATIC                 # `if ( !(s->flags & SIO_STATIC) ) PL_free(s)`
     s.context = 0
@@ -179,9 +182,10 @@ end
         @test LK.do_close(ld, t, true)
         @test seen == [(ctx2, true)]
         @test gd.stream_table[ctx2] === nothing
-        # unallocStream warns about a closed stream that kept its context (freeStream leaves it set)
+        # freeStream took the context away (the C sets it to NULL; here `context_closed`, swipl-devel 964abee0d): unallocStream is silent
         io = IOBuffer()
+        @test s.context_closed
         @test LK.unallocStream(s, io) === true
-        @test occursin("has context", String(take!(io)))
+        @test isempty(take!(io))
     end
 end

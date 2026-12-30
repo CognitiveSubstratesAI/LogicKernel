@@ -1,4 +1,4 @@
-# ORIGINAL: S13ORDER2 - the order of the answers of the enumerations over a table, against swipl 11.1.0 (af9e2e7e).
+# ORIGINAL: S13ORDER2 - the order of the answers of the enumerations over a table, against swipl 11.0.4.
 #   * ROWS: test_s13order2_swipl.pl is consulted by the kernel; every answer is compared with swipl's (test_s13order2_swipl.out).
 # UNVERIFIED on the kernel (nothing was run when the file was written): the gate decides.
 using Test, LogicKernel
@@ -34,7 +34,30 @@ function _to2_row(gd, ld, name::String)::String
     return out
 end
 
-@testset "S13ORDER2: the rows == swipl 11.1.0, through a program" begin
+# The module table as it lies: a module's place in the enumeration is its bucket, which is its name's atom handle hashed (pl-table.h
+# pointerHashValue), or the next free one (printed when the o_modules row differs, to say which module takes a place of `print` or `user`).
+function _to2_module_table(gd)
+    kvs = gd.modules.order.kvs
+    println(stderr, "  module table: size ", kvs.len)
+    for i in 0:(kvs.len - 1)
+        w = LK.htable_name(kvs, i)
+        w == LK.NULL_KEY && continue
+        m = gd.modules.modules[Int(LK.htable_value(kvs, i))]
+        println(
+            stderr,
+            "  bucket ",
+            i,
+            " home ",
+            LK.pointerHashValue(w, kvs.len),
+            " handle ",
+            w,
+            " ",
+            sym_text(m.name)
+        )
+    end
+end
+
+@testset "S13ORDER2: the rows == swipl 11.0.4, through a program" begin
     gd = LK.PL_global_data{_TO2}()
     ld = LK.PL_local_data{_TO2}(gd)
     st, _ = LK.load_file!(gd, ld, joinpath(@__DIR__, "test_s13order2_swipl.pl"))
@@ -43,7 +66,9 @@ end
     @test length(expected) == 14
     for line in expected
         name, answer = split(line, ' '; limit=2)
-        @test "$name $(_to2_row(gd, ld, String(name)))" == "$name $answer"
+        got = _to2_row(gd, ld, String(name))
+        @test "$name $got" == "$name $answer"
+        name == "o_modules" && got != answer && _to2_module_table(gd)
     end
     @test LK.live_states(ld) == 0       # every walk gave its state back, the ones cut off by memberchk/2 and once/1 too
 end

@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel src/os/pl-cstack.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-cstack.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

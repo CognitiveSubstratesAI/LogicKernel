@@ -893,7 +893,7 @@ end
     defargs(def) = _rb_metas((@atomic :acquire def.impl_clauses.args)::Vector{LK.arg_info})
     # equal_meta
     e = _rb_proc(db, :em, 2).definition
-    LK.setMetapredicateMask(e, _rb_args(LK.MA_META, LK.MA_ANY))
+    LK.setMetapredicateMask(gd, e, _rb_args(LK.MA_META, LK.MA_ANY))
     @test LK.equal_meta(e, _rb_args(LK.MA_META, LK.MA_ANY))
     @test !LK.equal_meta(e, _rb_args(LK.MA_META, LK.MA_NONVAR))                       # the second mask differs
     @test !LK.equal_meta(e, _rb_args(LK.MA_ANY, LK.MA_ANY))
@@ -907,7 +907,7 @@ end
         defargs(a) == UInt8[LK.MA_META, LK.MA_ANY]
     # (b) a reload that no longer declares: the declaration goes
     b = _rb_proc(db, :fm2, 2).definition
-    LK.setMetapredicateMask(b, _rb_args(LK.MA_META, LK.MA_ANY))
+    LK.setMetapredicateMask(gd, b, _rb_args(LK.MA_META, LK.MA_ANY))
     @test (b.flags & LK.P_META) != 0
     LK.fix_metapredicate(gd, mkr(b, 0, nothing))
     @test (b.flags & (LK.P_META | LK.P_TRANSPARENT)) == 0 &&
@@ -919,7 +919,7 @@ end
     @test (c.flags & LK.P_TRANSPARENT) == 0
     # (d) the same flags, different masks: the definition takes the reload's masks (A18)
     d = _rb_proc(db, :fm4, 2).definition
-    LK.setMetapredicateMask(d, _rb_args(LK.MA_META, LK.MA_ANY))
+    LK.setMetapredicateMask(gd, d, _rb_args(LK.MA_META, LK.MA_ANY))
     LK.fix_metapredicate(
         gd, mkr(d, LK.P_META | LK.P_TRANSPARENT, _rb_args(LK.MA_META, LK.MA_NONVAR))
     )

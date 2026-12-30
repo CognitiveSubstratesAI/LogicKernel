@@ -296,7 +296,7 @@ const _CASES = [
         "t08",
         "'\$set_predicate_attribute'(tl8(_), thread_local, 1), assertz(tl8(1)), findall(X, tl8(X), R)"
     ),
-    # swipl and the kernel REFUSE (permission_error(modify, static_procedure, tl9/1)): the retracted clause still sits in the list until the clause GC runs (the O_ENGINES body, pl-proc.c:3815)
+    # swipl 11.0.4 and the kernel REFUSE (permission_error(modify, procedure, tl9/1), 'predicate is in use'; 11.1.0 says static_procedure): the retracted clause still sits in the list until the clause GC runs (the O_ENGINES body, pl-proc.c)
     (
         "t09",
         "assertz(tl9(1)), retract(tl9(1)), ex('\$set_predicate_attribute'(tl9(_), thread_local, true), R)"
@@ -647,7 +647,7 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
         )
         @test any(
             l ->
-                startswith(l, "t_t09 ") && occursin(_codes("static_procedure"), l) &&
+                startswith(l, "t_t09 ") && occursin(_codes("predicate is in use"), l) &&
                 occursin(_codes("tl9"), l),
             sw
         )

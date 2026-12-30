@@ -52,7 +52,7 @@ const _FO_SCRIPT = ":- initialization(main, main).\nmain(Argv) :- current_prolog
             end
         end
         @test _fo_run(["--version"]) ==
-            (0, "SWI-Prolog version 11.1.0 for $(LK.PLARCH)\n", "")
+            (0, "SWI-Prolog version 11.0.4 for $(LK.PLARCH)\n", "")
         @test _fo_run(["--arch"]) == (0, "$(LK.PLARCH)\n", "")
         # `--version` is an option of its own only as the first argument: after another one swipl prints its usage
         st, out, err = _fo_run(["-f", "none", "--version"])

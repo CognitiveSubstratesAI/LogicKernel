@@ -3,6 +3,8 @@
 # A Prolog thread is a Julia task: with one Julia thread a test that waits for another one by polling may not end.
 # `passed` is what plunit's summary gives in swipl 10.1.20; a program without plunit succeeds or fails as a whole.
 # NOT RUN when written (edit-only, S13THRUP): swipl passes every file here; every kernel answer is UNVERIFIED: gate decides.
+# SYNC 11.0.4 (S13S1104T): `passed` is the number of the file's test clauses whose condition holds here, counted in V11.0.4's text,
+# Confirmed by running the files in swipl 11.0.4 (S13S1104P).
 
 using Test, LogicKernel
 const LK = LogicKernel

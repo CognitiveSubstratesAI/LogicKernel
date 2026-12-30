@@ -48,5 +48,5 @@ MUTANTS = [
       '    dropped || return false\n    asked = considerAGC(atoms, ld)',
       '    asked = considerAGC(atoms, ld)'),
     m('G1B-M11 the flag agc_margin is not stored (KILL the margin decides whether making atoms collects)', P,
-      '            gd.atoms.margin = Int(i)\n', ''),
+      '    gd.atoms.margin = sz\n', ''),
 ]

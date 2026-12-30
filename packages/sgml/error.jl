@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel packages/sgml/error.c @ 13697a6fbd5b
-# UPSTREAM: swipl-devel packages/sgml/error.h @ 13697a6fbd5b
+# UPSTREAM: swipl-devel packages/sgml/error.c @ 53077a4ec574
+# UPSTREAM: swipl-devel packages/sgml/error.h @ 53077a4ec574
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2000-2015, University of Amsterdam
 #

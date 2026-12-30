@@ -101,8 +101,8 @@ mktempdir() do tmp
     @testset "the home tree: relative links, one per vendored file, one per package" begin
         @test _ht_build(home) == home
         links = _ht_links(home)
-        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 3 + 5 + 210 + 5 + 47
+        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 212 library files + 5 INDEX.pl + the packages
+        @test length(want) == 6 + 26 + 3 + 5 + 212 + 5 + 47
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -358,15 +358,15 @@ mktempdir() do tmp
                 chomp(read(`git -C $upstream show $(pin[1]):src/swipl.1.in`, String)), '\n'
             )
             @test length(lines) == length(given) > 500
-            # the lines swipl 11.1.0 installs (share/man/man1/swipl.1), its own prefix aside
+            # the lines swipl 11.0.4 installs (share/man/man1/swipl.1), its own prefix aside
             prefix = rstrip(normpath(_HT_ROOT), '/')
             for (n, line) in (
                 2 => ".TH swipl 1 \"Oct 10, 2020\" \"SWI-Prolog 8\"",
-                4 => "swipl \\- SWI-Prolog 11.1.0",
+                4 => "swipl \\- SWI-Prolog 11.0.4",
                 76 => ".I eval `swipl --dump-runtime-variables`,",
                 410 => "Location for finding the startup file  and the libraries.",
                 456 => ".BI \\-\\-prefix= $prefix.",
-                468 => ".I $prefix/lib/swipl-11.1.0/bin//",
+                468 => ".I $prefix/lib/swipl-11.0.4/bin//",
                 484 => "bin//swipl \\-O \\-o  \\-b boot/init.pl"
             )
                 @test lines[n] == line

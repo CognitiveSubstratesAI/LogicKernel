@@ -38,6 +38,7 @@
 :- use_module(library(plunit)).
 :- use_module(library(debug)).
 :- use_module(library(lists)).
+:- use_module(library(gensym)).
 :- use_module(library(apply)).
 :- if(exists_source(library(thread))).
 :- use_module(library(thread)).
@@ -177,6 +178,46 @@ test(abolish_dynamic) :-
            )),
     collect(P1),
     assertion(P1 < P0+100).
+test(unlisten_erase) :-                 % an empty erase hook list
+    prolog_listen(erase, pgc_erased),
+    prolog_unlisten(erase, pgc_erased),
+    collect(P0),
+    forall(between(1, 5000, I),
+           ( atom_concat(pgc_ule_, I, N),
+             G =.. [N, I],
+             assertz(pgc_ab:G),
+             retract(pgc_ab:G),
+             abolish(pgc_ab:N/1)
+           )),
+    collect(P1),
+    assertion(P1 < P0+100).
+test(profile, [ condition(current_predicate(system:profiler/2)),
+                cleanup(reset_profiler)
+              ]) :-
+    profiler(_, cputime),               % profile data disables
+    profiler(_, false),                 % procedure GC
+    collect(P0),
+    gensym(pgc_prof_, Prefix),          % pinned procedures stay: use
+    atom_concat(Prefix, '_', Prefix1),  % new names when run again
+    abolish_loop(Prefix1),
+    collect(P1),
+    assertion(P1 > P0+4900),
+    reset_profiler,                     % until it is freed
+    collect(P2),
+    abolish_loop(pgc_prof2_),
+    collect(P3),
+    assertion(P3 < P2+100).
+test(profile_thread, [ condition((current_predicate(system:profiler/2),
+                                  current_prolog_flag(threads, true)))
+                     ]) :-
+    thread_create(( profiler(_, cputime),
+                    profiler(_, false)
+                  ), Id),
+    thread_join(Id),                    % exit frees the profile data
+    collect(P0),
+    abolish_loop(pgc_proft_),
+    collect(P1),
+    assertion(P1 < P0+100).
 test(abolish_reassert, X == 2) :-
     assertz(pgc_ab:pgc_abr(1)),
     abolish(pgc_ab:pgc_abr/1),
@@ -223,10 +264,32 @@ test(abolish_threads, [true, condition(current_prolog_flag(threads, true))]) :-
              assertion(var(X))
            )).
 
+test(temporary_module_clause_ref,	% clause outlives the module
+     H-B == (pgc_tm:pgc_tmp(1))-true) :-
+    set_module(pgc_tm:class(temporary)),
+    dynamic(pgc_tm:pgc_tmp/1),
+    ignore(nth_clause(pgc_tm:pgc_tmp(_), 1, _)), % pins pgc_tmp/1
+    assertz(pgc_tm:pgc_tmp(1), Ref),
+    erase(Ref),
+    collect(_),
+    '$destroy_module'(pgc_tm),
+    collect(_),
+    '$clause'(H, B, Ref, _).
+
 :- end_tests(proc_gc).
 
 in_module(M:G) :-
     call(M:G).
+
+pgc_erased(_).
+
+abolish_loop(Prefix) :-
+    forall(between(1, 5000, I),
+           ( atom_concat(Prefix, I, N),
+             G =.. [N, I],
+             assertz(pgc_ab:G),
+             abolish(pgc_ab:N/1)
+           )).
 
 collect(Predicates) :-
     garbage_collect_clauses,
@@ -269,17 +332,20 @@ gc_loop_ :-
     garbage_collect_clauses,
     gc_loop_.
 
-:- set_prolog_flag(pgc_fail:unknown, fail).
-:- set_prolog_flag(pgc_abt:unknown, fail).
-
 %   Procedure and module GC require the flag gc_code to be `module`.
+%   The cleanup removes the modules the tests create, so that the tests
+%   can run again.  The setup therefore sets their `unknown` flag.
 
 gc_setup(GCThread-GCCode) :-
     current_prolog_flag(gc_thread, GCThread),
     current_prolog_flag(gc_code, GCCode),
     set_prolog_gc_thread(false),
-    set_prolog_flag(gc_code, module).
+    set_prolog_flag(gc_code, module),
+    set_prolog_flag(pgc_fail:unknown, fail),
+    set_prolog_flag(pgc_abt:unknown, fail).
 
 gc_cleanup(GCThread-GCCode) :-
+    forall(member(M, [pgc_fail, pgc_ab, pgc_abt]),
+           abolish_module(M)),
     set_prolog_flag(gc_code, GCCode),
     set_prolog_gc_thread(GCThread).

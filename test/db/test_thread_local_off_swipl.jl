@@ -12,7 +12,7 @@
 #     `volatile`, a module qualification, a repeated declaration, `dynamic` and `thread_local` in either order, a non-boolean value, `thread_local` false on a
 #     predicate that has no clauses or is static).
 #   * Rows tl13-tl19: `thread_local` on a predicate WITH clauses (dynamic and not thread-local, static, an erased clause still in the list): `permission_error(modify,
-#     static_procedure, P)`; `thread_local` false on a thread-local predicate: the same error, still thread-local; on a dynamic predicate that is not thread-local:
+#     static_procedure, P)`, for the erased clause of the dynamic tl15 `procedure` (`predicate is in use`, swipl-devel 48e33cb0f, 11.0.4); `thread_local` false on a thread-local predicate: the same error, still thread-local; on a dynamic predicate that is not thread-local:
 #     true, still dynamic.
 #   * Rows tl25-tl31 (THR-T15): TWO THREADS. A thread-local predicate has one clause list per thread. The main thread asserts a clause, a created thread asserts
 #     its own and reads `clause/2` or `predicate_property(_, number_of_clauses(N))` of its own list; the main thread reads its own again; a retractall in the thread
@@ -297,7 +297,7 @@ const _TLO_SWIPL = [
     "t_tl12 c[116,95,116,108,49,50]/1(c[91,124,93]/2(i1,nil))",
     "t_tl13 c[116,95,116,108,49,51]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[115,116,97,116,105,99,95,112,114,111,99,101,100,117,114,101],c[47]/2(a[116,108,49,51],i1))))",
     "t_tl14 c[116,95,116,108,49,52]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[115,116,97,116,105,99,95,112,114,111,99,101,100,117,114,101],c[47]/2(a[116,108,49,52],i1))))",
-    "t_tl15 c[116,95,116,108,49,53]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[115,116,97,116,105,99,95,112,114,111,99,101,100,117,114,101],c[47]/2(a[116,108,49,53],i1))))",
+    "t_tl15 c[116,95,116,108,49,53]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[112,114,111,99,101,100,117,114,101],c[47]/2(a[116,108,49,53],i1))))",
     "t_tl16 c[116,95,116,108,49,54]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[115,116,97,116,105,99,95,112,114,111,99,101,100,117,114,101],c[47]/2(a[116,108,49,54],i1))))",
     "t_tl17 c[116,95,116,108,49,55]/1(a[121,101,115])",
     "t_tl18 c[116,95,116,108,49,56]/1(c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil)))",

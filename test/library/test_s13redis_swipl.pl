@@ -182,3 +182,17 @@ depth([X], N) :- depth(X, N0), N is N0+1.
 t(t100, L) :- nested(255, Text), r(( read1(Text, M, M, _, _), depth(M, D) ), D, L).
 t(t101, L) :- nested(256, Text), m(Text, _, L).
 t(t102, L) :- m("+\u00C9A\r\n", _, L).
+
+% 11.0.4 (packages-redis 7d9f58d): a stream that fails while it is read gives its own error, no syntax error.
+:- use_module(library(prolog_stream)).
+lk_s13redis_src:stream_read(_, _) :- throw(lk_s13redis_stop).
+lk_s13redis_src:stream_close(_).
+failing(Goal) :-
+    setup_call_cleanup(
+        open_prolog_stream(lk_s13redis_src, read, S, []),
+        call(Goal, S),
+        close(S)).
+read_failing(S) :- redis_read_msg(S, M, M, _, _).
+resync_failing(S) :- '$redis_resync'(S, "1234").
+t(t103, L) :- r(failing(read_failing), x, L).
+t(t104, L) :- r(failing(resync_failing), x, L).

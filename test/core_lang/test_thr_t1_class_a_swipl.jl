@@ -93,14 +93,21 @@ end
     @test ld.critical == 0
 end
 
-@testset "THR-T1 r04: handleSignals in a critical region (pl-setup.c:1239-1246)" begin
+# SYNC 11.0.4: 208da714f
+@testset "THR-T1 r04: handleSignals in a critical region (pl-setup.c)" begin
     _, ld = _gd_ld()
     @test LK.raiseSignal(ld, LK.SIG_TUNE_GC)                     # its handler runs nothing: the row sees only the dispatch
+    @test LK.raiseSignal(ld, LK.SIG_THREAD_SIGNAL)               # none is queued: the handler finds nothing
     LK.startCritical(ld)
-    @test LK.handleSignals(ld) == 0                                 # critical: nothing handled
-    @test LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)                    # the bit is kept
-    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0
+    @test LK.handleSignals(ld) == 1                                 # critical: the GC signal only
+    @test !LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
+    @test LK.pendingSignal(ld, LK.SIG_THREAD_SIGNAL) == 1           # the bit is kept,
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0             # but calls do not look at it
+    LK.startCritical(ld)
     @test LK.endCritical(ld)
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0             # still in the outer region
+    @test LK.endCritical(ld)
+    @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) != 0             # the end of the region sets it again
     @test LK.handleSignals(ld) == 1                                 # not critical: served
     @test (@atomic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)
     @test ((@atomic ld.alerted) & LK.ALERT_SIGNAL) == 0

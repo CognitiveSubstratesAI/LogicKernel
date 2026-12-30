@@ -99,8 +99,8 @@ end
         cpu = LK.PROF_IS_CPU(mode)
         ld.profile.time_at_start = cpu ? LK.ThreadCPUTime(LK.CPU_USER) : LK.WallTime()
         ld.profile.time_at_last_tick = 0
-        t0 = LK.prof_mono_ns(ld)
-        while LK.prof_mono_ns(ld) - t0 < 2_000_000
+        t0 = LK.MonotonicTimeNS()
+        while LK.MonotonicTimeNS() - t0 < 2_000_000
         end
         @test LK.sig_profile(ld, sig) === nothing
         first = ld.profile.ticks

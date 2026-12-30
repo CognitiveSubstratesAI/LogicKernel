@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-coverage.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-coverage.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-coverage.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-coverage.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2023-2024, SWI-Prolog Solutions b.v.
 # (src/pl-coverage.h, the second upstream file, carries Copyright (c)  2022, University of Amsterdam, VU University Amsterdam and SWI-Prolog Solutions b.v.)

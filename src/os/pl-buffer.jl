@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/os/pl-buffer.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-buffer.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-buffer.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-buffer.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: CWI, Amsterdam

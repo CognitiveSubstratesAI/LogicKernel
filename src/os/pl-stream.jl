@@ -1,10 +1,10 @@
-# UPSTREAM: swipl-devel src/os/pl-stream.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-stream.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-utf8.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-locale.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-mutex.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-stream.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-stream.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-file.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-locale.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-mutex.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -548,6 +548,7 @@ mutable struct IOSTREAM
     io_errno::Int                       # Save errno value
     message::Union{Nothing, String}     # error/warning message
     unicode_atoms::Sunicode_atoms_t     # per-stream atom-content policy
+    context_closed::Bool                # freeStream() removed the Prolog context (SYNC 11.0.4: 964abee0d)
     context::Int                        # the stream's entry in the database's stream table (0: none)
     erased::Bool                        # closed while a reference is held
     encoding_errors::Bool               # Decoding errors raise an exception (10.1.21)
@@ -572,6 +573,7 @@ mutable struct IOSTREAM
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, Threads.Atomic{Int}(0), SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT,
+        false,
         0, false, false,
         nothing,
         -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,
@@ -2399,18 +2401,29 @@ function StryLock(s::IOSTREAM)::Int
     return S__lock(s)
 end
 
+# ORIGINAL (S13S1104C): `%p` of a stream.
+"The address of `s`, as C's `%p` prints it."
+_stream_address(s::IOSTREAM)::String =
+    "0x" * string(UInt(pointer_from_objref(s)); base=16)
+
 # PORT: pl-stream.c unallocStream
 # DIVERGES: nothing is freed (Julia's GC owns the stream and its mutex, which is dropped) but the recorded exception, erased when the
 # engine `ld` is given: the result says
 # whether upstream would have freed it (not a `SIO_STATIC` stream); the warning that the stream still has a Prolog
-# `context` is written to `err` (upstream: `Sdprintf`, to `Serror`).
+# `context` is written to `err` (upstream: `Sdprintf`, to `Serror`). `freeStream` leaves the number of the stream in `context` and sets
+# `context_closed`, where upstream's sets `context` to NULL: that is no context here. A context made after the close, of which
+# `getStreamContext` has warned, is not warned of a second time.
 "Release `s` after its close: `true` unless it is a static stream; a stream still held by Prolog is warned of (pl-stream.c)."
 function unallocStream(
     s::IOSTREAM, err::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint},
     ld::Union{Nothing, AbstractLocalData}=nothing
 )::Bool
     s.mutex = nothing                           # recursiveMutexDelete(s->mutex); PL_free(s->mutex)
-    s.context != 0 && print(err, "WARNING: unallocStream(): stream has context??\n")
+    if s.context != 0 && !s.context_closed      # see getStreamContext(); SYNC 11.0.4: 244c67ec1 964abee0d
+        print(err, "WARNING: unallocStream(): stream $(_stream_address(s)) has context??\n")
+        save_backtrace("unallocStream")
+        ld === nothing || print_backtrace_named(ld, "unallocStream")
+    end
     S__erase_exception(s, ld)
     return (s.flags & SIO_STATIC) == 0
 end

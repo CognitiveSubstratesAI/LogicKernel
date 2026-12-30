@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-sys.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-ctype.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-sys.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-ctype.c @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2023, University of Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.

@@ -6,7 +6,7 @@
 # values read back (true/false, on/off, 1/0), the errors of the value (the flag keeps its value), the push stack of `debug`, `create_prolog_flag` on it, the
 # run loop in debug mode (the `last_call_optimisation` and `vmi_builtin` mask bits are cleared while it is on: recursion, findall, catch, `\+`, an unknown
 # procedure), `'$current_prolog_flag'/5` of the flags, and the three flags the boot reads: `shared_object_extension` (so, read-only), `version_git` (read-only;
-# the PREFIX 10.1.19 only: the installed oracle was built from 10.1.19-9-ge0323664, the kernel's pin is 10.1.19-1-gcbf4e189) and `libswipl` (an atom
+# the pin's tag, V11.0.4, without the V) and `libswipl` (an atom
 # holding libswipl.so; the oracle's is the path of the loaded library, read-only, the kernel's the LIBPL_PATH fallback, WRITABLE: the last testset pins the
 # kernel's answer). `xref` is no C flag of upstream's: the round trip rows set it first (user_flags silent) and read it back.
 #   * A PROGRAM consulted by the kernel's loader, and cases `t_<id>(R)` run IN ORDER in one database, each wrapped in
@@ -149,11 +149,8 @@ const _DB_CASES = [
     ),
     ("db15", raw"current_prolog_flag(shared_object_extension, V), R = V"),
     ("db16", raw"set_prolog_flag(shared_object_extension, dll)"),
-    (
-        # the commit `git describe` names: what stands before it follows the tags of the clone the swipl was built in (r_git below has the whole text)
-        "db17",
-        raw"current_prolog_flag(version_git, V), once(sub_atom(V, B, _, _, '-g')), sub_atom(V, B, 10, _, P), R = P"
-    ),
+    # the pin is a release tag: `git describe` is the tag alone, and tools/build_oracle.sh refuses a build with another text
+    ("db17", raw"current_prolog_flag(version_git, V), R = V"),
     ("db18", raw"set_prolog_flag(version_git, foo)"),
     (
         "db19",
@@ -236,7 +233,7 @@ const _DB_PINNED = [
     "t_db14 c[116,95,100,98,49,52]/1(c[91,124,93]/2(a[116,114,117,101],c[91,124,93]/2(a[119,114,105,116,101],c[91,124,93]/2(a[98,111,111,108,101,97,110],nil))))",
     "t_db15 c[116,95,100,98,49,53]/1(a[115,111])",
     "t_db16 c[116,95,100,98,49,54]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[102,108,97,103],a[115,104,97,114,101,100,95,111,98,106,101,99,116,95,101,120,116,101,110,115,105,111,110])))",
-    "t_db17 c[116,95,100,98,49,55]/1(a[45,103,97,102,57,101,50,101,55,101])",
+    "t_db17 c[116,95,100,98,49,55]/1(a[49,49,46,48,46,52])",
     "t_db18 c[116,95,100,98,49,56]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[109,111,100,105,102,121],a[102,108,97,103],a[118,101,114,115,105,111,110,95,103,105,116])))",
     "t_db19 c[116,95,100,98,49,57]/1(a[121,101,115])",
     "t_db20 c[116,95,100,98,50,48]/1(c[91,124,93]/2(a[116,114,117,101],c[91,124,93]/2(a[102,97,108,115,101],nil)))",
@@ -430,7 +427,7 @@ _db_atom_list_enc(xs::Vector{String})::String =
     # the build flags: the access of libswipl (swipl: read) and the exact version_git
     @test occursin(_db_atom_list_enc(["write", "atom"]), _db_query(gd, ld, "r_lib"))
     @test _db_query(gd, ld, "r_git") ==
-        "r_git c" * _db_codes("r_git") * "/1(a" * _db_codes("11.1.0-10-gaf9e2e7e") * ")"
+        "r_git c" * _db_codes("r_git") * "/1(a" * _db_codes("11.0.4") * ")"
     # `debug` false while the debug mode is already off still sets the run-mode bits (pl-trace.c:2253 `else if (!doit) setPrologRunMode`; pl-incl.h
     # sets them whatever the table's `last_call_optimisation` says): clear LASTCALL by the flag, then `debug` false puts it back
     @test LK.truePrologFlag(ld, LK.PLFLAG_LASTCALL)

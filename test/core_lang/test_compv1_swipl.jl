@@ -397,6 +397,21 @@ const _GD = LK.PL_global_data{_TL}()
 const _LD = LK.PL_local_data{_TL}(_GD)
 const _KL = kernel_lines(_PATH, _NAMES; gd=_GD, ld=_LD)
 
+# swipl-devel b6869c094 (11.0.4): '$vm_assert'/3 takes only a database reference as a clause reference, so no error of PL_get_clref is pending for
+# another first argument and an erased clause fails. 10.1.20 answers type_error(predicate_indicator, Ref), type_error(db_reference, 1) and
+# type_error(db_reference, pax42/1). asked of 11.0.4.
+@testset "'\$vm_assert'/3 with an erased clause, an integer and a predicate indicator (swipl-devel b6869c094)" begin
+    line(n) = _KL[findfirst(==(n), _NAMES) + 1]
+    @test line("t_x36") == "t_x36"                                         # no solution
+    @test occursin(
+        "c$(_codes("type_error"))/2(a$(_codes("predicate_indicator")),i1)", line("t_x41")
+    )
+    @test occursin(
+        "c$(_codes("existence_error"))/2(a$(_codes("vmi")),a$(_codes("no_such_vmi")))",
+        line("t_x42")
+    )
+end
+
 @testset "the kernel runs the program without a Julia error" begin
     @test filter(startswith("julia-error"), _KL) == String[]
 end
@@ -446,12 +461,12 @@ end
         @test count(l -> occursin(te("list"), l), sw) == 2                     # x02, x08
         @test count(l -> occursin(te("float"), l), sw) == 2                    # x11, x33
         @test count(l -> occursin(te("rational"), l), sw) == 2                 # x20, x21
-        @test count(l -> occursin(te("predicate_indicator"), l), sw) == 4      # x14, x15, x24, x36
-        @test count(l -> occursin(te("db_reference"), l), sw) == 2             # x41, x42
+        @test count(l -> occursin(te("predicate_indicator"), l), sw) == 4      # x14, x15, x24, x41
+        @test count(l -> occursin(te("db_reference"), l), sw) == 0             # 2 (x41, x42) before b6869c094
         @test count(l -> occursin(te("atom"), l), sw) == 1                     # x22
         @test count(
             l -> occursin("c$(_codes("existence_error"))/2(a$(_codes("vmi"))", l), sw
-        ) == 3                                                                 # x01, x29, x32
+        ) == 4                                                                 # x01, x29, x32, x42
         @test count(
             l -> occursin("c$(_codes("err"))/2(a$(_codes("instantiation_error"))", l), sw
         ) == 6                                                                 # x23, x26-x28, x37, x38
@@ -566,8 +581,8 @@ end
     ref = ans[3]                                           # the clause reference of pcs/1
     @test m.code_size - before ==
         LK.SIZEOF_PROC + 8 * (LK.sizeofClause(3) + LK.SIZEOF_CREF_CLAUSE)   # bytes
-    # at the limit: nothing asserted. With a predicate indicator the answer is not the resource error: PL_get_clref has
-    # already raised type_error(db_reference) (pl-dbref.c:274) and PL_error does not overrule it (pl-error.c:119); as swipl
+    # at the limit: nothing asserted; also for a predicate indicator the answer is the resource error (swipl-devel b6869c094; before it
+    # PL_get_clref's type_error(db_reference), which PL_error does not overrule)
     m.code_limit = 1
     before = m.code_size
     args2 = _TL[
@@ -577,9 +592,8 @@ end
     st, ans = kcall(gd, ld, "\$vm_assert", args2)
     m.code_limit = 0
     @test st === :exception
-    @test occursin(_codes("type_error"), enc(ans[1]))
-    @test occursin(_codes("db_reference"), enc(ans[1]))
-    @test !occursin(_codes("resource_error"), enc(ans[1]))
+    @test occursin(_codes("resource_error"), enc(ans[1]))
+    @test !occursin(_codes("db_reference"), enc(ans[1]))
     @test m.code_size == before + LK.SIZEOF_PROC           # the procedure is made before the clause is refused
     @test isempty(_chain(gd, "pcl"))
     # with a clause reference no older exception is pending: resource_error(program_space), the size and the chain as before

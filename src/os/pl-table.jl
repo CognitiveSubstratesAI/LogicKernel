@@ -1,6 +1,6 @@
-# UPSTREAM: swipl-devel src/os/pl-table.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/os/pl-table.h @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/SWI-Prolog.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/os/pl-table.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/os/pl-table.h @ b610936f1d70
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -381,7 +381,7 @@ function htable_iter(
         end
     end
 
-    if n == HTABLE_SENTINEL || v == HTABLE_TOMBSTONE
+    if n == NULL_KEY || n == HTABLE_SENTINEL || v == HTABLE_TOMBSTONE   # SYNC 11.0.4: 0553f70de: `n == NULL_KEY`
         n = NULL_KEY
         v = NULL_VALUE
     end

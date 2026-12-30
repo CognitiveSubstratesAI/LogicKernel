@@ -467,7 +467,7 @@ vp(X) :- vd(X).
 """
 
 const _T6_CASES_DYNERR = [
-    ("v01", raw"set_prolog_flag(table_space, 1508), findall(X, vp(X), L), R = L"),
+    ("v01", raw"set_prolog_flag(table_space, 1532), findall(X, vp(X), L), R = L"),
     (
         "v02",
         raw"'$idg_thread_summary'(main, N, E), ts(vp(_), S1), ts(vd(_), S2), R = r(N, E, S1, S2)"
@@ -499,7 +499,7 @@ vp(X) :- vd(X).
 """
 
 const _T6_CASES_DYNOK = [
-    ("v01", raw"set_prolog_flag(table_space, 1516), findall(X, vp(X), L), R = L"),
+    ("v01", raw"set_prolog_flag(table_space, 1540), findall(X, vp(X), L), R = L"),
     (
         "v02",
         raw"'$idg_thread_summary'(main, N, E), ts(vp(_), S1), ts(vd(_), S2), R = r(N, E, S1, S2)"
@@ -517,9 +517,9 @@ const _T6_PINS_DYNOK = [
     "t_v03 c[116,95,118,48,51]/1(c[114]/5(c[91,124,93]/2(i1,nil),i2,i1,a[99,111,109,112,108,101,116,101],a[100,121,110,97,109,105,99]))"
 ]
 
-# DYNSIDE / DYNSIDEOK (kill TB6-V5): the DYNERR limit (1508) is hit when the answer is added (`'$tbl_reset'/6`, I_EXITRESET), AFTER the supervisor of
-# `vd/1` returned, so it never reaches the exception test of S_INCR_DYNAMIC (swipl 10.1.20 on this program, the error's context by limit: 152..1055
-# `'$tbl_variant_table'/6`, 1056..1431 `vd/1` = the supervisor, 1432..1511 `'$tbl_reset'/6`, 1512 and up no error). 1400 is inside the supervisor's band, in its upper
+# DYNSIDE / DYNSIDEOK (kill TB6-V5): the DYNERR limit (1532) is hit when the answer is added (`'$tbl_reset'/6`, I_EXITRESET), AFTER the supervisor of
+# `vd/1` returned, so it never reaches the exception test of S_INCR_DYNAMIC (swipl 11.0.4 on this program, the error's context by limit: 160..1071
+# `'$tbl_variant_table'/6`, 1072..1455 `vd/1` = the supervisor, 1456..1535 `'$tbl_reset'/6`, 1536 and up no error). 1400 is inside the supervisor's band, in its upper
 # part (the table of `vd(_)` exists, its IDG node does not: `idg_new` is refused). The clause of `vd/1` has a body that sets a global variable: the body
 # runs only if the supervisor did NOT throw (swipl: vhit stays 0; the control with room for the node: vhit 1, one edge).
 const _T6_PROG_DYNSIDE = raw"""
@@ -641,9 +641,9 @@ const _T6_PINS_TRIEKEYS = [
 ]
 
 # TRIE-CHARGE rows (TAB1 TRIE-CHARGE, tools/mutants/TRIECH.py): `statistics(table_space_used, U)` after a table is built and after its release. Every number is
-# swipl 10.1.20's, PINNED from two byte-identical runs (LC_ALL=C), the program text the same on both sides; written WITHOUT a kernel run. DESIGN CAVEAT: a table's
+# swipl 11.0.4's, PINNED from two byte-identical runs (LC_ALL=C), the program text the same on both sides; written WITHOUT a kernel run. DESIGN CAVEAT: a table's
 # tries (the answer trie, the variant trie) carry a symbol in swipl, so `trie_destroy` of them waits for the atom GC and the kernel has none: after an abolish
-# swipl keeps 152 bytes (SIZEOF_TRIE) per trie, 304 for the first table, and the pins show exactly that (304, 608, 912: +304 for each new table, the answer trie and
+# swipl keeps 160 bytes (SIZEOF_TRIE; 152 before 40ffd489f) per trie, 320 for the first table, and the pins show exactly that (320, 640, 960: +320 for each new table, the answer trie and
 # the variant node's trie). No row calls garbage_collect_atoms: the released bytes below are the nodes, chunks and blocks, which do not depend on it.
 const _T6_PROG_SPACE = raw"""
 sp(U) :- statistics(table_space_used, U).
@@ -679,27 +679,27 @@ const _T6_CASES_SPACE = [
 
 const _T6_PINS_SPACE = [
     "ok",
-    "t_s01 c[116,95,115,48,49]/1(c[114]/3(c[91,124,93]/2(i1,c[91,124,93]/2(i2,c[91,124,93]/2(i3,nil))),i0,i720))",
-    "t_s02 c[116,95,115,48,50]/1(i304)",
-    "t_s03 c[116,95,115,48,51]/1(c[114]/3(i40,i304,i5728))",
-    "t_s04 c[116,95,115,48,52]/1(i608)",
-    "t_s05 c[116,95,115,48,53]/1(c[114]/3(i3000,i608,i229776))",
-    "t_s06 c[116,95,115,48,54]/1(i912)",
-    "t_s07 c[116,95,115,48,55]/1(c[114]/2(i6888,i1368))"
+    "t_s01 c[116,95,115,48,49]/1(c[114]/3(c[91,124,93]/2(i1,c[91,124,93]/2(i2,c[91,124,93]/2(i3,nil))),i0,i736))",
+    "t_s02 c[116,95,115,48,50]/1(i320)",
+    "t_s03 c[116,95,115,48,51]/1(c[114]/3(i40,i320,i5760))",
+    "t_s04 c[116,95,115,48,52]/1(i640)",
+    "t_s05 c[116,95,115,48,53]/1(c[114]/3(i3000,i640,i229824))",
+    "t_s06 c[116,95,115,48,54]/1(i960)",
+    "t_s07 c[116,95,115,48,55]/1(c[114]/2(i6960,i1440))"
 ]
 
-# DIVERGES (representation: the per-trie residue; reopens with E3 (atom GC), audit D-0766 E2): after an abolish the kernel keeps SIZEOF_TRIE = 152 bytes per
+# DIVERGES (representation: the per-trie residue; reopens with E3 (atom GC), audit D-0766 E2): after an abolish the kernel keeps SIZEOF_TRIE = 160 bytes per
 # table trie in `table_space_used` and never returns them, because the kernel has no atom GC. swipl keeps them too UNTIL its atom GC runs (a table's tries carry a
 # symbol, so `trie_destroy` waits: pl-trie.c:1375-1391 at the pin 18168e62); after `garbage_collect_atoms` swipl's number is back to 0 (probed on swipl 10.1.20: one
 # table built, abolished: 304; after garbage_collect_atoms: 0), the kernel's stays. The rows above pin swipl's words BEFORE any atom GC; this group is the
 # DIVERGES row: it compares SHAPE and MONOTONICITY, not words (D-0634 Q4 style), so it holds on both sides and is the pinned form of the difference:
-#   c01  one table built and abolished three times: each residue is positive, a multiple of 152, and the same every cycle (the residue grows by a constant per cycle:
+#   c01  one table built and abolished three times: each residue is positive, a multiple of 160, and the same every cycle (the residue grows by a constant per cycle:
 #        it does not shrink, it does not depend on the cycle);
 #   c02  the residue does not depend on the answer count (3 answers vs 40): equal across sa, sb, sa;
-#   c03  two tables abolished at once leave MORE than one table does, still a multiple of 152;
+#   c03  two tables abolished at once leave MORE than one table does, still a multiple of 160;
 #   c04  the accounting is additive and monotone: the total after a mixed sequence is the start plus the sum of the per-cycle residues, every one positive.
 # The expectations are swipl's: `r(yes, yes)` from two byte-identical runs (LC_ALL=C, swipl 10.1.20, capped scope); the same program printed the per-cycle
-# residues 304, 304, 304 (sa three times), 304 (sb), 456 (sa and sb at once), which the rows do not pin. No row calls `garbage_collect_atoms`.
+# residues 304, 304, 304 (sa three times), 304 (sb), 456 (sa and sb at once; 11.0.4: 320 and 480), which the rows do not pin. No row calls `garbage_collect_atoms`.
 const _T6_PROG_SPACEC = raw"""
 sp(U) :- statistics(table_space_used, U).
 yn(G, R) :- ( call(G) -> R = yes ; R = no ).
@@ -716,7 +716,7 @@ cyc_ab(D) :- sp(U0), findall(X, sa(X), _), findall(X, sb(X), _), abolish_all_tab
 const _T6_CASES_SPACEC = [
     (
         "c01",
-        raw"cyc_a(D1), cyc_a(D2), cyc_a(D3), yn((D1 > 0, D1 mod 152 =:= 0, D2 mod 152 =:= 0, D3 mod 152 =:= 0), M), yn((D1 =:= D2, D2 =:= D3), S), R = r(M, S)"
+        raw"cyc_a(D1), cyc_a(D2), cyc_a(D3), yn((D1 > 0, D1 mod 160 =:= 0, D2 mod 160 =:= 0, D3 mod 160 =:= 0), M), yn((D1 =:= D2, D2 =:= D3), S), R = r(M, S)"
     ),
     (
         "c02",
@@ -724,7 +724,7 @@ const _T6_CASES_SPACEC = [
     ),
     (
         "c03",
-        raw"cyc_a(Da), cyc_ab(Dab), yn(Dab > Da, G), yn(Dab mod 152 =:= 0, M), R = r(G, M)"
+        raw"cyc_a(Da), cyc_ab(Dab), yn(Dab > Da, G), yn(Dab mod 160 =:= 0, M), R = r(G, M)"
     ),
     (
         "c04",
@@ -769,11 +769,11 @@ const _T6_CASES_PRUNE = [
 
 const _T6_PINS_PRUNE = [
     "ok",
-    "t_p01 c[116,95,112,48,49]/1(c[114]/3(i3000,i0,i1432))",
-    "t_p02 c[116,95,112,48,50]/1(i1432)",
-    "t_p03 c[116,95,112,48,51]/1(c[114]/2(c[91,124,93]/2(i1,nil),i50664))",
-    "t_p04 c[116,95,112,48,52]/1(c[114]/2(c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil)),i1432))",
-    "t_p05 c[116,95,112,48,53]/1(i456)"
+    "t_p01 c[116,95,112,48,49]/1(c[114]/3(i3000,i0,i1456))",
+    "t_p02 c[116,95,112,48,50]/1(i1456)",
+    "t_p03 c[116,95,112,48,51]/1(c[114]/2(c[91,124,93]/2(i1,nil),i50688))",
+    "t_p04 c[116,95,112,48,52]/1(c[114]/2(c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil)),i1456))",
+    "t_p05 c[116,95,112,48,53]/1(i480)"
 ]
 
 const _T6_GROUPS = [
@@ -1130,7 +1130,7 @@ end
     @test _T6_ans("TRIEKEYS", "k01") != _T6_ans("TRIEKEYS", "k02")
     @test _T6_ans("TRIEKEYS", "k02") != _T6_ans("TRIEKEYS", "k03")
     # SPACEC (the DIVERGES row of the per-trie residue, audit D-0766 E2): every shape check answers `yes`, both sides of each `r/2` (a `no` is a residue that
-    # shrank, varied with the answer count or was not a multiple of 152)
+    # shrank, varied with the answer count or was not a multiple of 160)
     for id in ("c01", "c02", "c03", "c04")
         @test _T6_atoms(_T6_ans("SPACEC", id)) == ["yes", "yes"]
     end
@@ -1158,7 +1158,7 @@ end
 
 # THE TRIE-STRUCT WHITE-BOX ROW (TRIE-CHARGE: aims TRIECH-TC-C, -D, -E; written WITHOUT a kernel run). swipl cannot answer it: a table's tries carry a symbol, so
 # their trie_destroy waits for the atom GC (the caveat above the SPACE group), and trie_destroy/1 only empties a trie_new trie, which has no pool. The expectations
-# are hand-written from the C text (swipl-devel 18168e62, src/pl-trie.c): trie_create charges sizeof(*trie) = 152 bytes (:238), trie_destroy of a trie that is
+# are hand-written from the C text (swipl-devel 18168e62, src/pl-trie.c): trie_create charges sizeof(*trie) = 160 bytes (:238), trie_destroy of a trie that is
 # not a table gives them back with free_to_pool (:269), and of a table (TRIE_ISTABLE) through idg_free_or_defer(free_trie_struct, ...) (:267, free_trie_struct :257).
 @testset "TRIE-CHARGE white-box: trie_destroy returns the struct's bytes to the pool (aims TRIECH-TC-C, -D, -E)" begin
     gd = LK.PL_global_data{_T6_T}()
@@ -1168,12 +1168,12 @@ end
         tr = LK.trie_create(ld, _T6_T, pool)
         @test tr !== nothing
         istable && (tr.flags |= LK.TRIE_ISTABLE)
-        @test pool.size == 152                                # pl-trie.c:238, sizeof(trie) at the pin
+        @test pool.size == 160                                # pl-trie.c:238, sizeof(trie) at the pin
         LK.trie_destroy(gd, tr)
         @test pool.size == 0                                  # :269 (plain), :267 + :257 (table)
     end
     # not vacuous: a trie that is not destroyed keeps its charge
     pool = LK.new_alloc_pool("table_space", 1_000_000)
     @test LK.trie_create(ld, _T6_T, pool) !== nothing
-    @test pool.size == 152
+    @test pool.size == 160
 end

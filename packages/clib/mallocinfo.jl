@@ -1,4 +1,4 @@
-# UPSTREAM: swipl-devel packages/clib/mallocinfo.c @ ed3593ebb246
+# UPSTREAM: swipl-devel packages/clib/mallocinfo.c @ 451560f033f4
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2015-2021, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

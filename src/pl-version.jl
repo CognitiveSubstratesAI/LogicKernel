@@ -1,5 +1,5 @@
-# UPSTREAM: swipl-devel src/pl-version.c @ af9e2e7ed0be
-# UPSTREAM: swipl-devel src/pl-version.h @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-version.c @ b610936f1d70
+# UPSTREAM: swipl-devel src/pl-version.h @ b610936f1d70
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2008-2012, University of Amsterdam
 # allow-new-artifact: a port of the pin's src/pl-version.c, read from the pin (git show 18168e62) for this file

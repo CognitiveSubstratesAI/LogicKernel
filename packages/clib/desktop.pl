@@ -70,9 +70,10 @@ to the application the desktop associates with it.
 %
 %     - opener(+Command)
 %       Use Command instead of the platform default.  Command is a
-%       specification for process_which/2, a term `Command-Args` to
-%       pass the arguments Args before Document or `win_shell` to use
-%       the Windows ShellExecute() API.
+%       specification for process_which/2, a term prolog(Tool) to run
+%       a Prolog utility as process_create/3 does, a term
+%       `Command-Args` to pass the arguments Args before Document or
+%       `win_shell` to use the Windows ShellExecute() API.
 %     - wait(+Boolean)
 %       If `true`, wait for the _opener_ to complete and raise an
 %       exception if it fails.  This does __not__ wait for the
@@ -183,7 +184,8 @@ existing_file(File, Absolute) :-
 %
 %   Find the command to open a document.  Command is either `win_shell`
 %   or a term Exe-Args, where Exe is the absolute path of the executable
-%   and Args are arguments that precede the document.
+%   or a term prolog(Tool) and Args are arguments that precede the
+%   document.
 
 opener(Command, Options) :-
     option(opener(Spec), Options),
@@ -226,9 +228,14 @@ resolve_command(_, _) =>
 %!  opener_executable(+Command, -Path) is semidet.
 %
 %   Path is the absolute file name of Command.  A plain name is searched
-%   for on ``$PATH``.
+%   for on ``$PATH``.  A term prolog(Tool) is left to process_create/3,
+%   which knows how to start Prolog, also if this needs an emulator or
+%   wrapper.
 
-opener_executable(Command, Path) :-
+opener_executable(prolog(Tool), Path) =>
+    must_be(atom, Tool),
+    Path = prolog(Tool).
+opener_executable(Command, Path) =>
     (   atom(Command),
         file_base_name(Command, Command)        % plain name
     ->  process_which(path(Command), Path)

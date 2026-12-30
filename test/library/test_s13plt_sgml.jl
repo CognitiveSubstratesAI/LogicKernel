@@ -14,16 +14,9 @@ const _PKSGML = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigI
 end
 
 @testset "packages/sgml/test_sgml_write.pl [$(nameof(_PKSGML))]" begin
-    # swipl 11.1.0's answer to test_sgml_write/0 is an error (test_s13plt_sgml_write.pl): that answer, then every other file of
-    # the round trip, then the plunit unit test_sgml_write/0 ends with
-    pre = [joinpath(@__DIR__, "test_s13plt_sgml_write.pl")]
-    pk_run_test_file(
-        _PKSGML, "sgml", "test_sgml_write.pl", :sgml_write_raises; plunit=false,
-        also=:sgml_write_others, prelude=pre
-    )
-    pk_run_test_file(
-        _PKSGML, "sgml", "test_sgml_write.pl", :test_sgml_write; units=[:sgml_write_escape]
-    )
+    # 11.0.4 (packages-sgml 92ee6a9, 53077a4): test_sgml_write/0 goes through all files, utf8-ru.xml with its Russian names too, and ends
+    # with the plunit unit sgml_write_escape. In 11.1.0 it raised domain_error(xml_name, _) at that file.
+    pk_run_test_file(_PKSGML, "sgml", "test_sgml_write.pl", :test_sgml_write)
 end
 
 @testset "packages/sgml/test_xsd.pl [$(nameof(_PKSGML))]" begin

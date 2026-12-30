@@ -129,6 +129,16 @@ cmake --install "$WORK/build" > "$WORK/install.log" 2>&1 ||
     { tail -30 "$WORK/install.log" >&2; exit 1; }
 got="$("$PREFIX/bin/swipl" -g "current_prolog_flag(version_git, G), writeln(G)" -t halt)"
 echo "build_oracle: $("$PREFIX/bin/swipl" --version) — version_git $got — in $PREFIX"
+# a pin on a release tag: `git describe` of the checkout, compared with WANT above, is the tag alone, and version_git its text without the `V`
+TAG="$(sed -n 's/^tag:[[:space:]]*//p' "$ROOT/tools/SWIPL_VERSION" | tr -d '[:space:]')"
+if [ -n "$TAG" ]; then
+    [ "$(git -C "$WORK/src" rev-parse -q --verify "refs/tags/$TAG^{commit}")" = "$WANT" ] ||
+        { echo "build_oracle: the clone's tag $TAG is not the pinned commit $WANT" >&2; exit 1; }
+    [ "$got" = "${TAG#V}" ] ||
+        { echo "build_oracle: the build's version_git ($got) is not ${TAG#V}, the text of the pin's tag" >&2; exit 1; }
+    echo "build_oracle: the clone and the build are in $WORK (not needed once installed)"
+    exit 0
+fi
 case "$got" in
     *-g*) [ "${WANT#"${got##*-g}"}" != "$WANT" ] ||
         { echo "build_oracle: the build's version_git ($got) does not name $WANT" >&2; exit 1; } ;;
