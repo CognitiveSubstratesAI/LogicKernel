@@ -266,6 +266,9 @@ const _TW_PINNED = [
     end
     # white-box: no component is left open and no worklist is left in the global list after the queries
     @test ld.tabling.component === nothing
+    # TB2-C1, TB2-C9 (pl-tabling.c set_component_status, add_newly_created_worklist): every component and table counted is counted off
+    @test ld.tabling.active_components == 0
+    @test ld.tabling.incomplete_tables == 0
 end
 
 @testset "the worklist rows are not vacuous" begin
@@ -443,5 +446,121 @@ end
     @test LK.PL_unify_atom(ld, a + 1, _tws("final"))   # a top component is `final`, one with a parent `complete`
     @test !ld.tabling.has_scheduling_component         # kills TB2-Q3
     @test ld.tabling.active_components == 0
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+# S13OWED8 rows (TB2-P4, S1, S2, P7, N1). t_s13sb: SUBSUMPTIVE tables, the general call sb/2 with consumers of the calls sb(k1, _) and sb(k2, _) that it
+# subsumes and a general consumer: one worklist holds keyed and unkeyed suspensions (`'$tbl_wkl_add_suspension'/3`, the suspension index). t_s13pr:
+# `'$tbl_wkl_done'/1` and `'$tbl_scc_data'/2` inside a running leader. Pins: swipl 11.1.0 (af9e2e7e), the driver above.
+const _TW_S13_PROGRAM = raw"""
+:- table sb/2 as subsumptive.
+sb(k1, 0).
+sb(k2, 100).
+sb(K, V) :- sb(K0, V0), sbn(K0, V0, K, V).
+sb(K, V) :- sb(k1, V0), sbm(k1, V0, K, V).
+sb(K, V) :- sb(k2, V0), sbm(k2, V0, K, V).
+sb(K, V) :- sb(k1, V0), sbm2(V0, K, V).
+sb(K, V) :- sb(k2, V0), sbm2(V0, K, V).
+sbn(k1, V0, k2, V) :- V0 >= 0, V0 < 3, V is V0 + 1.
+sbn(k2, V0, k1, V) :- V0 >= 1, V0 < 103, V is V0 + 10, V < 30.
+sbm(k1, V0, k3, V) :- V is V0 + 1000.
+sbm(k2, V0, k4, V) :- V is V0 + 2000.
+sbm2(V0, k5, V) :- V0 < 2, V is V0 + 5000.
+sbm2(V0, k6, V) :- V0 >= 100, V is V0 + 6000.
+:- table pr/1.
+pr(X) :- pr_probe, pr_q(X).
+pr_q(1). pr_q(2).
+pr_probe :-
+    '$tbl_scc'(C), '$tbl_scc_data'(C, scc(P, Ch, St, Ws, Cr)), length(Ws, NW), length(Cr, NC),
+    Cr = [W|_], ( '$tbl_wkl_done'(W) -> D = done ; D = notdone ),
+    nb_setval(pr_seen, s(P, Ch, St, NW, NC, D)).
+"""
+const _TW_S13_CASES = [("s13sb", "findall(K-V, sb(K, V), L), msort(L, R)"),
+    ("s13pr", "findall(X, pr(X), L), nb_getval(pr_seen, S), R = r(L, S)")]
+const _TW_S13_PINNED = [
+    "ok",
+    "t_s13sb c[116,95,115,49,51,115,98]/1(c[91,124,93]/2(c[45]/2(a[107,49],i0),c[91,124,93]/2(c[45]/2(a[107,49],i11),c[91,124,93]/2(c[45]/2(a[107,50],i1),c[91,124,93]/2(c[45]/2(a[107,50],i100),c[91,124,93]/2(c[45]/2(a[107,51],i1000),c[91,124,93]/2(c[45]/2(a[107,51],i1011),c[91,124,93]/2(c[45]/2(a[107,52],i2001),c[91,124,93]/2(c[45]/2(a[107,52],i2100),c[91,124,93]/2(c[45]/2(a[107,53],i5000),c[91,124,93]/2(c[45]/2(a[107,53],i5001),c[91,124,93]/2(c[45]/2(a[107,54],i6100),nil))))))))))))",
+    "t_s13pr c[116,95,115,49,51,112,114]/1(c[114]/2(c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil)),c[115]/6(a[110,117,108,108],nil,a[97,99,116,105,118,101],i1,i1,a[100,111,110,101])))"
+]
+
+@testset "subsumptive suspensions, a worklist read in its leader (S13OWED8)" begin
+    f = joinpath(mktempdir(), "tw_s13.pl")
+    write(f, _tw_text(_TW_S13_PROGRAM, _TW_S13_CASES))
+    gd = LK.PL_global_data{_TW}()
+    ld = LK.PL_local_data{_TW}(gd)
+    st, _ = LK.load_file!(gd, ld, f)
+    @test st === :ok
+    for (i, (id, _)) in enumerate(_TW_S13_CASES)
+        k = _tw_ask(gd, ld, "t_$id")
+        k == _TW_S13_PINNED[i + 1] ||
+            println(stderr, "  ours  ", k, "\n  swipl ", _TW_S13_PINNED[i + 1])
+        @test k == _TW_S13_PINNED[i + 1]
+    end
+    if get(ENV, "LOGICKERNEL_NO_SWIPL", "") != "1" && Sys.which("swipl") !== nothing
+        @test _tw_swipl_lines(f, ["t_$id" for (id, _) in _TW_S13_CASES]) == _TW_S13_PINNED
+    end
+end
+
+# S13OWED8, TB2-Q5 (pl-tabling.c unify_leader_clause at af9e2e7e: a small answer trie, `node_count / (value_count + 1) <
+# compile_threshold`, is handed out itself, not compiled). The answers of both forms are the same, so the second result is read (white-box).
+@testset "unify_leader_clause hands out a small trie itself (S13OWED8 TB2-Q5)" begin
+    gd = LK.PL_global_data{_TW}()
+    ld = LK.PL_local_data{_TW}(gd)
+    tr = LK.trie_create(_TW)
+    LK.trie_serial!(gd, tr)
+    c = LK.tbl_component{_TW}()
+    c.leader = tr.serial
+    ld.table_flags_compile_threshold = 100
+    fid = LK.PL_open_foreign_frame(ld)
+    cl = LK.PL_new_term_ref(ld)
+    @test tr.node_count == 1 && tr.value_count == 0      # 1 / 1 < 100
+    @test LK.unify_leader_clause(ld, c, cl) == (true, true)
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+# S13OWED8, TB2-K5 (pl-tabling.c free_wkl_state at af9e2e7e: `if ( wl->needs_answer_gc ) prune_answers_worklist(wl)`; prune_answer_cluster
+# keeps the members whose node has a value). No program shows the cluster, so the state is built by hand (white-box).
+@testset "free_wkl_state prunes the deleted answers of a worklist that asked for it (S13OWED8 TB2-K5)" begin
+    gd = LK.PL_global_data{_TW}()
+    ld = LK.PL_local_data{_TW}(gd)
+    tr = LK.trie_create(_TW)
+    LK.trie_serial!(gd, tr)
+    ns = map(1:2) do i
+        w = LK._atom_word!(ld, LK.PL_new_atom(ld, Vector{UInt8}(codeunits("s13k5_$i"))))
+        n = LK.insert_child(tr, 1, w, ld)
+        LK.set_trie_value_word(gd, tr, n, LK.ATOM_trienode, ld)
+        n
+    end
+    tr.nodes[ns[1]].value = LK.word(0)                   # the first answer is deleted
+    wl = LK.new_worklist(ld, tr)
+    c = LK.cluster{_TW}(LK.CLUSTER_ANSWERS)
+    append!(c.answers, ns)
+    LK.wkl_append_right(wl, c)
+    wl.executing = true
+    wl.needs_answer_gc = true
+    pool = ld.tabling.wkl_states
+    i = LK.alloc_foreign_state!(pool)
+    pool.states[i].list = wl
+    @test length(c.answers) == 2
+    LK.free_wkl_state(ld, i)
+    @test !wl.executing
+    @test c.answers == [ns[2]]
+end
+
+# S13OWED8, TB2-Q12 (pl-tabling.c unify_component_status at af9e2e7e: a completed component is `complete` under a parent, `final` at the
+# top). boot/tabling.pl compares the status with `merged` only, so the two words are read here (white-box).
+@testset "a completed component is complete under a parent, final at the top (S13OWED8 TB2-Q12)" begin
+    gd = LK.PL_global_data{_TW}()
+    ld = LK.PL_local_data{_TW}(gd)
+    top = LK.tbl_component{_TW}()
+    sub = LK.tbl_component{_TW}()
+    sub.parent = top
+    top.status = sub.status = LK.SCC_COMPLETED
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 2)
+    @test LK.unify_component_status(ld, a, sub)
+    @test LK.PL_unify_atom(ld, a, _tws("complete"))
+    @test LK.unify_component_status(ld, a + 1, top)
+    @test LK.PL_unify_atom(ld, a + 1, _tws("final"))
     LK.PL_close_foreign_frame(ld, fid)
 end
