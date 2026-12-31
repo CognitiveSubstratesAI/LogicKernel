@@ -14,6 +14,11 @@ wait_row(alarm).                % alarm/4 in the waiting thread
 wait_row(limit).                % call_with_time_limit/2
 wait_row(sleep).                % sleep/1
 wait_row(msg).                  % thread_get_message/3 with a timeout
+% a signal comes during a wait of 5 s and ends it (S13IOWAIT): an alarm, or thread_signal/2 of a third thread
+wait_row(msgalarm).             % thread_get_message/3 with a timeout, under call_with_time_limit/2
+wait_row(msgsignal).            % the same, thread_signal/2
+wait_row(pwaitalarm).           % process_wait/2, under call_with_time_limit/2
+wait_row(pwaitsignal).          % the same, thread_signal/2
 % something comes for thread 1 itself
 main_row(malarm).               % its own alarm
 main_row(int).                  % SIGINT with a handler
@@ -30,6 +35,8 @@ self_kill(Sig) :- current_prolog_flag(pid, Pid), kill(Pid, Sig).
 
 prepare(join, B) :- !, thread_create(spin(0.2), B).
 prepare(pwait, P) :- !, process_create('/bin/sleep', ['0.2'], [process(P)]).
+prepare(pwaitalarm, P) :- !, process_create('/bin/sleep', ['5'], [process(P)]).
+prepare(pwaitsignal, P) :- !, process_create('/bin/sleep', ['5'], [process(P)]).
 prepare(_, -).
 
 wait_for(join, B) :- thread_join(B, _).
@@ -41,6 +48,18 @@ wait_for(limit, _) :- catch(call_with_time_limit(0.2, spin(3)), time_limit_excee
 wait_for(sleep, _) :- sleep(0.2).
 wait_for(msg, _) :- thread_self(Me), \+ thread_get_message(Me, never, [timeout(0.2)]).
 wait_for(int, _) :- spin(0.2), self_kill(int).
+wait_for(msgalarm, _) :- thread_self(Me), by_alarm(thread_get_message(Me, never, [timeout(5)])).
+wait_for(msgsignal, _) :- thread_self(Me), by_signal(thread_get_message(Me, never, [timeout(5)])).
+wait_for(pwaitalarm, P) :- by_alarm(process_wait(P, _)), reap(P).
+wait_for(pwaitsignal, P) :- by_signal(process_wait(P, _)), reap(P).
+
+% succeed only when the signal ended the wait of Goal
+by_alarm(Goal) :-
+    catch((call_with_time_limit(0.2, ignore(Goal)), How = returned), time_limit_exceeded, How = ended), How == ended.
+by_signal(Goal) :-
+    thread_self(Me), thread_create((sleep(0.2), thread_signal(Me, throw(stop))), Id, []),
+    catch((ignore(Goal), How = returned), stop, How = ended), thread_join(Id, _), How == ended.
+reap(P) :- process_kill(P, kill), process_wait(P, _).
 
 :- dynamic worker_noted/0.
 spin_worker(End) :- ( worker_noted -> true ; get_time(T), T >= End -> true ; spin_worker(End) ).

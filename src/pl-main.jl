@@ -31,9 +31,9 @@ __asan_default_options()::String = "detect_leaks=0"
 # Upstream's timed waits (`pthread_cond_timedwait`, `nanosleep`, `waitpid`) depend on no other thread. Here a `Timer`, a `sleep` and a
 # `wait(::Process)` end when the event loop has turned, and outside a threaded region only the thread `io_loop_tid` runs it, thread 1 unless
 # it is moved (Julia 1.13.5, src/threading.c:938, src/scheduler.c:508-535): another thread's wait is late while thread 1 is inside a C call.
-# The waits of the kernel that need the loop: the timeout of `cv_timedwait` (thread_get_message/3 and the like) and of `thread_join`
-# (src/pl-thread.jl), a read or a write on a terminal or pipe and `pclose` (src/os/pl-stream.jl), `shell` (src/os/pl-os.jl) and
-# `process_wait` (packages/clib/process.jl). `sleep/1` and the alarms have a clock thread of their own and do not need it.
+# The waits of the kernel that need the loop: a read or a write on a terminal or pipe and `pclose` (src/os/pl-stream.jl) and `shell`
+# (src/os/pl-os.jl), all of which end by a libuv handle. The timed waits (`cv_timedwait`, `thread_join`, `mutex_lock`, `sleep/1`,
+# `process_wait`, the signal slices of a read) and the alarms have a clock thread of their own and do not need it.
 # `Base.Experimental.make_io_thread` (base/experimental.jl:485-506) moves it to a thread that does nothing else. It is process-wide and there is no
 # call to end the thread, so only a process of the kernel's own asks for it: `main`, and the test runner (test/runtests.jl).
 
@@ -149,9 +149,32 @@ function _swipl_engine(
     argv::Vector{String}, executable::String
 )::Tuple{PL_global_data{DefaultTerm}, PL_local_data{DefaultTerm}}
     T = DefaultTerm
-    gd = _argv_traditional(argv) ? traditional_global_data(T) : PL_global_data{T}()
+    executable = _executable_program(executable, _package_dir())
+    gd = _new_database(T, argv; carried=_carries_state(executable))
     setPrologFlag(gd, "executable", FT_ATOM | FF_READONLY, executable)
+    # `#ifdef EXEC_FORMAT` (pl-prologflag.c:2584): the format of the program. library(qsave) gives a program of the format `elf` its state
+    # with objcopy(1), which refuses a script; without the flag it writes the state behind the header.
+    _is_script(executable) &&
+        deletePrologFlag!(gd, sym_key(mk_sym(T, :executable_format)))
     return (gd, PL_local_data{T}(gd))
+end
+
+# ORIGINAL: upstream's program is always one of the platform's format.
+"Whether the program `file` is a script: its first two bytes are `#!`."
+function _is_script(file::String)::Bool
+    isfile(file) || return false
+    return open(io -> read(io, 2) == b"#!", file, "r")
+end
+
+# ORIGINAL: upstream's flag `executable` is the machine program, which a stand-alone state copies; here it is a script, and the copy must
+# hold the project folder: tools/build_home.jl writes it as home/bin/swipl (see bin/swipl).
+# DIVERGES: where the program is the project's own bin/swipl and that header is built, the flag `executable` is the header.
+"The program that the flag `executable` names: `home/bin/swipl` of `root` where `executable` is `root`'s bin/swipl, else `executable`."
+function _executable_program(executable::String, root::String)::String
+    header = joinpath(root, "home", "bin", "swipl")
+    script = joinpath(root, "bin", "swipl")
+    isfile(header) && isfile(executable) && isfile(script) || return executable
+    return samefile(executable, script) ? header : executable
 end
 
 # ORIGINAL: the directory of the package at run time. Julia folds `@__DIR__` when the package is compiled, so a system image built on

@@ -57,12 +57,3 @@ const _FD_SRC = read(joinpath(@__DIR__, "test_s13fixd3_swipl.pl"), String)
         @test "$id $(_fd_row(gd, ld, String(id)))" == "$id $answer"
     end
 end
-
-@testset "s13fixd3: the kernel's own answers" begin
-    # DIVERGES (do_format): swipl prints 36028797018963969, the sum with a big operand being a big integer there
-    src = """
-        row(d01, S) :- format(atom(S), '~0f', [36028797018963969+0]).
-        """ * _FD_SRC
-    gd, ld = _fd_consulted(src)
-    @test _fd_row(gd, ld, "d01") == "'36028797018963968'"
-end

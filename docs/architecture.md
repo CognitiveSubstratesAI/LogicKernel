@@ -2867,6 +2867,7 @@ graph LR
     os_pl_os --> ___packages_swipy_mod_swipl
     os_pl_os --> ___packages_swipy_janus_run
     os_pl_os --> ___packages_ltx2htm_tex_build
+    os_pl_os --> ___packages_semweb_atom
     os_pl_os --> ___packages_semweb_rdf_db_save
     os_pl_os --> ___packages_json_json
     os_pl_os --> ___packages_nlp_porter_stem
@@ -3090,6 +3091,7 @@ graph LR
     pl_setup --> pl_qlf
     pl_setup --> os_pl_locale
     pl_setup --> ___packages_clib_time
+    pl_setup --> ___packages_sgml_sgml2pl
     pl_setup --> ___packages_sgml_prolog
     pl_setup --> ___packages_swipy_mod_swipl
     pl_setup --> ___packages_semweb_rdf_db_types
@@ -3179,6 +3181,7 @@ graph LR
     pl_srcfile --> ___packages_nlp_porter_stem
     pl_srcfile --> ___packages_nlp_stemmer_modules_utf8
     pl_srcfile --> minizip_unzip
+    pl_main --> term_interface
     pl_main --> default_term
     pl_main --> pl_incl
     pl_main --> pl_global
@@ -3189,7 +3192,6 @@ graph LR
     pl_main --> pl_pro
     pl_main --> pl_init
     pl_main --> ___packages_sgml_sgml2pl
-    pl_main --> gd_template
     pl_main_win --> default_term
     pl_main_win --> pl_global
     pl_main_win --> pl_fli
@@ -3476,6 +3478,7 @@ graph LR
     pl_mutex --> pl_fli
     pl_mutex --> pl_error
     pl_mutex --> os_pl_option
+    pl_mutex --> os_pl_os
     pl_mutex --> os_pl_table
     pl_mutex --> pl_setup
     pl_mutex --> pl_pro
@@ -8638,7 +8641,9 @@ graph LR
     gd_template --> os_pl_prologflag
     gd_template --> os_pl_text
     gd_template --> os_pl_table
+    gd_template --> pl_setup
     gd_template --> pl_proc
+    gd_template --> pl_init
     gd_template --> pl_qlf
     gd_template --> pl_string
     gd_template --> os_pl_ctype_pred
@@ -8647,6 +8652,7 @@ graph LR
     gd_template --> ___packages_nlp_porter_stem
     gd_template --> ___packages_nlp_stemmer_modules_utf8
     gd_template --> minizip_unzip
+    gd_template --> boot_image
     boot_image --> term_interface
     boot_image --> default_term
     boot_image --> pl_incl
@@ -8669,6 +8675,7 @@ graph LR
     precompile_workload --> pl_comp
     precompile_workload --> pl_variant
     precompile_workload --> pl_termhash
+    precompile_workload --> pl_thread
     precompile_workload --> pl_wam
     precompile_workload --> pl_fli
     precompile_workload --> pl_arith
@@ -8702,10 +8709,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 427 | 0 | 0 | 0 | 0 |
-| refusal sites | 0 | 5 | 0 | 0 | 4 |
+| refusal sites | 0 | 6 | 0 | 0 | 5 |
 | Prolog flags | 75 | 0 | 14 | 0 | 14 |
 | VM instructions | 239 | 0 | 0 | 0 | 0 |
-| **total** | 741 | 5 | 14 | 0 | 18 |
+| **total** | 741 | 6 | 14 | 0 | 19 |
 
 #### The boot and library files
 
@@ -8749,7 +8756,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
-| NO OWNER | 18 | 14 | 4 | `flag app_name`, `flag apple_universal_binary`, `flag associated_file`, `flag bundle`, `flag color_term`, `flag emscripten`, `flag hyperlink_term`, `flag prolog_debug`, … +10 |
+| NO OWNER | 19 | 14 | 5 | `flag app_name`, `flag apple_universal_binary`, `flag associated_file`, `flag bundle`, `flag color_term`, `flag emscripten`, `flag hyperlink_term`, `flag prolog_debug`, … +11 |
 
 #### Missing and refused per category
 
@@ -8759,7 +8766,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 50
     bar [0, 0, 14, 0]
-    line [0, 5, 0, 0]
+    line [0, 6, 0, 0]
 ```
 
 <!-- END GENERATED R2 status -->
@@ -13416,12 +13423,9 @@ barrier.
   CHEAPROWS3 `theme` is (`setTheme`): both are off the refused list. A new engine starts from the database's mask while `set_flag_value` writes the
   calling engine's mask: the audit decides whether the database mask follows (design H5). Rows:
   `test/core_lang/test_set_flag_swipl.jl` (sf01-sf89 against swipl 10.1.19); mutants: `tools/mutants/F1B.py`.
-* **Known-difference checklist item (R2 F1b `set_stack_limit`, pending a byte-exact limit): `stack_limit` not a multiple of 8.** The flag and
-  `'$set_prolog_stack'(S, limit, Old, New)` now take a changed limit (`set_stack_limit!`, src/pl-setup.jl; pl-setup.c:1946: a limit below the
-  stacks in use is tried after `trimStacks`, else `permission_error(limit, stacks, Limit)`). swipl keeps the exact byte count; the kernel's
-  field `stacks_limit` counts whole words, so the value is rounded DOWN (`set_prolog_flag(stack_limit, 2000001)` reads back 2000001 in
-  swipl 10.1.20, 2000000 here). Pinned with swipl's answer in a comment as `_QX_KERNEL_DIFF["t_sl19"]` in test/core_lang/test_q10_swipl.jl;
-  rows th04 and sl01-sl20 of that file pin the rest (Q10-33's `trim_stacks` proof is th04).
+* **`stack_limit` is the byte count that was set (S13KNOWN1).** The stacks count whole words (`stacks_limit`), the bytes past the last
+  word are kept beside it (`stacks_limit_rest`), and the flag, `statistics(stack_limit, L)` and `'$set_prolog_stack'/4` report the sum
+  (`_stack_limit_bytes`). Row sl19 of test/core_lang/test_q10_swipl.jl; rows th04 and sl01-sl20 pin the rest.
 
 ## LB3 — `src/pl-qlf.jl`, the C boot loop (R2 loader_boot, audit D-0272/D-0273)
 
@@ -13674,6 +13678,8 @@ names `halt/1` accepts: `halt(term)`, `halt('SIGusr1')`, status `128 + signal`);
   `halt_cleaning` to `CLN_NORMAL`). A `Bool` and a vector, not a function field: an abstractly typed field fails test_type_discipline.jl.
   Since S13HALTW the real exit after a clean-up first waits, at most 10 seconds, until every thread's task is done or parked
   (`_await_thread_tasks`, src/pl-thread.jl): Julia's exit does not stop a thread that still compiles. The immediate ends (status 128 + 6) do not wait.
+  Since S13HALT2 a process that ends without halt/0 waits the same way, by a hook of Julia's exit (`_exit_await_threads`), once for all databases, and a
+  computing thread gives its Julia thread to the next task every 10 ms (`thread_turn_due`, src/pl-wam.jl): Julia's exit waits for a task of its own.
   Forced difference: swipl waits `halt_grace_time` (1 second) for the threads that run a goal, passes over one that is only created, and calls
   `exit` whatever the others do (pl-thread.c `exitPrologThreads`:1161). A thread held in a C call costs our exit the 10 seconds; a foreign call
   of a program's own that is not made `gc_safe` holds Julia's exit itself until it returns.
@@ -15263,14 +15269,11 @@ No difference is known here since S13DIVMISC: the `int` arithmetic of the date f
 Not a TAI1 difference: `parse_time/2,3` (library(date)) needs `code_type/2`, which belongs to the ENGINE unit (CT1b/CT1c); without it the call is an existence_error. With a
 shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 cases per seed.
 
-Known-difference checklist item (AR1, assumed until Shivaji rules; dispatcher decision of 2026-11-13): **the rounding mode a throw inside a
-NESTED `roundtoward` leaves behind.** The pin's `AR_CLEANUP` (pl-gmp.h, 18168e62) puts back the mode BEFORE the last `roundtoward` that ran, so
-after `catch(_ is roundtoward(roundtoward(1/0, to_zero), to_positive), _, true)` (the `is` in a compiled clause, `optimise` on) the process stays at
-to_positive while the `float_rounding` flag reads to_nearest, and a later `Y is 1/3.0` is 0.33333333333333337. The kernel sets the flag's mode per
-evaluation (`A_ENTER`) and restores the entry mode at every end, so it answers 0.3333333333333333; reproducing the leak needs a mode held between
-evaluations, which the model of src/pl-arith.jl's header excludes. Pinned both ways by rows k0/k1 of test/core_lang/test_arith_roundopt_swipl.jl
-(swipl's lines re-run live); the DIVERGES comment is at `ar_throw` in src/pl-wam.jl. A single roundtoward, or an error before the inner one ran,
-leaks nothing on the pin, and those rows (t15..t19) agree.
+The rounding mode a throw inside `roundtoward` leaves (D-1812 item 3): copied from swipl. In a compiled evaluation `AR_CLEANUP` puts back the mode
+the last `roundtoward` found (nested: an outer one's mode stays); evaluated from a variable nothing is put back (the innermost mode stays);
+`set_prolog_flag(float_rounding, M)` puts the hardware back. Rows k0..k5 of test/core_lang/test_arith_roundopt_swipl.jl (swipl's lines re-run live).
+**DIVERGES:** outside this the flag's mode is applied per evaluation and the entry mode put back after it (src/pl-arith.jl's header), so with a flag
+other than `to_nearest` a mode an error left is overridden by the next compiled evaluation, where swipl computes in the left mode.
 
 ## READ-OPTIONS-1/2 — the `unicode_atoms` option of `read_term/3` and `read_clause/3` (ENC1, RD2)
 

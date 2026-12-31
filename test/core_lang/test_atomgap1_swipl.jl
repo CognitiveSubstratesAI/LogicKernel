@@ -9,7 +9,7 @@
 #     registration goes, `true` when nothing was discarded;
 #   * reserveAtomSlots: a batch from the end of the array, the holes first (`no_hole_before`), the end of a block, taken slots;
 #   * atom_generator / PL_atom_generator / PL_atom_generator_w: the set of completions equals swipl's (probe 3), the order is the table's, the cursor, the
-#     exclusions, the end of the table, a signal, the byte and the wide forms; a KNOWN DIFFERENCE row: an atom held only by the stack is offered here.
+#     exclusions, the end of the table, a signal, the byte and the wide forms; an atom without a reference is not offered.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -494,17 +494,16 @@ end
         [z("zzgen7_w_ā"), z("zzgen7_w_"), z("zzgen7_w_É")]
 end
 
-@testset "KNOWN DIFFERENCE: an atom held only by the stack is offered (swipl offers only the atoms of the program)" begin
-    # swipl 10.1.20 (probe_atomgen.out): `atom_codes(A, "zzgen_a")` at run time, then `'$atom_completions'(zzgen_, L)` -> [zzgen_]: global_atom() is
-    # false for an atom with no reference but the stack's. Here nothing unregisters an atom (no atom GC), every atom has its reference, so the
-    # three run-time atoms are offered. FLIP this row to [zzgen_] when atom GC lands (checklist: ATOMGC / `PL_unregister_atom` lifted).
+@testset "an atom without a reference is not offered (global_atom, pl-atom.c)" begin
+    # `lookupAtom` takes a reference for its caller, as `PL_new_atom`: such an atom is offered. An atom that a built-in puts on the stack keeps
+    # none (test_s13fdmove_swipl.jl asks each one as swipl does), and `PL_unregister_atom` is what gives it back.
     ld = _ag_ld()
     atoms = ld.atoms
-    for s in ("zzgen_a", "zzgen_b", "zzgen_cc")
-        LK.lookupAtom(atoms, _ag_lat(s))
-    end
+    held = [LK.lookupAtom(atoms, _ag_lat(s)) for s in ("zzgen_a", "zzgen_b", "zzgen_cc")]
     LK.lookupAtom(atoms, _ag_lat("zzgen_"))
     @test _ag_all(ld, "zzgen_") == ["zzgen_a", "zzgen_b", "zzgen_cc", "zzgen_"]
+    LK.PL_unregister_atom(atoms, held[2], ld)
+    @test _ag_all(ld, "zzgen_") == ["zzgen_a", "zzgen_cc", "zzgen_"]
 end
 
 @testset "swipl 10 (when installed) answers the same completions for the atoms of the program" begin

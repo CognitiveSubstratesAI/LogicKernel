@@ -3,7 +3,7 @@
 # pl-coverage.c, pl-undo.c and pl-qlf.c. Each row reads an atom's count, calls the holder, reads it again, and releases it
 # where the holder has a release. The kernel's engine cache keeps one reference on an atom it has looked up, so every row
 # looks its atom up first and compares differences.
-# Known difference: `$map_id/2` keeps its two references (the mapping's free function has no atom table).
+# `$map_id/2`: the two references are given back where the writer's state is closed (`destroyXR`, pl-qlf.c), as in the C.
 # UNVERIFIED on the kernel: gate decides (nothing was compiled when these rows were written): every answer.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -240,12 +240,13 @@ end
     end
 end
 
-@testset "S13AGCR2 pl-qlf.c \$map_id/2: the mapping registers both atoms (known difference: they stay)" begin
+@testset "S13AGCR2 pl-qlf.c \$map_id/2: the mapping registers both atoms, `destroyXR` releases them" begin
     gd, ld = _ag2_engine()
     a, b = _ag2_sym("zzq_s13_from"), _ag2_sym("zzq_s13_to")
     wa, wb = LK._atom_word!(ld, a), LK._atom_word!(ld, b)
     st = LK.wic_state{_AG2T}()
     st.wicFd = _ag2_writer()
+    LK.initXR(st)
     ld.qlf_write_state = st
     ld.GD = gd
     t = LK.PL_new_term_refs(ld, 2)
@@ -257,6 +258,8 @@ end
     @test (_ag2_count(gd, wa), _ag2_count(gd, wb)) == (na + 1, nb + 1)
     @test LK.pl_map_id2_va(ld, t, 2, ctx) == LK.FTRUE            # mapped already
     @test (_ag2_count(gd, wa), _ag2_count(gd, wb)) == (na + 1, nb + 1)
+    LK.destroyXR(ld, st)                                         # pl-qlf.c: destroyHTable(idMap) runs freeMapping
+    @test (_ag2_count(gd, wa), _ag2_count(gd, wb)) == (na, nb)
     ld.qlf_write_state = nothing
     LK.Sclose(st.wicFd)
 end

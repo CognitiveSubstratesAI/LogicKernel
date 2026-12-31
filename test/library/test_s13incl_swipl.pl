@@ -109,6 +109,13 @@ t(t73, Line) :- mode_row(to_positive,
     ( ia_slope_power_2(2.0, 4.0, 2.0, 4.0, 3, _, _), ia_split(i(0.0,1.0), 0.5, _, _), ia_center(i(1.0,3.0), _) ), _, Line).
 t(t74, Line) :- mode_row(to_positive,
     ( ia_split_excluding_zero(i(-1.0,1.0), _, _), ia_exclude_zero_bound(i(0.0,1.0), _), ia_class(i(1.0,2.0), _), ia_contains(i(1.0,2.0), 1.5), ia_negative_part(i(-1.0,1.0), _), ia_positive_part(i(-1.0,1.0), _), ia_quadratic_inverse(i(1.0,1.0), i(0.0,0.0), i(-4.0,-4.0), _) ), _, Line).
+% a tie of 0.0 and -0.0 (t75..t78): which one comes out is the C compiler's choice of operand order, one per predicate.
+% These rows pin the order of the REFERENCE BUILD of swipl, not of the language: the C does not say (D-1812 item 4).
+zero4(A-B-C-D) :- member([A,B,C,D], [[-0.0,-0.0,0.0,0.0],[0.0,0.0,-0.0,-0.0],[-0.0,0.0,0.0,-0.0],[0.0,-0.0,-0.0,0.0]]).
+t(t75, Line) :- r(findall(R, (zero4(A-B-C-D), ia_union(i(A,B), i(C,D), R)), Rs), Rs, Line).
+t(t76, Line) :- r(findall(L-U, (zero4(A-B-C-D), ia_union_2(A, B, C, D, L, U)), Rs), Rs, Line).
+t(t77, Line) :- r(findall(R, (zero4(A-B-C-D), (ia_intersection(i(A,B), i(C,D), R) -> true ; R = no)), Rs), Rs, Line).
+t(t78, Line) :- r(findall(R, (zero4(A-B-C-D), (ia_intersection_2(A, B, C, D, L, U) -> R = L-U ; R = no)), Rs), Rs, Line).
 
 % each group alone, for the test of the processor's mode (test_s13incl_swipl.jl)
 group(g1) :- ia_sum(i(1.0,2.0), i(3.0,4.0), _), ia_sum_2(1.0, 2.0, 3.0, 4.0, _, _), ia_difference(i(1.0,2.0), i(3.0,8.0), _), ia_difference_2(1.0, 2.0, 3.0, 8.0, _, _).

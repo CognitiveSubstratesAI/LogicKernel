@@ -492,8 +492,8 @@ end
 @testset "unicode_atoms(nfc) (read_clause/3) reads (ENC1); quasi_quotations(Q) (read_term_from_atom/3) is read: T = a, Q = []" begin
     db = _rp_db()
     # comments(C) and var_prefix are honoured since RD2a (test_read_comments_swipl.jl)
-    # A KNOWN DIFFERENCE, pinned (the kernel's NFC normaliser is Julia's `Unicode.normalize`, always present): swipl 10.1.20
-    # raises existence_error(source_sink, library(unicode)) here, the library being absent from this swipl; the kernel reads `a`.
+    # The kernel reads `a` (its NFC normaliser is Julia's `Unicode.normalize`, always present). swipl 11.1.0 as installed here
+    # raises existence_error(source_sink, library(unicode)): it was built without utf8proc, which holds that library.
     LK.set_standard_stream!(db[2], LK.SNO_USER_INPUT, IOBuffer("a."))
     rc, ans = _rp_call(
         db, "read_clause",

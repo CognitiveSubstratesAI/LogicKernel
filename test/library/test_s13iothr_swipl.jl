@@ -3,8 +3,8 @@
 # test_s13iothr_swipl.out is swipl 11.1.0's answer to them (asked twice, the same; how: the head of test_s13iothr_swipl.c).
 # test/library/test_s13iothr_swipl.jl — the file runs its children both with LOGICKERNEL_IO_THREAD unset and with LOGICKERNEL_IO_THREAD=1,
 # _IO_RUNS times each, and prints every row and then its median, lowest and highest milliseconds into the job's log. With the thread every row
-# must be swipl's. Without it the rows of MODE c that wait on another thread are expected to differ (KNOWN DIFFERENCE, S13MODGC's list); which
-# ones is what the first run measures, so there only the presence of an answer to each row is tested, and the table is printed.
+# must be swipl's. Without it the rows of a wait of another thread (`_IO_WAITS`) must be swipl's too (S13IOWAIT: the timed waits end by the
+# clock thread of src/os/pl-os.jl, not by Julia's event loop); of the other rows only the presence of an answer is tested there.
 # (Linux only: usleep, /bin/sleep, unix:kill/2.) With LOGICKERNEL_IOTHR_TSV=<file> the table is appended to that file: setting, term type, row, mode, swipl's relation, ours, ms.
 # The kernel runs in child processes: the setting is the process's, and real signals are sent.
 # NOT RUN when written (edit-only): every expectation on the kernel is UNVERIFIED.
@@ -20,6 +20,12 @@ const _IO_WANT = [
     String.(split(l)) for l in readlines(joinpath(@__DIR__, "test_s13iothr_swipl.out"))
 ]
 const _IO_RUNS = 3
+# the rows of test_s13iothr_swipl.pl's wait_row/1: another thread waits, so no event loop is needed, with the setting off too
+const _IO_WAITS = (
+    "join", "pwait", "alarm", "limit", "sleep", "msg", "msgalarm", "msgsignal",
+    "pwaitalarm",
+    "pwaitsignal"
+)
 
 const _IO_HEAD = raw"""
 using Test, LogicKernel
@@ -138,7 +144,7 @@ function _io_rows(on::Bool)::Nothing
             n = tryparse(Int, ms)
             n === nothing || n < 0 || push!(seen[(row, mode)][1], n)
             push!(seen[(row, mode)][2], rel)
-            if on
+            if on || row in _IO_WAITS
                 @test (row, mode, rel) == (row, mode, want)
             else
                 @test (row, mode) in keys(got)

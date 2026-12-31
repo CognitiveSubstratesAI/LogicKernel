@@ -4,11 +4,9 @@
 # under `:- set_prolog_flag(optimise, true)`, so `X is Expr` is `A_ENTER .. A_IS`; the kernel consults it and enumerates every
 # solution of every tN/1, its lines are compared with test_arith_roundopt_swipl.out — the pin's own swipl (10.1.20, 18168e62: two
 # byte-identical runs). When `swipl` is on PATH the .out is checked against a live run as well, so it cannot go stale.
-# KNOWN DIFFERENCES (rows k0, k1; the project's known-difference rule: the exact current answer of the kernel AND swipl's, a checklist line
-# in docs/architecture.md): after a THROW inside a nested `roundtoward` the pin's AR_CLEANUP puts back the mode before the LAST roundtoward that
-# ran (the outer's mode), so the pin LEAKS the outer mode: a later `1/3.0` prints 0.33333333333333337 (to_positive) with the flag still to_nearest.
-# The kernel sets the mode per evaluation in A_ENTER and restores the entry mode at every end: its later `1/3.0` is 0.3333333333333333.
-# Assumed until Shivaji rules: a DIVERGES (behavioural, corner case, pinned both ways).
+# Rows k0..k5: the mode an error inside `roundtoward` leaves, which the kernel copies (D-1812 item 3): compiled, the mode
+# the last roundtoward found (k0, k1, k5: nested once and twice); evaluated from a variable, the innermost mode (k2, k3);
+# `set_prolog_flag(float_rounding, to_nearest)` puts the hardware back (k4).
 # UNTESTED on the kernel: written without a compile, the gate decides
 using Test, LogicKernel
 const LK = LogicKernel
@@ -148,13 +146,15 @@ function swipl_lines(path::String, names::Vector{String})::Vector{String}
 end
 
 
-# the pin's lines of the two known-difference rows (swipl 10.1.20, 18168e62, two identical runs): the leaked to_positive shows as
-# 0.33333333333333337 in Y. The kernel's answer is the same lines with 0.3333333333333333.
+# swipl's lines of the rows k0..k5 (the pin)
 const _RO_PIN_K = [
     "k0 c[107,48]/1(c[45]/2(c[45]/2(c[101,118,97,108,117,97,116,105,111,110,95,101,114,114,111,114]/1(a[122,101,114,111,95,100,105,118,105,115,111,114]),f0.33333333333333337),f-0.3333333333333333))",
-    "k1 c[107,49]/1(c[45]/2(c[45]/2(c[101,118,97,108,117,97,116,105,111,110,95,101,114,114,111,114]/1(a[122,101,114,111,95,100,105,118,105,115,111,114]),f0.33333333333333337),f-0.3333333333333333))"
+    "k1 c[107,49]/1(c[45]/2(c[45]/2(c[101,118,97,108,117,97,116,105,111,110,95,101,114,114,111,114]/1(a[122,101,114,111,95,100,105,118,105,115,111,114]),f0.33333333333333337),f-0.3333333333333333))",
+    "k2 c[107,50]/1(c[45]/2(c[45]/2(c[101,118,97,108,117,97,116,105,111,110,95,101,114,114,111,114]/1(a[122,101,114,111,95,100,105,118,105,115,111,114]),f0.3333333333333333),f-0.33333333333333337))",
+    "k3 c[107,51]/1(c[45]/2(c[45]/2(c[101,118,97,108,117,97,116,105,111,110,95,101,114,114,111,114]/1(a[122,101,114,111,95,100,105,118,105,115,111,114]),f0.33333333333333337),f-0.3333333333333333))",
+    "k4 c[107,52]/1(c[45]/2(f0.3333333333333333,f-0.3333333333333333))",
+    "k5 c[107,53]/1(c[45]/2(c[45]/2(c[101,118,97,108,117,97,116,105,111,110,95,101,114,114,111,114]/1(a[122,101,114,111,95,100,105,118,105,115,111,114]),f0.33333333333333337),f-0.3333333333333333))"
 ]
-_ro_kernel_k(l::String) = replace(l, "f0.33333333333333337" => "f0.3333333333333333")
 
 # the clause of the predicate `name`/`arity` (its first clause's code)
 function _ro_codes(gd, name::String, arity::Int)
@@ -251,26 +251,18 @@ end
     end
 end
 
-@testset "AR1: KNOWN DIFFERENCE: a throw inside a nested roundtoward leaves no mode behind in the kernel (the pin leaks the outer mode)" begin
-    # the kernel's exact answer: the pin's lines with the leaked 0.33333333333333337 read 0.3333333333333333 (the entry mode is back)
-    @test length(_RO_PIN_K) == 2
-    kk = kernel_lines(_RO_PL, ["k0", "k1"])
-    @test length(kk) == 3 && kk[1] == "ok"
-    for i in 1:2
-        @test (i, kk[i + 1]) == (i, _ro_kernel_k(_RO_PIN_K[i]))
-        @test kk[i + 1] != _RO_PIN_K[i]
-        # the line is the throw row's (the same error and the same Z as the pin), only Y differs
-        @test occursin(_codes("zero_divisor"), kk[i + 1]) &&
-            occursin("f-0.3333333333333333", kk[i + 1])
+@testset "AR1: a throw inside a roundtoward leaves the mode swipl leaves (nested once and twice)" begin
+    names = ["k$i" for i in 0:5]
+    @test length(_RO_PIN_K) == length(names)
+    kk = kernel_lines(_RO_PL, names)
+    @test length(kk) == 7 && kk[1] == "ok"
+    for i in eachindex(_RO_PIN_K)
+        @test (i, kk[i + 1]) == (i, _RO_PIN_K[i])
     end
-    # a row without the leak is the pin's, byte for byte (the single roundtoward row t15 of the .out)
-    expected = String.(readlines(_RO_OUT))
-    @test occursin("f0.3333333333333333),f-0.3333333333333333", expected[17])
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
-        @info "AR1 KNOWN-DIFFERENCE ROWS: `swipl` is not on PATH here (the pinned lines in this file were checked against the kernel's)."
+        @info "AR1 ROWS AFTER A THROW: `swipl` is not on PATH here (the pinned lines in this file were checked against the kernel's)."
     else
-        sw = swipl_lines(_RO_PL, ["k0", "k1"])
-        @test sw == vcat(["ok"], _RO_PIN_K)                        # swipl's answer, the leak, so this comment cannot go stale
+        @test swipl_lines(_RO_PL, names) == vcat(["ok"], _RO_PIN_K)
     end
 end

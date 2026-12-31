@@ -1,0 +1,4 @@
+t01 optimised plain differ=[differs("2 error(type_error(evaluable,a/0),context(m:sum_list/3,A))"),differs("3 error(type_error(evaluable,a/0),context(m:max_list/3,A))")] seen=[] qlf=[1 true(6),2 error(type_error(evaluable,a/0),context(m:sum_list/3,A)),3 error(type_error(evaluable,a/0),context(m:max_list/3,A)),4 error(type_error(integer,a),A),5 no,6 true([a,b]),7 true(c),8 true([1,2]),9 true([1,3])]
+t02 new [informational-recompile]
+t03 new [warning-can_not_recompile]
+t04 old kept []

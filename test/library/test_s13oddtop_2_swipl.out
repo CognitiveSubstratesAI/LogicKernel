@@ -1,0 +1,119 @@
+query-1	0	X = f(Y, Y) \nnext\ntrue.\n\n\n	
+query-2	0	X = f(Y, Y) \nnext\ntrue.\n\n\n	
+query-3	0	X = f(Y, Y) dif(Y, a) dif('$VAR'('Y'), a) dif('$VAR'('Y'), a) 	
+query-4	0	X = a,\nY = b X = a,\nY = b 	
+query-5	0	X = a,\nY = b X = c X = c 	
+query-6	0	X = a,\nY = b X = c \nnext\ntrue.\n\n\n	
+query-7	0	X = a,\nY = b X = c Y = d.\n\nfalse.\n\n\n	ERROR: Unknown procedure: (;)/0\nERROR:     However, there are definitions for:\nERROR:         (;)/2 [ISO]\n
+query-8	0	X = a,\nY = b \nnext\ntrue.\n\n\n	
+query-9	0	X = a,\nY = b \nnext\ntrue.\n\n\n	
+query-10	0	X = a,\nY = b \nnext\ntrue.\n\n\n	
+query-11	0	X = a,\nY = b X = c X = c X = c 	
+query-12	0	L = [],\nN = 0 L = [],\nN = 0 	
+query-13	0	L = [],\nN = 0 L = [_],\nN = 1 L = [_N],\nN = 1 	
+query-14	0	L = [],\nN = 0 L = [_],\nN = 1 \nnext\ntrue.\n\n\n	
+query-15	0	L = [],\nN = 0 L = [_],\nN = 1 L = [_, _],\nN = 2 L = [_, _, _],\nN = 3 L = [_, _, _, _],\nN = 4 L = [_N, _N, _N, _N],\nN = 4 	
+query-16	0	L = [],\nN = 0 \nnext\ntrue.\n\n\n	
+query-17	0	L = [],\nN = 0 \nnext\ntrue.\n\n\n	
+query-18	0	L = [],\nN = 0 \nnext\ntrue.\n\n\n	
+query-19	0	L = [],\nN = 0 L = [_],\nN = 1 L = [_N],\nN = 1 L = [_N],\nN = 1 	
+query-20	0	X = p,\nRest = [q, r] X = p,\nRest = [q, r] 	
+query-21	0	X = p,\nRest = [q, r] X = q,\nRest = [p, r] X = q,\nRest = [p, r] 	
+query-22	0	X = p,\nRest = [q, r] X = q,\nRest = [p, r] \nnext\ntrue.\n\n\n	
+query-23	0	X = p,\nRest = [q, r] X = q,\nRest = [p, r] X = r,\nRest = [p, q].\n\nfalse.\n\n\n	ERROR: Unknown procedure: (;)/0\nERROR:     However, there are definitions for:\nERROR:         (;)/2 [ISO]\n
+query-24	0	X = p,\nRest = [q, r] \nnext\ntrue.\n\n\n	
+query-25	0	X = p,\nRest = [q, r] \nnext\ntrue.\n\n\n	
+query-26	0	X = p,\nRest = [q, r] \nnext\ntrue.\n\n\n	
+query-27	0	X = p,\nRest = [q, r] X = q,\nRest = [p, r] X = q,\nRest = [p, r] X = q,\nRest = [p, r] 	
+query-28	0	freeze(V, true) freeze('$VAR'('V'), true) 	
+query-29	0	freeze(V, true) V = 2.\n\nnext\ntrue.\n\n\n	
+query-30	0	freeze(V, true) V = 2.\n\nnext\ntrue.\n\n\n	\nERROR: Stream user_input:4:2 Syntax error: Unexpected end of clause\n
+query-31	0	freeze(V, true) V = 2.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: ;\n;\n;\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-32	0	freeze(V, true) \nnext\ntrue.\n\n\n	
+query-33	0	freeze(V, true) \nnext\ntrue.\n\n\n	
+query-34	0	freeze(V, true) \nnext\ntrue.\n\n\n	
+query-35	0	freeze(V, true) V = 2.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: w\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-36	0	X = a X = a \nnext\ntrue.\n\n\n	
+query-37	0	X = a X = a \nnext\ntrue.\n\n\n	
+query-38	0	X = a Action? \nnext\ntrue.\n\n\n	  Possible actions:\n  ; (n,r,space,TAB): redo              | t:           trace&redo\n  *:                 show choicepoint  | . (c,a,RET): stop\n  w:                 write             | p:           print\n  +:                 max_depth*5       | -:           max_depth//5\n  b:                 break             | h (?):       help\n\n
+query-39	0	X = a Unknown action: x (h for help)\nAction? \nnext\ntrue.\n\n\n	
+query-40	0	X = a \nnext\ntrue.\n\n\n	
+query-41	0	X = a X = b X = b 	
+query-42	0	X = a \nnext\ntrue.\n\n\n	
+query-43	0	X = a X = b X = b 	
+query-44	0	X = a X = b X = b 	
+query-45	0	X = a \n\nX = a \nnext\ntrue.\n\n\n	
+query-46	0	X = a X = a X = a 	% lists:member_([b,c],a,a) left a choice point in alternate clause (after success)\n%   <home>/library/lists.pl:124: clause succeeded\n%   <home>/library/lists.pl:125: next candidate clause\n% Called from\n%   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+query-47	0	X = a X = a X = a 	
+query-48	0	X = a X = a X = a 	
+query-49	0	X = a Unknown action: e (h for help)\nAction? X = a 	
+query-50	0	X = 1 X = 1 \nnext\ntrue.\n\n\n	
+query-51	0	X = 1 X = 1 \nnext\ntrue.\n\n\n	
+query-52	0	X = 1 Action? \nnext\ntrue.\n\n\n	  Possible actions:\n  ; (n,r,space,TAB): redo              | t:           trace&redo\n  *:                 show choicepoint  | . (c,a,RET): stop\n  w:                 write             | p:           print\n  +:                 max_depth*5       | -:           max_depth//5\n  b:                 break             | h (?):       help\n\n
+query-53	0	X = 1 Unknown action: x (h for help)\nAction? \nnext\ntrue.\n\n\n	
+query-54	0	X = 1 \nnext\ntrue.\n\n\n	
+query-55	0	X = 1 X = 2 X = 2 	
+query-56	0	X = 1 \nnext\ntrue.\n\n\n	
+query-57	0	X = 1 X = 2 X = 2 	
+query-58	0	X = 1 X = 2 X = 2 	
+query-59	0	X = 1 \n\nX = 1 \nnext\ntrue.\n\n\n	
+query-60	0	X = 1 X = 1 X = 1 	% between(1,4,1) left a foreign choice point (after success)\n% Called from\n%   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+query-61	0	X = 1 X = 1 X = 1 	
+query-62	0	X = 1 X = 1 X = 1 	
+query-63	0	X = 1 Unknown action: e (h for help)\nAction? X = 1 	
+query-64	0	X = [],\nY = [a, b] X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-65	0	X = [],\nY = [a, b] X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-66	0	X = [],\nY = [a, b] Action? \nnext\ntrue.\n\n\n	  Possible actions:\n  ; (n,r,space,TAB): redo              | t:           trace&redo\n  *:                 show choicepoint  | . (c,a,RET): stop\n  w:                 write             | p:           print\n  +:                 max_depth*5       | -:           max_depth//5\n  b:                 break             | h (?):       help\n\n
+query-67	0	X = [],\nY = [a, b] Unknown action: x (h for help)\nAction? \nnext\ntrue.\n\n\n	
+query-68	0	X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-69	0	X = [],\nY = [a, b] X = [a],\nY = [b] X = [a],\nY = [b] 	
+query-70	0	X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-71	0	X = [],\nY = [a, b] X = [a],\nY = [b] X = [a],\nY = [b] 	
+query-72	0	X = [],\nY = [a, b] X = [a],\nY = [b] X = [a],\nY = [b] 	
+query-73	0	X = [],\nY = [a, b] \n\nX = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-74	0	X = [],\nY = [a, b] X = [],\nY = [a, b] X = [],\nY = [a, b] 	% lists:append([],[a,b],[a,b]) left a choice point in alternate clause (after success)\n%   <home>/library/lists.pl:132: clause succeeded\n%   <home>/library/lists.pl:133: next candidate clause\n% Called from\n%   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+query-75	0	X = [],\nY = [a, b] X = [],\nY = [a, b] X = [],\nY = [a, b] 	
+query-76	0	X = [],\nY = [a, b] X = [],\nY = [a|…] X = [],\nY = [a|…] 	
+query-77	0	X = [],\nY = [a, b] Unknown action: e (h for help)\nAction? X = [],\nY = [a, b] 	
+query-78	0	X = 1 X = 1 \nnext\ntrue.\n\n\n	
+query-79	0	X = 1 X = 1 \nnext\ntrue.\n\n\n	
+query-80	0	X = 1 Action? \nnext\ntrue.\n\n\n	  Possible actions:\n  ; (n,r,space,TAB): redo              | t:           trace&redo\n  *:                 show choicepoint  | . (c,a,RET): stop\n  w:                 write             | p:           print\n  +:                 max_depth*5       | -:           max_depth//5\n  b:                 break             | h (?):       help\n\n
+query-81	0	X = 1 Unknown action: x (h for help)\nAction? \nnext\ntrue.\n\n\n	
+query-82	0	X = 1 \nnext\ntrue.\n\n\n	
+query-83	0	X = 1 X = 2.\n\nnext\ntrue.\n\n\n	
+query-84	0	X = 1 \nnext\ntrue.\n\n\n	
+query-85	0	X = 1 X = 2.\n\nnext\ntrue.\n\n\n	
+query-86	4	X = 1 	   Call: (13) _N=2 ?    Call: (13) _N=2 ? EOF: exit (status 4)\n
+query-87	0	X = 1 \n\nX = 1 \nnext\ntrue.\n\n\n	
+query-88	0	X = 1 X = 1 	
+query-89	0	X = 1 X = 1 X = 1 	
+query-90	0	X = 1 X = 1 X = 1 	
+query-91	0	X = 1 Unknown action: e (h for help)\nAction? X = 1 	
+query-92	0	true true \nnext\ntrue.\n\n\n	
+query-93	0	true true \nnext\ntrue.\n\n\n	
+query-94	0	true Action? \nnext\ntrue.\n\n\n	  Possible actions:\n  ; (n,r,space,TAB): redo              | t:           trace&redo\n  *:                 show choicepoint  | . (c,a,RET): stop\n  w:                 write             | p:           print\n  +:                 max_depth*5       | -:           max_depth//5\n  b:                 break             | h (?):       help\n\n
+query-95	0	true Unknown action: x (h for help)\nAction? \nnext\ntrue.\n\n\n	
+query-96	0	true \nnext\ntrue.\n\n\n	
+query-97	0	true false.\n\nnext\ntrue.\n\n\n	
+query-98	0	true \nnext\ntrue.\n\n\n	
+query-99	0	true false.\n\nnext\ntrue.\n\n\n	
+query-100	4	true 	   Call: (13) fail ?    Call: (13) fail ? EOF: exit (status 4)\n
+query-101	0	true \n\ntrue \nnext\ntrue.\n\n\n	
+query-102	0	true true 	
+query-103	0	true true true 	
+query-104	0	true true true 	
+query-105	0	true Unknown action: e (h for help)\nAction? true 	
+query-106	0	X = 1,\nY = 2.\n\nX = 1,\nY = 2.\n\n	
+query-107	0	true.\n\ntrue.\n\n	
+query-108	0	X = 'A',\nY = "B",\nZ = [c, 'D e'].\n\nX = 'A',\nY = "B",\nZ = [c, 'D e'].\n\n	
+query-109	0	X = '$x'.\n\n\n	
+query-110	0	T = foo(_A, _B, _A),\nB = ['X'=_A, 'Y'=_B].\n\n\n	
+query-111	0	X = f('A', 'b c', [], '[]', {}, ',', '|', '.', ;).\n\n\n	
+history-112	0	X = f(a).\n\nY = X, X = f(a).\n\n\n	
+history-113	0	X = 1.\n\n\n	ERROR: $Y was not bound by a previous query\n
+history-114	0	\n	ERROR: $Nope was not bound by a previous query\n
+history-115	0	true.\n\n\n	ERROR: Unknown procedure: history/0 (DWIM could not correct goal)\n
+history-116	0	X = 1.\n\nY = 2.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: writeln($\nERROR: ** here **\nERROR: X-$Y) . \n
+history-117	0	\n	ERROR: Syntax error: Operator expected\nERROR: \nERROR: ** here **\nERROR: !! . \n
+history-118	0	true.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: \nERROR: ** here **\nERROR: !! . \n
+history-119	0	X = 5.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: \nERROR: ** here **\nERROR: !X . \n

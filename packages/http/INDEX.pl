@@ -137,6 +137,7 @@ index(http_convert_parameters(?,?), http_parameters, http_parameters).
 index(http_convert_parameters(?,?,?), http_parameters, http_parameters).
 index(http_absolute_location(?,?,?), http_path, http_path).
 index(http_clean_location_cache, http_path, http_path).
+index(http_absolute_uri(?,?), http_path, http_path).
 index(reply_pwp_page(?,?,?), http_pwp, http_pwp).
 index(pwp_handler(?,?), http_pwp, http_pwp).
 index(http_server(?), http_server, http_server).
@@ -175,7 +176,6 @@ index(http_read_json_dict(?,?), http_server, http_server).
 index(http_read_json_dict(?,?,?), http_server, http_server).
 index(is_json_content_type(?), http_server, http_server).
 index(serve_files_in_directory(?,?), http_server_files, http_server_files).
-index(server_health(?), http_server_health, http_server_health).
 index(http_set_session_options(?), http_session, http_session).
 index(http_set_session(?), http_session, http_session).
 index(http_set_session(?,?), http_session, http_session).

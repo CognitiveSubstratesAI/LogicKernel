@@ -859,6 +859,11 @@ function _manifest_index(T)
         (LK.localGoal, Tuple{GD, LD, LK.compileInfo{T}, Int}, false),               # f3b-3
         (LK._local_subgoal, Tuple{LD, LK.compileInfo{T}, Int, Int}, false),         # f3b-3
         (LK._argvar_placeholder, Tuple{LD, UInt64}, false),                         # f3b-3
+        (
+            LK._local_module,
+            Tuple{LD, LK.compileInfo{T}, UInt64, Int, Tuple{UInt8, UInt64, Int}},
+            false
+        ),  # S13CYCAT
         (LK.compileGoalClause, Tuple{GD, LD, Int, MOD, Int}, false),                # f3b-3
         (LK._compileGoalClause!, Tuple{GD, LD, LK.compileInfo{T}, T, Int, Int}, false),  # f3b-3
         (LK.register_clause_symbols, Tuple{GD, C, Bool, LD}, false),                # SYNC: 10.1.21, to _ci_release_symbols!
@@ -1466,6 +1471,39 @@ function _manifest_index(T)
         (LK.exitPrologThreads!, Tuple{GD, LD}, false),
         (LK._task_at_work, Tuple{Task}, false),
         (LK._await_thread_tasks, Tuple{GD, Float64}, false),
+        (LK._await_thread_tasks, Tuple{Vector{GD}, Float64}, false),
+        (LK._thread_tasks_at_work!, Tuple{GD}, false),
+        (LK._exit_note_threads!, Tuple{GD}, false),
+        (LK._exit_forget_threads!, Tuple{GD}, false),
+        # saved states and the library's flags (S13STATE, S13LIBOPT, S13BOOTO)
+        (LK._new_database, Tuple{Type{T}, Vector{String}}, false),
+        (LK._has_program, Tuple{GD}, false),
+        (LK._init_process_values!, Tuple{GD}, false),
+        (LK._state_current, Tuple{LK.boot_state{T}, String}, false),
+        (LK._state_or_boot, Tuple{Type{T}}, false),
+        (LK.keep_boot_state!, Tuple{Type{T}}, false),
+        (LK._set_stack_limit_bytes!, Tuple{LD, Int}, false),
+        (
+            Core.kwcall,
+            Tuple{
+                @NamedTuple{carried::Bool}, typeof(LK._new_database), Type{T},
+                Vector{String}
+            },
+            false
+        ),
+        (LK._load_state!, Tuple{GD, LD}, false),
+        (LK._template_resources, Tuple{LD}, false),
+        (
+            LK._state_options!,
+            Tuple{GD, LD, LK.zipper{LD}, typeof(LK._system_stack_defaults())},
+            false
+        ),
+        (
+            LK._open_state!,
+            Tuple{GD, LD, Vector{String}, typeof(LK._system_stack_defaults())},
+            false
+        ),
+        (LK._boot_optimise!, Tuple{GD, Bool}, false),
         (LK.halt_grace_time, Tuple{GD, LD}, false),
         # THR-T10 — thread_signal/2, sig_pending/1, sig_remove/2, $sig_unblock/0,
         # executeThreadSignals (src/pl-thread.jl)
@@ -1484,6 +1522,7 @@ function _manifest_index(T)
         # THR-T11 — the safepoint cadence's cold arm (src/pl-wam.jl; the counter test sits in
         # the machine loop)
         (LK.inference_safepoint, Tuple{LD}, false),
+        (LK.thread_turn_due, Tuple{LD}, true),      # S13HALT2: the run loop makes this test itself
         # THR-T12 — the user mutexes (src/pl-mutex.jl); with_mutex/2 (LK.pl_with_mutex) has its row in the BOOTPRED block
         (LK.sys_mutex_timedlock, Tuple{LK.sys_mutex, Float64}, false),
         (LK.sys_mutex_lock, Tuple{LK.sys_mutex}, false),
@@ -11070,6 +11109,7 @@ _manifest_s13t1(T) = begin
         (LK._host_engines_share_bucket, Tuple{GD}, false),                      # S13GCLIFT3
         (LK.markPredicatesHostEngines, Tuple{GD, LD, Vector{UInt64}}, false),                   # S13CLGCHOST
         (LK.markAtomsCreatedThreads, Tuple{LD}, false),
+        (LK._ar_cleanup_mode, Tuple{LD, Int, Int}, false),
         (LK._agc_claim!, Tuple{GD}, false)
     )
 end
@@ -13248,6 +13288,8 @@ _manifest_mark1(::Type{T}) where {T} = (
     (LK._clear_header!, Tuple{Vector{UInt64}, Int, Int, Int}, false),                          # S13UPROWS2
     (LK.markAtomsOnStacks, Tuple{LK.PL_local_data{T}}, false),
     (LK.markAtomsOnReadTerms, Tuple{LK.PL_local_data{T}}, false),                              # S13AGM6
+    (LK.markAtomsOnSourceLocations, Tuple{LK.PL_local_data{T}}, false),                        # S13STALE
+    (LK._context_file, Tuple{LK.PL_local_data{T}, Int}, false),                                # S13STALE
     (LK.clear_header_cells!, Tuple{LK.PL_local_data{T}}, false),                               # S13UP7
     (LK.update_wpointer, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.update_gpointer, Tuple{LK.PL_local_data{T}, Int, Int}, false),
@@ -14318,9 +14360,18 @@ const _MANIFEST_S13MROW_FREE = (
     (LK._pause_clock, Tuple{}, false),                  # S13SLEEP: src/os/pl-os.jl, the clock of sleep/1
     (LK._pause_clock_thread, Tuple{LK.pause_clock}, false),
     (LK._pause_wait, Tuple{Threads.Condition, Float64}, false),
+    (LK._clock_notify, Tuple{Threads.Condition}, false),    # S13IOWAIT: src/os/pl-os.jl, the clock of the timed waits
+    (LK._clock_notify, Tuple{Base.ThreadSynchronizer}, false),
+    (LK._clock_expire!, Tuple{LK.pause_clock, UInt64}, false),
+    (LK._clock_arm, Tuple{Threads.Condition, Float64}, false),
+    (LK._clock_arm, Tuple{Base.ThreadSynchronizer, Float64}, false),
+    (LK._clock_disarm, Tuple{UInt64}, false),
+    (LK._clock_pending, Tuple{UInt64}, false),
     (LK._os_signal_size, Tuple{}, false),
     (LK._uv_hrtime, Tuple{}, true),             # S13SPAN: the clock of `os_signals_due`
     (LK._scheduler_turn, Tuple{}, false),       # S13SPAN: a task switch (src/pl-wam.jl)
+    (LK._argv_options, Tuple{Vector{String}}, false),   # S13STATE: `--traditional` and `-x`
+    (LK._put_le!, Tuple{IOBuffer, Type{UInt16}, Int, Int}, false),
     (LK._os_signal_sync!, Tuple{LK.sig_handler, Int}, false),
     (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PlldState{IO}}}, false),
     (LK.pool_alloc, Tuple{LK.bs_pool, Int, Int}, true),
@@ -15017,6 +15068,10 @@ const _MANIFEST_WIN32_FREE = (
     (LK._cstack_addr2line_exec, Tuple{String, Bool}, false),
     (LK._cstack_read_answer, Tuple{IOBuffer, Int}, false),
     (LK._system_stack_defaults, Tuple{}, false),
+    (LK._carries_state, Tuple{String}, false),
+    (LK._executable_program, Tuple{String, String}, false),
+    (LK._is_script, Tuple{String}, false),
+    (LK._std_follow, Tuple{LK.IOSTREAM, Int}, false),
     (LK._os_signal_note, Tuple{LK.os_signals_t, Int}, false),
     (LK._cycles_why, Tuple{LK.prof_statics}, false),
     (LK.os_library, Tuple{String, String, Bool}, false),
@@ -17822,6 +17877,8 @@ function _manifest_tgtlint(::Type{T}) where {T}
         (LK.markAtomsOnLocalStack, Tuple{LD, SNK}, false),
         (LK.markAtomsOnLocalStack, Tuple{LD, SNK, Bool}, false),
         (LK.markAtomsOnReadTerms, Tuple{LD, SNK}, false),
+        (LK.markAtomsOnSourceLocations, Tuple{LD, SNK}, false),
+        (LK._mark_held_blob, Tuple{T, SNK}, false),
         (LK.markAtomsOnStacks, Tuple{LD, SNK}, false),
         (LK.markAtomsOnStacks, Tuple{LD, SNK, Bool}, false),
         (LK.markAtomsRecord, Tuple{LD, LK.record{T}, SNK, Bool}, false),
@@ -19694,7 +19751,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._mt_randseed!, Tuple{Vector{UInt32}, BigInt}, false),
     (LK._mt_getnext!, Tuple{Vector{UInt32}}, false),
     (LK._mt_randget!, Tuple{Vector{UInt32}, Int}, false),
-    (LK._ulong_seed, Tuple{Int64}, false), (LK._is_big_int64, Tuple{LK.number}, false),
+    (LK._ulong_seed, Tuple{Int64}, false),
     (LK._number_bigint, Tuple{LK.number}, false),
     (LK._mt_set_state!, Tuple{Vector{UInt32}, BigInt}, false),
     (LK._mt_get_state, Tuple{Vector{UInt32}}, false),
@@ -20316,6 +20373,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.register_atom, Tuple{LK.atoms_t, LK.atom}, false),                  # LEFTROWS10
     (LK.PL_blob_gc_released, Tuple{LK.blob_registration, LK.atom}, false),  # CLBATOM
     (LK.considerAGCType, Tuple{LK.atoms_t, LK.blob_registration}, false),   # CLBATOM
+    (LK._atom_in_use, Tuple{LK.atom}, false),                               # S13STALE
+    (LK._htable_len, Tuple{Int, Vector{UInt64}}, false),                    # S13OWE1
     (LK.extendAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),               # ATOM-API ($complete_atom/3)
     (LK.compareMatch, Tuple{LK.atom, LK.atom}, false),                      # LEFTROWS10
     (LK._strcmp_key, Tuple{LK.atom}, false),                                # LEFTROWS10
@@ -20823,12 +20882,14 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._argv_traditional, Tuple{Vector{String}}, false),              # S13TRAD2
     # compileFile's leftover check (src/pl-qlf.jl) names no term type: listed once, not once per type (LB4 b2 G9)
     (LK.compileFile_leaves, Tuple{NTuple{4, Int}, Int}, false),
+    (LK.boot_leaves, Tuple{NTuple{4, Int}, Bool}, false),
     (
         LK.gd_template_registry,
         Tuple{
             ReentrantLock,
             Dict{DataType, LK.PL_global_data},
-            Dict{DataType, LK.PL_global_data}
+            Dict{DataType, LK.PL_global_data},
+            Dict{DataType, LK.boot_state}
         },
         false
     ),
@@ -21390,7 +21451,8 @@ const SPAN_CALLEE_EXEMPT = [
         LK._scheduler_turn,
         :cold,
         "depart_or_retry_continue through the inlined `inference_safepoint`, at every 2^14th inference and only while the alarm scheduler runs " *
-        "(`scheduler_running`: a program that has an alarm set, packages/clib/time.jl): a task switch"
+        "(`scheduler_running`: a program that has an alarm set, packages/clib/time.jl) or every 10 ms in a database with other threads " *
+        "(`thread_turn_due`): a task switch"
     ),
     (
         LK.os_signals_turn!,
@@ -21458,6 +21520,9 @@ const SPAN_CALLEE_EXEMPT = [
 ]
 
 const DISPATCH_EXEMPT = (
+    (
+        (LK._exit_await_threads, Tuple{}) => "S13HALT2: the hook of Julia's exit: the databases of one process may each have another term type (an open set); it runs once, and what it calls has rows of its own for each type"
+    ),
     (
         (LK.Snew, Tuple{LK.AbstractSfilter, UInt32, LK.IOFUNCTIONS}) => "STREAMX: the filter stream's constructor; the record is a package's own subtype of the abstract type (an open set), the abstract argument has no concrete reference type; its body is Snew over `nothing`, which is checked"
     ),

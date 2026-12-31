@@ -12,7 +12,7 @@
 #   * Every pinned line is swipl's (two byte-identical runs, 2026-11-14); with `swipl` on PATH the live lines are compared with the pins too.
 #   * tp05 is a monotonic chain (`tm_q` calls `tm_p`): the child's `idg_mono` adds `sizeof(idg_mono)` 24 and `sizeofTablePP` 144 (32 + 48 + 4 * 16, one
 #     entry in a table of four slots) to the 80, so the kernel's modelled capacity (`sizeofTablePP`, white-box testset below) is pinned at one entry.
-#     KNOWN DIFFERENCE (named): with more entries swipl's capacity follows its reprobe history, the kernel's a doubling rule; no row grows the table.
+#     tp07 grows the table (3, 4, 5, 14 and 17 dependents): the capacity follows the reprobe rule of pl-table.c (4, 4, 16, 16, 64 slots).
 #   * UNVERIFIED on the kernel (nothing was compiled when this file was written): every kernel answer; the gate decides.
 # allow-new-artifact: TBP, the rows of the '$trie_property' branches, after test/core_lang/test_tabling_idg_swipl.jl
 using Test, LogicKernel
@@ -32,6 +32,12 @@ const _TP_PROGRAM = raw"""
 :- table tm_q/1 as monotonic.
 :- dynamic([tp_d/1], [incremental(true)]).
 :- dynamic([tm_d/1], [monotonic(true)]).
+:- table tm2_p/1 as monotonic.
+:- table tm2_r/2 as monotonic.
+:- dynamic([tm2_d/1], [monotonic(true)]).
+tm2_d(1).
+tm2_p(X) :- tm2_d(X).
+tm2_r(I, X) :- integer(I), tm2_p(X).
 tp_d(1).
 tm_d(1).
 tm_p(X) :- tm_d(X).
@@ -54,10 +60,12 @@ t_tp04(R) :- trie_new(T), tp_props(T, L0), trie_insert(T, a, 1), trie_insert(T, 
 t_tp05(R) :- tm_q(_), tp_tab(tm_q(_), Q), tp_tab(tm_p(_), P), tp_props(Q, LQ), tp_props(P, LP), R = r(q(LQ), p(LP)).
 t_tp06(R) :- trie_new(T), trie_insert(T, a, 1), trie_insert(T, b, 2), ( trie_gen_compiled(T, _) -> true ; true ),
     '$trie_property'(T, compiled_size(R)).
+t_tp07(R) :- findall(A-S, ( member(N, [3, 4, 5, 14, 17]), forall(between(1, N, I), ( tm2_r(I, _) -> true ; true )),
+    tp_tab(tm2_p(_), P), '$trie_property'(P, idg_affected_count(A)), '$trie_property'(P, idg_size(S)) ), R).
 tp_q1(G, A) :- ( catch(call(G, R), E, R = exc(E)) -> true ; R = failed ), format(atom(A), "~q", [R]).
 """
 
-const _TP_CASES = ["t_tp01", "t_tp02", "t_tp03", "t_tp04", "t_tp05"]
+const _TP_CASES = ["t_tp01", "t_tp02", "t_tp03", "t_tp04", "t_tp05", "t_tp07"]
 # the case swipl is NOT asked: its answer differs from the kernel's by design (tp06, the exact `compiled_size`; see the testset below)
 const _TP_KERNEL_ONLY = ["t_tp06"]
 
@@ -72,7 +80,9 @@ const _TP_PINNED = [
     # tp04: a plain trie has no IDG node (the four branches fail); `compiled_size` fails until the trie is compiled
     "r([none,none,none,none,none,none],[none,none,none,none,none,int])",
     # tp05: a monotonic table with a monotonic child: the child's `mono` holds one dependency table, so `idg_size` is 80 + 24 + sizeofTablePP (144) = 248
-    "r(q([0,0,0,1,80,none]),p([0,0,1,0,248,none]))"
+    "r(q([0,0,0,1,80,none]),p([0,0,1,0,248,none]))",
+    # tp07 (11.1.0, four identical runs): the affected count and `idg_size` of a monotonic table with 3, 4, 5, 14 and 17 dependents
+    "[3-304,4-304,5-528,14-720,17-1744]"
 ]
 
 "The `~q` text of each case's answer, in order, from swipl at the pin."
@@ -159,8 +169,8 @@ end
 # `sizeofClause(n) = 8 + n` (src/pl-incl.jl:171, a count of positions for the n codes of its own compiled clause) and counts each as 8 bytes. The row
 # pins the kernel's own deterministic number; it is not in `_TP_CASES` (swipl is not asked for it: another trie or another build need not agree).
 @testset "tp06: the exact compiled_size of the tp04 trie is the kernel's own 8 * (8 + 16) = 192 (swipl: 192 here, counted differently; pl-trie.c:4301-4310)" begin
-    @test _TP_KERNEL[6] == "192"
-    @test _TP_KERNEL[6] != "24"       # the mutant (sizeofClause(n) without the factor 8): 8 + 16
+    @test _TP_KERNEL[7] == "192"
+    @test _TP_KERNEL[7] != "24"       # the mutant (sizeofClause(n) without the factor 8): 8 + 16
 end
 
 @testset "tp05: the mono dependency table is part of idg_size (pl-trie.c:4341-4351: sizeof(*idg->mono) + sizeofTablePP(idg->mono->deps))" begin
@@ -169,18 +179,23 @@ end
     @test _TP_KERNEL[5] != replace(_TP_PINNED[5], "248" => "104")     # the table part dropped: 80 + 24
 end
 
-@testset "sizeofTablePP: the modelled capacity (os/pl-table.c sizeofTable; DIVERGES documented)" begin
+@testset "tp07: the dependency table of a monotonic table grows as upstream's (pl-table.c htable_resize)" begin
+    @test _TP_KERNEL[6] == _TP_PINNED[6]
+end
+
+@testset "sizeofTablePP: the capacity of upstream's table (os/pl-table.c sizeofTable, htable_resize)" begin
     N = LK.idg_node{_TP}
     ht = LK.name_table{N, LK.idg_mdep{_TP, N}}()
     table(n) = (t=LK.name_table{Int, Int}(); foreach(i -> t[i] = i, 1:n); t)
+    bytes(len) = 32 + 48 + len * 16
     @test LK.sizeofTablePP(ht) == LK.SIZEOF_TABLE + LK.SIZEOF_KVS + 4 * LK.SIZEOF_SYMBOL ==
         144     # newHTablePP(4)
     @test LK.SIZEOF_TABLE == 32 && LK.SIZEOF_KVS == 48 && LK.SIZEOF_SYMBOL == 16
     @test LK.SIZEOF_IDG_NODE == 80 && LK.SIZEOF_IDG_MONO == 24
-    @test LK.sizeofTablePP(ht) != 136
-    @test LK.sizeofTablePP(table(2)) == 144                 # 2 * 2 > 4 is false: still four slots
-    @test LK.sizeofTablePP(table(3)) == 32 + 48 + 8 * 16 ==
-        208   # doubled once
+    @test LK.sizeofTablePP(table(4)) == bytes(4)            # four slots fill up: no probe is long enough
+    @test LK.sizeofTablePP(table(5)) == bytes(16)           # half in use when the probe gives up: four times
+    @test LK.sizeofTablePP(table(14)) == bytes(16)          # the probe limit of 16 slots is 14
+    @test LK.sizeofTablePP(table(17)) == bytes(64)
 end
 
 if Sys.which("swipl") !== nothing

@@ -478,7 +478,9 @@ function pl_ia_intersection3_va(
     i1 === nothing && return FFALSE
     i2 = p_to_c(ld, PL__t0 + 1)
     i2 === nothing && return FFALSE
-    i3 = ia_intersection(i1, i2)
+    # the operand order of the reference build, as in `ia_union/3`: it decides between -0.0 and 0.0, and so whether
+    # the result is an interval (`valid_interval`)
+    i3 = ia_intersection(i2, i1)
     valid_interval(i3) || return FFALSE
     return c_to_p(ld, i3, PL__t0 + 2) ? FTRUE : FFALSE
 end
@@ -516,7 +518,9 @@ function pl_ia_union3_va(
     i1 === nothing && return FFALSE
     i2 = p_to_c(ld, PL__t0 + 1)
     i2 === nothing && return FFALSE
-    i3 = ia_union(i1, i2)
+    # The sign of a tied 0.0 and -0.0 is left open by C17 (F.10.9.2): the reference build hands `fmin` and `fmax` the
+    # operands of this predicate the other way round, so the intervals go in that order (no other value depends on it).
+    i3 = ia_union(i2, i1)
     return c_to_p(ld, i3, PL__t0 + 2) ? FTRUE : FFALSE
 end
 
@@ -534,7 +538,8 @@ function pl_ia_union_26_va(
     l2 === nothing && return FFALSE
     r2 = PL_get_float(ld, PL__t0 + 3)
     r2 === nothing && return FFALSE
-    i3 = ia_union(ia_interval(l1, r1), ia_interval(l2, r2))
+    # as in `ia_union/3`, but here the reference build turns only `fmax`'s operands round
+    i3 = ia_union(ia_interval(l1, r2), ia_interval(l2, r1))
     return if PL_unify_float(ld, PL__t0 + 4, i3.l) && PL_unify_float(ld, PL__t0 + 5, i3.r)
         FTRUE
     else

@@ -5,7 +5,7 @@
 # test/db/test_index_leftrows15.jl — the expected indexes of the static predicates are what swipl 10.1.20 answers to
 # `'$set_candidate_indexes'(PI, Max)` followed by `predicate_property(Head, indexed(L))` (the same pl-index.c code at the pin: the
 # facts of each predicate are named in the comment of its testset); the rows of the exceptions are from pl-index.c:3538-3553 and
-# pl-error.c, the KNOWN DIFFERENCE row (Max < 0) pins this kernel's answer and swipl's in its comment.
+# pl-error.c, the row Max < 0 is swipl 11.1.0's answer (its comment says why).
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 # Mutation-tested by tools/mutants/LEFTROWS15.py.
 using Test, LogicKernel
@@ -231,11 +231,10 @@ end
     # Max unbound: instantiation_error
     @test _lr_set(ld, _lr_pi(:d, 2), nothing) == LK.FFALSE
     @test _lr_formal(ld)[1] == "instantiation_error"
-    # KNOWN DIFFERENCE: Max < 0. pl-index.c:3550 `PL_domain_error("not_less_than_zero", A3)` names A3, a term reference past the two
-    # arguments of this predicate: swipl 10.1.20 raises an API error there. This kernel names the Max given (A2):
-    # domain_error(not_less_than_zero, -1). The row pins the exact current answer.
+    # Max < 0. pl-index.c `PL_domain_error("not_less_than_zero", A3)` names A3, a term reference past the two arguments of
+    # this predicate, an unbound one: swipl 11.1.0 raises instantiation_error.
     @test _lr_set(ld, _lr_pi(:d, 2), _lr_gnd(-1)) == LK.FFALSE
-    @test _lr_formal(ld) == ("domain_error", "not_less_than_zero", -1)
+    @test _lr_formal(ld)[1] == "instantiation_error"
     # the predicate was left alone by every refused call
     @test LK.unify_index_pattern(
         LK.lookupProcedure(_lr_sym(:d), 2, LK.MODULE_user(gd)).definition

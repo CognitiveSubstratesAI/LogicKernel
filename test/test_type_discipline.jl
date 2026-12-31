@@ -508,7 +508,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "(_read_lconv), which takes nothing and returns the pointer to libc's `struct lconv`, read at once"
     ),
     "pl-thread.jl ccall" => (
-        12,
+        13,
+        "_exit_note_threads! (ORIGINAL, S13HALT2): `jl_generating_output()` of Julia's runtime, no argument, returns an integer. " *
         "set_os_thread_name_from_charp on macOS: pthread_setname_np with the name alone, NUL-ended. " *
         "_timer_stop (ORIGINAL): `jl_close_uv`, the call of Base's own `close(::Timer)`, on a timer whose handle is not NULL and that is " *
         "still open, both tested under the iolock; Julia frees the handle. " *

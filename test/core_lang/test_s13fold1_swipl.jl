@@ -131,7 +131,7 @@ if Sys.isunix() && LK_TERM_IMPL == "reference"
                 "[x,'a b','-g',--,*]",
                 "'$_FO_BIN'",
                 "['s.pl',x,'a b','-g',--,*]",
-                "'$_FO_BIN'",
+                "'$(joinpath(_FO_ROOT, "home", "bin", "swipl"))'",     # the header a stand-alone state copies (_executable_program)
                 ""
             ]
             @test err == ""

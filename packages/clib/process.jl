@@ -31,7 +31,8 @@
 #   (7) a `detached(true)` child that nothing waits for is reaped by the next `process_create` (upstream: a double
 #       fork leaves it to init);
 #   (8) the constants of <fcntl.h>, <spawn.h>, <sys/wait.h> are glibc's values for Linux.
-# Julia's runtime (libuv) waits only for the processes it started itself, so `waitpid` on our pids is not taken.
+# Julia's runtime (libuv) waits only for the processes it started itself (`uv__wait_children` asks for the pid of each of its own
+# handles), so it does not reap our children: `posix_spawn` starts them here and only `_waitpid` below collects them.
 # NOT PORTED: `free_options` and `free_ecbuf`, which only free the strings and buffers of a `p_options`: Julia's collector does.
 
 # PORT: process.c std_type as std_std
@@ -761,13 +762,15 @@ end
 
 # ORIGINAL (S13CPROC): `waitpid(pid, &status, options)`: the result, the status and the errno.
 # A call that would wait asks again after 1 ms, then up to `S_SIGNAL_SLICE` ms (S13STUCK): `waitpid(2)` that blocks holds the Julia thread, which
-# the other Prolog threads need, and no OS signal ends it. A signal pending for `ld` is its EINTR.
+# the other Prolog threads need, and no OS signal ends it. A signal pending for `ld` is its EINTR. The pause is `Pause`'s wait on the clock
+# thread (S13IOWAIT), not `sleep`, whose `Timer` does not fire while thread 1 is inside a C call.
 "`waitpid` of `pid`; `ld` is the engine whose signals end the wait."
 function _waitpid(
     pid::Cint, options::Cint, ld::Union{Nothing, PL_local_data}=nothing
 )::Tuple{Int, Int, Int}
     status = Ref{Cint}(0)
     pause = 1
+    cond::Union{Nothing, Threads.Condition} = nothing        # made at the first pause
     while true
         # waitpid(pid, &status, options)
         r = @ccall waitpid(
@@ -776,7 +779,14 @@ function _waitpid(
         r == -1 && return (-1, Int(status[]), Int(Libc.errno()))
         (r != 0 || (options & _PROC_WNOHANG) != 0) && return (Int(r), Int(status[]), 0)
         ld !== nothing && S__signalled(ld) && return (-1, 0, Int(_PROC_EINTR))
-        sleep(pause / 1000)
+        c = cond === nothing ? Threads.Condition() : cond
+        cond = c
+        lock(c)
+        try
+            _pause_wait(c, pause / 1000)
+        finally
+            unlock(c)
+        end
         pause = min(2 * pause, S_SIGNAL_SLICE)
     end
 end

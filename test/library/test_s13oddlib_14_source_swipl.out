@@ -1,0 +1,6 @@
+343 backward_compatibility:sumlist/2 [pairs,v] ex(type_error(evaluable,k/0),context(system:(is)/2,A))
+344 backward_compatibility:sumlist/2 [pairs,atom] ex(type_error(evaluable,k/0),context(system:(is)/2,A))
+348 backward_compatibility:sumlist/2 [list,l123] ex(type_error(evaluable,a/0),context(system:(is)/2,A))
+350 backward_compatibility:sumlist/2 [list,pairs] ex(type_error(evaluable,a/0),context(system:(is)/2,A))
+352 backward_compatibility:sumlist/2 [list,word] ex(type_error(evaluable,a/0),context(system:(is)/2,A))
+354 backward_compatibility:sumlist/2 [partial,fx] ex(type_error(evaluable,a/0),context(system:(is)/2,A))

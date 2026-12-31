@@ -22,7 +22,7 @@ MUTANTS = [
       "    return istaskdone(task)\nend\n\n# PORT: pl-thread.c pthread_join_interruptible\n",
       "    return true\nend\n\n# PORT: pl-thread.c pthread_join_interruptible\n"),
     m("S13THRLOC-never-over (KILL r05: the slice does not end, so no signal is handled before the task ends)", H,
-      "            over[] = true\n", ""),
+      "                    _clock_pending(id) || break         # the slice is over\n", ""),
     m("S13THRLOC-pool-eager (KILL a pool of a new engine holds nothing)", I,
       "    foreign_state_pool{S}() where {S} = new{S}(0)\n",
       "    foreign_state_pool{S}() where {S} = new{S}(0, S[], Int[])\n"),

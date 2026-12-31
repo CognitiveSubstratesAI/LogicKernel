@@ -216,7 +216,7 @@ MUTANTS = [
 
 # Read in evidence/S13R1110D (S13FAULTTAB): no program and no test can tell these faults from the code.
 _EQUIVALENT = {
-    "WM-S16": "src/pl-setup.jl:1466-1470 unprepareSignal! has cleared the handler; one is stored only together with PLSIG_PREPARED",
+    "WM-S16": "src/pl-setup.jl:1556-1566 unprepareSignal! has cleared the handler; one is stored only together with a state flag (prepareSignal!)",
 }
 for _m in MUTANTS:
     if _m["id"].split()[0] in _EQUIVALENT:

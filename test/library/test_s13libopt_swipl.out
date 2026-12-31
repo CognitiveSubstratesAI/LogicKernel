@@ -1,0 +1,12 @@
+t01 false
+t02 false
+t03 raised(error(domain_error(hex_encoding,"ab"),A))
+t04 true(comma_list((a,b,c),[a,b,c]))
+t05 true(clause(prolog_code:comma_list(A,B),binlist(A,',',B,[])))
+t06 true(with_output_to(string("h(A) :-\n    p(A, _).\n"),portray_clause((h(A):-p(A,B)))))
+t07 raised(error(type_error(evaluable,a/0),context(aggregate:aggregate_all/3,A)))
+t08 true((current_prolog_flag(optimise,false),current_prolog_flag(generate_debug_info,true)))
+t09 raised(error(type_error(list,foo),A))
+t10 true((clause(s13_m(A),maplist(atom,A)),clause(s13_om(B),maplist(atom,B))))
+t11 raised(error(type_error(evaluable,a/0),context(system:(is)/2,A)))
+t12 true(predicate_property(prolog_code:comma_list(A,B),number_of_clauses(1)))

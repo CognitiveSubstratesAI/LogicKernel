@@ -17,9 +17,8 @@
 #     GMP operations return a new number where GMP writes into an initialised one, so
 #     `mpz_init`/`clearNumber` have nothing to do.
 #   * A term is read through the term interface (`number_kind` and the typed getters), never by its
-#     tag, and written with `mk_gnd`; the V_INTEGER/V_MPZ split is `Int64`, where upstream's is the
-#     tagged range (±2^55 since the 8-bit cell mask, ±2^56 at 10.1.16). That changes the storage only: the values, and every operation on them,
-#     are the same.
+#     tag, and written with `mk_gnd`. The V_INTEGER/V_MPZ split of a term read is upstream's, the
+#     tagged range (`PLMINTAGGEDINT..PLMAXTAGGEDINT`): `format/2` shows the difference (a V_MPZ is printed exactly).
 #   * The rounding mode is the hardware's, as upstream's (`fegetround`/`fesetround`, below): `roundtoward/2` and the
 #     `float_rounding` flag set it for the duration of an evaluation (`evalExpression_cells`'s scope, pl-arith.jl), so
 #     the `fegetround()` switches of `mpz_to_double` and `mpz_fdiv` keep all four branches.
@@ -28,7 +27,8 @@
 # PORT: pl-gmp.h get_rational
 "Read the integer or rational `w` (dereferenced) into `n` (pl-gmp.h `get_rational`)."
 function get_rational(w, n::number)::Nothing
-    if number_kind(w) === NUM_INTEGER && integer_is_int64(w)    # isTaggedInt(w)
+    if number_kind(w) === NUM_INTEGER && integer_is_int64(w) &&
+        PLMINTAGGEDINT <= int64_value(w) <= PLMAXTAGGEDINT     # isInlineInt(w)
         n.i = int64_value(w)
         n.type = V_INTEGER
     else

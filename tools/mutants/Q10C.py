@@ -134,8 +134,8 @@ end
          new='''        stack.factor = stack.factor
 '''),
     dict(id="Q10-25 the limit is reported in words (KILL ss17, ss18)", file=SU, targets=TQ,
-         old='''limit = ld.stacks_limit * 8 ''',
-         new='''limit = ld.stacks_limit * 1 '''),
+         old='''limit = _stack_limit_bytes(ld) ''',
+         new='''limit = ld.stacks_limit '''),
     dict(id="Q10-26 the bad-property domain names another type (KILL ss21)", file=SU, targets=TQ,
          old='''mk_sym(T, :stack_parameter), prop)''',
          new='''mk_sym(T, :stack_parameters), prop)'''),

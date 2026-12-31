@@ -4,6 +4,10 @@ alarm prolog before
 limit prolog before
 sleep prolog before
 msg prolog before
+msgalarm prolog before
+msgsignal prolog before
+pwaitalarm prolog before
+pwaitsignal prolog before
 malarm prolog before
 int prolog before
 order prolog all
@@ -15,5 +19,9 @@ alarm c before
 limit c before
 sleep c before
 msg c before
+msgalarm c before
+msgsignal c before
+pwaitalarm c before
+pwaitsignal c before
 malarm c after
 int c after

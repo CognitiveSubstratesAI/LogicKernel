@@ -150,6 +150,9 @@ verifies the tree, `tools/gen_library_index.sh` generates the five `INDEX.pl` fi
 own: swipl's build writes them), and `tools/build_home.jl` builds the home tree of relative links over `vendor/` and `packages/plunit`
 (`home`, gitignored) that the `home` Prolog flag names. The formatter, Codecov and the port check leave `vendor/` alone.
 
+**library(clpq), library(clpr), library(http/http_server_health)** are under the GNU GPL and are not in this repository. Link them from your
+own checkout of swipl-devel 11.1.0, submodules included: `julia tools/build_home.jl --upstream=DIR`.
+
 **The manual for `help/1`.** The repository holds no manual and none of its sources (`docs/architecture.md`, "What is not in this repository, and why"). Build it from a git
 checkout of swipl-devel: `julia tools/build_doc.jl --source=DIR` (no TeX program; a name such as `man` or a package's builds that part only).
 

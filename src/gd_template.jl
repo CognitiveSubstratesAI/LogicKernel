@@ -198,7 +198,9 @@ end
 @generated function Base.deepcopy_internal(ts::thread_state{T}, stay::IdDict) where {T}
     seeds = Expr[]
     fills = Expr[]
-    for (f, ft) in zip(fieldnames(ts), fieldtypes(ts))
+    for i in 1:fieldcount(ts)
+        f = fieldname(ts, i)::Symbol
+        ft = fieldtype(ts, i)
         q = QuoteNode(f)
         if isconst(ts, f)
             push!(seeds, :(stay[getfield(ts, $q)] = getfield(y, $q)))
@@ -273,10 +275,11 @@ src/gd_template.jl and `GD_COPY_POLICY`). Generated from the fields of `PL_globa
 field in the struct's order, each by its policy, so the copy follows the struct.
 """
 @generated function copy_global_data(gd::PL_global_data{T}) where {T}
-    names = fieldnames(gd)
-    types = fieldtypes(gd)
     args = Expr[]
-    for (i, (f, ft)) in enumerate(zip(names, types))
+    # by index: `enumerate(zip(fieldnames, fieldtypes))` compiles for the tuple of every field's name (S13START3)
+    for i in 1:fieldcount(gd)
+        f = fieldname(gd, i)::Symbol
+        ft = fieldtype(gd, i)
         policy = get(GD_COPY_POLICY, f, :deep)
         # an `@atomic` field (THR-LS1c: `_generation`) is read with an explicit order
         field_read = if Base.isfieldatomic(gd, i)
@@ -305,15 +308,24 @@ end
 # (tools/lint_globals.jl), and this registry is the one place a database outlives its caller: it is
 # allowlisted there. It holds BOOTED TEMPLATES only; a database made from one is a copy the caller owns.
 "The templates of a process: a booted `PL_global_data{T}` per term type `T`, built at the first request (src/gd_template.jl)."
+struct boot_state{T}
+    gd::PL_global_data{T}                                   # a copy of the template, never changed before it is taken
+    home::String                                            # the home it was booted from
+    files::Vector{Tuple{String, Float64, Int64}}            # its source files: path, modification time, size
+    var_counter::UInt64                                     # no variable of `gd` is numbered at or above this
+end
+
 mutable struct gd_template_registry
     const lock::ReentrantLock
     const templates::Dict{DataType, PL_global_data}
     const traditional::Dict{DataType, PL_global_data}       # those of `--traditional`
+    const states::Dict{DataType, boot_state}                # those kept in the package image (`keep_boot_state!`)
 end
 
 # a registry per process, allowlisted in tools/lint_globals.jl (a comment: a docstring would keep a second binding to the value)
 const _GD_TEMPLATES = gd_template_registry(
-    ReentrantLock(), Dict{DataType, PL_global_data}(), Dict{DataType, PL_global_data}()
+    ReentrantLock(), Dict{DataType, PL_global_data}(), Dict{DataType, PL_global_data}(),
+    Dict{DataType, boot_state}()
 )
 
 """
@@ -340,7 +352,63 @@ function gd_template(::Type{T}, build::F)::PL_global_data{T} where {T, F}
     end
 end
 
-gd_template(::Type{T}) where {T} = gd_template(T, () -> boot_global_data(T))
+gd_template(::Type{T}) where {T} = gd_template(T, () -> _state_or_boot(T))
+
+# ── the state kept in the package image ──────────────────────────────────────────────────────────
+# ORIGINAL (S13START2): upstream's process runs `setupProlog` and then loads the SAVED STATE, compiled once when the system was
+# built (pl-init.c `openResourceDB`, pl-qlf.c `loadWicFromStream`); it does not compile boot/*.pl at a start. The
+# functions below keep a booted database and take it over: the values `setupProlog`
+# reads from the process are set again (`_init_process_values!`, src/pl-setup.jl). A state whose home is not this one, or one
+# of whose source files changed, is not used: the database is then booted from the sources, as before. NOBODY keeps one in the package
+# image yet: a symbol's key is an address of the process (see `keep_boot_state!`), so every process boots from the sources.
+"""
+    keep_boot_state!(T) -> Nothing
+
+Keep a copy of the booted template of `T` as the state of this process. Nothing when no template of `T` was built. NOT called while the
+package precompiles: a term's symbol key is an address of the process that made it, so a database from a package image finds nothing
+(src/precompile_workload.jl). The state holds within one process only, as the test of it does.
+"""
+function keep_boot_state!(::Type{T})::Nothing where {T}
+    reg = _GD_TEMPLATES
+    lock(reg.lock)
+    try
+        template = get(reg.templates, T, nothing)
+        template === nothing && return nothing
+        gd = copy_global_data(template::PL_global_data{T})
+        files = Tuple{String, Float64, Int64}[]
+        for row in boot_image_source_files(gd)
+            isfile(row.name) &&
+                push!(files, (row.name, mtime(row.name), Int64(filesize(row.name))))
+        end
+        reg.states[T] = boot_state{T}(gd, _plhome(), files, _KERNEL_VAR_COUNTER[])
+    finally
+        unlock(reg.lock)
+    end
+    return nothing
+end
+
+"Whether the state `state` is what a boot from the sources of the home `home` would give: that home, and every source file unchanged."
+function _state_current(state::boot_state, home::String)::Bool
+    state.home == home || return false
+    for (path, time, size) in state.files
+        (isfile(path) && mtime(path) == time && filesize(path) == size) || return false
+    end
+    return true
+end
+
+# The state is TAKEN, not copied: the template it becomes is only ever copied (`PL_global_data_from_template`), so a second
+# copy of the image's object would make nothing safer, and a `Dict` keyed by identity is rebuilt by that copy. A later
+# template of this process (after `reset_gd_templates!`) boots from the sources.
+"The template of `T` for this process: the state of the package image with this process's values where it is current, else a boot."
+function _state_or_boot(::Type{T})::PL_global_data{T} where {T}
+    state = get(_GD_TEMPLATES.states, T, nothing)::Union{Nothing, boot_state{T}}   # the caller holds the registry's lock
+    (state !== nothing && _state_current(state, _plhome())) || return boot_global_data(T)
+    delete!(_GD_TEMPLATES.states, T)                        # taken: `_init_process_values!` changes it in place
+    Threads.atomic_max!(_KERNEL_VAR_COUNTER, state.var_counter)
+    gd = state.gd
+    _init_process_values!(gd)
+    return gd
+end
 
 """
     PL_global_data_from_template(T, build) -> PL_global_data{T}

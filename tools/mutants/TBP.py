@@ -6,7 +6,7 @@
 # KILL ROWS: TP = test/core_lang/test_trie_property_idg_swipl.jl: the cases tp01 (after the first evaluation: counters 0, edge counts, sizes 80/136),
 #   tp02 (after `assertz(tp_d(2))`: invalidated 1), tp03 (after the re-evaluation: reevaluated 1, compiled_size an integer), tp04 (a plain trie: the
 #   four IDG branches fail, compiled_size fails until the trie is compiled), tp05 (a monotonic chain: idg_size 248 = 80 + 24 + 144) and the testset
-#   `sizeofTablePP` (the modelled capacity: 144 for up to two entries, 208 for three).
+#   `sizeofTablePP` (the capacity of upstream's table; the rows of its growth are in S13OWE1.py).
 # EQUIVALENT: none. TBP-E1 was declared one (the number of `compiled_size` as a machine size, pinned only as "an integer > 0"); the audit ruled it a KILL
 #   row (D-1028 (2)): the kernel's number is deterministic and the mutant moves it by the factor 8; the row tp06 pins it (swipl's 192 in a comment).
 # TARGETS (audit D-0238): TP for every mutant; TG (the trie rows that call `'$trie_property'/2`) and TZ (`compiled_size` of the answer-discard rows)
@@ -92,21 +92,9 @@ MUTANTS = [
          file=TR, targets=[TP, TG, TZ],
          old='            return PL_unify_int64(ld, arg, size) ? FTRUE : FFALSE\n',
          new='            return FFALSE\n'),
-    dict(id='TBP-T1 sizeofTablePP starts from eight slots (KILL TP testset sizeofTablePP: 144 is pinned for up to two entries; tp05 p: 312 against 248)',
-         file=TR, targets=[TP],
-         old='    len = 4\n',
-         new='    len = 8\n'),
-    dict(id='TBP-T2 sizeofTablePP doubles at half full (`>=`) (KILL TP testset sizeofTablePP: two entries must stay 144)',
-         file=TR, targets=[TP],
-         old='while 2 * length(ht) > len\n',
-         new='while 2 * length(ht) >= len\n'),
-    dict(id='TBP-T3 sizeofTablePP quadruples (KILL TP testset sizeofTablePP: three entries must be 200)',
-         file=TR, targets=[TP],
-         old='        len <<= 1\n',
-         new='        len <<= 2\n'),
     dict(id='TBP-T4 sizeofTablePP counts one symbol (KILL TP testset sizeofTablePP and tp05)',
          file=TR, targets=[TP],
-         old='SIZEOF_KVS + len * SIZEOF_SYMBOL',
+         old='SIZEOF_KVS + _htable_len(4, names) * SIZEOF_SYMBOL',
          new='SIZEOF_KVS + SIZEOF_SYMBOL'),
     dict(id='TBP-K1 SIZEOF_TABLE is 33 (KILL TP testset sizeofTablePP: the constant and 144)',
          file=INC, targets=[TP],

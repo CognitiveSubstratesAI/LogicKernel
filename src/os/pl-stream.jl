@@ -1009,7 +1009,7 @@ function S__await_fd(
 end
 
 # ORIGINAL: the wait inside a `read(2)` on a pipe or a terminal. Julia's event loop reads those, and `eof(io)` cannot be ended by a
-# signal: this is its wait (Julia's base/stream.jl `wait_readnb`), with a timer that wakes it for each slice. As there, the
+# signal: this is its wait (Julia's base/stream.jl `wait_readnb`), with the clock (src/os/pl-os.jl) waking it for each slice. As there, the
 # reading stops again when no other task waits, so that what was not asked for stays in the descriptor (a child reads it).
 "Wait until the pipe or terminal `io` has bytes or is at its end: 0, or -1 with `errno` EINTR for a signal."
 function S__await_uv(
@@ -1019,27 +1019,25 @@ function S__await_uv(
     ld = S__engine(s)
     ld === nothing && return 0                              # no signals: `eof(io)` waits
     signalled = false
-    timer = Timer(S_SIGNAL_SLICE / 1000; interval=S_SIGNAL_SLICE / 1000) do _
-        lock(io.cond)
-        try
-            notify(io.cond)
-        finally
-            unlock(io.cond)
-        end
-    end
     try
         while !signalled && !S__uv_ready(io)
             Base.start_reading(io)
             lock(io.cond)
             try
-                S__uv_ready(io) || wait(io.cond)
+                if !S__uv_ready(io)
+                    id = _clock_arm(io.cond, S_SIGNAL_SLICE / 1000)     # not a `Timer`: see src/os/pl-os.jl
+                    try
+                        wait(io.cond)
+                    finally
+                        _clock_disarm(id)
+                    end
+                end
             finally
                 unlock(io.cond)
             end
             signalled = !S__uv_ready(io) && S__signalled(ld)
         end
     finally
-        _timer_stop(timer)
         Base.iolock_begin()
         lock(io.cond)
         idle = isempty(io.cond)

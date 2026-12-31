@@ -269,13 +269,33 @@ function _std_stream(
     return s
 end
 
+# ORIGINAL (S13FDMOVE): the bit `1 << n` is set once `set_system_IO/3` moved descriptor `n`; the descriptors are the process's.
+"The descriptors among 0, 1 and 2 that `set_system_IO/3` has moved, one bit each."
+const _std_fds_moved = Threads.Atomic{Int}(0)
+
+# ORIGINAL (S13FDMOVE): upstream's three standard streams hold the descriptor 0, 1 or 2 itself (`STDIO(n, f)`, pl-stream.c), so
+# `dup2` onto it moves them. A Julia standard stream holds a duplicate that Julia made at start, which `dup2` does not move.
+"Make the standard stream `s` read or write descriptor `fd` itself; a stream over a buffer of the host keeps its buffer."
+function _std_follow(s::IOSTREAM, fd::Int)::Nothing
+    Threads.atomic_or!(_std_fds_moved, 1 << fd)
+    h = s.handle
+    (h isa Sjulia_io && !(h.io isa IOBuffer)) || return nothing
+    io = h.io
+    io isa IOStream && isopen(io) && flush(io)                  # what Julia holds was written before the move
+    s.handle = Sjulia_io(fdio(fd, false), false)
+    return nothing
+end
+
 # PORT: pl-stream.c S__iob0 as _std_io
 # DIVERGES: the process's Julia IO `io` (Base.stdin, stdout or stderr) when it is one the stream layer
 # holds (`Sjulia_io`); any other (a runner's wrapper) gives way to the OS file descriptor `fd` itself
 # (`fdio`, not owned): upstream's standard stream `n` is file descriptor `n` whatever it is
 # (cbf4e189 pl-stream.c:4479-4492, `STDIO(n, f)`: `.handle = (void *)(n)`).
 "The IO standard stream `fd` (0, 1 or 2) reads or writes: `io`, or the file descriptor `fd` (pl-stream.c)."
-function _std_io(io::IO, fd::Int)::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}
+function _std_io(       # not specialised: `Base.stderr` is an `IO`, and one method instance for all makes the call static
+    @nospecialize(io::IO), fd::Int
+)::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}
+    (_std_fds_moved[] & (1 << fd)) != 0 && !(io isa IOBuffer) && return fdio(fd, false)    # `set_system_IO/3` has moved it
     io isa Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint} && return io
     return fdio(fd, false)
 end
@@ -5423,6 +5443,11 @@ function _set_system_fds(
         in === Sinput(ld) || dup2(fd_in, 0)             # if ( in != Sinput ) dup2(fd_in, 0)   /* stdin */
         _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */
         _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */
+        if dup2 === _c_dup2                             # a test's recorder moves nothing
+            in === Sinput(ld) || _std_follow(Sinput(ld)::IOSTREAM, 0)
+            _is_Soutput(ld, out) || _std_follow(Soutput(ld)::IOSTREAM, 1)
+            _is_Serror(ld, error) || _std_follow(Serror(ld)::IOSTREAM, 2)
+        end
     finally
         PL_UNLOCK(gd, L_FILE)
     end
@@ -5452,8 +5477,9 @@ end
 # PORT: pl-file.c set_system_IO as pl_set_system_IO3_va
 # (PRED_IMPL("set_system_IO", 3, set_system_IO, 0), pl-file.c:6225-6259 at the pin; `set_system_IO(+In, +Out, +Error)`: the three streams of
 # the process, 0, 1 and 2, are made the descriptors of the streams named, as `set_prolog_IO/3` does for the three user streams)
-# DIVERGES: a Julia terminal or pipe on 0, 1 or 2 keeps the descriptor Julia gave it. The `getIOStreams` flags (output
-# line buffered, error unbuffered) are set as for `set_prolog_IO/3`, before the checks, as upstream's.
+# DIVERGES: a Julia standard stream holds a duplicate of 0, 1 or 2, so the standard stream of a moved descriptor is given a new
+# Julia IO on the descriptor (`_std_follow`); a standard stream that another thread made before the move keeps its own. The
+# `getIOStreams` flags (output line buffered, error unbuffered) are set as for `set_prolog_IO/3`, before the checks, as upstream's.
 "`set_system_IO(+In, +Out, +Error)`: the process's descriptors 0, 1 and 2 follow the three streams (pl-file.c)."
 function pl_set_system_IO3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

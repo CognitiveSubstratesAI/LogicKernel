@@ -200,58 +200,82 @@ function setEntry(e::EnvironArray, i::Int, name::String, value::String)::Nothing
     return nothing
 end
 
-# ORIGINAL (S13SLEEP): the clock of `Pause`, where the C has the kernel's timer of `nanosleep`. Julia 1.13 runs its event loop, and
-# with it every `Timer`, on the first thread only (src/scheduler.c, `io_loop_tid`; src/jl_uv.c `jl_process_events`): while that thread
-# stands in a C call no `Timer` fires. The clock is a thread of the system that waits with `uv_cond_timedwait`, as library(time)'s
-# scheduler (packages/clib/time.jl), and notifies the condition of each sleeper whose time has come. One per process, made by the
-# first sleep; `pid` tells a clock of this process from one of the image or of the parent of a fork.
-"The thread that ends the waits of `Pause`, and the waits it has: the time (`time_ns`) and the condition of each."
+# ORIGINAL (S13SLEEP, S13IOWAIT): the clock of the timed waits, where the C has the kernel's timer of `nanosleep` and of
+# `pthread_cond_timedwait`. Julia 1.13 runs its event loop, and with it every `Timer`, on the first thread only (src/scheduler.c,
+# `io_loop_tid`; src/jl_uv.c `jl_process_events`): while that thread stands in a C call no `Timer` fires. The clock is a thread of
+# the system that waits with `uv_cond_timedwait`, as library(time)'s scheduler (packages/clib/time.jl), and notifies the condition
+# of each waiter whose time has come. One per process, made by the first timed wait; `pid` tells a clock of this process from one of
+# the image or of the parent of a fork.
+"A condition the clock can notify: of `Pause` and the queues, or of the end of a task or the bytes of a stream."
+const clock_cond = Union{Threads.Condition, Base.ThreadSynchronizer}
+
+"The thread that ends the timed waits, and the waits it has: the time (`time_ns`), the number and the condition of each."
 mutable struct pause_clock
     const wake::alarm_wake
-    const lock::ReentrantLock                                   # guards `waits`
-    const waits::Vector{Tuple{UInt64, Threads.Condition}}
+    const lock::ReentrantLock                                   # guards `waits`, `serial` and `next`
+    const waits::Vector{Tuple{UInt64, UInt64, clock_cond}}
+    serial::UInt64                                              # the number of the last wait
+    next::UInt64                                                # the time the thread sleeps to
     pid::Cint                                                   # the process the thread runs in
 end
 
 const _PAUSE_CLOCK = Ref{Union{Nothing, pause_clock}}(nothing)
 const _PAUSE_CLOCK_LOCK = ReentrantLock()                       # guards `_PAUSE_CLOCK`
 
+# ORIGINAL (S13IOWAIT).
+"Notify `cond` if its lock can be had at once; false when somebody holds it."
+function _clock_notify(cond::clock_cond)::Bool
+    trylock(cond) || return false
+    try
+        notify(cond)
+    finally
+        unlock(cond)
+    end
+    return true
+end
+
+# ORIGINAL (S13IOWAIT): one round of the clock's thread. A waiter holds the lock of its condition until it waits, so the clock only
+# tries that lock and asks again 1 ms later: it never stands behind one waiter while the others are due. Nothing is allocated.
+"Notify and drop each wait of `clock` that is due at `now`; the time of the next one (`typemax` when there is none)."
+function _clock_expire!(clock::pause_clock, now::UInt64)::UInt64
+    next = typemax(UInt64)
+    lock(clock.lock)
+    try
+        i = 1
+        while i <= length(clock.waits)
+            at, _, cond = clock.waits[i]
+            if at > now
+                next = min(next, at)
+                i += 1
+            elseif _clock_notify(cond)
+                deleteat!(clock.waits, i)
+            else
+                next = min(next, now + 1_000_000)
+                i += 1
+            end
+        end
+        clock.next = next
+    finally
+        unlock(clock.lock)
+    end
+    return next
+end
+
 # ORIGINAL (S13SLEEP): the entry of the clock's thread.
-"Notify each sleeper of `clock` when its time has come, for as long as the process runs."
+"Notify each waiter of `clock` when its time has come, for as long as the process runs."
 function _pause_clock_thread(clock::pause_clock)::Cvoid
     try
         while true
-            due = Threads.Condition[]
+            next = _clock_expire!(clock, time_ns())
             secs = Inf
-            lock(clock.lock)
-            try
+            if next != typemax(UInt64)
                 now = time_ns()
-                i = 1
-                while i <= length(clock.waits)
-                    at, cond = clock.waits[i]
-                    if at <= now
-                        push!(due, cond)
-                        deleteat!(clock.waits, i)
-                    else
-                        secs = min(secs, (at - now) / 1.0e9)
-                        i += 1
-                    end
-                end
-            finally
-                unlock(clock.lock)
-            end
-            for cond in due
-                lock(cond)                                      # got once the sleeper waits
-                try
-                    notify(cond)
-                finally
-                    unlock(cond)
-                end
+                secs = next > now ? (next - now) / 1.0e9 : 0.0
             end
             _alarm_timedwait(clock.wake, secs)
         end
     catch e
-        @error "the clock of sleep/1 ended" exception = (e, catch_backtrace())
+        @error "the clock of the timed waits ended" exception = (e, catch_backtrace())
     end
     return nothing
 end
@@ -264,7 +288,8 @@ function _pause_clock()::pause_clock
         clock = _PAUSE_CLOCK[]
         clock !== nothing && clock.pid == getpid() && return clock
         clock = pause_clock(
-            alarm_wake(), ReentrantLock(), Tuple{UInt64, Threads.Condition}[], getpid()
+            alarm_wake(), ReentrantLock(), Tuple{UInt64, UInt64, clock_cond}[],
+            UInt64(0), typemax(UInt64), getpid()
         )
         _alarm_wake_init!(clock.wake)
         _PAUSE_CLOCK[] = clock                                  # holds `clock` for the thread
@@ -284,27 +309,71 @@ function _pause_clock()::pause_clock
     end
 end
 
-# ORIGINAL (S13SLEEP): the timed part of the wait of `Pause`.
-"Wait on `cond`, whose lock the caller holds, until it is notified or `seconds` have passed."
-function _pause_wait(cond::Threads.Condition, seconds::Float64)::Nothing
+# ORIGINAL (S13IOWAIT): the start of one timed wait. The clock's thread is woken only for a time before the one it sleeps to.
+"Have the clock notify `cond` in `seconds`; the number of the wait, for `_clock_disarm`."
+function _clock_arm(cond::clock_cond, seconds::Float64)::UInt64
     clock = _pause_clock()
-    at = time_ns() + ceil(UInt64, min(seconds, 1.0e9) * 1.0e9)
+    at = time_ns() + ceil(UInt64, clamp(seconds, 0.0, 1.0e9) * 1.0e9)
+    id = UInt64(0)
+    earlier = false
     lock(clock.lock)
     try
-        push!(clock.waits, (at, cond))
+        id = (clock.serial += 1)
+        push!(clock.waits, (at, id, cond))
+        if at < clock.next
+            clock.next = at
+            earlier = true
+        end
     finally
         unlock(clock.lock)
     end
-    _alarm_signal(clock.wake)
+    earlier && _alarm_signal(clock.wake)
+    return id
+end
+
+# ORIGINAL (S13IOWAIT): the end of one timed wait.
+"Drop the wait `id`; false when the clock has dropped it, that is when its time has passed."
+function _clock_disarm(id::UInt64)::Bool
+    clock = _pause_clock()
+    pending = false
+    lock(clock.lock)
+    try
+        for i in eachindex(clock.waits)
+            if clock.waits[i][2] == id
+                deleteat!(clock.waits, i)
+                pending = true
+                break
+            end
+        end
+    finally
+        unlock(clock.lock)
+    end
+    return pending
+end
+
+# ORIGINAL (S13IOWAIT).
+"Whether the wait `id` is still to come."
+function _clock_pending(id::UInt64)::Bool
+    clock = _pause_clock()
+    lock(clock.lock)
+    try
+        for w in clock.waits
+            w[2] == id && return true
+        end
+        return false
+    finally
+        unlock(clock.lock)
+    end
+end
+
+# ORIGINAL (S13SLEEP): the timed part of the wait of `Pause`.
+"Wait on `cond`, whose lock the caller holds, until it is notified or `seconds` have passed."
+function _pause_wait(cond::Threads.Condition, seconds::Float64)::Nothing
+    id = _clock_arm(cond, seconds)
     try
         wait(cond)
     finally
-        lock(clock.lock)
-        try
-            filter!(w -> w[2] !== cond, clock.waits)
-        finally
-            unlock(clock.lock)
-        end
+        _clock_disarm(id)
     end
     return nothing
 end
