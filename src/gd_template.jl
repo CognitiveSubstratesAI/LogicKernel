@@ -32,6 +32,8 @@
 #              `statistics_errors` and `statistics_warnings` are the others: `GD->statistics` counts the messages THIS
 #              process printed (pl-error.c:1463-1467), so a new database starts both at 0, whatever the boot printed.
 #              `clauses_cgc_active`: the clause GC of the source, if one runs, is not the copy's, and nothing would ever clear the flag there.
+#   :names   — the field holds nothing but keys of fixed names: the copy gets what `GD_COPY_NAMES` makes, as `setupProlog` does. A key is an
+#              address of the process (S13SYMKEY), so a copy of the numbers would be wrong for a database out of a package image.
 # Any field not named here is :deep.
 "How `copy_global_data` copies a `PL_global_data` field, when it is not a deep copy (`:streams`, `:reset`: see the comment above)."
 const GD_COPY_POLICY = (
@@ -50,7 +52,13 @@ const GD_COPY_POLICY = (
     clauses_cgc_time=:reset,
     clauses_cgc_active=:reset,       # no clause GC runs in a new database (S13GCT9)
     os_myhome=:reset, os_fred=:reset,    # pl-os.c expandVars: the homes this process asked for
+    functors_control=:names, subclause_names=:names,
     paths_CWDdir=:reset              # pl-os.c:989, :1864-1866 at cbf4e189
+)
+
+"What makes the value of each `:names` field of `GD_COPY_POLICY` for a term type, as in `setupProlog` (src/pl-setup.jl)."
+const GD_COPY_NAMES = (
+    functors_control=registerControlFunctors, subclause_names=_subclause_names
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
@@ -198,7 +206,9 @@ end
 @generated function Base.deepcopy_internal(ts::thread_state{T}, stay::IdDict) where {T}
     seeds = Expr[]
     fills = Expr[]
-    for (f, ft) in zip(fieldnames(ts), fieldtypes(ts))
+    for i in 1:fieldcount(ts)
+        f = fieldname(ts, i)::Symbol
+        ft = fieldtype(ts, i)
         q = QuoteNode(f)
         if isconst(ts, f)
             push!(seeds, :(stay[getfield(ts, $q)] = getfield(y, $q)))
@@ -273,10 +283,11 @@ src/gd_template.jl and `GD_COPY_POLICY`). Generated from the fields of `PL_globa
 field in the struct's order, each by its policy, so the copy follows the struct.
 """
 @generated function copy_global_data(gd::PL_global_data{T}) where {T}
-    names = fieldnames(gd)
-    types = fieldtypes(gd)
     args = Expr[]
-    for (i, (f, ft)) in enumerate(zip(names, types))
+    # by index: `enumerate(zip(fieldnames, fieldtypes))` compiles for the tuple of every field's name (S13START3)
+    for i in 1:fieldcount(gd)
+        f = fieldname(gd, i)::Symbol
+        ft = fieldtype(gd, i)
         policy = get(GD_COPY_POLICY, f, :deep)
         # an `@atomic` field (THR-LS1c: `_generation`) is read with an explicit order
         field_read = if Base.isfieldatomic(gd, i)
@@ -288,6 +299,8 @@ field in the struct's order, each by its policy, so the copy follows the struct.
             push!(args, :(_copy_stream_free($field_read)::$ft))
         elseif policy === :reset
             push!(args, :($(getfield(GD_COPY_RESET, f))::$ft))     # the start-up value, a literal of the field's type
+        elseif policy === :names
+            push!(args, :($(getfield(GD_COPY_NAMES, f))(T)::$ft))
         elseif policy === :deep
             push!(args, :(Base.deepcopy_internal($field_read, stay)::$ft))
         else
@@ -305,15 +318,24 @@ end
 # (tools/lint_globals.jl), and this registry is the one place a database outlives its caller: it is
 # allowlisted there. It holds BOOTED TEMPLATES only; a database made from one is a copy the caller owns.
 "The templates of a process: a booted `PL_global_data{T}` per term type `T`, built at the first request (src/gd_template.jl)."
+struct boot_state{T}
+    gd::PL_global_data{T}                                   # a copy of the template, never changed
+    home::String                                            # the home it was booted from
+    files::Vector{Tuple{String, Float64, Int64}}            # its source files: path, modification time, size
+    var_counter::UInt64                                     # no variable of `gd` is numbered at or above this
+end
+
 mutable struct gd_template_registry
     const lock::ReentrantLock
     const templates::Dict{DataType, PL_global_data}
     const traditional::Dict{DataType, PL_global_data}       # those of `--traditional`
+    const states::Dict{DataType, boot_state}                # those kept in the package image (`keep_boot_state!`)
 end
 
 # a registry per process, allowlisted in tools/lint_globals.jl (a comment: a docstring would keep a second binding to the value)
 const _GD_TEMPLATES = gd_template_registry(
-    ReentrantLock(), Dict{DataType, PL_global_data}(), Dict{DataType, PL_global_data}()
+    ReentrantLock(), Dict{DataType, PL_global_data}(), Dict{DataType, PL_global_data}(),
+    Dict{DataType, boot_state}()
 )
 
 """
@@ -340,7 +362,190 @@ function gd_template(::Type{T}, build::F)::PL_global_data{T} where {T, F}
     end
 end
 
-gd_template(::Type{T}) where {T} = gd_template(T, () -> boot_global_data(T))
+gd_template(::Type{T}) where {T} = gd_template(T, () -> _state_or_boot(T))
+
+# ── the state kept in the package image ──────────────────────────────────────────────────────────
+# ORIGINAL (S13START2): upstream's process runs `setupProlog` and then loads the SAVED STATE, compiled once when the system was
+# built (pl-init.c `openResourceDB`, pl-qlf.c `loadWicFromStream`); it does not compile boot/*.pl at a start. Here the
+# precompile workload keeps a booted database in the package image, and a process takes a copy of it: the keys of its symbols are made
+# again (`adopt_global_data`), and the values `setupProlog` reads from the process are set again (`_init_process_values!`,
+# src/pl-setup.jl). A state whose home is not this one, or one of whose source files changed, is not used: the database is then
+# booted from the sources, as before.
+#
+# THE KEYS (S13SYMKEY). An `atom_t` of upstream is an index into the atom table of the process (pl-atom.h). A saved state holds no `atom_t`: the
+# writer gives each atom a number of the file and writes its text once, and the loader looks the text up and has a table from the number to
+# this process's `atom_t` (pl-qlf.c saveXR, loadXR `XR_ATOM`, `pushXrIdQlf`). The atom words of a database here ARE indices into the atom
+# table, which is in the state too, so they hold. What does not hold is `sym_key`, the address of the interned `Symbol` of a process: it plays the
+# part of the number of the file. A copy of a term or a definition makes it from the name (`Base.deepcopy_internal`, src/default_term.jl,
+# src/pl-incl.jl); a table that is keyed by it names no symbol, and is made again here with a table from the old key to the new one.
+
+"Enter in `keys` the key of the symbol `s` as the key its copy has in this process."
+function _note_symbol!(keys::Dict{UInt64, UInt64}, s::T, stay::IdDict)::Nothing where {T}
+    kind(s) === SYM || return nothing
+    old = sym_key(s)
+    new = sym_key(Base.deepcopy_internal(s, stay)::T)
+    get!(keys, old, new) == new ||
+        error("adopt_global_data: the key $(repr(old)) is of two symbols")
+    return nothing
+end
+
+"The key in this process of each symbol `gd` names, by the key `gd` has for it (pl-qlf.c `loadXR`'s table of a file's atoms)."
+function _symbol_keys(gd::PL_global_data{T})::Dict{UInt64, UInt64} where {T}
+    keys = Dict{UInt64, UInt64}()
+    stay = IdDict()
+    for i in 1:length(gd.atom_symbols.blocks)               # each atom that has a word
+        b = @atomic gd.atom_symbols.blocks[i]
+        b === nothing && continue
+        for s in b
+            s === nothing || _note_symbol!(keys, s::T, stay)
+        end
+    end
+    for m in gd.modules                                     # and those a table may name without one
+        _note_symbol!(keys, m.atom, stay)
+        for p in values(m.procedures)
+            _note_symbol!(keys, p.definition.name, stay)
+        end
+        for op in values(m.operators)
+            _note_symbol!(keys, op[1], stay)
+        end
+    end
+    for sf in values(gd.files_table)
+        _note_symbol!(keys, sf.name, stay)
+    end
+    return keys
+end
+
+"The new key of `key`. A table with the key of a symbol the database does not name is refused: nothing would be found under it."
+_new_key(keys::Dict{UInt64, UInt64}, key::UInt64)::UInt64 =
+    get(
+        () -> error("adopt_global_data: the key $(repr(key)) is of no known symbol"),
+        keys,
+        key
+    )
+_new_key(keys::Dict{UInt64, UInt64}, key::Tuple{UInt64, Int})::Tuple{UInt64, Int} =
+    (_new_key(keys, key[1]), key[2])
+
+"Enter every value of the table `t` under the new key of its name."
+function _rekey!(
+    t::Union{name_table{K, P}, Dict{K, P}}, keys::Dict{UInt64, UInt64}
+)::Nothing where {K, P}
+    entries = Tuple{K, P}[(_new_key(keys, k), v) for (k, v) in t]
+    empty!(t)
+    for (k, v) in entries
+        t[k] = v
+    end
+    return nothing
+end
+
+function _rekey!(o::key_order{K}, keys::Dict{UInt64, UInt64})::Nothing where {K}
+    names = K[_new_key(keys, k) for k in o]
+    empty!(o)
+    foreach(k -> push!(o, k), names)
+    return nothing
+end
+
+# `clearHTable` would call the table's `free_symbol` hook, which releases what the values name: the table gets an empty map instead.
+function _rekey!(t::Table, keys::Dict{UInt64, UInt64})::Nothing
+    entries = Tuple{UInt64, UInt64}[]
+    e = newTableEnum(t)
+    while true
+        found, name, value = advanceTableEnum(e)
+        found || break
+        push!(entries, (_new_key(keys, name), value))
+    end
+    freeTableEnum(e)
+    @atomic t.kvs = htable_alloc_kvs((@atomic t.kvs).len)
+    @atomic t.size = 0
+    for (name, value) in entries
+        addHTable(t, name, value)
+    end
+    return nothing
+end
+
+"Give the modules `ms` and their tables the new keys of their names."
+function _rekey_modules!(ms::module_table{T}, keys::Dict{UInt64, UInt64})::Nothing where {T}
+    for m in ms
+        m.name = sym_key(m.atom)
+        _rekey!(m.procedures, keys)
+        _rekey!(m.public_, keys)
+        _rekey!(m.public_order, keys)
+        _rekey!(m.operators, keys)
+    end
+    _rekey!(ms.names, keys)
+    return nothing
+end
+
+"""
+    adopt_global_data(gd) -> PL_global_data
+
+A copy of the database `gd` (`copy_global_data`) that any process can use, also when `gd` comes out of a package image: whatever is
+keyed by a symbol has the key of this process. `gd` is not changed. Refused with an error when a table has a key that no symbol of `gd` has.
+"""
+function adopt_global_data(gd::PL_global_data{T})::PL_global_data{T} where {T}
+    keys = _symbol_keys(gd)
+    y = copy_global_data(gd)
+    _rekey_modules!(y.modules, keys)
+    _rekey!(y.files_table, keys)
+    ts = y.thread
+    _rekey!(ts.thread_table, keys)
+    _rekey!(ts.debug_classes, keys)
+    qt = ts.queue_table
+    qt === nothing || _rekey!(qt, keys)
+    mt = ts.mutex_table
+    mt === nothing || _rekey!(mt, keys)
+    cleanupOperators(y)                                     # op_names: a bit is taken from the key
+    for m in y.modules
+        foreach(k -> addOperatorName(y, k), Base.keys(m.operators))
+    end
+    return y
+end
+
+"""
+    keep_boot_state!(T) -> Nothing
+
+Keep a copy of the booted template of `T` as the state of this process; called while the package precompiles, so the
+package image holds it. Nothing when no template of `T` was built. The copy is made by `adopt_global_data`: a database
+that could not be taken over is refused here, not at every start.
+"""
+function keep_boot_state!(::Type{T})::Nothing where {T}
+    reg = _GD_TEMPLATES
+    lock(reg.lock)
+    try
+        template = get(reg.templates, T, nothing)
+        template === nothing && return nothing
+        gd = adopt_global_data(template::PL_global_data{T})
+        files = Tuple{String, Float64, Int64}[]
+        for row in boot_image_source_files(gd)
+            isfile(row.name) &&
+                push!(files, (row.name, mtime(row.name), Int64(filesize(row.name))))
+        end
+        reg.states[T] = boot_state{T}(gd, _plhome(), files, _KERNEL_VAR_COUNTER[])
+    finally
+        unlock(reg.lock)
+    end
+    return nothing
+end
+
+"Whether the state `state` is what a boot from the sources of the home `home` would give: that home, and every source file unchanged."
+function _state_current(state::boot_state, home::String)::Bool
+    state.home == home || return false
+    for (path, time, size) in state.files
+        (isfile(path) && mtime(path) == time && filesize(path) == size) || return false
+    end
+    return true
+end
+
+# The state is COPIED, never changed: its keys are those of the process that made the image, and a later template of this process (after
+# `reset_gd_templates!`) is a copy of the same state.
+"The template of `T` for this process: a copy of the state of the package image, with this process's keys and values, where the state is current, else a boot."
+function _state_or_boot(::Type{T})::PL_global_data{T} where {T}
+    state = get(_GD_TEMPLATES.states, T, nothing)::Union{Nothing, boot_state{T}}   # the caller holds the registry's lock
+    (state !== nothing && _state_current(state, _plhome())) || return boot_global_data(T)
+    Threads.atomic_max!(_KERNEL_VAR_COUNTER, state.var_counter)
+    gd = adopt_global_data(state.gd)
+    _init_process_values!(gd)
+    return gd
+end
 
 """
     PL_global_data_from_template(T, build) -> PL_global_data{T}

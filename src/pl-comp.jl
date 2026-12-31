@@ -459,6 +459,15 @@ end
 function _target_culprit(ld::PL_local_data{T}, ci::compileInfo{T}, t::T)::term_t where {T}
     b = PL_new_term_ref(ld)
     b == 0 && return 0
+    lw = ci.local_words                                        # (a goal clause: a placeholder's own word)
+    if lw !== nothing
+        for (a, w) in lw
+            if a === t
+                ld.slots[b + 1] = w
+                return b
+            end
+        end
+    end
     ex = ci.cell_export
     if ex === nothing                                          # (a caller with terms: white box)
         setSlotValue!(ld, b + 1, t)
@@ -529,7 +538,8 @@ end
 "The atom word of the symbol `v` for the code of the compilation `ci`, which holds the atom unless it compiles a goal."
 function _ci_atom_word!(ci::compileInfo{T}, v::T)::word where {T}
     atoms, syms = ci.gd.atoms, ci.gd.atom_symbols
-    ci.islocal && return _uncounted_atom_word!(atoms, syms, v, ci.ld)
+    # the engine's word cache: no byte copy and no hash of the text for an atom it has seen
+    ci.islocal && return _atom_word!(ci.ld::PL_local_data{T}, v)
     w = _atom_word!(atoms, syms, v, ci.ld)                     # the lookup of a text takes the reference
     has_blob_handle(v) && registerAtomLocally(atoms, w)
     push!(ci.held_atoms, w)
@@ -4450,12 +4460,39 @@ function localGoal(
             if i <= arityFunctor(ld.functors, ld.gstack[f])
                 l = f + i
                 d = _deref_loc(ld, l)
-                break
+                g = _local_module(ld, ci, ld.gstack[f], i, d)
+                g === nothing && break
+                continue
             end
             pop!(stack)
             g = mk_expr(T, kids)
         end
     end
+end
+
+# ORIGINAL (S13CYCAT): the `Module` of `Module:Goal` and `Goal@Module` is no goal: `getTargetModule` (pl-comp.c:3302)
+# takes the clause's word `*t`, the culprit of `type_error(module, _)` (`pushWordAsTermRef`). A compound or an attributed
+# variable there is an argvar placeholder recorded with its word, which `_target_culprit` hands out: a value read off the
+# cells would be cut at the second level, and a cycle has none.
+"The placeholder of the module argument `i` of the control construct with functor `fd`, when `d` holds no atom, number or unbound cell; else `nothing`."
+function _local_module(
+    ld::PL_local_data{T}, ci::compileInfo{T}, fd::word, i::Int,
+    (k, w, p)::Tuple{UInt8, word, Int}
+)::Union{Nothing, T} where {T}
+    ((k == DU_WORD && _is_gcompound(w)) || k == DU_ATTVAR) || return nothing
+    arityFunctor(ld.functors, fd) == 2 || return nothing
+    key = sym_key(_atom_value(ld, nameFunctor(ld.functors, fd)))
+    (i == 1 && key == sym_key(mk_sym(T, :(:)))) ||
+        (i == 2 && key == sym_key(mk_sym(T, Symbol("@")))) || return nothing
+    lw = ci.local_words::Vector{Pair{T, word}}
+    if k == DU_ATTVAR
+        a = mk_expr(T, T[mk_sym(T, :attvar), mk_var(T, fresh_var_keys!(1))])
+        push!(lw, a => makeRefG(p))
+    else
+        a = _argvar_placeholder(ld, w)
+        push!(lw, a => w)
+    end
+    return a
 end
 
 # ORIGINAL (f3b-3): `localGoal`'s sub-goal, the compound at functor position `q` at depth `depth`,
@@ -4542,15 +4579,19 @@ frame at `base` (= `lTop`), writing its pseudo variables' cells as upstream does
 function compileGoalClause(
     gd::PL_global_data{T}, ld::PL_local_data{T}, loc::Int, m::module_t{T}, base::Int
 )::Union{Nothing, Clause{T}, boolex_t} where {T}
-    ci = compileInfo{T}(gd, 0, m, gd.procedures_dcall1)
-    ci.cell_export = cell_export{T}()
+    b = _take_comp_buffers!(ld)                                # (upstream: `ci` and its buffers on the C stack)
+    ci = compileInfo{T}(gd, 0, m, gd.procedures_dcall1, b)
+    ci.cell_export = b.ex
     ci.local_words = Pair{T, word}[]
     body = localGoal(gd, ld, ci, loc)
     if body === nothing                                        # AVARS_CYCLIC: CYCLIC_BODY
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :cyclic_term))
+        _give_comp_buffers!(ld, b)
         return nothing
     end
-    return _compileGoalClause!(gd, ld, ci, body, base, loc)
+    rc = _compileGoalClause!(gd, ld, ci, body, base, loc)
+    _give_comp_buffers!(ld, b)                                 # discardBuffer(&ci->codes)
+    return rc
 end
 
 # ORIGINAL (f3b-3): `compileGoalClause`'s compilation, from `localGoal`'s `body`; `loc` is the goal's
@@ -4606,9 +4647,11 @@ function _compileGoalClause!(
     code_size = length(ci.codes)
     variables = ci.variables + SIZEOF_CREF_CLAUSE + sizeofClause(code_size)  # cl->variables += p-p0
     ensureLocalSpace(ld, variables + LOCAL_MARGIN + SIZEOF_CHOICE) || return nothing
+    gcodes = copy(ci.codes)                 # the clause's own: the buffers are used again
+    gliterals = copy(ci.literals)
     cl = Clause{T}(
         def, global_generation(gd), GEN_INFINITE, clsize_t(variables), clsize_t(nv), flags,
-        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0),
+        gcodes, gliterals, copy(ci.procedures), UInt32(0), UInt32(0), UInt32(0),
         clsize_t(0)                                         # a goal clause shares no slots (`share` is false under islocal)
     )
     # the clause reference, memcpy(cl, &clause, …) and memcpy(cl->codes, …) write over what an older call left there; here the words are cleared

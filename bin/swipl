@@ -14,13 +14,25 @@
 # SYSTEM IMAGE: where <checkout>/.sysimage (or $LOGICKERNEL_SYSIMAGE_DIR) holds one that fits this commit, this Julia and this processor
 # (tools/sysimage/image.sh), Julia starts with it; else the start is as without one, silently. $LOGICKERNEL_SYSIMAGE=off does not
 # look; =say tells on standard error which image is taken, or why none is.
+# GPL LIBRARIES: library(clpq), library(clpr) and library(http/http_server_health) are under the GNU GPL and not in this repository; link them
+# from a checkout of swipl-devel 11.1.0, submodules included: julia tools/build_home.jl --upstream=DIR
+# A SAVED STATE: qsave_program/2 with stand_alone(true) puts the zip of the state behind a copy of the file of the flag `executable`
+# (library/qsave.pl make_header). `sh` stops at the `exec` below and never reads the zip; the kernel finds the zip in the file, from its
+# end, and loads it, as upstream does with its own executable (pl-init.c PL_initialise, :1517). The copy may stand anywhere, so it
+# must hold the folder of the project: tools/build_home.jl writes home/bin/swipl, this file with `built` filled, and that file is the
+# flag `executable` (upstream's binary knows its home the same way, compiled in).
+# DIVERGES: upstream's header is its machine executable; this script needs Julia and the project folder it was made from.
 # THREADS: --threads=4,1, as the test files are run. A Prolog thread is a Julia task: with one Julia thread, a Prolog thread that computes would
 # hold up every other one. The one interactive thread serves Julia's own event loop (timers, sockets, signals) while the four others compute.
 
 prog=`command -v "$0"`
 me=`readlink -f "${prog:-$0}"`
-root=`dirname "$me"`
-root=`dirname "$root"`
+built=
+root=$built
+if [ -z "$root" ]; then
+  root=`dirname "$me"`
+  root=`dirname "$root"`
+fi
 
 fail() {
   echo "ERROR: swipl: $1" >&2
@@ -44,6 +56,8 @@ if [ -z "$julia" ]; then
   esac
 fi
 command -v "$julia" >/dev/null || fail "Cannot find the Julia program $julia"
+
+[ -f "$root/src/pl-main.jl" ] || fail "The project $root that this program was made from is not there"
 
 [ -f "$root/Manifest.toml" ] || [ -f "$root/Manifest-v1.13.toml" ] || [ -n "$LOGICKERNEL_JULIA_FLAGS" ] ||
   fail "The packages this one needs are not installed.  Run

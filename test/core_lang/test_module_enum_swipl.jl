@@ -530,7 +530,7 @@ end
     t4, _ = LK.lookupModuleRef(gd, ld, _mms("mmx_tt"))
     t4.class = _mms("temporary")
     r0 = @atomic t4.gc_references
-    t5, _ = LK.lookupModuleRef(gd, ld, _mms("mmx_tt5"))     # created after t4: the walk moves from t4 to t5 and must release t4 there
+    t5, _ = LK.lookupModuleRef(gd, ld, _mms("mmx_tt5"))     # a second one: the walk moves from one to the other and must release the first
     t5.class = _mms("temporary")
     r5 = @atomic t5.gc_references
     @test (r0, r5) == (1, 1)
@@ -547,18 +547,23 @@ end
         if m === t4
             found = true
             @test (@atomic t4.gc_references) == r0 + 1 && en2.gc_ref == t4.index
+            @test !found5 || (@atomic t5.gc_references) == r5       # the one before is released
         elseif m === t5
             found5 = true
-            @test (@atomic t5.gc_references) == r5 + 1 && (@atomic t4.gc_references) == r0
+            @test (@atomic t5.gc_references) == r5 + 1
+            @test !found || (@atomic t4.gc_references) == r0
             @test en2.gc_ref == t5.index
         end
     end
     @test found && found5
     @test old.index ∉ seen2 && allunique(seen2)
-    @test (@atomic t5.gc_references) == r5 + 1    # still held by the enumeration (`gc_ref`), which is the last one it referenced
-    @test (@atomic t4.gc_references) == r0        # released when the walk moved on to t5
+    # the walk follows the table of names, whose order comes from their keys: either of the two may be the last
+    held, left, rh, rl = en2.gc_ref == t5.index ? (t5, t4, r5, r0) : (t4, t5, r0, r5)
+    @test en2.gc_ref == held.index
+    @test (@atomic held.gc_references) == rh + 1  # still held by the enumeration (`gc_ref`), which is the last one it referenced
+    @test (@atomic left.gc_references) == rl     # released when the walk moved on
     LK.freeModuleEnum(gd, ld, k)
-    @test (@atomic t5.gc_references) == r5        # freeModuleEnum releases the temporary module the state holds
+    @test (@atomic held.gc_references) == rh      # freeModuleEnum releases the temporary module the state holds
     @test ld.module_enums.live == 0
     @test sym_key(t5.class) == sym_key(_mms("temporary"))
     @test sym_key(t4.class) == sym_key(_mms("temporary"))

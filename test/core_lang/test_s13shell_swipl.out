@@ -1,0 +1,45 @@
+exit0 0
+exit3 3
+exit200 200
+notfound 127
+shell1_true yes
+shell1_false failed
+sigint shell(signal(2),'kill -INT $$')
+sigkill shell(signal(9),'kill -KILL $$')
+sigterm shell(signal(15),'kill -TERM $$')
+sigpipe 7
+child
+before_after
+yes sh
+env 0
+a b
+setenv 0
+survived
+parent_int 0
+SigBlk:	0000000000000000
+SigIgn:	0000000000001000
+signals 0
+0 1 2 3 
+fds 0
+psignals "SigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\n"
+penv "[] sh a b\n"
+pstdin "from_stdin\n"
+fds_open "0 1 2 3 "
+0 1 2 3 
+fds_open_shell 0
+big_read 1000000
+1000000
+big_write closed
+before_close
+late
+late closed
+early_end write-'Broken pipe'
+early_end_close write
+close_exit3 closed
+close_killed closed
+close_write_fail closed
+reader_first t
+props_fd integer
+props_reposition false
+props_mode write
+threads [t(1),5,true,t(2),5,true]

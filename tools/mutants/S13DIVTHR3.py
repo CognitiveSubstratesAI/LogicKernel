@@ -19,7 +19,7 @@ MUTANTS = [
     dict(id="S13DIVTHR3-2 an engine starts without the thread initialisation goals (KILL S02)", file=T, targets=[S02],
          old="        PL_call_predicate(gd, ldnew, MODULE_system(gd), PL_Q_NORMAL, init0, 0)\n", new=""),
     dict(id="S13DIVTHR3-3 the limit of the record does not reach the stacks (KILL T3 r04, S02 r02)", file=T, targets=[T3, S02],
-         old="        ld.stacks_limit = min(info.stack_limit ÷ 8, typemax(Int) >> 8)\n", new=""),
+         old="        _set_stack_limit_bytes!(ld, min(info.stack_limit, typemax(Int) >> 5))\n", new=""),
     dict(id="S13DIVTHR3-4 a thread's record gets no limit without the option (KILL T8)", file=T, targets=[T8],
          old="        info.stack_limit = _stack_limit_bytes(ldold) ", new="        _stack_limit_bytes(ldold) "),
     dict(id="S13DIVTHR3-5 a registered caller does not wait for the lock of another area (KILL A26 r09b)", file=T, targets=[A26],

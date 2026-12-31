@@ -207,8 +207,7 @@ end
 # :2589-2625, are cited in src/os/pl-prologflag.jl). `shared_object_extension`, `libswipl` and `version_git` are defined since R2 F1c (the boot reads them). `home` is defined (the kernel's own value, a machine flag of the program).
 const _BOOT_PL = "boot/toplevel.pl creates it inside '\$initialise' (set_toplevel :547, init_debug_flags :549), which the booted template does not run (src/pl-qlf.jl boot_global_data); a PL_initialise!d database has it (test_s13flg2_swipl.jl)"
 const _SCRIPT_PL = "boot/toplevel.pl sets it only while a script file starts the toplevel (win_associated_files, :472)"
-const _REPL_PL = "boot/toplevel.pl sets it only in a thread's start and in the query loop (:282, :1222-1225)"
-const _RCDB = "pl-init.c:1611, the path of the resource database: the kernel opens none (openResourceDB is written and called by nothing)"
+const _RCDB = "pl-init.c:1611, the path of the resource database: PL_initialise sets it, and this database is one without that start"
 # Since LB4 b2 the kernel is the booted copy, and twelve of the flags the boot files create left this list: compile_meta_arguments,
 # debug_term_position, debugger_goal_links, emulated_dialect, file_search_cache_time, message_context, message_language, qcompile,
 # query_debug_settings, toplevel_mode, warn_autoload, xref.
@@ -223,8 +222,7 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
     "toplevel_goal" => _BOOT_PL,
     "toplevel_list_wfs_residual_program" => _BOOT_PL,
     "toplevel_print_factorized" => _BOOT_PL,
-    "toplevel_residue_vars" => _BOOT_PL,
-    "toplevel_thread" => _REPL_PL
+    "toplevel_residue_vars" => _BOOT_PL
 )
 
 # KNOWN DIFFERENCE (step S13G1B removes it): the default of `agc_margin` is 10000 in swipl and 0 here, no atom collection starts by itself.

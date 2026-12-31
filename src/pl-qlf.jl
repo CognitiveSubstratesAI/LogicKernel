@@ -409,14 +409,31 @@ end
 # template registry (src/gd_template.jl). `PL_initialise`'s order (pl-init.c:1603-1666): `setupProlog`, then the boot
 # session over the files the build passes, `-b HOME/boot/init.pl` (src/CMakeLists.txt:357-361), whose `'$:-'` loads
 # HOME/boot/load.pl and the files it lists (init.pl:4797-4806). It runs on a LOCAL DATA OF ITS OWN, which is dropped:
-# the template keeps nothing of it. H11 asserts the boot left the stacks exactly as upstream's boot leaves them
-# (`compileFile_leaves`; the call of `'$load_additional_boot_files'` keeps nothing): no other frame or
-# term reference made by the boot survives it.
+# the template keeps nothing of it. H11 asserts the boot left the stacks as `compileFile` and the call after it leave them
+# (`boot_leaves`): no other frame or term reference made by the boot survives it.
 # `threads` is true during the boot, as in the oracle's threaded build (src/os/pl-prologflag.jl), so the
 # `:- if(current_prolog_flag(threads, true))` sections of the boot (init.pl, load.pl:78, toplevel.pl:560) compile their
 # threaded branches. They are chosen at LOAD: a database keeps them whatever the flag is set to later, as a saved state.
-# The build's `-O` (pl-init.c:1280, `GD->cmdline.optimise`) is not applied: `optimise` stays false during
-# the boot (handoff flag F3). The `HOME` the boot reads is the `home` flag's tree (tools/build_home.jl builds it).
+# The boot session runs with the build's `-O` (src/CMakeLists.txt:359; pl-init.c `case 'O'`, `GD->cmdline.optimise`), as
+# `_boot_optimise!` sets it: `optimise` true and `validate_api` false while the boot files are compiled, and after the
+# boot what a `swipl` started without `-O` has. The `HOME` the boot reads is the `home` flag's tree (tools/build_home.jl).
+# ORIGINAL (S13BOOTO): upstream's build compiles the boot file in a process of its own, `swipl -O -b`, and the process
+# that runs the file has the flags of its own command line. Here the two are one database, so `-O` is set for the boot
+# and taken back after it: `GD->cmdline.optimise` and the two flags initPrologFlags makes of it (pl-prologflag.c:2592,
+# :2725).
+"""
+    _boot_optimise!(gd, on)
+
+Set (`on`) or take back the command line's `-O` in the database `gd`: `cmdline.optimise`, the flags `optimise` and
+`validate_api` and their bits of the database's mask. A local data made afterwards has the bits.
+"""
+function _boot_optimise!(gd::PL_global_data{T}, on::Bool)::Nothing where {T}
+    gd.cmdline.optimise = on
+    setPrologFlag(gd, "optimise", FT_BOOL, on, PLFLAG_OPTIMISE)
+    setPrologFlag(gd, "validate_api", FT_BOOL, !on, PLFLAG_VALIDATE_API)
+    return nothing
+end
+
 """
     boot_global_data(T, traditional = false) -> PL_global_data{T}
 
@@ -434,6 +451,7 @@ function boot_global_data(::Type{T}, traditional::Bool=false)::PL_global_data{T}
         "boot_global_data: $initpl is missing: build the home tree first (julia tools/build_home.jl)"
     )
     me = GLOBAL_LD()                                              # the caller's engine: the boot session is another process
+    _boot_optimise!(gd, true)                                     # the build's `-O`: before `ld` takes the database's mask
     ld = PL_local_data{T}(gd, ENC_UTF8)                           # the boot files are UTF-8, whatever the locale
     try
         argv = [initpl]
@@ -444,12 +462,24 @@ function boot_global_data(::Type{T}, traditional::Bool=false)::PL_global_data{T}
         boot_from_source!(gd, ld, argv) ||
             error("boot_global_data: the boot compilation of $initpl failed")
         setPrologFlag(gd, "verbose", FT_ATOM, "normal")              # the run's `-q` sets it again (pl-init.c:2706)
+        _boot_optimise!(gd, false)                                    # the run's command line has no `-O`
         after = boot_stacks(ld)
-        left = compileFile_leaves(empty_at, length(argv))             # H11: compileFile's leftovers per file
+        left = boot_leaves(empty_at, ld.gc.stats.totals.collections > 0)    # H11
         (left != empty_at && after == left) ||
             error(
                 "boot_global_data: the boot left its stacks at $after, not $left (from $empty_at, H11)"
             )
+        # ORIGINAL (S13CYCAT): a running swipl has been through `'$initialise'`, whose `'$run_initialization'` calls `'$thread_init'`
+        # in the main thread (boot/toplevel.pl:235-238, :545): the flag `toplevel_thread` is there, `false`. The template
+        # is queried without `PL_initialise!`, so the boot session makes that call, as `PL_thread_attach_engine` makes it.
+        init0 = visibleProcedure(
+            gd, mk_sym(T, Symbol("\$thread_init")), 0, MODULE_system(gd)
+        )
+        (
+            init0 !== nothing &&
+            PL_call_predicate(gd, ld, MODULE_system(gd), PL_Q_NORMAL, init0, 0)
+        ) ||
+            error("boot_global_data: '\$thread_init' failed after the boot")
         drop_boot_std_streams!(gd, ld)                                # the template keeps no stream of the dropped ld
         replay_boot_imports!(gd, ld)                                  # the imports the state's loader makes in `system`
         drop_boot_autoimports!(gd)                                    # nor a run-time autoImport link (src/gd_template.jl)
@@ -606,6 +636,21 @@ function compileFile_leaves(at::NTuple{4, Int}, nfiles::Int)::NTuple{4, Int}
         nframes + nfiles,
         nframes + nfiles
     )
+end
+
+# ORIGINAL (S13BOOTO): the boot session's leftovers, one file: `compileFile`'s, one trail entry of the call of
+# `'$load_additional_boot_files'` that follows it (pl-qlf.c compileFileList; a cut query keeps its trail), less the
+# entry of `f` where the stacks were collected during the boot: `f` is bound before the oldest mark, and the collector
+# drops such an entry (pl-gc.c). Without `-O` the boot collects, with `-O` it does not.
+"""
+    boot_leaves(at, collected) -> NTuple{4,Int}
+
+The `boot_stacks` reading a boot of one file leaves from the reading `at`; `collected` says whether the boot's stacks
+were garbage collected.
+"""
+function boot_leaves(at::NTuple{4, Int}, collected::Bool)::NTuple{4, Int}
+    ltop, trail, fli, nframes = compileFile_leaves(at, 1)
+    return (ltop, trail + 1 - Int(collected), fli, nframes)
 end
 
 # ── the predicates of pl-qlf.c (BeginPredDefs(wic), pl-qlf.c:4953-4976) ───────────────────────────────

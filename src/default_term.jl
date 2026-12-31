@@ -115,6 +115,28 @@ _sym_key(s::Symbol)::UInt64 = UInt64(UInt(pointer_from_objref(s)))
 # bit set — an interned `Symbol` is word-aligned, so no text atom's key has that bit.
 _reserved_sym_key(s::Symbol)::UInt64 = _sym_key(s) | UInt64(1)
 
+# ORIGINAL (S13SYMKEY): a symbol's key is an address of ONE process. A term that comes out of a package image still has the key of the process that
+# made the image, and `t.key` is a stored field, so nothing sets it right on loading. The copy is where it is set right: it is made from the NAME,
+# which holds in every process, as a saved state of upstream names an atom by its text and the loader looks it up (pl-qlf.c loadXR). Within one
+# process it is the key the term has. The key of a blob and of a text atom known by its handle is made of the handle; a variable's is a number, a
+# grounded value's a hash of the value: those are copied.
+function Base.deepcopy_internal(t::Term{G}, stay::IdDict)::Term{G} where {G}
+    key = if t.kind !== SYM || t.blob || is_text_blob(t)
+        t.key
+    elseif t.reserved
+        _reserved_sym_key(t.name)
+    else
+        _sym_key(t.name)
+    end
+    # dynamic calls (as `module_blocks`, src/pl-incl.jl): a direct one on `t.children` would make inference a cycle back to this method
+    gval = Base.invokelatest(Base.deepcopy_internal, t.gval, stay)::Union{Nothing, G}
+    children = Base.invokelatest(Base.deepcopy_internal, t.children, stay)::Vector{Term{G}}
+    return Term{G}(
+        t.kind, t.ground, t.keyed, t.reserved, t.blob, key, t.name, gval, children,
+        t.pointer
+    )
+end
+
 """
     _no_children(::Type{Term{G}}) -> Vector{Term{G}}
 

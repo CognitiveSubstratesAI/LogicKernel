@@ -311,3 +311,60 @@ kernel holds something more:
 | `src/os/pl-fmt.c` `format_predicate/2` (pl-fmt.c:276-277) | the table is made at the first call | it is made with the database (`pl_format_predicate2_va`, `src/os/pl-fmt.jl`). Pin: `test/core_lang/test_s13pklock2_wb.jl` K6 (mutant S13PKLOCK2-11) |
 | `src/pl-wrap.c` `'$c_wrap_predicate'/5`, `unwrap_predicate/2` (pl-wrap.c:350-416, :513-546) | a supervisor is one pointer to code that holds its clause reference | code and clause references are two fields: they are replaced under `supervisor_lock`, and a reader finds the references by the code (`supervisor_crefs`, `src/pl-wrap.jl`). No lock covers a whole wrap or unwrap, as in the C. Pin: `test/core_lang/test_s13ruled1_wb.jl` (mutants S13RULED1-5, S13RULED1-6) |
 | `src/pl-modul.c` `import_module/2` beside `delete_import_module/2` (pl-modul.c:1834-1847) | the list is followed while it may change | one call reads one list; between two answers both go on by position (`pl_import_module2_va`, `src/pl-modul.jl`). Pin: `test/core_lang/test_s13supers_wb.jl`, and row `g_import` of `test/core_lang/test_s13ruled1_wb.jl`, from swipl |
+
+## Threads as tasks, and the end of the process (S13HALT2)
+
+| place | upstream | here |
+|---|---|---|
+| `src/pl-thread.c` the threads (pl-thread.c:2620-2639 `pthread_create`): who takes the processor from a thread that computes | the system, at any instruction | a Prolog thread is a Julia task and Julia's scheduler takes nothing from a task: an engine whose database has other threads gives its Julia thread away every 10 ms, at the inference counter's safepoint (`thread_turn_due`, `src/pl-wam.jl`). A foreign call or a unification that makes no inference is not interrupted. Pin: `test/core_lang/test_s13halt2_wb.jl` |
+| `src/pl-init.c` the end of a process that did not call `PL_cleanup` | `exit(3)` leaves the threads at work; nothing of Prolog runs | a thread of Julia's that compiles must not work on while the process ends, so an `atexit` hook asks the threads of each database to end, as `exitPrologThreads` does, and waits for their tasks, 10 seconds at most in all (`_exit_await_threads`, `src/pl-thread.jl`): clean-up handlers of those threads run, at_halt/1 goals do not. Pin: `test/core_lang/test_s13halt2_wb.jl` |
+| `src/pl-atom.c` `pl_garbage_collect_atoms` (:1418-1477): the queue of a thread that is created and does not run yet | `forThreadLocalDataUnsuspended` passes over it: a message sent to it is not marked through its queue | marked too (`markAtomsCreatedThreads`, `src/pl-thread.jl:4240`), so a queued message's atom is not freed; more atoms are kept (D-1812 item 5). Pin: `test/core_lang/test_s13t1_wb.jl`, fault row GCL2-M2 |
+| `src/pl-thread.c` `queue_message` while an atom collection runs | the message is left to the stacks of the sender | marked as it is queued (`src/pl-thread.jl:1884`): the collection may be past this queue already; more atoms are kept (D-1812 item 5). Pin: `test/core_lang/test_s13t1_wb.jl`, fault row GCL2-M4 |
+
+## Library files loaded from source (S13LIBOPT, S13QLFHOME2, audit D-1813 item 3)
+
+swipl installs its library (library/, app/, xpce/) as .qlf files compiled with -O and with library(apply_macros)'s expansion
+(`qlf_make/0`, library/prolog_qlfmake.pl:76-87). A home without .qlf files (the default) loads the sources as
+`swipl -D source=true` does: no flag is set and nothing is preloaded. `tools/build_home.jl --qlf` writes the .qlf files and
+the home then answers as the installation. Tests: `test/library/test_s13libopt_swipl.jl` and
+`test/library/test_s13qlfhome_swipl.jl`.
+
+| Item | Upstream installation | Here, home without .qlf |
+|---|---|---|
+| library predicates on unusual arguments, error contexts, clause bodies | those of the optimised .qlf | those of `swipl -D source=true` |
+
+
+## Stand-alone saved states (S13STANDALONE)
+
+| Where | Upstream | Here |
+| --- | --- | --- |
+| `library/qsave.pl` `stand_alone(true)` | the header copied before the zip is the machine program, the flag `executable` | the flag `executable` is `home/bin/swipl`, a shell script: bin/swipl with the project folder written in (`tools/build_home.jl`). The made file needs Julia and that folder; without the folder it says so and ends with status 1. A script is no program of the format `elf`, so the flag `executable_format` does not exist in a process of the start command, and the state is written behind the header, not added with objcopy(1). Pin: `test/core_lang/test_s13standalone_swipl.jl` |
+| `library/qsave.pl` `foreign(save)` | the shared objects of the loaded libraries are stored in the state | the static extensions have no object file (their C is Julia here): with one loaded, `foreign(save)` raises `existence_error(architecture_shlib(_), foreign(Name))`. A state made without the option loads them. Pin: the same file |
+
+## Test rows that pin our own answer (S13KNOWN2)
+
+Each was asked of swipl 11.1.0. These have no counterpart we can give.
+
+| what | swipl 11.1.0 | here | why it is forced |
+|---|---|---|---|
+| `fork_/1` with one Prolog thread (`packages/clib/unix.jl`, DIVERGES (4)) | forks | `NotPortedError` | `fork(2)` copies only the calling thread: the child of a Julia process lacks the runtime's own threads and Julia has no supported way to start them again |
+| the path of `libswipl` in `--dump-runtime-variables` (`src/os/pl-prologflag.jl` `set_libswipl`) | `lib/<arch>/libswipl.so.11` | `lib/libswipl.so` under the package | the kernel is a Julia package: there is no shared library and no architecture directory of a build |
+
+## Rows that pin an answer of ours, forced (S13KNOWN1)
+
+| Where | Upstream (swipl 11.1.0) | Here |
+| --- | --- | --- |
+| flag `resource_database` (`src/os/pl-prologflag.jl`) | the path of `boot.prc` | undefined: there is no resource archive to name, the boot files are read from the sources. Pin: `test/core_lang/test_s13divflag4_swipl.jl` |
+| flag `libswipl`, its access (`set_libswipl`) | the path of `libswipl.so`, found by `dladdr`, read-only | no `libswipl.so` exists to find, so the C's own fallback branch runs: the name alone, writable. Pin: `test/core_lang/test_debug_flag_swipl.jl` |
+| flag `executable` of a program run by Julia | the path of the `swipl` binary | the file of the running process, which is Julia's binary: the kernel is a library inside it. Pin: `test/core_lang/test_prolog_flag_swipl.jl` |
+| `'$foreign_predicate_source'/2` (`src/pl-proc.jl`) | the text `addr2line` finds for the address of the compiled C function | fails: a Julia foreign predicate has no C address and no symbol file for `addr2line`. Pin: `test/core_lang/test_proc1_swipl.jl`, `test_export_import_swipl.jl` |
+| standard order of two blobs of one type without a `compare` hook (D-0200) | by the address of the payload, the order in which `malloc` gave the memory | by creation: a Julia object has no address that stays. Pin: `test/core_lang/test_blob.jl` |
+
+## The two inclpr rows (S13GOOD5, audit D-1814 item 3)
+
+Rows 52 and 70 of `test/library/test_s13good2_13_swipl.jl`, which pins both answers of each. No precedent for other rows.
+
+| Row | Upstream (swipl 11.1.0, the reference build) | Here |
+| --- | --- | --- |
+| 70: `{X >= 0, X =< 10, X*X - 2*X = 0}, solve` | no solution | both roots, `i(0.0,5.0e-324)` and `i(2.0,2.000000000000001)`: each bound is computed in the rounding mode of its statement in `inclpr.c` (`ia_sum`, `ia_difference`), where the reference build computes both bounds rounded up (`packages/inclpr/inclpr.jl`, DIVERGES (2)). The same C built with its rounding modes honoured answers as the kernel does |
+| 52: `X + Y = 4, X - Y = 2` over `0..10` | `i(2.0,4.0)-i(0.0,2.0)` | the same. Not a rounding difference: the sign of a tie of `-0.0` and `0.0` in `fmin`, `fmax`, which C leaves open; ours takes the operand order of the reference build (`ia_union`, `ia_intersection`) |

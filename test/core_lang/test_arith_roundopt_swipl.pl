@@ -57,10 +57,17 @@ t23(R) :- rtv(to_positive, Y), Z is 1/3.0, R = Y-Z.
 t24(R) :- set_prolog_flag(float_rounding, to_positive), X = 1/3.0, Z is roundtoward(X, to_zero), set_prolog_flag(float_rounding, to_nearest), R = Z.
 rtx(X, M, Y) :- Y is roundtoward(X, M).
 t25(R) :- set_prolog_flag(float_rounding, to_positive), rtx(1/3.0, to_zero, A), rtx(1/3.0, to_negative, B), set_prolog_flag(float_rounding, to_nearest), R = A-B.
-% KNOWN DIFFERENCES (not in the .out): the pin's AR_CLEANUP puts back the mode the LAST roundtoward found, which is the OUTER
-% roundtoward's mode when the error comes inside or after the inner one, so the mode of the outer stays set (a leak of the pin);
-% the kernel keeps the entry mode in `ar_femode` and puts it back at every end, so no mode leaks.
+% Rows k0..k5 (not in the .out): the mode an ERROR inside `roundtoward` leaves. Compiled (k0, k1, k5): AR_CLEANUP puts back the
+% mode the LAST roundtoward found. Evaluated from a variable (k2, k3): nothing is put back, the innermost mode stays. k4: the
+% flag, set again, puts the hardware back.
 h5 :- _ is roundtoward(roundtoward(1/0, to_zero), to_positive).
 h6 :- _ is roundtoward((1/0) + roundtoward(1.0, to_zero), to_positive).
 k0(R) :- after_throw(h5, R).
 k1(R) :- after_throw(h6, R).
+w0 :- E = roundtoward(1/0, to_negative), _ is E.
+w1 :- E = roundtoward(roundtoward(roundtoward(1/0, to_positive), to_zero), to_negative), _ is E.
+h7 :- _ is roundtoward(roundtoward(roundtoward(1/0, to_zero), to_positive), to_negative).
+k2(R) :- after_throw(w0, R).
+k3(R) :- after_throw(w1, R).
+k4(R) :- after_throw(h5, _), Y is 1/3.0, Z is -1/3.0, R = Y-Z.
+k5(R) :- after_throw(h7, R).

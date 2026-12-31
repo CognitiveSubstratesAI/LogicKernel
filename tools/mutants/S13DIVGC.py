@@ -75,7 +75,7 @@ MUTANTS = [
     m("S13DIVGC-W4 a global stack past its size stays there (KILL a global stack past its size)",
       "    if g == 0 && _roomStackP(ld, :global) < 0\n", "    if false\n", file=G),
     m("S13DIVGC-W5 no memory is an exception of Julia (KILL no memory for the local stack)",
-      "        e isa OutOfMemoryError || rethrow()\n", "        rethrow()\n", file=G),
+      "        e isa OutOfMemoryError || rethrow()\n        return false\n", "        rethrow()\n        return false\n", file=G),
     m("S13DIVGC-W6 no memory is success (KILL no memory for the local stack)",
       "            fatal = g ? GLOBAL_OVERFLOW : LOCAL_OVERFLOW\n", "            nothing\n", file=G),
     # f_ensureStackSpace

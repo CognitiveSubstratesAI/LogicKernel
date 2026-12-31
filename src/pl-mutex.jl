@@ -418,7 +418,7 @@ end
 # ORIGINAL (design R4 (a)):
 # (the call `pthread_mutex_timedlock(&m->mutex, &deadline)` of `PL_mutex_lock`)
 # Wait on the condition while the lock is held, until `deadline` (a `get_current_timespec()` value). Julia's `wait(::Threads.Condition)`
-# takes no timeout, so a `Timer` notifies the condition at the deadline, as `cv_timedwait` does.
+# takes no timeout, so the clock thread (src/os/pl-os.jl) notifies the condition at the deadline, as for `cv_timedwait`.
 "Take the system lock `sm`, waiting for it until `deadline`; true when taken, false at the deadline (`ETIMEDOUT`)."
 function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
     taken = true
@@ -430,18 +430,11 @@ function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
                 taken = false
                 break
             end
-            timer = Timer(timespec_diff(deadline, now)) do _
-                lock(sm.cond)
-                try
-                    notify(sm.cond; all=true)
-                finally
-                    unlock(sm.cond)
-                end
-            end
+            id = _clock_arm(sm.cond, timespec_diff(deadline, now))
             try
                 wait(sm.cond)
             finally
-                _timer_stop(timer)
+                _clock_disarm(id)
             end
         end
         taken && (sm.locked = true)

@@ -10,12 +10,9 @@
 #   * the kernel's side: the booted database `PL_global_data{T}()`, the driver loaded into `user` (load_file!), its rows
 #     enumerated through the query API and printed in the driver's text, BOTH sides read back by ONE parser;
 #   * non-vacuity: over 1300 oracle rows, over 1000 common rows, over 2000 clauses in the common rows.
-# THE KERNEL'S CONFIGURATION (FLAG F3, the audit's call): the kernel's boot does not apply the build's `-O`
-# (src/pl-qlf.jl boot_global_data, pl-init.c:1280 `GD->cmdline.optimise`), and `optimise` changes clause bodies
-# (expand.pl:1368-1370 simplify/4, init.pl:4118). The oracle is therefore swipl's boot WITHOUT `-O`: T2 is pinned for
-# the kernel's current configuration. With `-O` swipl's rows differ in 33 predicates, all in `$tabling` (pinned in the
-# oracle testset below; the list is evidence/LB4B2/t2_optimise_diff.txt): if F3 rules `-O` in, the .out is regenerated
-# with it.
+# THE CONFIGURATION: the boot session has the build's `-O` (src/CMakeLists.txt:357-361; src/pl-qlf.jl
+# `_boot_optimise!`), so the oracle is swipl's boot with `-O`. Without it 33 predicates, all in `$tabling`, print other
+# rows (pinned in the oracle testset below).
 # No row of the oracle is rewritten since S13RULE1G: the flag `open_shared_object` is true as in swipl's build, so
 # syspred.pl:487-549 compiles the clauses swipl's own boot compiles (unload_file_/1 with two, use_foreign_library/1,2,
 # use_foreign_library_noi/1, ensure_shlib/0) and the `elif` of :551-591 is skipped. Worked out from those clauses,
@@ -132,10 +129,10 @@ end
     end
 end
 
-# swipl's -O rows differ from the oracle's (no -O) in these many predicates, all in `$tabling` (2026-11-06, the pin; 33 at V10.1.19 and at 11.1.0 too)
+# swipl's rows without -O differ from the oracle's (-O) in these many predicates, all in `$tabling` (2026-11-06, the pin; 33 at V10.1.19 and at 11.1.0 too)
 const _BC_OPTIMISE_DIFFER = 33
 
-@testset "T2 oracle: swipl's boot prints the same rows again (and -O changes 33 \$tabling rows)" begin
+@testset "T2 oracle: swipl's boot prints the same rows again (and -O changes 33 \$tabling rows of them)" begin
     # the inert-testset guard (audit D-0411 item 8): an assertion without swipl too, on the pinned rows the run is compared with
     pin = _bc_parse(readlines(_BC_OUT))
     @test length(pin) > 1300
@@ -151,15 +148,17 @@ const _BC_OPTIMISE_DIFFER = 33
         mainpl = joinpath(out, "main.pl")
         write(mainpl, ":- lb4b2c_main.\n")
         rows = joinpath(out, "rows.out")
-        cmd = `$(_BC_SWIPL) --home=$plbase -q -o $(joinpath(out, "a.prc")) -b $initpl $(_BC_DRIVER) $mainpl`
+        cmd = `$(_BC_SWIPL) --home=$plbase -q -O -o $(joinpath(out, "a.prc")) -b $initpl $(_BC_DRIVER) $mainpl`
         p = run(pipeline(ignorestatus(cmd); stdout=rows, stderr=joinpath(out, "rows.err")))
         @test p.exitcode == 0 && read(joinpath(out, "rows.err"), String) == ""
         @test read(rows, String) == read(_BC_OUT, String)
-        # FLAG F3's measure: the same boot WITH -O
-        orows = joinpath(out, "rows_O.out")
-        cmd = `$(_BC_SWIPL) --home=$plbase -q -O -o $(joinpath(out, "b.prc")) -b $initpl $(_BC_DRIVER) $mainpl`
+        # the same boot without -O: what the option changes
+        orows = joinpath(out, "rows_plain.out")
+        cmd = `$(_BC_SWIPL) --home=$plbase -q -o $(joinpath(out, "b.prc")) -b $initpl $(_BC_DRIVER) $mainpl`
         p = run(
-            pipeline(ignorestatus(cmd); stdout=orows, stderr=joinpath(out, "rows_O.err"))
+            pipeline(
+                ignorestatus(cmd); stdout=orows, stderr=joinpath(out, "rows_plain.err")
+            )
         )
         @test p.exitcode == 0
         o = _bc_parse(readlines(_BC_OUT))

@@ -1146,6 +1146,9 @@ end
 # `_resize_local!`, `register_term_stack!`, `alloc_term` (upstream's stacks are one block, moved by `grow_stacks` alone).
 # LOCK ORDER: `scan_lock` is taken last. Between `enterGC` and `leaveGC` no lock is waited for that a scanning thread may hold
 # (`forThreadLocalDataUnsuspended`). The lock is counting (`popPredicateAccess!` may take it inside), upstream's is not.
+# A scan takes `L_TABLE` while it holds another engine's `scan_lock` (`markPredicatesInEnvironments!`), so a path that may hold
+# `L_TABLE` takes no `scan_lock`. Opening a foreign frame is such a path: `pushFliFrame!` grows its pool without the lock
+# (`_more_records!`, src/pl-gc.jl; test/core_lang/test_s13pool_wb.jl holds `L_TABLE` there).
 "The stacks of `ld` are about to change: hold its `scan_lock`, taken by the outermost call, against atom and clause GC (pl-gc.c `enterGC`)."
 function enterGC(ld::PL_local_data)::Nothing
     if ld.gc.active == 0                                # if ( !LD->gc.active )
@@ -1310,6 +1313,41 @@ function markAtomsOnReadTerms(
     return nothing
 end
 
+# ORIGINAL: the engine's current source file and those its input contexts save (`LD->read_source.file`, `input_context.term_file`). Upstream's
+# hold no reference and are not marked: after `'$set_source_location'(Ref, Line)` with a blob the C reads whatever has the slot later. Here the
+# holder is the blob's TERM, which would record its name on a slot that is free or has another atom (S13STALE), so the atom stays while it
+# is held. A file name that is text holds no word: its atom is looked up again when it is read.
+"Mark the blobs that the source locations of the engine `ld` name."
+function markAtomsOnSourceLocations(
+    ld::PL_local_data, mark::F=a -> markAtom(ld.atoms, a)
+)::Nothing where {F}
+    f = ld.read_source.file                             # read once: the field is mutable
+    f === nothing || _mark_held_blob(f, mark)
+    for i in 1:length(ld.input_context_stack)
+        c = _context_file(ld, i)
+        c === nothing || _mark_held_blob(c, mark)
+    end
+    return nothing
+end
+
+# ORIGINAL: another engine may pop its context while a collection reads it: that context names nothing any more.
+"The source file that input context `i` of the engine `ld` saves, or `nothing`."
+function _context_file(ld::PL_local_data{T}, i::Int)::Union{Nothing, T} where {T}
+    try
+        return ld.input_context_stack[i].term_file
+    catch e
+        e isa Union{BoundsError, UndefRefError} || rethrow()
+        return nothing
+    end
+end
+
+# ORIGINAL: see `markAtomsOnSourceLocations`.
+"Mark the atom of the symbol `f` when `f` names it by its word (a blob or a text blob)."
+function _mark_held_blob(f::T, mark::F)::Nothing where {T, F}
+    has_blob_handle(f) && mark(_held_atom_word(f))
+    return nothing
+end
+
 # PORT: pl-gc.c markAtomsOnStacks
 # SYNC: 10.1.21
 # DIVERGES: `mark` is the function of upstream's `ctx` (`atom_mark_ctx`): `markAtom`, or `markLocalAtom` for the local sweep (`collectLocalAtoms`), which calls
@@ -1335,6 +1373,7 @@ function markAtomsOnStacks(
     end
     markAtomsOnLocalStack(ld, mark, functors)
     markAtomsOnReadTerms(ld, mark)                      # the parser's term references: on the local stack upstream
+    markAtomsOnSourceLocations(ld, mark)                # ORIGINAL: held as terms here
     markAtomsOnGlobalStack(ld, mark, functors)
     markAtomsFindall(ld, mark, functors)
     markAtomsThreadMessageQueue(

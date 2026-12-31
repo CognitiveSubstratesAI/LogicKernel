@@ -1,0 +1,5 @@
+211 utf8:utf8_codes/3 [list,atom,octets] ex(type_error(evaluable,a/0),context(system:(<)/2,A))
+213 utf8:utf8_codes/3 [list,atom,codes] ex(type_error(evaluable,a/0),context(system:(<)/2,A))
+220 utf8:utf8_codes/3 [v,partial,v] ex(type_error(evaluable,a/0),context(system:(<)/2,A))
+467 base64:base64url/3 [list,s,list] ex(type_error(evaluable,a/0),context(system:(is)/2,A))
+828 optparse:opt_arguments/3 [optspec,v,v] true(user:optparse:opt_arguments([[opt(n),type(integer),default(1),shortflags([n]),longflags([…]),help(…)]],[n(1)],[]),det)

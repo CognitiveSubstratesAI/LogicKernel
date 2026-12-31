@@ -4793,8 +4793,8 @@ function term_variables_to_termv_first_cells(
     k, _, p = _deref_loc(ld, -(t + 1))
     if k == DU_CELL && p < 0                                # canBind(w), p on the local stack
         (flags & TV_ATTVAR) != 0 && return (0, v0)          # (flags&TV_ATTVAR) && !isAttVar(w)
+        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped, also past maxcount
         maxcount < 1 && return (1, v0)                      # if ( ++count > maxcount ) return count
-        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped
         _new_term_ref_word!(ld, makeRefLok(-p)) == 0 &&     # *valTermRef(v) = makeRefG(p)
             return (TV_EXCEPTION, v0)
         return (1, v0)
@@ -5331,7 +5331,7 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :stack
         v.i = _stack_space(ld)                  # GD->statistics.stack_space
     elseif key === :stack_limit
-        v.i = 8 * ld.stacks_limit
+        v.i = _stack_limit_bytes(ld)
     elseif key === :local                       # local stack
         v.i = _size_stack(ld, :local)
     elseif key === :localused

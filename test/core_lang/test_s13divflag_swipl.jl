@@ -180,6 +180,18 @@ end
     @test c !== nothing && c !== f && sym_text(c.a) == "three"
     @test (c.flags & LK.FF_ISLOCAL) != 0
 
+    # the engine that is copied may run in another thread: its cache of atom words is neither read nor written, the caller's is (S13POOLLINT)
+    maker = LK.PL_local_data{_DF}(gd)
+    empty!(ld.atom_words)
+    empty!(maker.atom_words)
+    @test length(LK.copyPrologFlagTable(gd, ld, maker).entries) == 1
+    @test isempty(ld.atom_words) && !isempty(maker.atom_words)
+    ld.prompt_first = k
+    empty!(maker.atom_words)
+    LK.copy_local_data!(LK.alloc_thread(gd).thread_data, ld, LK.PL_thread_attr(), maker)
+    @test isempty(ld.atom_words) && length(maker.atom_words) >= 2     # the flag's name and value, the prompts
+    ld.prompt_first = nothing
+
     # the end of a thread takes its table (freePrologLocalData, pl-setup.c:1790-1794); the creator's stays
     other = LK.PL_local_data{_DF}(gd)
     other.prolog_flag_table = LK.copyPrologFlagTable(gd, ld)

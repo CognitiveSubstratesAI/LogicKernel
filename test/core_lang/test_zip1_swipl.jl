@@ -189,7 +189,7 @@ _a(s) = "a" * _codes(s)
 _c(f, args...) = "c" * _codes(f) * "/$(length(args))(" * join(args, ",") * ")"
 _row(name, sols...) = name * join(" " .* [_c(name, s) for s in sols])
 
-# the kernel opens no resource database: '$rc_handle'/1 fails (the pin answers the zipper blob
+# a database that no PL_initialise! has started has no resource database: '$rc_handle'/1 fails (the pin answers the zipper blob
 # of its boot archive)
 @testset "ZIP1: '\$rc_handle'/1 fails (kernel-only: the pin succeeds)" begin
     names = _zp_names("k")

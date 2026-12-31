@@ -1,0 +1,590 @@
+=cmd-1	-x	
+|writeln(in).
+=cmd-2	-g	
+|writeln(in).
+=cmd-3	-t	
+|writeln(in).
+=cmd-4	-f	
+|writeln(in).
+=cmd-5	-F	
+|writeln(in).
+=cmd-6	-l	
+|writeln(in).
+=cmd-7	-s	
+|writeln(in).
+=cmd-8	-p	
+|writeln(in).
+=cmd-9	-d	
+|writeln(in).
+=cmd-10	-D	
+|writeln(in).
+=cmd-11	-q	
+|writeln(in).
+=cmd-12	-O	
+|writeln(in).
+=cmd-13	-h	
+|writeln(in).
+=cmd-14	--help	
+|writeln(in).
+=cmd-15	--version	
+|writeln(in).
+=cmd-16	-v	
+|writeln(in).
+=cmd-17	--abi	
+|writeln(in).
+=cmd-18	--arch	
+|writeln(in).
+=cmd-19	-b	
+|writeln(in).
+=cmd-20	-c	
+|writeln(in).
+=cmd-21	-o	
+|writeln(in).
+=cmd-22	--quiet	
+|writeln(in).
+=cmd-23	--home	
+|writeln(in).
+=cmd-24	--home=/nonexistent	
+|writeln(in).
+=cmd-25	--on-error	
+|writeln(in).
+=cmd-26	--on-error=print	
+|writeln(in).
+=cmd-27	--on-error=status	
+|writeln(in).
+=cmd-28	--on-error=bad	
+|writeln(in).
+=cmd-29	--on-warning=status	
+|writeln(in).
+=cmd-30	--on-warning=	
+|writeln(in).
+=cmd-31	--traditional	
+|writeln(in).
+=cmd-32	--no-packs	
+|writeln(in).
+=cmd-33	--no-debug	
+|writeln(in).
+=cmd-34	--debug	
+|writeln(in).
+=cmd-35	--stack-limit=1m	
+|writeln(in).
+=cmd-36	--stack-limit=bad	
+|writeln(in).
+=cmd-37	--stack-limit	
+|writeln(in).
+=cmd-38	--table-space=1m	
+|writeln(in).
+=cmd-39	--table-space=x	
+|writeln(in).
+=cmd-40	--pldoc	
+|writeln(in).
+=cmd-41	--pldoc=x	
+|writeln(in).
+=cmd-42	--signals	
+|writeln(in).
+=cmd-43	--no-signals	
+|writeln(in).
+=cmd-44	--threads	
+|writeln(in).
+=cmd-45	--no-threads	
+|writeln(in).
+=cmd-46	--tty	
+|writeln(in).
+=cmd-47	--no-tty	
+|writeln(in).
+=cmd-48	--color	
+|writeln(in).
+=cmd-49	--color=no	
+|writeln(in).
+=cmd-50	--color=bad	
+|writeln(in).
+=cmd-51	--packs	
+|writeln(in).
+=cmd-52	--foreign	
+|writeln(in).
+=cmd-53	--no-optimised	
+|writeln(in).
+=cmd-54	--optimised	
+|writeln(in).
+=cmd-55	--encoding=utf8	
+|writeln(in).
+=cmd-56	--unknown-option	
+|writeln(in).
+=cmd-57	-Z	
+|writeln(in).
+=cmd-58	--	
+|writeln(in).
+=cmd-59	-	
+|writeln(in).
+=cmd-60	--nothing=1	
+|writeln(in).
+=cmd-61	--dump-runtime-variables	
+|writeln(in).
+=cmd-62	-nosignals	
+|writeln(in).
+=cmd-63	--on-halt=x	
+|writeln(in).
+=cmd-64	--sigalert=0	
+|writeln(in).
+=cmd-65	--sigalert=x	
+|writeln(in).
+=cmd-66	--shared-table-space=1m	
+|writeln(in).
+=cmd-67	--single-user	
+|writeln(in).
+=cmd-68	--no-inline-goal-expansion	
+|writeln(in).
+=cmd-69	--no-autoload	
+|writeln(in).
+=cmd-70	--autoload=false	
+|writeln(in).
+=cmd-71	--plrc	
+|writeln(in).
+=cmd-72	--compileout	
+|writeln(in).
+=cmd-73	--foo=bar	
+|writeln(in).
+=cmd-74	-g	
+|writeln(in).
+=cmd-75	-g	writeln(g1)	-g	writeln(g2)	
+|writeln(in).
+=cmd-76	-g	fail	
+|writeln(in).
+=cmd-77	-g	throw(x)	
+|writeln(in).
+=cmd-78	-g	a b	
+|writeln(in).
+=cmd-79	-g	halt	
+|writeln(in).
+=cmd-80	-g	halt(7)	
+|writeln(in).
+=cmd-81	-g	X = 1	
+|writeln(in).
+=cmd-82	-g	member(X,[1,2])	
+|writeln(in).
+=cmd-83	-g		
+|writeln(in).
+=cmd-84	-t	halt	
+|writeln(in).
+=cmd-85	-t	writeln(top)	
+|writeln(in).
+=cmd-86	-t	fail	
+|writeln(in).
+=cmd-87	-t	throw(x)	
+|writeln(in).
+=cmd-88	-t	a b	
+|writeln(in).
+=cmd-89	-t	nope	
+|writeln(in).
+=cmd-90	-t	
+|writeln(in).
+=cmd-91	-g	writeln(a)	-t	halt(2)	
+|writeln(in).
+=cmd-92	-q	-q	
+|writeln(in).
+=cmd-93	-f	
+|writeln(in).
+=cmd-94	-f	nofile.pl	
+|writeln(in).
+=cmd-95	-F	
+|writeln(in).
+=cmd-96	-F	nofile	
+|writeln(in).
+=cmd-97	-l	
+|writeln(in).
+=cmd-98	-l	nofile.pl	
+|writeln(in).
+=cmd-99	nofile.pl	
+|writeln(in).
+=cmd-100	-s	nofile.pl	
+|writeln(in).
+=cmd-101	-x	nofile	
+|writeln(in).
+=cmd-102	-p	
+|writeln(in).
+=cmd-103	-p	a=b	
+|writeln(in).
+=cmd-104	-d	
+|writeln(in).
+=cmd-105	-d	nochannel	
+|writeln(in).
+=cmd-106	-D	a=b	
+|writeln(in).
+=cmd-107	-D	a	
+|writeln(in).
+=cmd-108	-Da=1	
+|writeln(in).
+=cmd-109	-D	
+|writeln(in).
+=cmd-110	--	a	b	
+|writeln(in).
+=cmd-111	-g	current_prolog_flag(argv, A), print(A), nl	--	-x	y	
+|writeln(in).
+=cmd-112	--on-error=status	-g	nope_x	-t	halt	
+|writeln(in).
+=cmd-113	--on-warning=status	-g	print_message(warning, format(w, []))	-t	halt	
+|writeln(in).
+=cmd-114	--on-error=status	-g	print_message(error, format(e, []))	-t	halt	
+|writeln(in).
+=cmd-115	-g	initialization(main)	-t	halt	
+|writeln(in).
+=cmd-116	-q	-g	writeln(x)	--	-g	no	
+|writeln(in).
+=cmd-117	--quiet	--traditional	-g	X = "ab", print(X), nl	-t	halt	
+|writeln(in).
+=cmd-118	-O	-g	current_prolog_flag(optimise, V), writeln(V)	-t	halt	
+|writeln(in).
+=cmd-119	--no-debug	-g	current_prolog_flag(generate_debug_info, V), writeln(V)	-t	halt	
+|writeln(in).
+=script-120	s.pl	
+|#file 0
+|main :- writeln(main).
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-121	s.pl	a	--b	
+|#file 0
+|main :- writeln(main).
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-122	-l	s.pl	
+|#file 0
+|main :- writeln(main).
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-123	-g	writeln(g)	s.pl	
+|#file 0
+|main :- writeln(main).
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-124	s.pl	
+|#file 1
+|:- initialization(main, main).
+|main :- halt(9).
+|#input
+|writeln(in).
+=script-125	s.pl	a	--b	
+|#file 1
+|:- initialization(main, main).
+|main :- halt(9).
+|#input
+|writeln(in).
+=script-126	-l	s.pl	
+|#file 1
+|:- initialization(main, main).
+|main :- halt(9).
+|#input
+|writeln(in).
+=script-127	-g	writeln(g)	s.pl	
+|#file 1
+|:- initialization(main, main).
+|main :- halt(9).
+|#input
+|writeln(in).
+=script-128	s.pl	
+|#file 2
+|:- initialization(main, main).
+|main :- fail.
+|#input
+|writeln(in).
+=script-129	s.pl	a	--b	
+|#file 2
+|:- initialization(main, main).
+|main :- fail.
+|#input
+|writeln(in).
+=script-130	-l	s.pl	
+|#file 2
+|:- initialization(main, main).
+|main :- fail.
+|#input
+|writeln(in).
+=script-131	-g	writeln(g)	s.pl	
+|#file 2
+|:- initialization(main, main).
+|main :- fail.
+|#input
+|writeln(in).
+=script-132	s.pl	
+|#file 3
+|:- initialization(main, main).
+|main :- throw(x).
+|#input
+|writeln(in).
+=script-133	s.pl	a	--b	
+|#file 3
+|:- initialization(main, main).
+|main :- throw(x).
+|#input
+|writeln(in).
+=script-134	-l	s.pl	
+|#file 3
+|:- initialization(main, main).
+|main :- throw(x).
+|#input
+|writeln(in).
+=script-135	-g	writeln(g)	s.pl	
+|#file 3
+|:- initialization(main, main).
+|main :- throw(x).
+|#input
+|writeln(in).
+=script-136	s.pl	
+|#file 4
+|:- initialization(main, main).
+|main :- X is a+1, writeln(X).
+|#input
+|writeln(in).
+=script-137	s.pl	a	--b	
+|#file 4
+|:- initialization(main, main).
+|main :- X is a+1, writeln(X).
+|#input
+|writeln(in).
+=script-138	-l	s.pl	
+|#file 4
+|:- initialization(main, main).
+|main :- X is a+1, writeln(X).
+|#input
+|writeln(in).
+=script-139	-g	writeln(g)	s.pl	
+|#file 4
+|:- initialization(main, main).
+|main :- X is a+1, writeln(X).
+|#input
+|writeln(in).
+=script-140	s.pl	
+|#file 5
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-141	s.pl	a	--b	
+|#file 5
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-142	-l	s.pl	
+|#file 5
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-143	-g	writeln(g)	s.pl	
+|#file 5
+|:- initialization(main, main).
+|#input
+|writeln(in).
+=script-144	s.pl	
+|#file 6
+|main :- writeln(m).
+|:- initialization(main).
+|#input
+|writeln(in).
+=script-145	s.pl	a	--b	
+|#file 6
+|main :- writeln(m).
+|:- initialization(main).
+|#input
+|writeln(in).
+=script-146	-l	s.pl	
+|#file 6
+|main :- writeln(m).
+|:- initialization(main).
+|#input
+|writeln(in).
+=script-147	-g	writeln(g)	s.pl	
+|#file 6
+|main :- writeln(m).
+|:- initialization(main).
+|#input
+|writeln(in).
+=script-148	s.pl	
+|#file 7
+|:- initialization(writeln(now), now).
+|:- initialization(writeln(restore), restore_state).
+|#input
+|writeln(in).
+=script-149	s.pl	a	--b	
+|#file 7
+|:- initialization(writeln(now), now).
+|:- initialization(writeln(restore), restore_state).
+|#input
+|writeln(in).
+=script-150	-l	s.pl	
+|#file 7
+|:- initialization(writeln(now), now).
+|:- initialization(writeln(restore), restore_state).
+|#input
+|writeln(in).
+=script-151	-g	writeln(g)	s.pl	
+|#file 7
+|:- initialization(writeln(now), now).
+|:- initialization(writeln(restore), restore_state).
+|#input
+|writeln(in).
+=script-152	s.pl	
+|#file 8
+|:- initialization(main, halt).
+|main :- writeln(h).
+|#input
+|writeln(in).
+=script-153	s.pl	a	--b	
+|#file 8
+|:- initialization(main, halt).
+|main :- writeln(h).
+|#input
+|writeln(in).
+=script-154	-l	s.pl	
+|#file 8
+|:- initialization(main, halt).
+|main :- writeln(h).
+|#input
+|writeln(in).
+=script-155	-g	writeln(g)	s.pl	
+|#file 8
+|:- initialization(main, halt).
+|main :- writeln(h).
+|#input
+|writeln(in).
+=script-156	s.pl	
+|#file 9
+|p(X) :- q.
+|#input
+|writeln(in).
+=script-157	s.pl	a	--b	
+|#file 9
+|p(X) :- q.
+|#input
+|writeln(in).
+=script-158	-l	s.pl	
+|#file 9
+|p(X) :- q.
+|#input
+|writeln(in).
+=script-159	-g	writeln(g)	s.pl	
+|#file 9
+|p(X) :- q.
+|#input
+|writeln(in).
+=script-160	s.pl	
+|#file 10
+|p( .
+|q.
+|#input
+|writeln(in).
+=script-161	s.pl	a	--b	
+|#file 10
+|p( .
+|q.
+|#input
+|writeln(in).
+=script-162	-l	s.pl	
+|#file 10
+|p( .
+|q.
+|#input
+|writeln(in).
+=script-163	-g	writeln(g)	s.pl	
+|#file 10
+|p( .
+|q.
+|#input
+|writeln(in).
+=script-164	s.pl	
+|#file 11
+|:- fail.
+|#input
+|writeln(in).
+=script-165	s.pl	a	--b	
+|#file 11
+|:- fail.
+|#input
+|writeln(in).
+=script-166	-l	s.pl	
+|#file 11
+|:- fail.
+|#input
+|writeln(in).
+=script-167	-g	writeln(g)	s.pl	
+|#file 11
+|:- fail.
+|#input
+|writeln(in).
+=script-168	s.pl	
+|#file 12
+|:- halt(8).
+|#input
+|writeln(in).
+=script-169	s.pl	a	--b	
+|#file 12
+|:- halt(8).
+|#input
+|writeln(in).
+=script-170	-l	s.pl	
+|#file 12
+|:- halt(8).
+|#input
+|writeln(in).
+=script-171	-g	writeln(g)	s.pl	
+|#file 12
+|:- halt(8).
+|#input
+|writeln(in).
+=script-172	s.pl	
+|#file 13
+|:- initialization(main, main).
+|main(A) :- true.
+|main :- current_prolog_flag(argv, V), print(V), nl.
+|#input
+|writeln(in).
+=script-173	s.pl	a	--b	
+|#file 13
+|:- initialization(main, main).
+|main(A) :- true.
+|main :- current_prolog_flag(argv, V), print(V), nl.
+|#input
+|writeln(in).
+=script-174	-l	s.pl	
+|#file 13
+|:- initialization(main, main).
+|main(A) :- true.
+|main :- current_prolog_flag(argv, V), print(V), nl.
+|#input
+|writeln(in).
+=script-175	-g	writeln(g)	s.pl	
+|#file 13
+|:- initialization(main, main).
+|main(A) :- true.
+|main :- current_prolog_flag(argv, V), print(V), nl.
+|#input
+|writeln(in).
+=script-176	s.pl	
+|#file 14
+|:- use_module(library(main)).
+|:- initialization(main, main).
+|main(Argv) :- print(Argv), nl.
+|#input
+|writeln(in).
+=script-177	s.pl	a	--b	
+|#file 14
+|:- use_module(library(main)).
+|:- initialization(main, main).
+|main(Argv) :- print(Argv), nl.
+|#input
+|writeln(in).
+=script-178	-l	s.pl	
+|#file 14
+|:- use_module(library(main)).
+|:- initialization(main, main).
+|main(Argv) :- print(Argv), nl.
+|#input
+|writeln(in).
+=script-179	-g	writeln(g)	s.pl	
+|#file 14
+|:- use_module(library(main)).
+|:- initialization(main, main).
+|main(Argv) :- print(Argv), nl.
+|#input
+|writeln(in).

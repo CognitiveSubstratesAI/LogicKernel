@@ -64,12 +64,12 @@ MUTANTS = [
       ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
        "        _is_Soutput(ld, out) || dup2(fd_out, 1)         # if ( out != Soutput ) dup2(fd_out, 1)   /* stdout */\n")),
     m("SMALL1-D9 the body answers false after the moves (KILL 'the descriptor moves': true; 'the answers of swipl': the standard triple)",
-      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+      ("            _is_Serror(ld, error) || _std_follow(Serror(ld)::IOSTREAM, 2)\n        end\n"
        "    finally\n"
        "        PL_UNLOCK(gd, L_FILE)\n"
        "    end\n"
        "    return true\n"),
-      ("        _is_Serror(ld, error) || dup2(fd_error, 2)      # if ( error != Serror ) dup2(fd_error, 2)   /* stderr */\n"
+      ("            _is_Serror(ld, error) || _std_follow(Serror(ld)::IOSTREAM, 2)\n        end\n"
        "    finally\n"
        "        PL_UNLOCK(gd, L_FILE)\n"
        "    end\n"

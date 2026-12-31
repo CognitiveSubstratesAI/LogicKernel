@@ -132,6 +132,9 @@ function _precompile_start()::Nothing
         with_output_to(string(Out), writeq('$VAR'(1))), string_length(Out, _), atom_string(Atom, Out), atom(Atom),
         catch(no_such_predicate(Atom), Error, true), print_message(error, Error),
         catch(atom_length(_, _), Error2, true), print_message(error, Error2),
+        % the SGML parser of packages/sgml: swipl's is compiled C, ours would be compiled by Julia at a process's first load_html/3
+        % (S13DOCSLOW: 50 s of the 52 s of a first call, so of loading library(pldoc/doc_man) with its HTML quasi quotations)
+        load_html(string("<p>a <b>b</b></p>"), Dom, []), Dom \\== [],
         write('workload done'), nl.
     """
     state = _WorkloadState()
@@ -157,6 +160,7 @@ function _precompile_start()::Nothing
                 text, String(take!(errors))
             )
         end
+        keep_boot_state!(DefaultTerm)                           # the booted database stays in the package image
     finally
         _restore!(state)
     end
@@ -171,10 +175,18 @@ struct _WorkloadState
     ansi_locale_ready::Bool
     qq_next::Int
     sp_encoding::UInt32
+    sgml_parsers::Vector{Int}                                   # the SGML parser's process-wide tables (packages/sgml)
+    sgml_dtds::Vector{Int}
+    sgml_first_item::Union{Nothing, catalogue_item}             # catalog.c's statics
+    sgml_last_item::Union{Nothing, catalogue_item}
+    sgml_catalog::Union{Nothing, catalog_file}
+    sgml_catalog_done::Bool
 end
 _WorkloadState() = _WorkloadState(
     _KERNEL_VAR_COUNTER[], length(close_hooks), _ANSI_LOCALE_READY[], _QQ_NEXT[],
-    _sp_encoding[]
+    _sp_encoding[], sort!(collect(Int, keys(_SGML_PARSERS))),
+    sort!(collect(Int, keys(_SGML_DTDS))), _SGML_FIRST_ITEM[], _SGML_LAST_ITEM[],
+    _SGML_CATALOG[], _SGML_CATALOG_DONE[]
 )
 
 "Put the process-wide state back to `state`, and forget the booted templates."
@@ -185,6 +197,12 @@ function _restore!(state::_WorkloadState)::Nothing
     _ANSI_LOCALE_READY[] = state.ansi_locale_ready
     _QQ_NEXT[] = state.qq_next
     _sp_encoding[] = state.sp_encoding
+    filter!(kv -> first(kv) in state.sgml_parsers, _SGML_PARSERS)   # a handle is an address of this process: not for the image
+    filter!(kv -> first(kv) in state.sgml_dtds, _SGML_DTDS)
+    _SGML_FIRST_ITEM[] = state.sgml_first_item
+    _SGML_LAST_ITEM[] = state.sgml_last_item
+    _SGML_CATALOG[] = state.sgml_catalog
+    _SGML_CATALOG_DONE[] = state.sgml_catalog_done
     return nothing
 end
 
@@ -198,4 +216,6 @@ end
             err
     end
     precompile(start_swipl, (Vector{String}, String))
+    precompile(_exit_await_threads, ())                             # S13HALT2: Julia's exit calls it, no code of the kernel does
+    precompile(_await_thread_tasks, (Vector{PL_global_data}, Float64))
 end

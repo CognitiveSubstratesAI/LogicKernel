@@ -10,11 +10,8 @@ SE = "src/pl-setup.jl"
 RS = "        ld.slots[t + 1] = word(0)               # setVar(*t++)\n"
 R1 = "    ld.slots[t + 1] = word(0)                   # setVar(*t++)\n"
 PV = "    ld.slots[t + 1] = word(0)                       # setVar(*valTermRef(t))\n"
-SG = "        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped\n"
+SG = "        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped, also past maxcount\n"
 SU = "(p > 0 && visitedWord_cells(ld, p))"
-LV = """    @label L_VAR
-    _slot_link!(
-"""
 MUTANTS = [
     dict(id="S13LVTR-A1 PL_new_term_refs allocates global cells", file=FL, targets=TARGETS, old=RS,
          new="        _slot_new_var!(ld, t + 1)\n"),
@@ -30,6 +27,4 @@ MUTANTS = [
          new="visitedWord_cells(ld, p)"),
     dict(id="S13LVTR-C1 the tmp references get no permanent cell", file=SE, targets=TARGETS,
          old="        _slot_new_var!(ld, ld.tmp_h + i) ", new="        nothing "),
-    dict(id="S13LVTR-D1 L_VAR copies the slot as it is", file="src/pl-wam.jl", targets=TARGETS, old=LV,
-         new=LV.replace("_slot_link!", "_slot_copy!")),
 ]

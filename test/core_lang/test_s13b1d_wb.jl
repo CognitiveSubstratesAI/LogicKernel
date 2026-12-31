@@ -2,7 +2,8 @@
 # type (`invalidateAtom`, pl-atom.c:1231-1243 at the pin 18168e629eab):
 #   * the slot of any type is called, a host's too, once, with the word of the atom, and its answer decides;
 #   * a type without the slot asks the hook, a type with it does not; a blob whose data `PL_free_blob` released is not asked again;
-#   * KNOWN DIFFERENCE: the types whose release is not installed keep their blobs.
+#   * every blob type whose PL_blob_t has a release in swipl-devel src/ and packages/ (at af9e2e7e) has its release here, except `pce`
+#     (packages/xpce, not in this tree) and `js` (the wasm build only).
 # Not visible from Prolog: the expected values are read from pl-atom.c.
 # NOT RUN when written (edit-only lane).
 using Test
@@ -193,7 +194,12 @@ end
     for type in (
         LK.mutex_blob, LK.message_queue_blob, LK.locale_blob, LK.stream_blob,
         LK.undo_blob, LK.zipper_blob, LK.closure_blob, LK.record_blob,
-        LK.clause_blob, LK.trie_blob, LK.thread_blob
+        LK.clause_blob, LK.trie_blob, LK.thread_blob, LK.local_unique_test_blob,
+        # packages/
+        LK.archive_blob, LK.dbenv_blob, LK.db_blob, LK.memfile_blob, LK.socket_blob,
+        LK.alarm_blob, LK.jref_blob, LK.pcre2_blob, LK.snap_blob, LK.turtle_blob,
+        LK.crypto_hash_context_type, LK.crypto_curve_type, LK.certificate_type,
+        LK.ssl_context_type, LK.PY_OBJECT, LK.tipc_blob, LK.emitter_blob
     )
         @test type.release !== nothing
     end

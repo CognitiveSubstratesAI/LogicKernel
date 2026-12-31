@@ -375,7 +375,8 @@ end
 # PORT: pl-gc.c grow_stacks as grow_stacks!
 # (pl-gc.c:5345-5575 at 18168e62)
 # DIVERGES: the sizes are set, nothing is moved: positions are offsets and records are indices, so `get_vmi_state`, `update_stacks` and
-# `restore_vmi_state` have no work. The local stack's cells and record pools grow to its new size (`_resize_local!`, which frees nothing); the global
+# `restore_vmi_state` have no work. The local stack's cells get its new size, more or fewer (`_realloc_local!`); its record pools hold what is
+# used and a reserve, whatever the size (`_more_records!`, `_trim_pools!`); the global
 # stack's and the trail's sizes are the modelled `global_size` / `trail_size` (their vectors grow on demand). `unblockGC`, `unblockSignals` and
 # `leaveGC` are `finally`s (a Julia exception must not leave them out).
 "Set the three stacks' sizes for the requests `l`, `g`, `t` (positions, 0 or `GROW_TRIM`) within `stacks_limit`: `BOOLEX_TRUE`, `BOOLEX_FALSE` when blocked, or an overflow code (pl-gc.c `grow_stacks`)."
@@ -503,11 +504,15 @@ function _shift_stacks!(ld::PL_local_data, lsize::Int, gsize::Int, tsize::Int)::
 end
 
 # ORIGINAL: `stack_realloc` of `grow_stacks` for the local stack, the one whose memory is taken when its size is set: Julia's `OutOfMemoryError` is
-# upstream's NULL. What was grown before the error stays grown (`_resize_local_entered!` goes on from there).
+# upstream's NULL. What was grown before the error stays grown (`_resize_local_entered!` goes on from there). A smaller size gives memory back.
 "Give the local stack's vectors `size` positions; false when there is no memory for them."
 function _realloc_local!(ld::PL_local_data, size::Int)::Bool
     try
-        _resize_local!(ld, size)
+        if size < length(ld.slots)
+            _cut_local!(ld, size)
+        else
+            _resize_local!(ld, size)
+        end
     catch e
         e isa OutOfMemoryError || rethrow()
         return false
@@ -602,7 +607,7 @@ const EMERGENCY_LIMIT = (1024 * 1024) ÷ 8
 
 # ORIGINAL: the local stack's part of the `realloc` in `grow_stacks` (pl-gc.c:5476-5528); `init_stack!` comes here directly. An atom GC of
 # another thread reads `slots`, a clause GC `frames`: they are replaced under the engine's `scan_lock` (`slot_values` with them).
-"Make the cells and the record pools of the local stack hold `size` positions."
+"Make the cells of the local stack hold `size` positions, and give each record pool its least number of records."
 function _resize_local!(ld::PL_local_data{T}, size::Int)::Nothing where {T}
     enterGC(ld)
     try
@@ -622,15 +627,108 @@ function _resize_local_entered!(ld::PL_local_data{T}, size::Int)::Nothing where 
         resize!(ld.slots, size)                     # last: its length says how far both are grown
         fill!(view(ld.slots, (n + 1):size), word(0))
     end
-    _grow_pool!(ld, ld.frames, cld(size, SIZEOF_LOCALFRAME))
-    _grow_pool!(ld, ld.choices, cld(size, SIZEOF_CHOICE))
-    _grow_pool!(ld, ld.fliframes, cld(size, SIZEOF_FLIFRAME))
-    _grow_pool!(ld, ld.queries, cld(size, SIZEOF_QUERYFRAME))
+    _grow_pool!(ld, ld.frames, _pool_size(ld, ld.frames, 0))
+    _grow_pool!(ld, ld.choices, _pool_size(ld, ld.choices, 0))
+    _grow_pool!(ld, ld.fliframes, _pool_size(ld, ld.fliframes, 0))
+    _grow_pool!(ld, ld.queries, _pool_size(ld, ld.queries, 0))
     return nothing
 end
 
-# A record pool holds as many records as fit in the stack's positions: records of one kind never
-# overlap, so pushing one never allocates.
+# ORIGINAL: `_realloc_local!`'s smaller size (`grow_stacks` with `GROW_TRIM`, or one that shares the limit again). Upstream reallocates the block;
+# here the vectors are cut and their memory is given back. `size` is above every position in use (`needStack`).
+"Cut the cells of the local stack to `size` positions."
+function _cut_local!(ld::PL_local_data, size::Int)::Nothing
+    enterGC(ld)
+    try
+        resize!(ld.slots, size)                     # first: see `_resize_local_entered!`
+        resize!(ld.slot_values, size)
+        _give_back!(ld.slots)
+        _give_back!(ld.slot_values)
+    finally
+        leaveGC(ld)
+    end
+    return nothing
+end
+
+# ORIGINAL: `sizehint!` copies to a smaller block; without memory for that block the vector keeps the one it has.
+"Give back the memory of `v` above its length."
+function _give_back!(v::Vector)::Nothing
+    try
+        sizehint!(v, length(v); shrink=true)
+    catch e
+        e isa OutOfMemoryError || rethrow()
+    end
+    return nothing
+end
+
+# THE RECORD POOLS (ORIGINAL; upstream's records ARE positions of the stack, so its limit counts their memory). A pool holds the records in use
+# and a reserve: an eighth of them, and not fewer than `_pool_least`. Until S13POOL each of the four held as many as fit in the whole stack, which
+# took about nine times the stack's size. The place that takes a record (`pushFrame!`, `pushChoice!`, `pushFliFrame!`, `pushQuery!`, src/pl-wam.jl)
+# compares and calls `_more_frames!` or `_more_records!`; `trimStacks!(ld, true)` and `freeStacks!` give records back. A pool grows and shrinks
+# at its end only: a record somebody holds stays the same object, and the records just dropped stay readable.
+"The records of its kind a pool keeps above those in use, at least."
+_pool_least(::Vector{localFrame{T}}) where {T} = 64
+_pool_least(::Vector{choice{T}}) where {T} = 64
+_pool_least(::Vector{fliFrame}) = 32
+_pool_least(::Vector{queryFrame{T}}) where {T} = 4
+
+"The positions of the local stack a record of the pool takes (the C's `sizeof`)."
+_pool_positions(::Vector{localFrame{T}}) where {T} = SIZEOF_LOCALFRAME
+_pool_positions(::Vector{choice{T}}) where {T} = SIZEOF_CHOICE
+_pool_positions(::Vector{fliFrame}) = SIZEOF_FLIFRAME
+_pool_positions(::Vector{queryFrame{T}}) where {T} = SIZEOF_QUERYFRAME
+
+"The records `pool` holds when `n` are in use: with the reserve, but no more than fit in the stack (records of one kind never overlap)."
+function _pool_size(ld::PL_local_data, pool::Vector, n::Int)::Int
+    most = cld(length(ld.slots), _pool_positions(pool))
+    return max(n, min(n + max(_pool_least(pool), n >> 3), most))
+end
+
+# ORIGINAL: under the `scan_lock`: clause GC and the collections of procedures and modules read the frames of a running engine
+# (`markPredicatesInEnvironments!`, `markLocalPredicateAccess`, `markVolatileProcedures`, `markVolatileModules`). The run loop, the only caller of
+# `pushFrame!`, holds no lock such a scan waits for. An allocation may collect Julia's garbage here, as at every growth of a stack.
+"Give the pool of frame records room for record `n`: the slow path of `pushFrame!`."
+@noinline function _more_frames!(ld::PL_local_data, n::Int)::Nothing
+    enterGC(ld)
+    try
+        _grow_pool!(ld, ld.frames, _pool_size(ld, ld.frames, n))
+    finally
+        leaveGC(ld)
+    end
+    return nothing
+end
+
+# ORIGINAL: without the `scan_lock`: only its own thread reads these pools, and a foreign frame is opened under locks a scan may wait for.
+"Give `pool`, not the frames', room for record `n`: the slow path of `pushChoice!`, `pushFliFrame!` and `pushQuery!`."
+@noinline function _more_records!(ld::PL_local_data, pool::Vector, n::Int)::Nothing
+    _grow_pool!(ld, pool, _pool_size(ld, pool, n))
+    return nothing
+end
+
+"Cut the four record pools to what is in use and the reserve."
+function _trim_pools!(ld::PL_local_data)::Nothing
+    enterGC(ld)
+    try
+        _cut_pool!(ld.frames, _pool_size(ld, ld.frames, ld.nframes))
+        _cut_pool!(ld.choices, _pool_size(ld, ld.choices, ld.nchoices))
+        _cut_pool!(ld.fliframes, _pool_size(ld, ld.fliframes, ld.nfliframes))
+        _cut_pool!(ld.queries, _pool_size(ld, ld.queries, ld.nqueries))
+    finally
+        leaveGC(ld)
+    end
+    return nothing
+end
+
+"Cut `pool` to `n` records, if it has more."
+function _cut_pool!(pool::Vector, n::Int)::Nothing
+    if length(pool) > n
+        resize!(pool, n)
+        _give_back!(pool)
+    end
+    return nothing
+end
+
+# New records at the end of a pool, up to `n` of them.
 function _grow_pool!(
     ld::PL_local_data{T}, pool::Vector{localFrame{T}}, n::Int
 )::Nothing where {T}

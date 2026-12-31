@@ -462,7 +462,7 @@ const _QX_CASES = [
         "sl20",
         "q_with((set_prolog_flag(stack_limit, 1048576), q_depth(D1), set_prolog_flag(stack_limit, 2097152), q_depth(D2))), q_rel(D1, D2, R)"
     ),   # the depth reached before the overflow follows the limit: 1 MiB less than 2 MiB
-    ("sl19", "q_with((set_prolog_flag(stack_limit, 2000001), q_cur(X))), R = X")   # KNOWN DIFFERENCE (below)
+    ("sl19", "q_with((set_prolog_flag(stack_limit, 2000001), q_cur(X))), R = X")   # a limit that is no multiple of 8
 ]
 
 # the driver's whole output, one line per case after `ok`, from swipl at the pin
@@ -670,14 +670,6 @@ const _QX_PINNED = [
     "t_sl19 c[116,95,115,108,49,57]/1(i2000001)"
 ]
 
-# the kernel's lines where they differ from swipl's (see the header)
-# KNOWN DIFFERENCE (R2 F1b, checklist): the limit is counted in words here and in bytes in swipl, so a limit that is no multiple of 8 is
-# rounded down: `set_prolog_flag(stack_limit, 2000001)` reads back 2000001 in swipl 10.1.20 (the pin), 2000000 here (sl19).
-const _QX_KERNEL_DIFF = Dict{String, String}(
-    "t_sl19" => "t_sl19 c[116,95,115,108,49,57]/1(i2000000)"
-)
-_qx_expected(p::String) = get(_QX_KERNEL_DIFF, first(split(p, ' ')), p)
-
 function _qx_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _QX_CASES]
     text =
@@ -737,7 +729,7 @@ end
     kl, _, _ = _qx_kernel(f, names)
     @test length(kl) == length(_QX_PINNED)
     for (k, p) in zip(kl, _QX_PINNED)
-        want = _qx_expected(p)
+        want = p
         k == want || println(stderr, "  ours  ", k, "\n  want  ", want)
         @test k == want
     end

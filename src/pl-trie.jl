@@ -3804,19 +3804,48 @@ function pl_trie_gen_node3_va(
 end
 
 # PORT: pl-table.h sizeofTablePP
-# (os/pl-table.c sizeofTable)
-# DIVERGES: upstream's is `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)` (32, 48 and 16 bytes at af9e2e7e);
-# the kernel's table is a `name_table` whose slots differ from `kvs->len`, so the capacity is modelled: `newHTablePP(4)` (pl-tabling.c:8267, :10117), doubled
-# while the table holds more than half of it; upstream's `len` follows its resize and reprobe history (os/pl-table.c:259-272 `htable_resize`, :334 and
-# :380 the reprobe limit), the kernel's follows the rule above. The ONE row that compares it with swipl's pins a table of one entry, 144 bytes
-# (test/core_lang/test_trie_property_idg_swipl.jl tp05): beyond one entry no row compares the number.
-"`sizeofTablePP(ht)`: the bytes a pointer table takes, with the capacity modelled (pl-table.h)."
+# (os/pl-table.c sizeofTable: `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)`)
+# DIVERGES: the kernel's table is a `name_table` whose slots are not `kvs->len`, so `len` is found by running the growth rule of the C
+# (`_htable_len`) from `newHTablePP(4)` (pl-tabling.c:8267, :10117) over the names the table holds now. As in the C it depends on where the
+# names' addresses hash (here `objectid`) when slots are nearly full. Upstream's `len` also keeps its history: it does not shrink on delete.
+"`sizeofTablePP(ht)`: the bytes a pointer table of upstream holding these names takes (pl-table.h)."
 function sizeofTablePP(ht::name_table)::Int
-    len = 4
-    while 2 * length(ht) > len
-        len <<= 1
+    kvs = @atomic :acquire ht.kvs
+    names = UInt64[]
+    for i in 1:length(kvs.used)
+        (@atomic :acquire kvs.used[i]) == 0x00 && continue
+        (@atomic :acquire kvs.values[i]) === nothing && continue
+        push!(names, objectid(kvs.names[i]) % UInt64)
     end
-    return SIZEOF_TABLE + SIZEOF_KVS + len * SIZEOF_SYMBOL
+    return SIZEOF_TABLE + SIZEOF_KVS + _htable_len(4, names) * SIZEOF_SYMBOL
+end
+
+# ORIGINAL (S13OWE1): the length of upstream's table after its adds: `htable_resize` and the probe of `htable_put` (os/pl-table.c; ported in
+# src/os/pl-table.jl for tables of words) over marks only. Only the length is computed: the slots are marks, and a resize places all names again. A probe of `10 + len/4` taken slots
+# resizes: four times the length when half of it is in use, else twice (the third case of the C, a rehash at the same length, needs
+# deleted entries).
+"The length of upstream's table of first length `len` after `names` (distinct words) were added one by one (pl-table.c)."
+function _htable_len(len::Int, names::Vector{UInt64})::Int
+    taken = falses(len)
+    i = 1
+    while i <= length(names)
+        idx = pointerHashValue(names[i], len)
+        reprobe_count = 0
+        while taken[idx + 1]
+            reprobe_count += 1
+            reprobe_count >= 10 + (len >> 2) && break
+            idx = (idx + 1) & (len - 1)
+        end
+        if taken[idx + 1]                               # htable_resize
+            len = i - 1 >= len >> 1 ? len << 2 : len << 1
+            taken = falses(len)
+            i = 1
+        else
+            taken[idx + 1] = true
+            i += 1
+        end
+    end
+    return len
 end
 
 # PORT: pl-trie.c $trie_property as pl_trie_property2_va

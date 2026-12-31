@@ -1,0 +1,1872 @@
+=lib-aggregate-on
+-g	use_module(library(aggregate))
+-g	ensure_loaded(library(aggregate))
+-t	halt
+=lib-aggregate-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(aggregate))
+-g	ensure_loaded(library(aggregate))
+-t	halt
+=lib-ansi_term-on
+-g	use_module(library(ansi_term))
+-g	ensure_loaded(library(ansi_term))
+-t	halt
+=lib-ansi_term-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(ansi_term))
+-g	ensure_loaded(library(ansi_term))
+-t	halt
+=lib-apply-on
+-g	use_module(library(apply))
+-g	ensure_loaded(library(apply))
+-t	halt
+=lib-apply-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(apply))
+-g	ensure_loaded(library(apply))
+-t	halt
+=lib-apply_macros-on
+-g	use_module(library(apply_macros))
+-g	ensure_loaded(library(apply_macros))
+-t	halt
+=lib-apply_macros-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(apply_macros))
+-g	ensure_loaded(library(apply_macros))
+-t	halt
+=lib-arithmetic-on
+-g	use_module(library(arithmetic))
+-g	ensure_loaded(library(arithmetic))
+-t	halt
+=lib-arithmetic-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(arithmetic))
+-g	ensure_loaded(library(arithmetic))
+-t	halt
+=lib-assoc-on
+-g	use_module(library(assoc))
+-g	ensure_loaded(library(assoc))
+-t	halt
+=lib-assoc-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(assoc))
+-g	ensure_loaded(library(assoc))
+-t	halt
+=lib-atom-on
+-g	use_module(library(atom))
+-g	ensure_loaded(library(atom))
+-t	halt
+=lib-atom-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(atom))
+-g	ensure_loaded(library(atom))
+-t	halt
+=lib-backcomp-on
+-g	use_module(library(backcomp))
+-g	ensure_loaded(library(backcomp))
+-t	halt
+=lib-backcomp-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(backcomp))
+-g	ensure_loaded(library(backcomp))
+-t	halt
+=lib-base32-on
+-g	use_module(library(base32))
+-g	ensure_loaded(library(base32))
+-t	halt
+=lib-base32-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(base32))
+-g	ensure_loaded(library(base32))
+-t	halt
+=lib-base64-on
+-g	use_module(library(base64))
+-g	ensure_loaded(library(base64))
+-t	halt
+=lib-base64-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(base64))
+-g	ensure_loaded(library(base64))
+-t	halt
+=lib-broadcast-on
+-g	use_module(library(broadcast))
+-g	ensure_loaded(library(broadcast))
+-t	halt
+=lib-broadcast-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(broadcast))
+-g	ensure_loaded(library(broadcast))
+-t	halt
+=lib-build/cmake-on
+-g	use_module(library(build/cmake))
+-g	ensure_loaded(library(build/cmake))
+-t	halt
+=lib-build/cmake-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(build/cmake))
+-g	ensure_loaded(library(build/cmake))
+-t	halt
+=lib-build/conan-on
+-g	use_module(library(build/conan))
+-g	ensure_loaded(library(build/conan))
+-t	halt
+=lib-build/conan-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(build/conan))
+-g	ensure_loaded(library(build/conan))
+-t	halt
+=lib-build/make-on
+-g	use_module(library(build/make))
+-g	ensure_loaded(library(build/make))
+-t	halt
+=lib-build/make-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(build/make))
+-g	ensure_loaded(library(build/make))
+-t	halt
+=lib-build/tools-on
+-g	use_module(library(build/tools))
+-g	ensure_loaded(library(build/tools))
+-t	halt
+=lib-build/tools-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(build/tools))
+-g	ensure_loaded(library(build/tools))
+-t	halt
+=lib-charsio-on
+-g	use_module(library(charsio))
+-g	ensure_loaded(library(charsio))
+-t	halt
+=lib-charsio-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(charsio))
+-g	ensure_loaded(library(charsio))
+-t	halt
+=lib-check-on
+-g	use_module(library(check))
+-g	ensure_loaded(library(check))
+-t	halt
+=lib-check-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(check))
+-g	ensure_loaded(library(check))
+-t	halt
+=lib-check_installation-on
+-g	use_module(library(check_installation))
+-g	ensure_loaded(library(check_installation))
+-t	halt
+=lib-check_installation-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(check_installation))
+-g	ensure_loaded(library(check_installation))
+-t	halt
+=lib-chr-on
+-g	use_module(library(chr))
+-g	ensure_loaded(library(chr))
+-t	halt
+=lib-chr-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(chr))
+-g	ensure_loaded(library(chr))
+-t	halt
+=lib-clp/bounds-on
+-g	use_module(library(clp/bounds))
+-g	ensure_loaded(library(clp/bounds))
+-t	halt
+=lib-clp/bounds-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(clp/bounds))
+-g	ensure_loaded(library(clp/bounds))
+-t	halt
+=lib-clp/clp_distinct-on
+-g	use_module(library(clp/clp_distinct))
+-g	ensure_loaded(library(clp/clp_distinct))
+-t	halt
+=lib-clp/clp_distinct-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(clp/clp_distinct))
+-g	ensure_loaded(library(clp/clp_distinct))
+-t	halt
+=lib-clp/clp_events-on
+-g	use_module(library(clp/clp_events))
+-g	ensure_loaded(library(clp/clp_events))
+-t	halt
+=lib-clp/clp_events-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(clp/clp_events))
+-g	ensure_loaded(library(clp/clp_events))
+-t	halt
+=lib-clp/clpb-on
+-g	use_module(library(clp/clpb))
+-g	ensure_loaded(library(clp/clpb))
+-t	halt
+=lib-clp/clpb-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(clp/clpb))
+-g	ensure_loaded(library(clp/clpb))
+-t	halt
+=lib-clp/clpfd-on
+-g	use_module(library(clp/clpfd))
+-g	ensure_loaded(library(clp/clpfd))
+-t	halt
+=lib-clp/clpfd-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(clp/clpfd))
+-g	ensure_loaded(library(clp/clpfd))
+-t	halt
+=lib-clp/simplex-on
+-g	use_module(library(clp/simplex))
+-g	ensure_loaded(library(clp/simplex))
+-t	halt
+=lib-clp/simplex-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(clp/simplex))
+-g	ensure_loaded(library(clp/simplex))
+-t	halt
+=lib-codesio-on
+-g	use_module(library(codesio))
+-g	ensure_loaded(library(codesio))
+-t	halt
+=lib-codesio-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(codesio))
+-g	ensure_loaded(library(codesio))
+-t	halt
+=lib-coinduction-on
+-g	use_module(library(coinduction))
+-g	ensure_loaded(library(coinduction))
+-t	halt
+=lib-coinduction-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(coinduction))
+-g	ensure_loaded(library(coinduction))
+-t	halt
+=lib-console_input-on
+-g	use_module(library(console_input))
+-g	ensure_loaded(library(console_input))
+-t	halt
+=lib-console_input-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(console_input))
+-g	ensure_loaded(library(console_input))
+-t	halt
+=lib-csv-on
+-g	use_module(library(csv))
+-g	ensure_loaded(library(csv))
+-t	halt
+=lib-csv-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(csv))
+-g	ensure_loaded(library(csv))
+-t	halt
+=lib-ctypes-on
+-g	use_module(library(ctypes))
+-g	ensure_loaded(library(ctypes))
+-t	halt
+=lib-ctypes-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(ctypes))
+-g	ensure_loaded(library(ctypes))
+-t	halt
+=lib-date-on
+-g	use_module(library(date))
+-g	ensure_loaded(library(date))
+-t	halt
+=lib-date-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(date))
+-g	ensure_loaded(library(date))
+-t	halt
+=lib-dcg/basics-on
+-g	use_module(library(dcg/basics))
+-g	ensure_loaded(library(dcg/basics))
+-t	halt
+=lib-dcg/basics-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dcg/basics))
+-g	ensure_loaded(library(dcg/basics))
+-t	halt
+=lib-dcg/high_order-on
+-g	use_module(library(dcg/high_order))
+-g	ensure_loaded(library(dcg/high_order))
+-t	halt
+=lib-dcg/high_order-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dcg/high_order))
+-g	ensure_loaded(library(dcg/high_order))
+-t	halt
+=lib-debug-on
+-g	use_module(library(debug))
+-g	ensure_loaded(library(debug))
+-t	halt
+=lib-debug-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(debug))
+-g	ensure_loaded(library(debug))
+-t	halt
+=lib-dialect-on
+-g	use_module(library(dialect))
+-g	ensure_loaded(library(dialect))
+-t	halt
+=lib-dialect-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect))
+-g	ensure_loaded(library(dialect))
+-t	halt
+=lib-dialect/bim-on
+-g	use_module(library(dialect/bim))
+-g	ensure_loaded(library(dialect/bim))
+-t	halt
+=lib-dialect/bim-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/bim))
+-g	ensure_loaded(library(dialect/bim))
+-t	halt
+=lib-dialect/commons-on
+-g	use_module(library(dialect/commons))
+-g	ensure_loaded(library(dialect/commons))
+-t	halt
+=lib-dialect/commons-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/commons))
+-g	ensure_loaded(library(dialect/commons))
+-t	halt
+=lib-dialect/eclipse/test_util_iso-on
+-g	use_module(library(dialect/eclipse/test_util_iso))
+-g	ensure_loaded(library(dialect/eclipse/test_util_iso))
+-t	halt
+=lib-dialect/eclipse/test_util_iso-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/eclipse/test_util_iso))
+-g	ensure_loaded(library(dialect/eclipse/test_util_iso))
+-t	halt
+=lib-dialect/hprolog-on
+-g	use_module(library(dialect/hprolog))
+-g	ensure_loaded(library(dialect/hprolog))
+-t	halt
+=lib-dialect/hprolog-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/hprolog))
+-g	ensure_loaded(library(dialect/hprolog))
+-t	halt
+=lib-dialect/hprolog/format-on
+-g	use_module(library(dialect/hprolog/format))
+-g	ensure_loaded(library(dialect/hprolog/format))
+-t	halt
+=lib-dialect/hprolog/format-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/hprolog/format))
+-g	ensure_loaded(library(dialect/hprolog/format))
+-t	halt
+=lib-dialect/ifprolog-on
+-g	use_module(library(dialect/ifprolog))
+-g	ensure_loaded(library(dialect/ifprolog))
+-t	halt
+=lib-dialect/ifprolog-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/ifprolog))
+-g	ensure_loaded(library(dialect/ifprolog))
+-t	halt
+=lib-dialect/iso/iso_predicates-on
+-g	use_module(library(dialect/iso/iso_predicates))
+-g	ensure_loaded(library(dialect/iso/iso_predicates))
+-t	halt
+=lib-dialect/iso/iso_predicates-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/iso/iso_predicates))
+-g	ensure_loaded(library(dialect/iso/iso_predicates))
+-t	halt
+=lib-dialect/sicstus-on
+-g	use_module(library(dialect/sicstus))
+-g	ensure_loaded(library(dialect/sicstus))
+-t	halt
+=lib-dialect/sicstus-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus))
+-g	ensure_loaded(library(dialect/sicstus))
+-t	halt
+=lib-dialect/sicstus/arrays-on
+-g	use_module(library(dialect/sicstus/arrays))
+-g	ensure_loaded(library(dialect/sicstus/arrays))
+-t	halt
+=lib-dialect/sicstus/arrays-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/arrays))
+-g	ensure_loaded(library(dialect/sicstus/arrays))
+-t	halt
+=lib-dialect/sicstus/block-on
+-g	use_module(library(dialect/sicstus/block))
+-g	ensure_loaded(library(dialect/sicstus/block))
+-t	halt
+=lib-dialect/sicstus/block-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/block))
+-g	ensure_loaded(library(dialect/sicstus/block))
+-t	halt
+=lib-dialect/sicstus/lists-on
+-g	use_module(library(dialect/sicstus/lists))
+-g	ensure_loaded(library(dialect/sicstus/lists))
+-t	halt
+=lib-dialect/sicstus/lists-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/lists))
+-g	ensure_loaded(library(dialect/sicstus/lists))
+-t	halt
+=lib-dialect/sicstus/ordsets-on
+-g	use_module(library(dialect/sicstus/ordsets))
+-g	ensure_loaded(library(dialect/sicstus/ordsets))
+-t	halt
+=lib-dialect/sicstus/ordsets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/ordsets))
+-g	ensure_loaded(library(dialect/sicstus/ordsets))
+-t	halt
+=lib-dialect/sicstus/sockets-on
+-g	use_module(library(dialect/sicstus/sockets))
+-g	ensure_loaded(library(dialect/sicstus/sockets))
+-t	halt
+=lib-dialect/sicstus/sockets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/sockets))
+-g	ensure_loaded(library(dialect/sicstus/sockets))
+-t	halt
+=lib-dialect/sicstus/system-on
+-g	use_module(library(dialect/sicstus/system))
+-g	ensure_loaded(library(dialect/sicstus/system))
+-t	halt
+=lib-dialect/sicstus/system-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/system))
+-g	ensure_loaded(library(dialect/sicstus/system))
+-t	halt
+=lib-dialect/sicstus/terms-on
+-g	use_module(library(dialect/sicstus/terms))
+-g	ensure_loaded(library(dialect/sicstus/terms))
+-t	halt
+=lib-dialect/sicstus/terms-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/terms))
+-g	ensure_loaded(library(dialect/sicstus/terms))
+-t	halt
+=lib-dialect/sicstus/timeout-on
+-g	use_module(library(dialect/sicstus/timeout))
+-g	ensure_loaded(library(dialect/sicstus/timeout))
+-t	halt
+=lib-dialect/sicstus/timeout-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus/timeout))
+-g	ensure_loaded(library(dialect/sicstus/timeout))
+-t	halt
+=lib-dialect/sicstus4-on
+-g	use_module(library(dialect/sicstus4))
+-g	ensure_loaded(library(dialect/sicstus4))
+-t	halt
+=lib-dialect/sicstus4-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4))
+-g	ensure_loaded(library(dialect/sicstus4))
+-t	halt
+=lib-dialect/sicstus4/aggregate-on
+-g	use_module(library(dialect/sicstus4/aggregate))
+-g	ensure_loaded(library(dialect/sicstus4/aggregate))
+-t	halt
+=lib-dialect/sicstus4/aggregate-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/aggregate))
+-g	ensure_loaded(library(dialect/sicstus4/aggregate))
+-t	halt
+=lib-dialect/sicstus4/between-on
+-g	use_module(library(dialect/sicstus4/between))
+-g	ensure_loaded(library(dialect/sicstus4/between))
+-t	halt
+=lib-dialect/sicstus4/between-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/between))
+-g	ensure_loaded(library(dialect/sicstus4/between))
+-t	halt
+=lib-dialect/sicstus4/clpfd-on
+-g	use_module(library(dialect/sicstus4/clpfd))
+-g	ensure_loaded(library(dialect/sicstus4/clpfd))
+-t	halt
+=lib-dialect/sicstus4/clpfd-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/clpfd))
+-g	ensure_loaded(library(dialect/sicstus4/clpfd))
+-t	halt
+=lib-dialect/sicstus4/file_systems-on
+-g	use_module(library(dialect/sicstus4/file_systems))
+-g	ensure_loaded(library(dialect/sicstus4/file_systems))
+-t	halt
+=lib-dialect/sicstus4/file_systems-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/file_systems))
+-g	ensure_loaded(library(dialect/sicstus4/file_systems))
+-t	halt
+=lib-dialect/sicstus4/lists-on
+-g	use_module(library(dialect/sicstus4/lists))
+-g	ensure_loaded(library(dialect/sicstus4/lists))
+-t	halt
+=lib-dialect/sicstus4/lists-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/lists))
+-g	ensure_loaded(library(dialect/sicstus4/lists))
+-t	halt
+=lib-dialect/sicstus4/ordsets-on
+-g	use_module(library(dialect/sicstus4/ordsets))
+-g	ensure_loaded(library(dialect/sicstus4/ordsets))
+-t	halt
+=lib-dialect/sicstus4/ordsets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/ordsets))
+-g	ensure_loaded(library(dialect/sicstus4/ordsets))
+-t	halt
+=lib-dialect/sicstus4/samsort-on
+-g	use_module(library(dialect/sicstus4/samsort))
+-g	ensure_loaded(library(dialect/sicstus4/samsort))
+-t	halt
+=lib-dialect/sicstus4/samsort-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/samsort))
+-g	ensure_loaded(library(dialect/sicstus4/samsort))
+-t	halt
+=lib-dialect/sicstus4/sets-on
+-g	use_module(library(dialect/sicstus4/sets))
+-g	ensure_loaded(library(dialect/sicstus4/sets))
+-t	halt
+=lib-dialect/sicstus4/sets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/sets))
+-g	ensure_loaded(library(dialect/sicstus4/sets))
+-t	halt
+=lib-dialect/sicstus4/sockets-on
+-g	use_module(library(dialect/sicstus4/sockets))
+-g	ensure_loaded(library(dialect/sicstus4/sockets))
+-t	halt
+=lib-dialect/sicstus4/sockets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/sockets))
+-g	ensure_loaded(library(dialect/sicstus4/sockets))
+-t	halt
+=lib-dialect/sicstus4/system-on
+-g	use_module(library(dialect/sicstus4/system))
+-g	ensure_loaded(library(dialect/sicstus4/system))
+-t	halt
+=lib-dialect/sicstus4/system-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/system))
+-g	ensure_loaded(library(dialect/sicstus4/system))
+-t	halt
+=lib-dialect/sicstus4/terms-on
+-g	use_module(library(dialect/sicstus4/terms))
+-g	ensure_loaded(library(dialect/sicstus4/terms))
+-t	halt
+=lib-dialect/sicstus4/terms-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/terms))
+-g	ensure_loaded(library(dialect/sicstus4/terms))
+-t	halt
+=lib-dialect/sicstus4/timeout-on
+-g	use_module(library(dialect/sicstus4/timeout))
+-g	ensure_loaded(library(dialect/sicstus4/timeout))
+-t	halt
+=lib-dialect/sicstus4/timeout-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/timeout))
+-g	ensure_loaded(library(dialect/sicstus4/timeout))
+-t	halt
+=lib-dialect/sicstus4/types-on
+-g	use_module(library(dialect/sicstus4/types))
+-g	ensure_loaded(library(dialect/sicstus4/types))
+-t	halt
+=lib-dialect/sicstus4/types-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/sicstus4/types))
+-g	ensure_loaded(library(dialect/sicstus4/types))
+-t	halt
+=lib-dialect/swi/syspred_options-on
+-g	use_module(library(dialect/swi/syspred_options))
+-g	ensure_loaded(library(dialect/swi/syspred_options))
+-t	halt
+=lib-dialect/swi/syspred_options-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/swi/syspred_options))
+-g	ensure_loaded(library(dialect/swi/syspred_options))
+-t	halt
+=lib-dialect/xsb-on
+-g	use_module(library(dialect/xsb))
+-g	ensure_loaded(library(dialect/xsb))
+-t	halt
+=lib-dialect/xsb-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb))
+-g	ensure_loaded(library(dialect/xsb))
+-t	halt
+=lib-dialect/xsb/basics-on
+-g	use_module(library(dialect/xsb/basics))
+-g	ensure_loaded(library(dialect/xsb/basics))
+-t	halt
+=lib-dialect/xsb/basics-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/basics))
+-g	ensure_loaded(library(dialect/xsb/basics))
+-t	halt
+=lib-dialect/xsb/consult-on
+-g	use_module(library(dialect/xsb/consult))
+-g	ensure_loaded(library(dialect/xsb/consult))
+-t	halt
+=lib-dialect/xsb/consult-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/consult))
+-g	ensure_loaded(library(dialect/xsb/consult))
+-t	halt
+=lib-dialect/xsb/curr_sym-on
+-g	use_module(library(dialect/xsb/curr_sym))
+-g	ensure_loaded(library(dialect/xsb/curr_sym))
+-t	halt
+=lib-dialect/xsb/curr_sym-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/curr_sym))
+-g	ensure_loaded(library(dialect/xsb/curr_sym))
+-t	halt
+=lib-dialect/xsb/error_handler-on
+-g	use_module(library(dialect/xsb/error_handler))
+-g	ensure_loaded(library(dialect/xsb/error_handler))
+-t	halt
+=lib-dialect/xsb/error_handler-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/error_handler))
+-g	ensure_loaded(library(dialect/xsb/error_handler))
+-t	halt
+=lib-dialect/xsb/gensym-on
+-g	use_module(library(dialect/xsb/gensym))
+-g	ensure_loaded(library(dialect/xsb/gensym))
+-t	halt
+=lib-dialect/xsb/gensym-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/gensym))
+-g	ensure_loaded(library(dialect/xsb/gensym))
+-t	halt
+=lib-dialect/xsb/gpp-on
+-g	use_module(library(dialect/xsb/gpp))
+-g	ensure_loaded(library(dialect/xsb/gpp))
+-t	halt
+=lib-dialect/xsb/gpp-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/gpp))
+-g	ensure_loaded(library(dialect/xsb/gpp))
+-t	halt
+=lib-dialect/xsb/intern-on
+-g	use_module(library(dialect/xsb/intern))
+-g	ensure_loaded(library(dialect/xsb/intern))
+-t	halt
+=lib-dialect/xsb/intern-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/intern))
+-g	ensure_loaded(library(dialect/xsb/intern))
+-t	halt
+=lib-dialect/xsb/lists-on
+-g	use_module(library(dialect/xsb/lists))
+-g	ensure_loaded(library(dialect/xsb/lists))
+-t	halt
+=lib-dialect/xsb/lists-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/lists))
+-g	ensure_loaded(library(dialect/xsb/lists))
+-t	halt
+=lib-dialect/xsb/machine-on
+-g	use_module(library(dialect/xsb/machine))
+-g	ensure_loaded(library(dialect/xsb/machine))
+-t	halt
+=lib-dialect/xsb/machine-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/machine))
+-g	ensure_loaded(library(dialect/xsb/machine))
+-t	halt
+=lib-dialect/xsb/ordsets-on
+-g	use_module(library(dialect/xsb/ordsets))
+-g	ensure_loaded(library(dialect/xsb/ordsets))
+-t	halt
+=lib-dialect/xsb/ordsets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/ordsets))
+-g	ensure_loaded(library(dialect/xsb/ordsets))
+-t	halt
+=lib-dialect/xsb/setof-on
+-g	use_module(library(dialect/xsb/setof))
+-g	ensure_loaded(library(dialect/xsb/setof))
+-t	halt
+=lib-dialect/xsb/setof-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/setof))
+-g	ensure_loaded(library(dialect/xsb/setof))
+-t	halt
+=lib-dialect/xsb/source-on
+-g	use_module(library(dialect/xsb/source))
+-g	ensure_loaded(library(dialect/xsb/source))
+-t	halt
+=lib-dialect/xsb/source-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/source))
+-g	ensure_loaded(library(dialect/xsb/source))
+-t	halt
+=lib-dialect/xsb/standard-on
+-g	use_module(library(dialect/xsb/standard))
+-g	ensure_loaded(library(dialect/xsb/standard))
+-t	halt
+=lib-dialect/xsb/standard-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/standard))
+-g	ensure_loaded(library(dialect/xsb/standard))
+-t	halt
+=lib-dialect/xsb/storage-on
+-g	use_module(library(dialect/xsb/storage))
+-g	ensure_loaded(library(dialect/xsb/storage))
+-t	halt
+=lib-dialect/xsb/storage-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/storage))
+-g	ensure_loaded(library(dialect/xsb/storage))
+-t	halt
+=lib-dialect/xsb/string-on
+-g	use_module(library(dialect/xsb/string))
+-g	ensure_loaded(library(dialect/xsb/string))
+-t	halt
+=lib-dialect/xsb/string-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/string))
+-g	ensure_loaded(library(dialect/xsb/string))
+-t	halt
+=lib-dialect/xsb/thread-on
+-g	use_module(library(dialect/xsb/thread))
+-g	ensure_loaded(library(dialect/xsb/thread))
+-t	halt
+=lib-dialect/xsb/thread-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/thread))
+-g	ensure_loaded(library(dialect/xsb/thread))
+-t	halt
+=lib-dialect/xsb/timed_call-on
+-g	use_module(library(dialect/xsb/timed_call))
+-g	ensure_loaded(library(dialect/xsb/timed_call))
+-t	halt
+=lib-dialect/xsb/timed_call-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/xsb/timed_call))
+-g	ensure_loaded(library(dialect/xsb/timed_call))
+-t	halt
+=lib-dialect/yap-on
+-g	use_module(library(dialect/yap))
+-g	ensure_loaded(library(dialect/yap))
+-t	halt
+=lib-dialect/yap-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dialect/yap))
+-g	ensure_loaded(library(dialect/yap))
+-t	halt
+=lib-dicts-on
+-g	use_module(library(dicts))
+-g	ensure_loaded(library(dicts))
+-t	halt
+=lib-dicts-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dicts))
+-g	ensure_loaded(library(dicts))
+-t	halt
+=lib-dif-on
+-g	use_module(library(dif))
+-g	ensure_loaded(library(dif))
+-t	halt
+=lib-dif-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(dif))
+-g	ensure_loaded(library(dif))
+-t	halt
+=lib-doc_files-on
+-g	use_module(library(doc_files))
+-g	ensure_loaded(library(doc_files))
+-t	halt
+=lib-doc_files-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(doc_files))
+-g	ensure_loaded(library(doc_files))
+-t	halt
+=lib-doc_http-on
+-g	use_module(library(doc_http))
+-g	ensure_loaded(library(doc_http))
+-t	halt
+=lib-doc_http-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(doc_http))
+-g	ensure_loaded(library(doc_http))
+-t	halt
+=lib-doc_latex-on
+-g	use_module(library(doc_latex))
+-g	ensure_loaded(library(doc_latex))
+-t	halt
+=lib-doc_latex-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(doc_latex))
+-g	ensure_loaded(library(doc_latex))
+-t	halt
+=lib-doc_markdown-on
+-g	use_module(library(doc_markdown))
+-g	ensure_loaded(library(doc_markdown))
+-t	halt
+=lib-doc_markdown-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(doc_markdown))
+-g	ensure_loaded(library(doc_markdown))
+-t	halt
+=lib-edinburgh-on
+-g	use_module(library(edinburgh))
+-g	ensure_loaded(library(edinburgh))
+-t	halt
+=lib-edinburgh-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(edinburgh))
+-g	ensure_loaded(library(edinburgh))
+-t	halt
+=lib-edit-on
+-g	use_module(library(edit))
+-g	ensure_loaded(library(edit))
+-t	halt
+=lib-edit-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(edit))
+-g	ensure_loaded(library(edit))
+-t	halt
+=lib-error-on
+-g	use_module(library(error))
+-g	ensure_loaded(library(error))
+-t	halt
+=lib-error-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(error))
+-g	ensure_loaded(library(error))
+-t	halt
+=lib-exceptions-on
+-g	use_module(library(exceptions))
+-g	ensure_loaded(library(exceptions))
+-t	halt
+=lib-exceptions-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(exceptions))
+-g	ensure_loaded(library(exceptions))
+-t	halt
+=lib-explain-on
+-g	use_module(library(explain))
+-g	ensure_loaded(library(explain))
+-t	halt
+=lib-explain-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(explain))
+-g	ensure_loaded(library(explain))
+-t	halt
+=lib-fastrw-on
+-g	use_module(library(fastrw))
+-g	ensure_loaded(library(fastrw))
+-t	halt
+=lib-fastrw-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(fastrw))
+-g	ensure_loaded(library(fastrw))
+-t	halt
+=lib-files-on
+-g	use_module(library(files))
+-g	ensure_loaded(library(files))
+-t	halt
+=lib-files-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(files))
+-g	ensure_loaded(library(files))
+-t	halt
+=lib-gensym-on
+-g	use_module(library(gensym))
+-g	ensure_loaded(library(gensym))
+-t	halt
+=lib-gensym-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(gensym))
+-g	ensure_loaded(library(gensym))
+-t	halt
+=lib-git-on
+-g	use_module(library(git))
+-g	ensure_loaded(library(git))
+-t	halt
+=lib-git-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(git))
+-g	ensure_loaded(library(git))
+-t	halt
+=lib-hashtable-on
+-g	use_module(library(hashtable))
+-g	ensure_loaded(library(hashtable))
+-t	halt
+=lib-hashtable-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(hashtable))
+-g	ensure_loaded(library(hashtable))
+-t	halt
+=lib-heaps-on
+-g	use_module(library(heaps))
+-g	ensure_loaded(library(heaps))
+-t	halt
+=lib-heaps-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(heaps))
+-g	ensure_loaded(library(heaps))
+-t	halt
+=lib-help-on
+-g	use_module(library(help))
+-g	ensure_loaded(library(help))
+-t	halt
+=lib-help-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(help))
+-g	ensure_loaded(library(help))
+-t	halt
+=lib-hotfix-on
+-g	use_module(library(hotfix))
+-g	ensure_loaded(library(hotfix))
+-t	halt
+=lib-hotfix-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(hotfix))
+-g	ensure_loaded(library(hotfix))
+-t	halt
+=lib-http/jquery-on
+-g	use_module(library(http/jquery))
+-g	ensure_loaded(library(http/jquery))
+-t	halt
+=lib-http/jquery-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(http/jquery))
+-g	ensure_loaded(library(http/jquery))
+-t	halt
+=lib-inclpr-on
+-g	use_module(library(inclpr))
+-g	ensure_loaded(library(inclpr))
+-t	halt
+=lib-inclpr-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(inclpr))
+-g	ensure_loaded(library(inclpr))
+-t	halt
+=lib-increval-on
+-g	use_module(library(increval))
+-g	ensure_loaded(library(increval))
+-t	halt
+=lib-increval-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(increval))
+-g	ensure_loaded(library(increval))
+-t	halt
+=lib-intercept-on
+-g	use_module(library(intercept))
+-g	ensure_loaded(library(intercept))
+-t	halt
+=lib-intercept-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(intercept))
+-g	ensure_loaded(library(intercept))
+-t	halt
+=lib-iostream-on
+-g	use_module(library(iostream))
+-g	ensure_loaded(library(iostream))
+-t	halt
+=lib-iostream-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(iostream))
+-g	ensure_loaded(library(iostream))
+-t	halt
+=lib-iri_scheme/file-on
+-g	use_module(library(iri_scheme/file))
+-g	ensure_loaded(library(iri_scheme/file))
+-t	halt
+=lib-iri_scheme/file-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(iri_scheme/file))
+-g	ensure_loaded(library(iri_scheme/file))
+-t	halt
+=lib-lazy_lists-on
+-g	use_module(library(lazy_lists))
+-g	ensure_loaded(library(lazy_lists))
+-t	halt
+=lib-lazy_lists-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(lazy_lists))
+-g	ensure_loaded(library(lazy_lists))
+-t	halt
+=lib-listing-on
+-g	use_module(library(listing))
+-g	ensure_loaded(library(listing))
+-t	halt
+=lib-listing-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(listing))
+-g	ensure_loaded(library(listing))
+-t	halt
+=lib-lists-on
+-g	use_module(library(lists))
+-g	ensure_loaded(library(lists))
+-t	halt
+=lib-lists-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(lists))
+-g	ensure_loaded(library(lists))
+-t	halt
+=lib-lynx/format-on
+-g	use_module(library(lynx/format))
+-g	ensure_loaded(library(lynx/format))
+-t	halt
+=lib-lynx/format-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(lynx/format))
+-g	ensure_loaded(library(lynx/format))
+-t	halt
+=lib-lynx/html_style-on
+-g	use_module(library(lynx/html_style))
+-g	ensure_loaded(library(lynx/html_style))
+-t	halt
+=lib-lynx/html_style-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(lynx/html_style))
+-g	ensure_loaded(library(lynx/html_style))
+-t	halt
+=lib-lynx/html_text-on
+-g	use_module(library(lynx/html_text))
+-g	ensure_loaded(library(lynx/html_text))
+-t	halt
+=lib-lynx/html_text-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(lynx/html_text))
+-g	ensure_loaded(library(lynx/html_text))
+-t	halt
+=lib-lynx/pldoc_style-on
+-g	use_module(library(lynx/pldoc_style))
+-g	ensure_loaded(library(lynx/pldoc_style))
+-t	halt
+=lib-lynx/pldoc_style-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(lynx/pldoc_style))
+-g	ensure_loaded(library(lynx/pldoc_style))
+-t	halt
+=lib-macros-on
+-g	use_module(library(macros))
+-g	ensure_loaded(library(macros))
+-t	halt
+=lib-macros-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(macros))
+-g	ensure_loaded(library(macros))
+-t	halt
+=lib-main-on
+-g	use_module(library(main))
+-g	ensure_loaded(library(main))
+-t	halt
+=lib-main-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(main))
+-g	ensure_loaded(library(main))
+-t	halt
+=lib-make-on
+-g	use_module(library(make))
+-g	ensure_loaded(library(make))
+-t	halt
+=lib-make-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(make))
+-g	ensure_loaded(library(make))
+-t	halt
+=lib-modules-on
+-g	use_module(library(modules))
+-g	ensure_loaded(library(modules))
+-t	halt
+=lib-modules-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(modules))
+-g	ensure_loaded(library(modules))
+-t	halt
+=lib-nb_rbtrees-on
+-g	use_module(library(nb_rbtrees))
+-g	ensure_loaded(library(nb_rbtrees))
+-t	halt
+=lib-nb_rbtrees-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(nb_rbtrees))
+-g	ensure_loaded(library(nb_rbtrees))
+-t	halt
+=lib-nb_set-on
+-g	use_module(library(nb_set))
+-g	ensure_loaded(library(nb_set))
+-t	halt
+=lib-nb_set-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(nb_set))
+-g	ensure_loaded(library(nb_set))
+-t	halt
+=lib-obfuscate-on
+-g	use_module(library(obfuscate))
+-g	ensure_loaded(library(obfuscate))
+-t	halt
+=lib-obfuscate-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(obfuscate))
+-g	ensure_loaded(library(obfuscate))
+-t	halt
+=lib-occurs-on
+-g	use_module(library(occurs))
+-g	ensure_loaded(library(occurs))
+-t	halt
+=lib-occurs-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(occurs))
+-g	ensure_loaded(library(occurs))
+-t	halt
+=lib-operators-on
+-g	use_module(library(operators))
+-g	ensure_loaded(library(operators))
+-t	halt
+=lib-operators-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(operators))
+-g	ensure_loaded(library(operators))
+-t	halt
+=lib-option-on
+-g	use_module(library(option))
+-g	ensure_loaded(library(option))
+-t	halt
+=lib-option-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(option))
+-g	ensure_loaded(library(option))
+-t	halt
+=lib-optparse-on
+-g	use_module(library(optparse))
+-g	ensure_loaded(library(optparse))
+-t	halt
+=lib-optparse-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(optparse))
+-g	ensure_loaded(library(optparse))
+-t	halt
+=lib-ordsets-on
+-g	use_module(library(ordsets))
+-g	ensure_loaded(library(ordsets))
+-t	halt
+=lib-ordsets-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(ordsets))
+-g	ensure_loaded(library(ordsets))
+-t	halt
+=lib-oset-on
+-g	use_module(library(oset))
+-g	ensure_loaded(library(oset))
+-t	halt
+=lib-oset-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(oset))
+-g	ensure_loaded(library(oset))
+-t	halt
+=lib-pairs-on
+-g	use_module(library(pairs))
+-g	ensure_loaded(library(pairs))
+-t	halt
+=lib-pairs-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(pairs))
+-g	ensure_loaded(library(pairs))
+-t	halt
+=lib-persistency-on
+-g	use_module(library(persistency))
+-g	ensure_loaded(library(persistency))
+-t	halt
+=lib-persistency-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(persistency))
+-g	ensure_loaded(library(persistency))
+-t	halt
+=lib-pio-on
+-g	use_module(library(pio))
+-g	ensure_loaded(library(pio))
+-t	halt
+=lib-pio-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(pio))
+-g	ensure_loaded(library(pio))
+-t	halt
+=lib-pldoc-on
+-g	use_module(library(pldoc))
+-g	ensure_loaded(library(pldoc))
+-t	halt
+=lib-pldoc-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(pldoc))
+-g	ensure_loaded(library(pldoc))
+-t	halt
+=lib-portray_text-on
+-g	use_module(library(portray_text))
+-g	ensure_loaded(library(portray_text))
+-t	halt
+=lib-portray_text-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(portray_text))
+-g	ensure_loaded(library(portray_text))
+-t	halt
+=lib-pprint-on
+-g	use_module(library(pprint))
+-g	ensure_loaded(library(pprint))
+-t	halt
+=lib-pprint-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(pprint))
+-g	ensure_loaded(library(pprint))
+-t	halt
+=lib-predicate_options-on
+-g	use_module(library(predicate_options))
+-g	ensure_loaded(library(predicate_options))
+-t	halt
+=lib-predicate_options-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(predicate_options))
+-g	ensure_loaded(library(predicate_options))
+-t	halt
+=lib-prolog_autoload-on
+-g	use_module(library(prolog_autoload))
+-g	ensure_loaded(library(prolog_autoload))
+-t	halt
+=lib-prolog_autoload-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_autoload))
+-g	ensure_loaded(library(prolog_autoload))
+-t	halt
+=lib-prolog_breakpoints-on
+-g	use_module(library(prolog_breakpoints))
+-g	ensure_loaded(library(prolog_breakpoints))
+-t	halt
+=lib-prolog_breakpoints-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_breakpoints))
+-g	ensure_loaded(library(prolog_breakpoints))
+-t	halt
+=lib-prolog_clause-on
+-g	use_module(library(prolog_clause))
+-g	ensure_loaded(library(prolog_clause))
+-t	halt
+=lib-prolog_clause-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_clause))
+-g	ensure_loaded(library(prolog_clause))
+-t	halt
+=lib-prolog_code-on
+-g	use_module(library(prolog_code))
+-g	ensure_loaded(library(prolog_code))
+-t	halt
+=lib-prolog_code-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_code))
+-g	ensure_loaded(library(prolog_code))
+-t	halt
+=lib-prolog_codewalk-on
+-g	use_module(library(prolog_codewalk))
+-g	ensure_loaded(library(prolog_codewalk))
+-t	halt
+=lib-prolog_codewalk-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_codewalk))
+-g	ensure_loaded(library(prolog_codewalk))
+-t	halt
+=lib-prolog_colour-on
+-g	use_module(library(prolog_colour))
+-g	ensure_loaded(library(prolog_colour))
+-t	halt
+=lib-prolog_colour-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_colour))
+-g	ensure_loaded(library(prolog_colour))
+-t	halt
+=lib-prolog_config-on
+-g	use_module(library(prolog_config))
+-g	ensure_loaded(library(prolog_config))
+-t	halt
+=lib-prolog_config-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_config))
+-g	ensure_loaded(library(prolog_config))
+-t	halt
+=lib-prolog_coverage-on
+-g	use_module(library(prolog_coverage))
+-g	ensure_loaded(library(prolog_coverage))
+-t	halt
+=lib-prolog_coverage-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_coverage))
+-g	ensure_loaded(library(prolog_coverage))
+-t	halt
+=lib-prolog_debug-on
+-g	use_module(library(prolog_debug))
+-g	ensure_loaded(library(prolog_debug))
+-t	halt
+=lib-prolog_debug-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_debug))
+-g	ensure_loaded(library(prolog_debug))
+-t	halt
+=lib-prolog_deps-on
+-g	use_module(library(prolog_deps))
+-g	ensure_loaded(library(prolog_deps))
+-t	halt
+=lib-prolog_deps-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_deps))
+-g	ensure_loaded(library(prolog_deps))
+-t	halt
+=lib-prolog_evaluable-on
+-g	use_module(library(prolog_evaluable))
+-g	ensure_loaded(library(prolog_evaluable))
+-t	halt
+=lib-prolog_evaluable-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_evaluable))
+-g	ensure_loaded(library(prolog_evaluable))
+-t	halt
+=lib-prolog_format-on
+-g	use_module(library(prolog_format))
+-g	ensure_loaded(library(prolog_format))
+-t	halt
+=lib-prolog_format-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_format))
+-g	ensure_loaded(library(prolog_format))
+-t	halt
+=lib-prolog_history-on
+-g	use_module(library(prolog_history))
+-g	ensure_loaded(library(prolog_history))
+-t	halt
+=lib-prolog_history-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_history))
+-g	ensure_loaded(library(prolog_history))
+-t	halt
+=lib-prolog_jiti-on
+-g	use_module(library(prolog_jiti))
+-g	ensure_loaded(library(prolog_jiti))
+-t	halt
+=lib-prolog_jiti-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_jiti))
+-g	ensure_loaded(library(prolog_jiti))
+-t	halt
+=lib-prolog_locale-on
+-g	use_module(library(prolog_locale))
+-g	ensure_loaded(library(prolog_locale))
+-t	halt
+=lib-prolog_locale-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_locale))
+-g	ensure_loaded(library(prolog_locale))
+-t	halt
+=lib-prolog_metainference-on
+-g	use_module(library(prolog_metainference))
+-g	ensure_loaded(library(prolog_metainference))
+-t	halt
+=lib-prolog_metainference-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_metainference))
+-g	ensure_loaded(library(prolog_metainference))
+-t	halt
+=lib-prolog_pack-on
+-g	use_module(library(prolog_pack))
+-g	ensure_loaded(library(prolog_pack))
+-t	halt
+=lib-prolog_pack-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_pack))
+-g	ensure_loaded(library(prolog_pack))
+-t	halt
+=lib-prolog_profile-on
+-g	use_module(library(prolog_profile))
+-g	ensure_loaded(library(prolog_profile))
+-t	halt
+=lib-prolog_profile-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_profile))
+-g	ensure_loaded(library(prolog_profile))
+-t	halt
+=lib-prolog_qlfmake-on
+-g	use_module(library(prolog_qlfmake))
+-g	ensure_loaded(library(prolog_qlfmake))
+-t	halt
+=lib-prolog_qlfmake-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_qlfmake))
+-g	ensure_loaded(library(prolog_qlfmake))
+-t	halt
+=lib-prolog_source-on
+-g	use_module(library(prolog_source))
+-g	ensure_loaded(library(prolog_source))
+-t	halt
+=lib-prolog_source-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_source))
+-g	ensure_loaded(library(prolog_source))
+-t	halt
+=lib-prolog_stack-on
+-g	use_module(library(prolog_stack))
+-g	ensure_loaded(library(prolog_stack))
+-t	halt
+=lib-prolog_stack-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_stack))
+-g	ensure_loaded(library(prolog_stack))
+-t	halt
+=lib-prolog_trace-on
+-g	use_module(library(prolog_trace))
+-g	ensure_loaded(library(prolog_trace))
+-t	halt
+=lib-prolog_trace-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_trace))
+-g	ensure_loaded(library(prolog_trace))
+-t	halt
+=lib-prolog_versions-on
+-g	use_module(library(prolog_versions))
+-g	ensure_loaded(library(prolog_versions))
+-t	halt
+=lib-prolog_versions-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_versions))
+-g	ensure_loaded(library(prolog_versions))
+-t	halt
+=lib-prolog_wrap-on
+-g	use_module(library(prolog_wrap))
+-g	ensure_loaded(library(prolog_wrap))
+-t	halt
+=lib-prolog_wrap-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_wrap))
+-g	ensure_loaded(library(prolog_wrap))
+-t	halt
+=lib-prolog_xref-on
+-g	use_module(library(prolog_xref))
+-g	ensure_loaded(library(prolog_xref))
+-t	halt
+=lib-prolog_xref-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(prolog_xref))
+-g	ensure_loaded(library(prolog_xref))
+-t	halt
+=lib-pure_input-on
+-g	use_module(library(pure_input))
+-g	ensure_loaded(library(pure_input))
+-t	halt
+=lib-pure_input-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(pure_input))
+-g	ensure_loaded(library(pure_input))
+-t	halt
+=lib-qpforeign-on
+-g	use_module(library(qpforeign))
+-g	ensure_loaded(library(qpforeign))
+-t	halt
+=lib-qpforeign-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(qpforeign))
+-g	ensure_loaded(library(qpforeign))
+-t	halt
+=lib-qsave-on
+-g	use_module(library(qsave))
+-g	ensure_loaded(library(qsave))
+-t	halt
+=lib-qsave-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(qsave))
+-g	ensure_loaded(library(qsave))
+-t	halt
+=lib-quasi_quotations-on
+-g	use_module(library(quasi_quotations))
+-g	ensure_loaded(library(quasi_quotations))
+-t	halt
+=lib-quasi_quotations-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(quasi_quotations))
+-g	ensure_loaded(library(quasi_quotations))
+-t	halt
+=lib-quintus-on
+-g	use_module(library(quintus))
+-g	ensure_loaded(library(quintus))
+-t	halt
+=lib-quintus-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(quintus))
+-g	ensure_loaded(library(quintus))
+-t	halt
+=lib-random-on
+-g	use_module(library(random))
+-g	ensure_loaded(library(random))
+-t	halt
+=lib-random-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(random))
+-g	ensure_loaded(library(random))
+-t	halt
+=lib-random_terms-on
+-g	use_module(library(random_terms))
+-g	ensure_loaded(library(random_terms))
+-t	halt
+=lib-random_terms-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(random_terms))
+-g	ensure_loaded(library(random_terms))
+-t	halt
+=lib-rbtrees-on
+-g	use_module(library(rbtrees))
+-g	ensure_loaded(library(rbtrees))
+-t	halt
+=lib-rbtrees-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(rbtrees))
+-g	ensure_loaded(library(rbtrees))
+-t	halt
+=lib-readln-on
+-g	use_module(library(readln))
+-g	ensure_loaded(library(readln))
+-t	halt
+=lib-readln-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(readln))
+-g	ensure_loaded(library(readln))
+-t	halt
+=lib-readutil-on
+-g	use_module(library(readutil))
+-g	ensure_loaded(library(readutil))
+-t	halt
+=lib-readutil-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(readutil))
+-g	ensure_loaded(library(readutil))
+-t	halt
+=lib-record-on
+-g	use_module(library(record))
+-g	ensure_loaded(library(record))
+-t	halt
+=lib-record-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(record))
+-g	ensure_loaded(library(record))
+-t	halt
+=lib-rwlocks-on
+-g	use_module(library(rwlocks))
+-g	ensure_loaded(library(rwlocks))
+-t	halt
+=lib-rwlocks-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(rwlocks))
+-g	ensure_loaded(library(rwlocks))
+-t	halt
+=lib-sandbox-on
+-g	use_module(library(sandbox))
+-g	ensure_loaded(library(sandbox))
+-t	halt
+=lib-sandbox-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(sandbox))
+-g	ensure_loaded(library(sandbox))
+-t	halt
+=lib-settings-on
+-g	use_module(library(settings))
+-g	ensure_loaded(library(settings))
+-t	halt
+=lib-settings-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(settings))
+-g	ensure_loaded(library(settings))
+-t	halt
+=lib-shell-on
+-g	use_module(library(shell))
+-g	ensure_loaded(library(shell))
+-t	halt
+=lib-shell-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(shell))
+-g	ensure_loaded(library(shell))
+-t	halt
+=lib-shlib-on
+-g	use_module(library(shlib))
+-g	ensure_loaded(library(shlib))
+-t	halt
+=lib-shlib-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(shlib))
+-g	ensure_loaded(library(shlib))
+-t	halt
+=lib-solution_sequences-on
+-g	use_module(library(solution_sequences))
+-g	ensure_loaded(library(solution_sequences))
+-t	halt
+=lib-solution_sequences-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(solution_sequences))
+-g	ensure_loaded(library(solution_sequences))
+-t	halt
+=lib-sort-on
+-g	use_module(library(sort))
+-g	ensure_loaded(library(sort))
+-t	halt
+=lib-sort-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(sort))
+-g	ensure_loaded(library(sort))
+-t	halt
+=lib-statistics-on
+-g	use_module(library(statistics))
+-g	ensure_loaded(library(statistics))
+-t	halt
+=lib-statistics-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(statistics))
+-g	ensure_loaded(library(statistics))
+-t	halt
+=lib-streams-on
+-g	use_module(library(streams))
+-g	ensure_loaded(library(streams))
+-t	halt
+=lib-streams-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(streams))
+-g	ensure_loaded(library(streams))
+-t	halt
+=lib-strings-on
+-g	use_module(library(strings))
+-g	ensure_loaded(library(strings))
+-t	halt
+=lib-strings-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(strings))
+-g	ensure_loaded(library(strings))
+-t	halt
+=lib-system-on
+-g	use_module(library(system))
+-g	ensure_loaded(library(system))
+-t	halt
+=lib-system-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(system))
+-g	ensure_loaded(library(system))
+-t	halt
+=lib-tables-on
+-g	use_module(library(tables))
+-g	ensure_loaded(library(tables))
+-t	halt
+=lib-tables-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(tables))
+-g	ensure_loaded(library(tables))
+-t	halt
+=lib-tableutil-on
+-g	use_module(library(tableutil))
+-g	ensure_loaded(library(tableutil))
+-t	halt
+=lib-tableutil-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(tableutil))
+-g	ensure_loaded(library(tableutil))
+-t	halt
+=lib-tabling-on
+-g	use_module(library(tabling))
+-g	ensure_loaded(library(tabling))
+-t	halt
+=lib-tabling-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(tabling))
+-g	ensure_loaded(library(tabling))
+-t	halt
+=lib-terms-on
+-g	use_module(library(terms))
+-g	ensure_loaded(library(terms))
+-t	halt
+=lib-terms-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(terms))
+-g	ensure_loaded(library(terms))
+-t	halt
+=lib-theme/auto-on
+-g	use_module(library(theme/auto))
+-g	ensure_loaded(library(theme/auto))
+-t	halt
+=lib-theme/auto-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(theme/auto))
+-g	ensure_loaded(library(theme/auto))
+-t	halt
+=lib-theme/dark-on
+-g	use_module(library(theme/dark))
+-g	ensure_loaded(library(theme/dark))
+-t	halt
+=lib-theme/dark-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(theme/dark))
+-g	ensure_loaded(library(theme/dark))
+-t	halt
+=lib-theme/light-on
+-g	use_module(library(theme/light))
+-g	ensure_loaded(library(theme/light))
+-t	halt
+=lib-theme/light-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(theme/light))
+-g	ensure_loaded(library(theme/light))
+-t	halt
+=lib-thread-on
+-g	use_module(library(thread))
+-g	ensure_loaded(library(thread))
+-t	halt
+=lib-thread-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(thread))
+-g	ensure_loaded(library(thread))
+-t	halt
+=lib-thread_pool-on
+-g	use_module(library(thread_pool))
+-g	ensure_loaded(library(thread_pool))
+-t	halt
+=lib-thread_pool-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(thread_pool))
+-g	ensure_loaded(library(thread_pool))
+-t	halt
+=lib-threadutil-on
+-g	use_module(library(threadutil))
+-g	ensure_loaded(library(threadutil))
+-t	halt
+=lib-threadutil-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(threadutil))
+-g	ensure_loaded(library(threadutil))
+-t	halt
+=lib-tty-on
+-g	use_module(library(tty))
+-g	ensure_loaded(library(tty))
+-t	halt
+=lib-tty-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(tty))
+-g	ensure_loaded(library(tty))
+-t	halt
+=lib-ugraphs-on
+-g	use_module(library(ugraphs))
+-g	ensure_loaded(library(ugraphs))
+-t	halt
+=lib-ugraphs-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(ugraphs))
+-g	ensure_loaded(library(ugraphs))
+-t	halt
+=lib-unicode/blocks-on
+-g	use_module(library(unicode/blocks))
+-g	ensure_loaded(library(unicode/blocks))
+-t	halt
+=lib-unicode/blocks-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(unicode/blocks))
+-g	ensure_loaded(library(unicode/blocks))
+-t	halt
+=lib-unicode/unicode_data-on
+-g	use_module(library(unicode/unicode_data))
+-g	ensure_loaded(library(unicode/unicode_data))
+-t	halt
+=lib-unicode/unicode_data-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(unicode/unicode_data))
+-g	ensure_loaded(library(unicode/unicode_data))
+-t	halt
+=lib-url-on
+-g	use_module(library(url))
+-g	ensure_loaded(library(url))
+-t	halt
+=lib-url-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(url))
+-g	ensure_loaded(library(url))
+-t	halt
+=lib-utf8-on
+-g	use_module(library(utf8))
+-g	ensure_loaded(library(utf8))
+-t	halt
+=lib-utf8-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(utf8))
+-g	ensure_loaded(library(utf8))
+-t	halt
+=lib-varnumbers-on
+-g	use_module(library(varnumbers))
+-g	ensure_loaded(library(varnumbers))
+-t	halt
+=lib-varnumbers-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(varnumbers))
+-g	ensure_loaded(library(varnumbers))
+-t	halt
+=lib-vm-on
+-g	use_module(library(vm))
+-g	ensure_loaded(library(vm))
+-t	halt
+=lib-vm-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(vm))
+-g	ensure_loaded(library(vm))
+-t	halt
+=lib-wfs-on
+-g	use_module(library(wfs))
+-g	ensure_loaded(library(wfs))
+-t	halt
+=lib-wfs-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(wfs))
+-g	ensure_loaded(library(wfs))
+-t	halt
+=lib-when-on
+-g	use_module(library(when))
+-g	ensure_loaded(library(when))
+-t	halt
+=lib-when-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(when))
+-g	ensure_loaded(library(when))
+-t	halt
+=lib-writef-on
+-g	use_module(library(writef))
+-g	ensure_loaded(library(writef))
+-t	halt
+=lib-writef-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(writef))
+-g	ensure_loaded(library(writef))
+-t	halt
+=lib-www_browser-on
+-g	use_module(library(www_browser))
+-g	ensure_loaded(library(www_browser))
+-t	halt
+=lib-www_browser-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(www_browser))
+-g	ensure_loaded(library(www_browser))
+-t	halt
+=lib-yall-on
+-g	use_module(library(yall))
+-g	ensure_loaded(library(yall))
+-t	halt
+=lib-yall-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(yall))
+-g	ensure_loaded(library(yall))
+-t	halt
+=lib-zip-on
+-g	use_module(library(zip))
+-g	ensure_loaded(library(zip))
+-t	halt
+=lib-zip-off
+-g	set_prolog_flag(autoload,false)
+-g	use_module(library(zip))
+-g	ensure_loaded(library(zip))
+-t	halt

@@ -34,7 +34,7 @@ const TRAIL_SPARE = 256
 # PORT: pl-setup.c init_stack as init_stack!
 # DIVERGES: the local stack's, in positions; there is no name (the overflow's context names it,
 # src/pl-alloc.jl); `min_free`, `gced_size` and the policy, which every stack has, are `_init_stack_params!`. The cells and the
-# record pools are grown to `size` (`_resize_local!`); `stack_malloc` allocated them upstream.
+# record pools' first records are made by `_resize_local!`; `stack_malloc` allocated them upstream.
 "Set up the local stack: `size` positions, of which `spare` are reserved above its `max` (pl-setup.c)."
 function init_stack!(ld::PL_local_data{T}, size::Int, spare::Int)::Nothing where {T}
     ld.lTop = 0                                 # s->top = s->base
@@ -83,7 +83,7 @@ end
 # stack's words, its value table and the boxes of its values; the local stack's cells and its frame, choice-point, foreign-frame and
 # query records; the trail; the argument stack) and setting their tops to 0 (upstream sets the bases and the tops to NULL). The
 # `gBase--` that gives back the `MARK_MASK` word `allocStacks` / `emptyStacks` put under the base has no twin (nothing is stored under it).
-# The record pools stay (their counts go to 0); a following `allocStacks!` and `emptyStacks!` make the stacks again.
+# The record pools keep their least number of records (their counts go to 0); a following `allocStacks!` and `emptyStacks!` make the stacks again.
 "Free the stacks of a thread: every stack is empty and its top is 0 (pl-setup.c `freeStacks`)."
 function freeStacks!(ld::PL_local_data{T})::Nothing where {T}
     if !isempty(ld.gstack) || !isempty(ld.slots) || ld.gTop != 0    # if ( gBase ): the local stack is in that block
@@ -100,6 +100,12 @@ function freeStacks!(ld::PL_local_data{T})::Nothing where {T}
         ld.nchoices = 0
         ld.nfliframes = 0
         ld.nqueries = 0
+        _give_back!(ld.slots)
+        _give_back!(ld.slot_values)
+        _cut_pool!(ld.frames, _pool_least(ld.frames))
+        _cut_pool!(ld.choices, _pool_least(ld.choices))
+        _cut_pool!(ld.fliframes, _pool_least(ld.fliframes))
+        _cut_pool!(ld.queries, _pool_least(ld.queries))
     end
     if !isempty(ld.trail)                                   # if ( tBase )
         empty!(ld.trail)                                    # stack_free(tBase); tTop = NULL; tBase = NULL
@@ -168,11 +174,15 @@ end
 # DIVERGES: without `resize` the three spares are reserved again (`trim_stack!`, `_global!`, `_trail!`). `lTop` is
 # raised to the query's saved argument pointer while the spares are reserved, as upstream's.
 # `LD->trim_stack_requested` is cleared first (pl-setup.c:1715); `outOfStack!` sets it and `garbageCollect` reads it (G1-A);
-# SECURE_GC's clearing and the debug checks are left out.
+# SECURE_GC's clearing and the debug checks are left out. With `resize` the record pools are cut too (`_trim_pools!`), unless the shift is
+# blocked: upstream's records lie in the block that `growStacks` makes smaller.
 "Reclaim the local stack's spare after an exception (pl-setup.c)."
 function trimStacks!(ld::PL_local_data{T}, resize::Bool)::Nothing where {T}
     ld.trim_stack_requested = false             # LD->trim_stack_requested = false
-    resize && growStacks(ld, GROW_TRIM, GROW_TRIM, GROW_TRIM)
+    if resize
+        growStacks(ld, GROW_TRIM, GROW_TRIM, GROW_TRIM)
+        ld.shift_status.blocked == 0 && _trim_pools!(ld)
+    end
     lsave = ld.lTop
     if ld.query != 0                            # saved registers above lTop
         q = ld.queries[ld.query]
@@ -911,7 +921,7 @@ no_local_ld()::Nothing = nothing
 # engine has any term to collect.
 "Create the stacks of an engine: the limit, the local stack with its spare, the empty stacks and the base foreign frame (pl-setup.c)."
 function initPrologStacks!(ld::PL_local_data, limit::Int)::Bool
-    ld.stacks_limit = limit ÷ 8                     # LD->stacks.limit = limit
+    _set_stack_limit_bytes!(ld, limit)              # LD->stacks.limit = limit
     allocStacks!(ld) || return false                # if ( !allocStacks() ) return false;
     emptyStacks!(ld)                                # emptyStacks();
     return true
@@ -2153,15 +2163,15 @@ end
 
 # PORT: pl-setup.c set_stack_limit as set_stack_limit!
 # DIVERGES: the limit is `ld.stacks_limit`, in positions (words); `limit` is in bytes, as the `stack_limit` flag and
-# `'$set_prolog_stack'/4` give it, and is rounded DOWN to whole words (swipl keeps the exact byte count: 2000001 is reported back
-# as 2000001, here as 2000000). `sizeStack(local) + sizeStack(global) + sizeStack(trail)` is `_stacks_size(ld)`, in bytes: the
+# `'$set_prolog_stack'/4` give it: the stacks take its whole words, every report its exact bytes (`_stack_limit_bytes`).
+# `sizeStack(local) + sizeStack(global) + sizeStack(trail)` is `_stacks_size(ld)`, in bytes: the
 # local stack's `lMax`, the global stack's and the trail's modelled sizes (`_size_stack`, src/pl-prims.jl; G1-E, upstream's
 # `max - base`, where it was the one-limit sum `_stacks_in_use` before). `garbageCollect(GC_USER)` is
 # the collector's with the VM-state callback `get_vmi_state` (src/pl-gcdriver.jl), as `pl_garbage_collect` passes it (G1-6; the collection declines
 # while the collector is blocked or off, and `trimStacks(true)` follows either way).
 "Set the combined limit of the stacks to `limit` bytes; a limit below what the stacks hold after trimming them is `permission_error(limit, stacks, Limit)` (pl-setup.c)."
 function set_stack_limit!(ld::PL_local_data{T}, limit::Int)::Bool where {T}
-    if limit < 8 * ld.stacks_limit && limit < _stacks_size(ld)
+    if limit < _stack_limit_bytes(ld) && limit < _stacks_size(ld)
         garbageCollect(ld, Int(GC_USER); vmi_state_of=get_vmi_state)   # garbageCollect(GC_USER)
         trimStacks!(ld, true)                           # trimStacks(true)
 
@@ -2174,7 +2184,7 @@ function set_stack_limit!(ld::PL_local_data{T}, limit::Int)::Bool where {T}
         end
     end
 
-    ld.stacks_limit = limit ÷ 8                         # LD->stacks.limit = limit
+    _set_stack_limit_bytes!(ld, limit)                  # LD->stacks.limit = limit
     return true
 end
 
@@ -2257,7 +2267,7 @@ function pl_set_prolog_stack4_va(
             )
         ) || return FFALSE
 
-        limit = ld.stacks_limit * 8                     # in bytes, as the stack_limit flag reports it
+        limit = _stack_limit_bytes(ld)                  # in bytes, as the stack_limit flag reports it
         PL_unify_int64(ld, old, limit) || return FFALSE
         newlimit = PL_get_size_ex(ld, value)
         newlimit === nothing && return FFALSE
@@ -2755,5 +2765,54 @@ function freePrologLocalData!(ld::PL_local_data{T})::Nothing where {T}
     free_undo_data(ld)                                      # free_undo_data(ld)
     cleanAbortHooks(ld)                                     # cleanAbortHooks(ld)
     unreferenceStandardStreams(ld)                          # unreferenceStandardStreams(ld)
+    return nothing
+end
+
+# ORIGINAL (S13START2): the part of `setupProlog` that reads the running process, run again on a database that was booted in
+# another one (the state of the package image, src/gd_template.jl). Upstream runs all of `setupProlog` and then loads its
+# state, so these are the values of its own process there too: `initPrologFlags` (`pid`, `tmp_dir`, `timezone`, `cpu_count`),
+# `initExpand` (the canonical directories) and `initLocale` (the default locale). `executable` is the caller's
+# (`_swipl_engine`), the flag `encoding` `_init_encoding_flag!`'s.
+# The copy (`GD_COPY_POLICY`) has already reset the streams, the statistics of messages, indexes and clause GC, and the paths
+# this process asks for. What is left is what a boot of this process would not have: the build's process and threads, its
+# handles into C libraries, and the counts of work this process has not done. test/db/test_boot_state_fields.jl lists every
+# field of `PL_global_data` as kept or reset.
+"Set in `gd` the values `setupProlog` reads from the running process, and forget those of the process that booted it."
+function _init_process_values!(gd::PL_global_data{T})::Nothing where {T}
+    gd.date.tz_initialized = false                          # before setTZPrologFlag, which reads this process's zone
+    fill!(gd.date.tz_names, nothing)
+    set_system_thread_id(gd.thread.infos[1]::PL_thread_info{T})     # the OS thread of this process
+    gd.statistics_threads_created = 1
+    gd.statistics_threads_finished = 0
+    gd.statistics_thread_cputime = 0.0
+    foreach(i -> gd.procps_entries[i] = procps_entry(), eachindex(gd.procps_entries))
+    gd.sem_synctime = 0
+    gd.will_exec = false
+    gd.atoms.gc = 0                                         # statistics(atoms_gc): this process ran no atom GC
+    gd.atoms.collected = 0
+    gd.atoms.gc_time = 0.0
+    gd.atoms.gc_hook = C_NULL
+    gd.atoms.t_tracking = nothing
+    gd.atoms.atomLogFd = nothing
+    empty!(gd.os_tmp_files)                                 # the build's temporary files are not this process's to delete
+    @atomic gd.os_temp_counter = 0
+    gd.ssl_ctx_idx = Cint(-1)                               # indexes and pointers of the C libraries of the build's process
+    gd.ssl_orig_idx = Cint(-1)
+    gd.ssl_system_root_store = C_NULL
+    gd.foreign_dispatch_events = C_NULL
+    gd.resources_DB = nothing                               # a resource database is an open file
+    gd.resources_handle = nothing
+    setPrologFlag(gd, "executable", FT_ATOM | FF_READONLY, _running_program())
+    setPrologFlag(gd, "pid", FT_INTEGER | FF_READONLY, Int(Libc.getpid()))
+    setTmpDirPrologFlag(gd)
+    setTZPrologFlag(gd)
+    setOSPrologFlags(gd)                                    # cpu_count
+    foreach(empty!, gd.os_dir_table)
+    initExpand!(gd)
+    def = gd.locale.default_locale
+    if def !== nothing                                      # `new_locale(NULL)`'s reading, into the record that is there
+        ok, _ = fill_locale_from_name!(def, "")
+        ok || init_locale_strings!(def, nothing)
+    end
     return nothing
 end

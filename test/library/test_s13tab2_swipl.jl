@@ -24,9 +24,8 @@ end
 _tab2_qualified(::Type{T}, m::Symbol, g::T) where {T} =
     LK.mk_expr(T, T[lk_sym(T, Symbol(":")), lk_sym(T, m), g])
 
-# The known differences from swipl, which these rows pin with our exact answer. d01, d02: swipl takes the integer for the
-# address of a table (and `free_table/1` frees it); d03: a field with a value twice, where swipl's C asserts; d04: a number
-# at the end of a file of whole pages, where swipl's C reads on after the mapping.
+# The rows asked of the kernel only, pinned with our exact answer. swipl 11.1.0 answers d02 and d04 the same; it has no
+# answer for d01 (it takes the integer for the address of a table) and for d03 (a field with a value twice: its C asserts).
 const _TAB2_DIVERGES = String[
     "d01 raised(existence_error(table,999999))",
     "d02 [y]",
@@ -75,7 +74,7 @@ end
     end
 end
 
-@testset "S13TAB2: the known differences from swipl" begin
+@testset "S13TAB2: the rows asked of the kernel only" begin
     cd(mktempdir()) do
         _tab2_same(_tab2_kernel(_TAB2, :d, "d", length(_TAB2_DIVERGES)), _TAB2_DIVERGES)
         # C answers the compiler's `__DATE__`, the kernel the day of its own compilation in that layout

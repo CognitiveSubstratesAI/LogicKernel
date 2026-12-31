@@ -59,3 +59,6 @@ __pycache__/
 # the system images (tools/build_sysimage.jl) and the manifest of their build environment
 /.sysimage/
 /tools/sysimage/Manifest.toml
+# compiled by tools/build_home.jl --qlf, through the ext/ links of the home tree
+*.qlf
+.*.qlf.*

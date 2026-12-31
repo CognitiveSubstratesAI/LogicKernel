@@ -48,7 +48,7 @@ def M(n, what, old, new, targets=None, file=TH):
 _ROWS = [
     # ---- $engine_create (r02, r03) ----
     ("create: the stack limit is bytes / 4 (KILL r02)",
-     "        ld.stacks_limit = min(info.stack_limit ÷ 8, typemax(Int) >> 8)", "        ld.stacks_limit = min(info.stack_limit ÷ 4, typemax(Int) >> 8)", None, TH),
+     "        _set_stack_limit_bytes!(ld, min(info.stack_limit, typemax(Int) >> 5))", "        _set_stack_limit_bytes!(ld, 2 * min(info.stack_limit, typemax(Int) >> 5))", None, TH),
     ("create: the test of a given stack limit is inverted (KILL r02)",
      "    if stack != 0\n        attrs.stack_limit = stack", "    if stack == 0\n        attrs.stack_limit = stack", None, TH),
     ("create: the option stack_limit is not read (KILL r02)",

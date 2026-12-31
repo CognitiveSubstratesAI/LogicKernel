@@ -33,6 +33,9 @@ const _L5_CASES = [
     ("t_gu", "[0,0,16]"),
     ("t_gv", "ok"),
     ("t_kd", "unbound"),
+    ("t_kdc", "1"),
+    ("t_kdh", "unbound"),
+    ("t_kdn", "1"),
     ("t_last", "1"),
     ("t_lv", "ok"),
     ("t_lw", "done"),
@@ -53,9 +56,6 @@ const _L5_CASES = [
     ("t_unify", "ok"),
     ("t_variant", "yes")
 ]
-
-# Known difference: L_VAR globalises the unbound slot before the copy, so p2's argument is the bound variable (swipl: unbound).
-const _L5_KNOWN = Dict("t_kd" => "1")
 
 _l5_text(ld, t)::String = String(copy(LK.PL_get_chars(ld, t, LK.CVT_WRITEQ)))
 _l5_proc(gd, name, n) =
@@ -90,7 +90,7 @@ end
         gd, ld, nothing, LK.PL_Q_NODEBUG, _l5_proc(gd, mode, 0), none
     )
     @testset "$name" for (name, expected) in _L5_CASES
-        @test _l5_run(gd, ld, name) == get(_L5_KNOWN, name, expected)
+        @test _l5_run(gd, ld, name) == expected
     end
 end
 

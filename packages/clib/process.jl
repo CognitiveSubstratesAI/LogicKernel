@@ -31,7 +31,8 @@
 #   (7) a `detached(true)` child that nothing waits for is reaped by the next `process_create` (upstream: a double
 #       fork leaves it to init);
 #   (8) the constants of <fcntl.h>, <spawn.h>, <sys/wait.h> are glibc's values for Linux.
-# Julia's runtime (libuv) waits only for the processes it started itself, so `waitpid` on our pids is not taken.
+# Julia's runtime (libuv) waits only for the processes it started itself (`uv__wait_children` asks for the pid of each of its own
+# handles), so it does not reap our children: `posix_spawn` starts them here and only `_waitpid` collects them (src/os/pl-spawn.jl).
 # NOT PORTED: `free_options` and `free_ecbuf`, which only free the strings and buffers of a `p_options`: Julia's collector does.
 
 # PORT: process.c std_type as std_std
@@ -71,8 +72,6 @@ const processes = posix_process[]
 # The lock of `processes` (process.c `mutex`).
 const _PROCESSES_LOCK = ReentrantLock()
 
-const _PROC_WNOHANG = Cint(1)
-const _PROC_EINTR = 4
 const _PROC_EPERM = 1
 const _PROC_X_OK = Cint(1)
 const _PROC_O_DIRECTORY = Cint(os_number_ex(:O_DIRECTORY))
@@ -80,8 +79,6 @@ const _PROC_O_PATH = Cint(something(os_number(:O_PATH), os_number(:O_EXEC)))  # 
 const _PROC_O_CLOEXEC = Cint(os_number_ex(:O_CLOEXEC))
 const _PROC_O_RDONLY = Cint(0)
 const _PROC_O_WRONLY = Cint(1)
-const _PROC_SPAWN_SETSIGMASK = Cshort(0x08)
-const _PROC_SPAWN_SETSID = Cshort(os_number_ex(:POSIX_SPAWN_SETSID))
 
 # ── admin ─────────────────────────────────────────────────────────────────────────────────────────
 
@@ -165,26 +162,6 @@ function already_in_env(env::Vector{Vector{UInt8}}, count::Int, e::Vector{UInt8}
         _env_name_length(o) == len && view(o, 1:len) == view(e, 1:len) && return true
     end
     return false
-end
-
-# ORIGINAL (S13CPROC): the C's `extern char **environ`.
-"A copy of the entries of the process environment."
-function _process_environ()::Vector{Vector{UInt8}}
-    @static if Sys.iswindows()                          # GetEnvironmentStringsW
-        return _win_environ()
-    end
-    out = Vector{UInt8}[]
-    e = unsafe_load(cglobal(:environ, Ptr{Ptr{UInt8}}))
-    e == C_NULL && return out
-    i = 1
-    while true
-        p = unsafe_load(e, i)
-        p == C_NULL && break
-        n = Int(ccall(:strlen, Csize_t, (Ptr{UInt8},), p))
-        push!(out, unsafe_wrap(Array, p, n; own=false)[1:n])
-        i += 1
-    end
-    return out
 end
 
 # PORT: process.c add_ecbuf
@@ -759,28 +736,6 @@ function unify_exit_status(ld::PL_local_data{T}, code::term_t, status::Int)::Boo
     return false
 end
 
-# ORIGINAL (S13CPROC): `waitpid(pid, &status, options)`: the result, the status and the errno.
-# A call that would wait asks again after 1 ms, then up to `S_SIGNAL_SLICE` ms (S13STUCK): `waitpid(2)` that blocks holds the Julia thread, which
-# the other Prolog threads need, and no OS signal ends it. A signal pending for `ld` is its EINTR.
-"`waitpid` of `pid`; `ld` is the engine whose signals end the wait."
-function _waitpid(
-    pid::Cint, options::Cint, ld::Union{Nothing, PL_local_data}=nothing
-)::Tuple{Int, Int, Int}
-    status = Ref{Cint}(0)
-    pause = 1
-    while true
-        # waitpid(pid, &status, options)
-        r = @ccall waitpid(
-            pid::Cint, status::Ref{Cint}, (options | _PROC_WNOHANG)::Cint
-        )::Cint
-        r == -1 && return (-1, Int(status[]), Int(Libc.errno()))
-        (r != 0 || (options & _PROC_WNOHANG) != 0) && return (Int(r), Int(status[]), 0)
-        ld !== nothing && S__signalled(ld) && return (-1, 0, Int(_PROC_EINTR))
-        sleep(pause / 1000)
-        pause = min(2 * pause, S_SIGNAL_SLICE)
-    end
-end
-
 # ORIGINAL (S13CPROC): the `error:` label of `wait_for_pid`.
 "Raise the error of a failed `waitpid`."
 function _waitpid_error(ld::PL_local_data{T}, pid::Cint, err::Int)::Bool where {T}
@@ -999,39 +954,6 @@ function needs_ctty(ld::PL_local_data{T}, info::p_options{T})::Bool where {T}
            ccall((:getsid, LIBC), Cint, (Cint,), 0)
 end
 
-const _PROC_O_RDWR = Cint(2)
-
-# PORT: process.c adopt_ctty
-# DIVERGES: (4) a file action after the streams: the child, a session leader by `POSIX_SPAWN_SETSID`, opens the
-# terminal `path` without `O_NOCTTY`, which is Linux's other way of `ioctl(0, TIOCSCTTY, 0)`.
-"Make the terminal `path`, the child's standard input, its controlling terminal (process.c)."
-function adopt_ctty(fa::Vector{UInt64}, path::Vector{UInt8})::Nothing
-    GC.@preserve path begin
-        ccall((:posix_spawn_file_actions_addopen, LIBC), Cint,
-            (Ptr{UInt64}, Cint, Ptr{UInt8}, Cint, Cuint),
-            fa, 0, pointer(path), _PROC_O_RDWR, 0)
-    end
-    return nothing
-end
-
-# ORIGINAL (S13PKGREF): the name of the terminal of `fd`, closed by NUL; `nothing` when it has none.
-"The path of the terminal that `fd` is open on, or `nothing`."
-function _ttyname(fd::Cint)::Union{Nothing, Vector{UInt8}}
-    buf = zeros(UInt8, 4096)
-    rc = ccall((:ttyname_r, LIBC), Cint, (Cint, Ptr{UInt8}, Csize_t), fd, buf, length(buf))
-    rc == 0 || return nothing
-    return buf[1:(findfirst(==(0x00), buf)::Int)]
-end
-
-# PORT: process.c dup_to
-# The child's `dup2` is a file action; glibc's child clears close-on-exec where `fd` is `target`, which upstream does by
-# hand (`fcntl(fd, F_SETFD, 0)`).
-"Give the child the descriptor `fd` as `target`; 0, or the error number (process.c)."
-function dup_to(fa::Vector{UInt64}, fd::Cint, target::Int)::Cint
-    return ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
-        (Ptr{UInt64}, Cint, Cint), fa, fd, target)
-end
-
 # PORT: process.c spawn_std_stream as _spawn_stream!
 # SYNC: 11.1.0. Here it is also the `switch` on the type of one standard stream in the child of `do_create_process_fork` (4).
 # DIVERGES: a descriptor that is at its target already gets an `adddup2` too, where upstream makes none: glibc's child then clears its
@@ -1089,14 +1011,6 @@ function _spawn_streams!(
     return Cint(0)
 end
 
-# ORIGINAL (S13CPROC): a C `char **`: the pointers into `v`, closed by NULL.
-"The argument vector of the NUL-closed byte vectors `v`; `v` must be preserved while it is used."
-function _cstrings(v::Vector{Vector{UInt8}})::Vector{Ptr{UInt8}}
-    p = Ptr{UInt8}[pointer(s) for s in v]
-    push!(p, Ptr{UInt8}(0))
-    return p
-end
-
 # ORIGINAL (S13DIVCLIB): what `chdir(dir)` answers, asked without changing the directory of the process.
 "The `errno` of a `chdir` to `dir` (closed by a NUL), 0 when it can be done."
 function _chdir_errno(dir::Vector{UInt8})::Int
@@ -1120,8 +1034,7 @@ end
 function _failed_child(
     ld::PL_local_data{T}, info::p_options{T}, err::Int, attr::Vector{UInt64}, pid::Ref{Cint}
 )::Int where {T}
-    fa = zeros(UInt64, 128)                             # posix_spawn_file_actions_t
-    ccall((:posix_spawn_file_actions_init, LIBC), Cint, (Ptr{UInt64},), fa)
+    fa = _file_actions()
     name = info.exe
     cwd = info.cwd
     nodir = cwd === nothing ? 0 : _chdir_errno(cwd)
@@ -1135,21 +1048,9 @@ function _failed_child(
         [codeunits("printf '%s: %s\\n' \"\$1\" \"\$2\" >&2; exit 1"); 0x00],
         [codeunits("sh"); 0x00], name, [codeunits(Libc.strerror(err)); 0x00]
     ]
-    environ = unsafe_load(cglobal(:environ, Ptr{Ptr{UInt8}}))
-    rc = GC.@preserve argv begin
-        # posix_spawn(&pid, "/bin/sh", &file_actions, &attr, argv, environ)
-        ccall((:posix_spawn, LIBC), Cint,
-            (
-                Ref{Cint},
-                Cstring,
-                Ptr{UInt64},
-                Ptr{UInt64},
-                Ptr{Ptr{UInt8}},
-                Ptr{Ptr{UInt8}}
-            ),
-            pid, "/bin/sh", fa, attr, _cstrings(argv), environ)
-    end
-    ccall((:posix_spawn_file_actions_destroy, LIBC), Cint, (Ptr{UInt64},), fa)
+    # posix_spawn(&pid, "/bin/sh", &file_actions, &attr, argv, environ)
+    rc = _posix_spawn(pid, _cbytes("/bin/sh"), fa, attr, argv, nothing)
+    _file_actions_destroy(fa)
     return Int(rc)
 end
 
@@ -1198,17 +1099,11 @@ function do_create_process_fork(
     adopts = needs_ctty(ld, info)
     ctty_saved = adopts ? PL_save_ctty(ld) : nothing    # void *ctty (SYNC: 11.1.0, packages-clib 999ab26)
     ctty = adopts ? _ttyname(child_stdin_fd(ld, info)) : nothing
-    fa = zeros(UInt64, 128)                             # posix_spawn_file_actions_t
-    attr = zeros(UInt64, 128)                           # posix_spawnattr_t
-    mask = zeros(UInt64, 16)                            # sigset_t
-    ccall((:posix_spawn_file_actions_init, LIBC), Cint, (Ptr{UInt64},), fa)
-    ccall((:posix_spawnattr_init, LIBC), Cint, (Ptr{UInt64},), attr)
-    flags = _PROC_SPAWN_SETSIGMASK
+    fa = _file_actions()
+    flags = Cshort(0)
     info.detached && (flags |= _PROC_SPAWN_SETSID)      # posix_spawnattr_setpgroup(&attr, 0)
     ctty === nothing || (flags |= _PROC_SPAWN_SETSID)   # adopt_ctty: setsid()
-    ccall((:sigemptyset, LIBC), Cint, (Ptr{UInt64},), mask)
-    ccall((:posix_spawnattr_setsigmask, LIBC), Cint, (Ptr{UInt64}, Ptr{UInt64}), attr, mask)
-    ccall((:posix_spawnattr_setflags, LIBC), Cint, (Ptr{UInt64}, Cshort), attr, flags)
+    attr = _spawnattr(flags)
     cwd = info.cwd
     if cwd !== nothing
         # posix_spawn_file_actions_addchdir_np(&file_actions, info->cwd)
@@ -1218,33 +1113,16 @@ function do_create_process_fork(
     arc = _spawn_streams!(ld, fa, info)                 # rc of upstream's file actions: not 0, no child is started
     ctty === nothing || adopt_ctty(fa, ctty)
     envp = info.envp
-    env = envp === nothing ? Vector{UInt8}[] : Vector{UInt8}[vcat(e, 0x00) for e in envp]
-    argv = info.argv
-    exe_path = info.exe                                 # not argv[0], the name the child is given
+    env = envp === nothing ? nothing : Vector{UInt8}[vcat(e, 0x00) for e in envp]
     pid = Ref{Cint}(0)
+    # posix_spawn(&pid, info->exe, &file_actions, &attr, info->argv, info->envp)
     # with no `env` option the child gets `environ` (DIVERGES (6))
-    environ = unsafe_load(cglobal(:environ, Ptr{Ptr{UInt8}}))
-    rc = if arc != 0
-        arc
-    else
-        GC.@preserve argv exe_path env begin
-            av = _cstrings(argv)
-            ev = _cstrings(env)
-            GC.@preserve ev begin
-                envarg = envp === nothing ? environ : pointer(ev)
-                # posix_spawn(&pid, info->exe, &file_actions, &attr, info->argv, info->envp)
-                ccall((:posix_spawn, LIBC), Cint,
-                    (Ref{Cint}, Ptr{UInt8}, Ptr{UInt64}, Ptr{UInt64}, Ptr{Ptr{UInt8}},
-                        Ptr{Ptr{UInt8}}),
-                    pid, exe_path, fa, attr, av, envarg)
-            end
-        end
-    end
+    rc = arc != 0 ? arc : _posix_spawn(pid, info.exe, fa, attr, info.argv, env)    # info.exe, not argv[0]
     if method != PCREATE_SPAWN && rc != 0 && rc != ENOMEM && rc != EAGAIN && arc == 0    # not fork(2)'s: chdir or execve failed
         _failed_child(ld, info, Int(rc), attr, pid) == 0 && (rc = Cint(0))
     end
-    ccall((:posix_spawn_file_actions_destroy, LIBC), Cint, (Ptr{UInt64},), fa)
-    ccall((:posix_spawnattr_destroy, LIBC), Cint, (Ptr{UInt64},), attr)
+    _file_actions_destroy(fa)
+    _spawnattr_destroy(attr)
     if rc == 0
         register_ctty_child(pid[], ctty_saved)          # (fire_and_forget is detached: no terminal)
         if fire_and_forget(info)
@@ -1475,4 +1353,26 @@ function install_process(
         bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_PROCESS_FIRST + k, e.flags)
     end
     return nothing
+end
+
+# PORT: process.c adopt_ctty
+# DIVERGES: (4) a file action after the streams: the child, a session leader by `POSIX_SPAWN_SETSID`, opens the
+# terminal `path` without `O_NOCTTY`, which is Linux's other way of `ioctl(0, TIOCSCTTY, 0)`.
+"Make the terminal `path`, the child's standard input, its controlling terminal (process.c)."
+function adopt_ctty(fa::Vector{UInt64}, path::Vector{UInt8})::Nothing
+    GC.@preserve path begin
+        ccall((:posix_spawn_file_actions_addopen, LIBC), Cint,
+            (Ptr{UInt64}, Cint, Ptr{UInt8}, Cint, Cuint),
+            fa, 0, pointer(path), _PROC_O_RDWR, 0)
+    end
+    return nothing
+end
+
+# PORT: process.c dup_to
+# The child's `dup2` is a file action; glibc's child clears close-on-exec where `fd` is `target`, which upstream does by
+# hand (`fcntl(fd, F_SETFD, 0)`).
+"Give the child the descriptor `fd` as `target`; 0, or the error number (process.c)."
+function dup_to(fa::Vector{UInt64}, fd::Cint, target::Int)::Cint
+    return ccall((:posix_spawn_file_actions_adddup2, LIBC), Cint,
+        (Ptr{UInt64}, Cint, Cint), fa, fd, target)
 end

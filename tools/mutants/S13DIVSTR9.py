@@ -35,7 +35,7 @@ MUTANTS = [
     m("P1 a pipe is closed as a file (KILL the pipe set: -1)", S,
       "        return if h.proc !== nothing\n", "        return if false\n"),
     m("P2 the child of a pipe is not waited for (KILL the pipe set: process_exited)", S,
-      "    proc === nothing || wait(proc) ", "    proc === nothing || nothing "),
+      "        _waitpid(proc, Cint(0))\n", "        nothing\n"),
     m("F1 a wide file name is read in the locale's encoding (KILL test_smallgap4: no error for a wide character)", F,
       "    name = get_file_name(ld, n, flags | Int(REP_UTF8))  # so the name is read as ISO Latin-1\n",
       "    name = get_file_name(ld, n, flags)\n"),

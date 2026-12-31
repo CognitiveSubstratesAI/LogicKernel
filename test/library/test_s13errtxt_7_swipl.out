@@ -1,0 +1,160 @@
+lib-ordsets-on/q	0		
+lib-ordsets-on/v	0		
+lib-ordsets-off/q	0		
+lib-ordsets-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-ordsets-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-ordsets-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-oset-on/q	0		
+lib-oset-on/v	0		
+lib-oset-off/q	0		
+lib-oset-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-oset-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-oset-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-pairs-on/q	0		
+lib-pairs-on/v	0		
+lib-pairs-off/q	0		
+lib-pairs-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-persistency-on/q	0		
+lib-persistency-on/v	0		
+lib-persistency-off/q	0		
+lib-persistency-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-persistency-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-persistency-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-pio-on/q	0		
+lib-pio-on/v	0		
+lib-pio-off/q	0		
+lib-pio-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-pio-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-pio-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-pldoc-on/q	0		
+lib-pldoc-on/v	0		
+lib-pldoc-off/q	0		
+lib-pldoc-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-portray_text-on/q	0		
+lib-portray_text-on/v	0		
+lib-portray_text-off/q	0		
+lib-portray_text-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-portray_text-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-portray_text-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-pprint-on/q	0		
+lib-pprint-on/v	0		
+lib-pprint-off/q	0		
+lib-pprint-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-pprint-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-pprint-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-predicate_options-on/q	0		
+lib-predicate_options-on/v	0		
+lib-predicate_options-off/q	0		
+lib-predicate_options-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-predicate_options-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-predicate_options-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_autoload-on/q	0		
+lib-prolog_autoload-on/v	0		
+lib-prolog_autoload-off/q	0		
+lib-prolog_autoload-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_autoload-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_autoload-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_breakpoints-on/q	0		
+lib-prolog_breakpoints-on/v	0		
+lib-prolog_breakpoints-off/q	0		
+lib-prolog_breakpoints-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_clause-on/q	0		
+lib-prolog_clause-on/v	0		
+lib-prolog_clause-off/q	0		
+lib-prolog_clause-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_code-on/q	0		
+lib-prolog_code-on/v	0		
+lib-prolog_code-off/q	0		
+lib-prolog_code-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_code-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_code-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_codewalk-on/q	0		
+lib-prolog_codewalk-on/v	0		
+lib-prolog_codewalk-off/q	0		
+lib-prolog_codewalk-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_codewalk-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_codewalk-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_colour-on/q	0		
+lib-prolog_colour-on/v	0		
+lib-prolog_colour-off/q	0		
+lib-prolog_colour-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_colour-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_colour-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_config-on/q	0		
+lib-prolog_config-on/v	0		
+lib-prolog_config-off/q	0		
+lib-prolog_config-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_config-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_config-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_coverage-on/q	0		
+lib-prolog_coverage-on/v	0		
+lib-prolog_coverage-off/q	0		
+lib-prolog_coverage-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_coverage-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_coverage-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_debug-on/q	0		
+lib-prolog_debug-on/v	0		
+lib-prolog_debug-off/q	0		
+lib-prolog_debug-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_deps-on/q	0		
+lib-prolog_deps-on/v	0		
+lib-prolog_deps-off/q	0		
+lib-prolog_deps-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_deps-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_deps-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_evaluable-on/q	0		
+lib-prolog_evaluable-on/v	0		
+lib-prolog_evaluable-off/q	0		
+lib-prolog_evaluable-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_evaluable-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_evaluable-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_format-on/q	0		
+lib-prolog_format-on/v	0		
+lib-prolog_format-off/q	0		
+lib-prolog_format-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_format-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_format-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_history-on/q	0		
+lib-prolog_history-on/v	0		
+lib-prolog_history-off/q	0		
+lib-prolog_history-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_jiti-on/q	0		
+lib-prolog_jiti-on/v	0		
+lib-prolog_jiti-off/q	0		
+lib-prolog_jiti-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_jiti-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_jiti-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_locale-on/q	0		
+lib-prolog_locale-on/v	0		
+lib-prolog_locale-off/q	0		
+lib-prolog_locale-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_metainference-on/q	0		
+lib-prolog_metainference-on/v	0		
+lib-prolog_metainference-off/q	0		
+lib-prolog_metainference-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_metainference-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_metainference-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_pack-on/q	0		
+lib-prolog_pack-on/v	0		
+lib-prolog_pack-off/q	0		
+lib-prolog_pack-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_pack-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_pack-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_profile-on/q	0		
+lib-prolog_profile-on/v	0		
+lib-prolog_profile-off/q	0		
+lib-prolog_profile-off/q+src	0		ERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_profile-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_profile-off/v+src	0		% Disabled autoloading (loaded 0 files)\nERROR: <home>/library/listing.pl:111:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:113:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:115:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:117:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\nERROR: <home>/library/listing.pl:119:\nERROR:    term_expansion/2: Unknown procedure: error:must_be/2\n
+lib-prolog_qlfmake-on/q	0		
+lib-prolog_qlfmake-on/v	0		
+lib-prolog_qlfmake-off/q	0		
+lib-prolog_qlfmake-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_source-on/q	0		
+lib-prolog_source-on/v	0		
+lib-prolog_source-off/q	0		
+lib-prolog_source-off/v	0		% Disabled autoloading (loaded 0 files)\n
+lib-prolog_stack-on/q	0		
+lib-prolog_stack-on/v	0		
+lib-prolog_stack-off/q	0		
+lib-prolog_stack-off/v	0		% Disabled autoloading (loaded 0 files)\n

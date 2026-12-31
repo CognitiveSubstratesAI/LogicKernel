@@ -279,12 +279,12 @@ end
 mutable struct Sjulia_io
     io::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}
     close_io::Bool                                     # close the IO with the stream
-    proc::Union{Nothing, Base.Process}                 # the child of `Sopen_pipe` (`popen`), waited for at close (`pclose`)
+    proc::Union{Nothing, Cint, Base.Process}           # the child of `Sopen_pipe` (`popen`): its pid, on Windows Julia's process
     may_block::Int8                                    # `S__may_block`: 0 a regular file, 1 not one, -1 not asked yet
 end
 Sjulia_io(
     io::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}, close_io::Bool,
-    proc::Union{Nothing, Base.Process}=nothing
+    proc::Union{Nothing, Cint, Base.Process}=nothing
 ) = Sjulia_io(io, close_io, proc, Int8(-1))
 
 # ORIGINAL (STREAMX): upstream's `io_functions` (SWI-Stream.h:181-188: six C function pointers that take the stream's `handle`) is
@@ -1009,7 +1009,7 @@ function S__await_fd(
 end
 
 # ORIGINAL: the wait inside a `read(2)` on a pipe or a terminal. Julia's event loop reads those, and `eof(io)` cannot be ended by a
-# signal: this is its wait (Julia's base/stream.jl `wait_readnb`), with a timer that wakes it for each slice. As there, the
+# signal: this is its wait (Julia's base/stream.jl `wait_readnb`), with the clock (src/os/pl-os.jl) waking it for each slice. As there, the
 # reading stops again when no other task waits, so that what was not asked for stays in the descriptor (a child reads it).
 "Wait until the pipe or terminal `io` has bytes or is at its end: 0, or -1 with `errno` EINTR for a signal."
 function S__await_uv(
@@ -1019,27 +1019,25 @@ function S__await_uv(
     ld = S__engine(s)
     ld === nothing && return 0                              # no signals: `eof(io)` waits
     signalled = false
-    timer = Timer(S_SIGNAL_SLICE / 1000; interval=S_SIGNAL_SLICE / 1000) do _
-        lock(io.cond)
-        try
-            notify(io.cond)
-        finally
-            unlock(io.cond)
-        end
-    end
     try
         while !signalled && !S__uv_ready(io)
             Base.start_reading(io)
             lock(io.cond)
             try
-                S__uv_ready(io) || wait(io.cond)
+                if !S__uv_ready(io)
+                    id = _clock_arm(io.cond, S_SIGNAL_SLICE / 1000)     # not a `Timer`: see src/os/pl-os.jl
+                    try
+                        wait(io.cond)
+                    finally
+                        _clock_disarm(id)
+                    end
+                end
             finally
                 unlock(io.cond)
             end
             signalled = !S__uv_ready(io) && S__signalled(ld)
         end
     finally
-        _timer_stop(timer)
         Base.iolock_begin()
         lock(io.cond)
         idle = isempty(io.cond)
@@ -3208,7 +3206,8 @@ const _crt_ssize_t = Sys.iswindows() ? Cint : Cssize_t
 # come first. The call is `gc_safe`: it may block (a FIFO), and the other threads' garbage collector does not wait for it. A
 # pipe or a terminal belongs to Julia's event loop: it is waited on there, and answers what it has once the first byte is
 # there, as `read(2)` does (the read timeout of `S__fillbuf` depends on it). `s` is the stream that reads, which leads to the
-# engine whose signals end the wait (`S__engine`). The pipe of a child (`h.proc`) is `Sread_pipe`'s: it answers the EINTR itself.
+# engine whose signals end the wait (`S__engine`). The pipe of a child (`h.proc`) is a descriptor like the others, on Windows
+# Julia's; its EINTR is the caller's, as in `Sread_pipe`, so the stream can be read again after a signal's exception.
 "Read up to `size` bytes of the IO into `buf` at `from`: the count, 0 at its end, -1 on error (`errno` set)."
 function Sread_julia_io(
     h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int,
@@ -3238,6 +3237,7 @@ function Sread_julia_io(
                 )::_crt_ssize_t
             end
             (bytes == -1 && Base.Libc.errno() == Base.Libc.EINTR) || return Int(bytes)
+            h.proc === nothing || return -1                 # Sread_pipe: S__fillbuf answers the EINTR
             if S__handle_signals(s) < 0
                 Base.Libc.errno(EPLEXCEPTION)
                 return -1
@@ -3385,13 +3385,33 @@ end
 # ── pipes (pl-stream.c Sopen_pipe), lane D ──────────────────────────────────────────────────────
 
 # Sopen_pipe with its callbacks Sread_pipe, Swrite_pipe, Sclose_pipe, Scontrol_pipe and `Spipefunctions`: pl-stream.c:3967-4072 (pin 18168e62); the callbacks carry their own PORT markers below.
+# ORIGINAL (S13SHELL): `popen(3)` of glibc: `/bin/sh -c command`, one end of a pipe its descriptor 0 (`w`) or 1 (`r`), the
+# other descriptors those of the process.
+"Start the child of a pipe stream: the parent's end of the pipe, the child's pid and 0, or the error number."
+function S__popen(command::String, mode::Char)::Tuple{Cint, Cint, Int}
+    rd, wr, err = _pipe_cloexec()
+    err == 0 || return (Cint(-1), Cint(0), err)
+    mine, theirs, target = mode == 'r' ? (rd, wr, 1) : (wr, rd, 0)
+    fa = _file_actions()
+    rc = dup_to(fa, theirs, target)
+    attr = _spawnattr()
+    argv = Vector{UInt8}[_cbytes("sh"), _cbytes("-c"), _cbytes(command)]
+    pid = Ref{Cint}(0)
+    rc == 0 && (rc = _posix_spawn(pid, _cbytes("/bin/sh"), fa, attr, argv, nothing))
+    _file_actions_destroy(fa)
+    _spawnattr_destroy(attr)
+    close_ok(theirs)
+    rc == 0 && return (mine, pid[], 0)
+    close_ok(mine)
+    return (Cint(-1), Cint(0), Int(rc))
+end
+
 # PORT: pl-stream.c Sopen_pipe
-# DIVERGES: the child is Julia's (`open(Cmd(["/bin/sh", "-c", command]), …)`) in place of `popen`, its pipe end a `Sjulia_io` of
-# `Siofunctions` (`Sjulia_io.proc` is `pclose`'s child); a `r` child reads `/dev/null` for its stdin, a `w` child shares the process's
-# stdout (file descriptor 1, as `popen` leaves it);
-# no seek function (a pipe: `S_has_seek` is false, so `Sseek64` sets ESPIPE). The type string:
-# upstream's `popen` takes `type[0]` (`r` or `w`: another first character is EINVAL here as `popen` gives), and its `assert(0)` on a
-# character other than `r`, `w`, `b` is EINVAL here. Returns `(stream, errno)` as `Sopen_file` does.
+# DIVERGES: `popen` is `S__popen` (`posix_spawn`), the parent's end a `Sjulia_io` of `Siofunctions` on the descriptor, so a read
+# or write of it is that of any other descriptor (`Sjulia_io.proc` is `pclose`'s child); no seek function (a pipe: `S_has_seek` is
+# false, so `Sseek64` sets ESPIPE). On Windows the child is Julia's. The type string: upstream's `popen` takes `type[0]` (`r` or
+# `w`: another first character is EINVAL here as `popen` gives), and its `assert(0)` on a character other than `r`, `w`, `b` is
+# EINVAL here. A command with a NUL is EINVAL (upstream's C string ends there). Returns `(stream, errno)` as `Sopen_file` does.
 "Open a `/bin/sh -c command` child as a stream: `type` is `r` or `w`, then `b` for binary; the stream and 0, or `nothing` and the errno (pl-stream.c)."
 function Sopen_pipe(command::String, type::String)::Tuple{Union{Nothing, IOSTREAM}, Int}
     isempty(type) && return (nothing, EINVAL)
@@ -3410,18 +3430,25 @@ function Sopen_pipe(command::String, type::String)::Tuple{Union{Nothing, IOSTREA
         end
     end
 
-    proc = try
-        cmd = Cmd(["/bin/sh", "-c", command])
-        mode == 'r' ? open(cmd, "r", devnull) : open(cmd, "w", RawFD(1))
-    catch e
-        e isa ArgumentError && return (nothing, EINVAL)
-        e isa Base.IOError || rethrow()
-        return (nothing, os_uv_errno(e.code))
+    '\0' in command && return (nothing, EINVAL)
+    @static if Sys.iswindows()
+        proc = try
+            cmd = Cmd(["/bin/sh", "-c", command])
+            mode == 'r' ? open(cmd, "r", devnull) : open(cmd, "w", RawFD(1))
+        catch e
+            e isa Base.IOError || rethrow()
+            return (nothing, os_uv_errno(e.code))
+        end
+        io = mode == 'r' ? proc.out : proc.in
+        io isa Base.PipeEndpoint ||
+            error("Sopen_pipe: the child's pipe end is a ", typeof(io))
+        return (Snew(Sjulia_io(io, true, proc), flags, Siofunctions), 0)
+    else
+        fd, pid, err = S__popen(command, mode)
+        err == 0 || return (nothing, err)
+        file = Base.fdio("<pipe $fd>", fd, true)
+        return (Snew(Sjulia_io(file, true, pid), flags, Siofunctions), 0)
     end
-    io = mode == 'r' ? proc.out : proc.in
-    io isa Base.PipeEndpoint || error("Sopen_pipe: the child's pipe end is a ", typeof(io))
-    s = Snew(Sjulia_io(io, true, proc), flags, Siofunctions)
-    return (s, 0)
 end
 
 # ── files (pl-stream.c Sopen_file), since R2's S1 ───────────────────────────────────────────────
@@ -4035,8 +4062,9 @@ function Sclose_tty(h::Sjulia_io)::Int
 end
 
 # PORT: pl-stream.c Sclose_pipe
-# DIVERGES: `pclose` is the close of the Julia IO and the wait for its child (`Sjulia_io.proc`); what either says is
-# ignored, as upstream ignores `pclose`'s result: a close that fails is no error of the stream.
+# DIVERGES: `pclose` is the close of the Julia IO and the wait for its child (`Sjulia_io.proc`: `waitpid`, again while it is
+# interrupted, as glibc's); what either says is ignored, as upstream ignores `pclose`'s result: a close that fails is no error of
+# the stream.
 "Close a pipe and wait for its child: 0 (pl-stream.c)."
 function Sclose_pipe(h::Sjulia_io)::Int
     try
@@ -4045,7 +4073,11 @@ function Sclose_pipe(h::Sjulia_io)::Int
         e isa Union{Base.IOError, SystemError, ArgumentError, EOFError} || rethrow()
     end
     proc = h.proc
-    proc === nothing || wait(proc)                          # pclose(): the exit status is not looked at, as upstream
+    if proc isa Cint                                        # pclose(): the exit status is not looked at, as upstream
+        _waitpid(proc, Cint(0))
+    elseif proc isa Base.Process
+        wait(proc)
+    end
     return 0
 end
 

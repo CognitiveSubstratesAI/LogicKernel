@@ -3798,8 +3798,10 @@ function lockAtoms(atoms::atoms_t)::Nothing
 end
 
 # ORIGINAL: `ATOM_<id>` of the generated pl-atom.ih, by its id: the word of built-in atom `id`.
+# Upstream's `ATOM_<id>` is a constant: `:foldable` makes the compiler do the search by name, so a literal id costs nothing at run time (S13HOT:
+# `check_term_t` searched the names at every checked term reference).
 "The word of the built-in atom `ATOM_<id>` (pl-atom.ih), by its position in `_BUILTIN_ATOM_IDS`."
-function builtin_atom(id::AbstractString)::UInt64
+Base.@assume_effects :foldable function builtin_atom(id::AbstractString)::UInt64
     i = findfirst(==(id), _BUILTIN_ATOM_IDS)
     i === nothing && throw(ArgumentError("no built-in atom ATOM_$id"))
     return (UInt64(i) << LMASK_BITS) | TAG_ATOM

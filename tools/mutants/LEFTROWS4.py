@@ -42,9 +42,9 @@ PG = "src/pl-gmp.jl"
 PS = "src/pl-setup.jl"
 MUTANTS = [
     # ── pl-gmp.c get_rational / get_bigint / get_rational_no_int ──
-    dict(id="LR4-G1 get_rational takes every integer for a tagged one (drops `&& integer_is_int64(w)`) (KILL GM get_rational: a big integer reads as V_MPZ with its value, not through int64_value)", file=PG, targets=GETRAT,
-         old="    if number_kind(w) === NUM_INTEGER && integer_is_int64(w)    # isTaggedInt(w)\n",
-         new="    if number_kind(w) === NUM_INTEGER                           # isTaggedInt(w)\n"),
+    dict(id="LR4-G1 get_rational takes every integer for a tagged one (drops `&& integer_is_int64(w)` and the range) (KILL GM get_rational: a big integer reads as V_MPZ with its value, not through int64_value)", file=PG, targets=GETRAT,
+         old="    if number_kind(w) === NUM_INTEGER && integer_is_int64(w) &&\n        PLMINTAGGEDINT <= int64_value(w) <= PLMAXTAGGEDINT     # isInlineInt(w)\n",
+         new="    if number_kind(w) === NUM_INTEGER\n"),
     dict(id="LR4-G2 get_bigint types the number V_MPQ (KILL GM get_bigint: `n.type === V_MPZ`; GM get_rational big row)", file=PG, targets=GETRAT,
          old="    n.type = V_MPZ\n    n.mpz = bigint_value(w)                                 # get_mpz_from_stack(p, n->value.mpz)\n",
          new="    n.type = V_MPQ\n    n.mpz = bigint_value(w)                                 # get_mpz_from_stack(p, n->value.mpz)\n"),
@@ -168,8 +168,8 @@ MUTANTS = [
          old="no_local_ld()::Nothing = nothing\n",
          new="no_local_ld()::Nothing = 1\n"),
     # ── initPrologStacks! ──
-    dict(id="LR4-P1 initPrologStacks! keeps the limit in bytes, not positions (`limit ÷ 8` -> `limit`) (KILL SG initPrologStacks!: `ld.stacks_limit == (1 << 24) ÷ 8`)", file=PS, targets=SIG_ONLY,
-         old="    ld.stacks_limit = limit ÷ 8                     # LD->stacks.limit = limit\n",
+    dict(id="LR4-P1 initPrologStacks! keeps the limit in bytes, not positions (the byte count stored as positions) (KILL SG initPrologStacks!: `ld.stacks_limit == (1 << 24) ÷ 8`)", file=PS, targets=SIG_ONLY,
+         old="    _set_stack_limit_bytes!(ld, limit)              # LD->stacks.limit = limit\n",
          new="    ld.stacks_limit = limit                         # LD->stacks.limit = limit\n"),
     dict(id="LR4-P2 initPrologStacks! does not empty the stacks (`emptyStacks!` dropped) (KILL SG initPrologStacks!: the dirty engine (4 global cells, 2 term references) is not the fresh engine's `base`)", file=PS, targets=SIG_ONLY,
          old="    emptyStacks!(ld)                                # emptyStacks();\n    return true\n",

@@ -174,7 +174,7 @@ function PL_get_text(
         ((flags & CVT_RATIONAL) != 0 && isRational(w)) ||
         ((flags & CVT_INTEGER) != 0 && isInteger(w))
     )
-        n = number()
+        n = _number_alloc!(ld)                      # number n: of the pool, no BigInt made
         base = (flags & CVT_XINTEGER) == CVT_XINTEGER ? 16 : 10
         get_number(w, n)                            # PL_get_number(l, &n)
         storage = PL_CHARS_LOCAL                    # text->text.t = text->buf
@@ -191,6 +191,7 @@ function PL_get_text(
         else
             error("PL_get_text: not an integer or a rational")      # assert(0)
         end
+        _number_free!(ld, 1)                        # clearNumber(&n)
         return PL_chars_t(
             Vector{UInt8}(codeunits(s)), length(s), ENC_ISO_LATIN_1, true, storage
         )

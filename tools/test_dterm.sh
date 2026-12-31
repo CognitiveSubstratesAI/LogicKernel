@@ -703,8 +703,25 @@ LSPEC=(
     'tools/mutants/S13FIXD5.py:    dict(id="A1 the cells upstream refuses take the ball'\''s room (KILL a01, a02, a03: abo''rt)", file=AL,'
     'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
     'test/core_lang/test_s13udp1104_swipl.jl:# `packages/clib/test_udp_sockets.pl` (restart_after_abo''rt) compares the id of the restarted proxy with the old one'\''s and failed so in CI.'
+    'packages/pengines/INDEX.pl:index(pengine_abo''rt(?), pengines, pengines).'
+    'packages/stomp/INDEX.pl:index(stomp_abo''rt(?,?), stomp, stomp).'
+    'test/library/test_s13index_swipl.out:INDEX.pl	path_seg''ments_atom/2 prolog_source prolog_source'
+    'test/library/test_s13index_swipl.out:ext/pengines/INDEX.pl	pengine_abo''rt/1 pengines pengines'
+    'test/library/test_s13index_swipl.out:ext/stomp/INDEX.pl	stomp_abo''rt/2 stomp stomp'
+    'test/library/s13oddtop_gen.py:            "atom_chars(X, [a|_]).", "throw(time_limit_exceeded).", "throw(unwind(halt(3))).", "abo''rt.", "char_code(X, -1).",'
+    'test/library/test_s13oddtop_3_swipl.in:|abo''rt.'
+    'test/library/test_s13oddtop_5_swipl.out:trace-14	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? Trace commands:\n+                 set spy point         | -              clear spy point\n/c|e|r|f|u|a goal find goal at port     | .              repeat find\na                 abo''rt to toplevel     | A              alternatives\nb                 break (new toplevel)  | c (ret, space) creep to next port\n[depth] d         depth for printing    | e              exit Prolog\nf                 make goal fail        | [depth] g      backtrace (-N from top)\nh (?)             help                  | i              ignore current goal\nl                 leap to spy point     | L              list current goal\n[level] r         retry goal [at level] | s              skip over\n[level] S         save goal [at level]  | u              up (complete goal)\np                 print goals           | w              (quoted) write goals\nm                 exception details     | C              toggle show context\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? '
+    'test/library/test_s13oddtop_5_swipl.out:trace-15	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? Trace commands:\n+                 set spy point         | -              clear spy point\n/c|e|r|f|u|a goal find goal at port     | .              repeat find\na                 abo''rt to toplevel     | A              alternatives\nb                 break (new toplevel)  | c (ret, space) creep to next port\n[depth] d         depth for printing    | e              exit Prolog\nf                 make goal fail        | [depth] g      backtrace (-N from top)\nh (?)             help                  | i              ignore current goal\nl                 leap to spy point     | L              list current goal\n[level] r         retry goal [at level] | s              skip over\n[level] S         save goal [at level]  | u              up (complete goal)\np                 print goals           | w              (quoted) write goals\nm                 exception details     | C              toggle show context\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? '
+    'test/library/test_s13oddtop_7_swipl.out:325 unwind_message text(['\''Execution Abo''rted'\''],"ERROR: [Thread main] Execution Abo''rted\n")'
+    'test/library/test_s13oddtop_7_swipl.out:648 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[foo]],"ERROR: [Thread main] Abo''rt: closed stream foo\n")'
+    'test/library/test_s13oddtop_7_swipl.out:649 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[3]],"ERROR: [Thread main] Abo''rt: closed stream 3\n")'
+    'test/library/test_s13oddtop_7_swipl.out:650 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[A]],"ERROR: [Thread main] Abo''rt: closed stream _N\n")'
+    'test/library/test_s13oddtop_7_swipl.out:651 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[f(A,A,'\''B'\'')]],"ERROR: [Thread main] Abo''rt: closed stream f(_N,_N,'\''B'\'')\n")'
+    'test/library/s13oddargs_preds.pl:pred(331,abo''rt,0).'
+    'test/library/s13oddargs_rows.pl:skip(abo''rt, unwinds_the_program).'
+    'test/core_lang/test_s13state_swipl.jl:            @test gd.halt_exited == [134]           # swipl: a fatal error, abo''rt()'
 )
-LSPEC_N=132
+LSPEC_N=149
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi
