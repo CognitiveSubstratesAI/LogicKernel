@@ -53,6 +53,26 @@ module MainFixture
 global var"#__main_is_entrypoint__#" = Int[]    # the name of Julia's mark with another value: flagged
 end
 
+module StateFixture
+module Statics                            # allowed as a whole below: its `const` state passes
+    const STATE = Dict{Int, Int}()
+    "a documented mutable constant"
+    const DOC_STATE = Int[]
+    y = 1                                     # not `const`: caught even there
+    module Inner
+        const DEEP = Ref(0)                       # the state of a submodule of it passes too
+        z = 2
+    end
+end
+module Second                             # beside it and on no list: nothing in it passes
+    const OTHER = Dict{Int, Int}()
+    module Statics                            # the listed module's name at another place
+        const SAME_NAME = Ref(0)
+    end
+end
+const OUTSIDE = Ref(0)                    # the allowance ends with the submodule
+end
+
 module TableFixture
 const t_s_0 = UInt8['a']                  # declared in the table directory, never written
 const t_s_1 = UInt8['b']                  # declared there, written by index
@@ -131,6 +151,42 @@ _lint_names(vs) = Set(first(split(v, ": ")) for v in vs)
     @testset "fixture: without the allowlist the allowed binding IS reported" begin
         r = lint_globals(LintFixture; allow=())
         @test "LintFixture.ALLOWED" in _lint_names(r.violations)
+    end
+
+    @testset "a submodule on the allowlist: its const state passes, a non-const binding does not" begin
+        r = lint_globals(StateFixture; allow=("StateFixture.Statics" => "fixture",))
+        @test _lint_names(r.violations) == Set([
+            "Statics.y", "Inner.z", "StateFixture.OUTSIDE", "Second.OTHER",
+            "Statics.SAME_NAME"
+        ])
+        got = _lint_names(lint_globals(StateFixture; allow=()).violations)
+        @test issubset(
+            ["Statics.STATE", "Statics.DOC_STATE", "Inner.DEEP", "Statics.y"], got
+        )
+    end
+
+    @testset "a submodule on no list fails, and an entry is no pattern" begin
+        full = _lint_names(lint_globals(StateFixture; allow=()).violations)
+        @test "Second.OTHER" in full && "Statics.STATE" in full
+        for k in ("StateFixture.*", "StateFixture.S", "StateFixture", "Statics", "*")
+            r = lint_globals(StateFixture; allow=(k => "fixture",))
+            @test _lint_names(r.violations) == union(full, [k])         # all of it, and the entry is stale
+        end
+    end
+
+    @testset "the allowlist names one submodule of LogicKernel" begin
+        named = [
+            first(p) for p in LINT_ALLOWLIST if
+            getfield(LogicKernel, Symbol(last(split(first(p), '.')))) isa Module
+        ]
+        @test named == ["LogicKernel.XPCE"]
+        @test LogicKernel.XPCE isa Module && parentmodule(LogicKernel.XPCE) === LogicKernel
+    end
+
+    @testset "LogicKernel.XPCE: its state is reported without its allowlist entry" begin
+        kept = Tuple(p for p in LINT_ALLOWLIST if first(p) != "LogicKernel.XPCE")
+        got = _lint_names(lint_globals(LogicKernel; allow=kept).violations)
+        @test "XPCE.S_pl2xpce" in got && all(startswith(r"(XPCE|rgx)\."), got)
     end
 
     @testset "tables: never written is allowed, a written table is refused" begin

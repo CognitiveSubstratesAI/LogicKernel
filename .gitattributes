@@ -26,6 +26,8 @@ packages/pcre/*.pl -text -whitespace linguist-vendored
 packages/bdb/*.pl -text -whitespace linguist-vendored
 # upstream's test files of packages/nlp, byte-identical copies of the pin's
 packages/nlp/*.pl -text -whitespace linguist-vendored
+# upstream's licence file of xpce's regular expression engine, a byte-identical copy of the pin's
+packages/xpce/src/rgx/COPYRIGHT -text -whitespace linguist-vendored
 # upstream's test files of packages/yaml, byte-identical copies of the pin's
 packages/yaml/examples/* -text -whitespace linguist-vendored
 packages/yaml/*.pl -text -whitespace linguist-vendored

@@ -15,7 +15,7 @@ V = "test/test_vendored_packages.jl"
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "githooks", "dterm.sh"), encoding="utf-8") as f:
     _BODY = f.read().split("\nD0164_PATH_LINES=(\n", 1)[1].split("\n)\n", 1)[0].split("\n")
 ENTRIES = [l + "\n" for l in _BODY if l.startswith("    '")]
-assert len(ENTRIES) == 155 and len(set(ENTRIES)) == 155, len(ENTRIES)
+assert len(ENTRIES) == 181 and len(set(ENTRIES)) == 181, len(ENTRIES)
 
 LOOK = '((at substr($0, 2)) in whole)'
 RULE = 'hunk && /^\\+/ && !listed && at != "" && ' + LOOK + ' { lines++; next }'

@@ -106,6 +106,10 @@ const foreigns = (
     PL_extension("with_mutex", 2, pl_with_mutex, PL_FA_TRANSPARENT | PL_FA_ISO)   # META|ISO (pl-ext.c:187)
 )
 
+# ORIGINAL: the tables of packages/xpce/swipl (pcecall.jl, interface.jl), which are in the module XPCE (packages/xpce/CONVENTION.md).
+const xpce_pcecall_extension = XPCE.pcecall_extension
+const xpce_pl2xpce_extension = XPCE.pl2xpce_extension
+
 # The PRED_DEF tables, in `initBuildIns`' order (pl-ext.c:501-574: arith, bag, comp, index, list, module, prims, variant,
 # copyterm, prologflag, trace, pro, read, thread (THREAD-EXIT), wic (LB3), file (S1), files, glob (LB2b), ctype (CT1a: setlocale/3), setup (pl-setup.c: $set_prolog_stack/4, trim_stacks/0, $on_signal/4, prolog_alert_signal/2; TRIMST and R2), proc, srcfile (LB2), write, system, op, term (pl-term.c, the tty_* predicates), rec (D1: erase/1; D2: the recorded database), attvar — AV2, Y1; gvar — G1; debug (S13DL), dict — BOOTPRED (pl-ext.c:536-574: locale, before debug, is appended below); term,
 # termhash and bisim (lane F), between op and attvar upstream, sit after error/event here; strings (T2), tabling and wrap, then ctype_pred (CT1b: char_type/2, code_type/2, in src/os/pl-ctype-pred.jl), then tai (TAI1: stamp_date_time/3, date_time_stamp/2, format_time/3,4, in src/os/pl-tai.jl), then locale (CT1 LOCALE: locale_property/2, locale_create/3, locale_destroy/1, set_locale/1, current_locale/1, in src/os/pl-locale.jl) then coverage (lane F: the $cov_* predicates, in src/pl-coverage.jl), then profile (lane F: pl-prof.c, in src/pl-prof.jl) then zip (ZIP1: the zip predicates, in src/pl-zip.jl), gc, then flag (FL1: get_flag/2, set_flag/2, in src/pl-flag.jl; upstream's place is between comp and init), then load (FILESEX-1: `$activate_static_extension`/1, in src/pl-load.jl; upstream's list is pl-load.c's dlopen, whose place in pl-ext.c initBuildIns is between format and system) are appended last); and the two dispatch tables. A comment, not a docstring,
@@ -263,7 +267,9 @@ const _FOREIGN_VA = (
     test_ffi_extension...,
     test_cpp_extension...,
     graphviz4pl_extension...,
-    tcmalloc_extension...
+    tcmalloc_extension...,
+    xpce_pcecall_extension...,
+    xpce_pl2xpce_extension...
 )
 # FILESEX-1: the static extensions' tables (src/pl-load.jl) sit in `_FOREIGN_VA` AFTER the built-ins and are
 # not in `_PRED_TABLES`: `initBuildIns!` does not register them; an install function binds its table on demand, entry `k`
@@ -324,7 +330,9 @@ const _N_BUILTIN_VA =
     length(test_ffi_extension) -
     length(test_cpp_extension) -
     length(graphviz4pl_extension) -
-    length(tcmalloc_extension)
+    length(tcmalloc_extension) -
+    length(xpce_pcecall_extension) -
+    length(xpce_pl2xpce_extension)
 const _EXT_FILES_FIRST = _N_BUILTIN_VA
 const _EXT_UNIX_FIRST = _EXT_FILES_FIRST + length(clib_files_extension)
 const _EXT_TIME_FIRST = _EXT_UNIX_FIRST + length(clib_unix_extension)
@@ -398,6 +406,8 @@ const _EXT_TEST_FFI_FIRST = _EXT_WINCONSOLE4PL_FIRST + length(winconsole4pl_exte
 const _EXT_TEST_CPP_FIRST = _EXT_TEST_FFI_FIRST + length(test_ffi_extension)
 const _EXT_GRAPHVIZ4PL_FIRST = _EXT_TEST_CPP_FIRST + length(test_cpp_extension)
 const _EXT_TCMALLOC_FIRST = _EXT_GRAPHVIZ4PL_FIRST + length(graphviz4pl_extension)
+const _EXT_PCECALL_FIRST = _EXT_TCMALLOC_FIRST + length(tcmalloc_extension)
+const _EXT_PL2XPCE_FIRST = _EXT_PCECALL_FIRST + length(xpce_pcecall_extension)
 const _FOREIGN_DET = foreigns
 
 "A registration table's entries as `(name, arity, flags)` — what `registerBuiltins!` reads of them."

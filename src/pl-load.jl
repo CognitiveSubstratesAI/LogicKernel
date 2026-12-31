@@ -89,6 +89,7 @@ const static_extensions = (
     ("test_ffi", install_test_ffi),
     ("test_cpp", install_test_cpp),
     ("graphviz4pl", install_graphviz4pl),
+    ("pl2xpce", XPCE.install_pl2xpce),
     _WINDOWS_EXTENSIONS...
 )
 

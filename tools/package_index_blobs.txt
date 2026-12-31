@@ -35,3 +35,5 @@
 100644 blob 310ccf540ef0031781037966b1ee2b900cae5b1e	packages/utf8proc/INDEX.pl
 100644 blob 5decc0f753aa6790afc78974a8e834c8f3bb357f	packages/yaml/INDEX.pl
 100644 blob 3376c9846652c328ff10f8ec295f20c67dd74014	packages/zlib/INDEX.pl
+100644 blob a6640c9c51a5b762ebbbb2efe07a828e91078a52	packages/xpce/prolog/lib/CLASSINDEX.pl
+100644 blob 3be02a4574ac0393b8c7e478fe371c2910b336c5	packages/xpce/prolog/lib/INDEX.pl

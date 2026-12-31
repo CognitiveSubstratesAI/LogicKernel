@@ -90,6 +90,17 @@ byte-oriented SHA-1. Its notice and terms, reproduced from that file:
 
 MurmurHash2 (src/pl-hash.jl, from SWI-Prolog's src/pl-hash.c): author Austin Appleby; public domain.
 
+The regular expression engine of xpce (packages/xpce/src/rgx/*.jl, from SWI-Prolog's packages/xpce/src/rgx) is a port of
+Henry Spencer's: Copyright (c) 1998, 1999 Henry Spencer. All rights reserved. Its terms, and those of the later changes
+to it, are upstream's file packages/xpce/src/rgx/COPYRIGHT, reproduced here unchanged at the same path.
+
+packages/xpce/src/*.jl and packages/xpce/swipl/*.jl are a port of the C of XPCE, SWI-Prolog's GUI toolkit
+(https://github.com/SWI-Prolog/packages-xpce): Copyright (c) University of Amsterdam, VU University Amsterdam, CWI and
+SWI-Prolog Solutions b.v., as each file's COPYRIGHT lines say, under the Simplified BSD license reproduced above.
+packages/xpce/src/gnu/getdate.jl is a port of src/gnu/getdate.c, the output of GNU Bison for a grammar in the public
+domain; the parser skeleton in it is Copyright (C) 1984, 1989, 1990 Free Software Foundation, Inc., under the GNU
+General Public License with Bison's special exception, which allows the use of a Bison output file without restriction.
+
 The benchmark programs under bench/programs/*.pl are copied unchanged from SWI-Prolog's benchmark
 set (https://github.com/SWI-Prolog/bench); each keeps its own header.
 
@@ -176,14 +187,20 @@ upstream's, byte for byte (test/test_vendored_packages.jl holds each to upstream
     packages/tipc        aade2981e6223b09736b6262e0b8ad76ae916a8e
     packages/utf8proc    670634305216cb0c8e85812d3b4972fb65d5b93b
     packages/windows     7b675977619981f162b68eafa45a20dc5bb31410
+    packages/xpce        9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
     packages/yaml        6095ffe54f29dc5dc0afbf59b5335b633d502761
     packages/zlib        866a5e39f7315ae9f26dda15c398c3a240831efb
+
+packages/xpce is the one package not at that commit's gitlink (5d3ebfc0075c15a9e2c99d131ec15b1c169c2ab8): it stands at
+9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c, the gitlink of the tag V11.0.4, 75 commits later, and keeps the fixes of those
+commits. tools/vendor_packages.sh and test/test_vendored_packages.jl name the difference.
 
 packages/graphviz (graphviz.pl, test_graphviz.pl) is not a submodule of that commit: it came with swipl-devel 10.1.21, at
 
     packages/graphviz    339d59372f1e6feb9878bc79486c533886fd9d6e
 
 No source of a manual is copied (swipl-devel's man/ is under CC BY-SA 3.0): tools/build_doc.jl reads them from an upstream checkout.
+Of packages/xpce the manual text is not copied either: man/refmanual/md, appl-help and man/info/group.def.
 
 Each source file keeps its own header and copyright lines. Where a header states a licence it is the Simplified BSD license,
 reproduced above, except for the files named below; files without a header are copied as upstream has them. Files that upstream

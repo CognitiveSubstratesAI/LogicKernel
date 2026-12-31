@@ -1,0 +1,62 @@
+# xpce's own tests with the real SDL3, SDL3_image, Cairo and Pango (owner's F2 of 2026-12-25). Evidence runs the same files on ubuntu-24.04,
+# which has no SDL3 package: there SDL's functions are stand-ins and upstream's three test files are skipped.
+# ubuntu-26.04 has the packages in Ubuntu's own repositories; no other source is added. Every other job stays on ubuntu-24.04.
+# A WORKFLOW OF ITS OWN: it is no required check of `main` and is not among the jobs Evidence's Verdict table counts.
+# No graphviz here: 26.04 has libgvc7 14.1.2, and packages/graphviz takes 2.43.0 (24.04's libgvc6) only.
+name: xpce with its system libraries
+on:
+  push:
+    branches:
+      - 'gate/xpce-**'
+  workflow_dispatch:
+
+concurrency:
+  group: xpce-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write          # julia-actions/cache deletes old caches (its README), as in evidence.yml
+
+jobs:
+  xpce:
+    name: xpce · real libraries
+    runs-on: ubuntu-26.04   # pinned, never -latest
+    timeout-minutes: 180    # a limit, not a measurement: the job has never run
+    env:
+      # No screen: SDL's `dummy` driver, as upstream's build sets it for every test (packages/xpce/CMakeLists.txt:169). The name is SDL 2's,
+      # which SDL 3 still reads (SDL_hints.c:97) when SDL_VIDEO_DRIVER is unset. Do not set the new name: it would win over the tests' own.
+      SDL_VIDEODRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: The system libraries, from Ubuntu's own repositories
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsdl3-0 libsdl3-image0 libcairo2 libpango-1.0-0 libpangocairo-1.0-0
+          apt-cache policy libsdl3-0 libsdl3-image0 libcairo2 libpango-1.0-0 libpangocairo-1.0-0
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687  # v3.0.3
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36  # v3.5.0
+        with:
+          cache-name: julia-cache;lk-shared;julia=1.13
+          include-matrix: 'false'
+      # as in evidence.yml: the shared cache is the dependencies only, before and after
+      - name: No restored compiled LogicKernel (the shared cache is dependencies only)
+        run: |
+          for d in "$HOME"/.julia/compiled/v*/LogicKernel*; do
+              [ -e "$d" ] && { echo "dropping the restored $d"; rm -rf "$d"; }
+          done
+          true
+      - name: The home tree (tools/build_home.jl)
+        run: julia tools/build_home.jl
+      - run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
+      - name: Every test file of packages/xpce, a process each
+        run: julia --project=. test/xpce_real.jl
+      - name: No compiled LogicKernel in the shared cache
+        if: ${{ always() }}
+        run: |
+          for d in "$HOME"/.julia/compiled/v*/LogicKernel*; do
+              [ -e "$d" ] && { echo "dropping $d before the cache save"; rm -rf "$d"; }
+          done
+          true
