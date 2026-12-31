@@ -45,6 +45,9 @@ function _reachable_mutables(root)
         x = pop!(stack)
         _alias_skip(x) && continue
         x isa Memory && isempty(x) && continue   # the empty Memory of a type is one shared instance: no database owns it
+        # the children of every leaf term made in this process: one empty vector per term type, never changed (src/default_term.jl)
+        x isa Vector{<:LK.Term} && isempty(x) && x === LK._no_children(eltype(x)) &&
+            continue
         if ismutable(x)
             x in seen && continue
             push!(seen, x)
@@ -393,5 +396,66 @@ end
     @test gd_digest(t) == d0                                        # nor mutated through the databases made from it
     @test LK.gd_template(_P, () -> error("the entry exists: this build must not run")) === t
     @test !islocked(reg.lock)
+    LK.reset_gd_templates!()
+end
+
+# ── S13START2: the state kept in the package image (src/gd_template.jl `keep_boot_state!`, `_state_or_boot`) ─────────────
+# Upstream's state is a file written when the system is built. The expected rows here are those of a boot from the sources in
+# this process: a database taken over must be that, with this process's values.
+
+# every flag as one row: what a test of the first state compares (the value of a term flag is a record and is left out)
+function flag_rows(gd::LK.PL_global_data{T}) where {T}
+    rows = [
+        (LK.sym_text(k), e.flags, e.i, e.f, repr(e.a)) for
+        (k, e) in (
+            (gd.prolog_flag.names[i], gd.prolog_flag.entries[i]) for
+            i in 1:length(gd.prolog_flag.entries)
+        ) if e !== nothing
+    ]
+    return sort!(rows)
+end
+
+operator_count(gd) =
+    sum(length(m.operators === nothing ? () : m.operators) for m in gd.modules)
+
+@testset "a kept state gives the database of a boot, in this process" begin
+    reg = LK._GD_TEMPLATES
+    kept = get(reg.states, _P, nothing)
+    LK.reset_gd_templates!()
+    booted = LK.boot_global_data(_P)
+    reg.templates[_P] = booted
+    LK.keep_boot_state!(_P)
+    state = reg.states[_P]
+    @test state.home == LK._plhome() && !isempty(state.files)
+    @test LK._state_current(state, LK._plhome())
+    @test !LK._state_current(state, joinpath(LK._plhome(), "elsewhere"))   # another home: boot
+    (path, time, size) = state.files[1]
+    state.files[1] = (path, time + 1.0, size)
+    @test !LK._state_current(state, LK._plhome())                          # a changed source file: boot
+    state.files[1] = (path, time, size + 1)
+    @test !LK._state_current(state, LK._plhome())
+    state.files[1] = (path, time, size)
+
+    LK.setPrologFlag(state.gd, "pid", LK.FT_INTEGER | LK.FF_READONLY, 1)    # as if booted by another process
+    LK.reset_gd_templates!()
+    taken = LK.gd_template(_P)
+    @test taken === state.gd && taken !== booted                            # taken over, not copied
+    @test !haskey(reg.states, _P)                                           # and only once
+    @test flag_rows(taken) == flag_rows(booted)                             # `pid` among them: set again
+    @test operator_count(taken) == operator_count(booted)
+    rows(gd) = filter(r -> !(r[1] in (:generation, :atoms)), gd_digest(gd))
+    @test rows(taken) == rows(booted)
+    @test count(!isnothing, taken.stream_table) == 0
+    @test count(!isnothing, taken.thread.infos) == count(!isnothing, booted.thread.infos)
+    @test LK._KERNEL_VAR_COUNTER[] >= state.var_counter
+    kept_rows = gd_digest(taken)
+    a, b = LK.PL_global_data{_P}(), LK.PL_global_data{_P}()
+    for (_, mutate!) in lb4b1_mutations()
+        mutate!(a)
+    end
+    @test gd_digest(b) == gd_digest(taken)                                  # two databases share no changed thing
+    @test gd_digest(taken) == kept_rows                                     # nor is the template they are copied from
+    @test isempty(_aliased_objects(taken, a)) && isempty(_aliased_objects(taken, b))
+    kept === nothing ? delete!(reg.states, _P) : (reg.states[_P] = kept)
     LK.reset_gd_templates!()
 end

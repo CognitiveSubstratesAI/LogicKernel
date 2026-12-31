@@ -682,7 +682,7 @@ function unify_prolog_flag_value(
         # PL_unify_atom(val, accessLevel()): `system` in system mode, else `user` (pl-prologflag.c:2011; R2 LB2)
         return PL_unify_atom(ld, val, mk_sym(T, SYSTEM_MODE(ld) ? :system : :user))
     elseif name == "stack_limit"
-        return PL_unify_int64(ld, val, ld.stacks_limit * 8)
+        return PL_unify_int64(ld, val, _stack_limit_bytes(ld))
     elseif tbl_is_restraint_flag(key)                   # pl-prologflag.c:2127
         return tbl_get_restraint_flag(ld, val, key)
     elseif is_arith_flag(key)
@@ -3031,7 +3031,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "executable_format", FT_ATOM | FF_READONLY, EXEC_FORMAT)
     setPrologFlag(gd, "executable", FT_ATOM | FF_READONLY, _running_program())
     setPrologFlag(gd, "pid", FT_INTEGER | FF_READONLY, Int(Libc.getpid()))
-    setPrologFlag(gd, "optimise", FT_BOOL, false, PLFLAG_OPTIMISE)
+    setPrologFlag(gd, "optimise", FT_BOOL, gd.cmdline.optimise, PLFLAG_OPTIMISE)   # pl-prologflag.c:2592
     setPrologFlag(gd, "optimise_unify", FT_BOOL, true, PLFLAG_OPTIMISE_UNIFY)
     setPrologFlag(
         gd, "generate_debug_info", FT_BOOL,

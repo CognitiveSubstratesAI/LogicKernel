@@ -237,7 +237,7 @@ end
     # the arithmetic: the fast path and the walk
     n = LK._number_alloc!(ld)
     @test LK.valueExpression(ld, f, n) && n.type == LK.V_FLOAT && n.f == 1.5
-    @test LK.evalExpression_cells(ld, b, n) && n.type == LK.V_INTEGER && n.i == 1 << 60
+    @test LK.evalExpression_cells(ld, b, n) && n.type == LK.V_MPZ && n.mpz == 1 << 60
     LK._number_free!(ld, 1)
     # a link into another reference: the value (into an older one, its side value again)
     @test first(LK.PL_strip_module_ex(db.gd, ld, f, 0, o))

@@ -367,6 +367,19 @@ end
             )
             @test !isempty(allocs)
             @test all(a -> any(f -> f.func === :f_pushArgumentStack, a.backtrace), allocs)
+
+            # S13POOL: so do the functions that take a record of the local stack, on every row the manifest has for them.
+            rows = [
+                e for e in DISPATCH_MANIFEST if any(f -> f === e[1], POOL_GROWTH_ENTRIES)
+            ]
+            @test all(f -> any(e -> e[1] === f && !e[3], rows), POOL_GROWTH_ENTRIES)
+            for (f, tt, _) in rows
+                allocs = check_allocs(f, tt)
+                @test !isempty(allocs)
+                @test all(
+                    a -> any(fr -> fr.func in POOL_GROWTH_FRAMES, a.backtrace), allocs
+                )
+            end
         end
 
     # A leaf's children are the shared empty vector (`_no_children`; user, 2026-10-05), so no leaf
@@ -486,7 +499,7 @@ end
                 @test !isempty(es) && all(e -> !e[3], es)   # listed ⇒ marked allocating
             end
             for c in
-                (LK._call_procedure, LK.pushFrame!, LK.setNextFrameFlags,
+                (LK._call_procedure, LK.setNextFrameFlags,
                 LK.setFramePredicate,
                 LK.hasLocalSpace, LK.setLTop!, LK.setGenerationFrame,
                 LK._is_newest_live_frame,
@@ -502,6 +515,7 @@ end
                 LK.isTextAtom, LK.isString, LK.isTerm, LK.isCallable)
                 @test any(e -> e[1] === c && e[3], DISPATCH_MANIFEST)
             end
+            @test LK.pushFrame! in POOL_GROWTH_ENTRIES          # S13POOL: it allocates where the frame pool grows only
             # V5a2: a FOREIGN call's own path allocates nothing — a built-in may (it builds terms), so
             # every site in the foreign labels' spans must come from inside the built-in it calls
             # (`_fcall_va`, `_fcall_det`) or from an error path: a bad return value

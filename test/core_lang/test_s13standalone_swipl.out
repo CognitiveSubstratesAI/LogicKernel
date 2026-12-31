@@ -1,0 +1,66 @@
+== plain
+argv([])
+os_argv([])
+db(sa)
+exe(sa)
+class(runtime)
+status 0
+== args
+argv([a,b])
+os_argv([a,b])
+db(sa)
+exe(sa)
+class(runtime)
+status 0
+== dashes
+argv([a,b])
+os_argv([--,a,b])
+db(sa)
+exe(sa)
+class(runtime)
+status 0
+== options
+argv(['-x',foo,'-g',true,'--help'])
+os_argv(['-x',foo,'-g',true,'--help'])
+db(sa)
+exe(sa)
+class(runtime)
+status 0
+== home
+argv(['--home=/nowhere',x])
+os_argv([nowhere,x])
+db(sa)
+exe(sa)
+class(runtime)
+status 0
+== moved
+argv([q])
+os_argv([q])
+db(moved)
+exe(moved)
+class(runtime)
+status 0
+== path
+argv([z])
+os_argv([z])
+db(moved)
+exe(moved)
+class(runtime)
+status 0
+== development
+g
+argv([b])
+os_argv(['-g','writeln(g)',--,b])
+db(dv)
+exe(dv)
+class(development)
+status 0
+== script_file
+status 1
+== script_state
+argv(['1'])
+os_argv(['-x',sc,--,'1'])
+db(sc)
+exe(swipl)
+class(runtime)
+status 0

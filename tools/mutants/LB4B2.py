@@ -255,7 +255,7 @@ MUTANTS = [
          old="PL_global_data{T}() where {T} = PL_global_data_from_template(T)\n",
          new="PL_global_data{T}() where {T} = setupProlog(T)\n"),
     dict(id="LB4B2-G2 the registry's default build is the unbooted database (KILL T1, T2, T3: the copy of an unbooted template)", file=GT, targets=TBOOT,
-         old="gd_template(::Type{T}) where {T} = gd_template(T, () -> boot_global_data(T))\n",
+         old="gd_template(::Type{T}) where {T} = gd_template(T, () -> _state_or_boot(T))\n",
          new="gd_template(::Type{T}) where {T} = gd_template(T, () -> setupProlog(T))\n"),
     # ── src/pl-qlf.jl: the term after a boot diagnostic ──
     dict(id="LB4B2-W1 _qlf_keep_term! keeps nothing (KILL test_qlf_swipl.jl 'Failed to compile': the term after the text)", file=QL, targets=TQ,

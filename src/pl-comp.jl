@@ -459,6 +459,15 @@ end
 function _target_culprit(ld::PL_local_data{T}, ci::compileInfo{T}, t::T)::term_t where {T}
     b = PL_new_term_ref(ld)
     b == 0 && return 0
+    lw = ci.local_words                                        # (a goal clause: a placeholder's own word)
+    if lw !== nothing
+        for (a, w) in lw
+            if a === t
+                ld.slots[b + 1] = w
+                return b
+            end
+        end
+    end
     ex = ci.cell_export
     if ex === nothing                                          # (a caller with terms: white box)
         setSlotValue!(ld, b + 1, t)
@@ -4450,12 +4459,39 @@ function localGoal(
             if i <= arityFunctor(ld.functors, ld.gstack[f])
                 l = f + i
                 d = _deref_loc(ld, l)
-                break
+                g = _local_module(ld, ci, ld.gstack[f], i, d)
+                g === nothing && break
+                continue
             end
             pop!(stack)
             g = mk_expr(T, kids)
         end
     end
+end
+
+# ORIGINAL (S13CYCAT): the `Module` of `Module:Goal` and `Goal@Module` is no goal: `getTargetModule` (pl-comp.c:3302)
+# takes the clause's word `*t`, the culprit of `type_error(module, _)` (`pushWordAsTermRef`). A compound or an attributed
+# variable there is an argvar placeholder recorded with its word, which `_target_culprit` hands out: a value read off the
+# cells would be cut at the second level, and a cycle has none.
+"The placeholder of the module argument `i` of the control construct with functor `fd`, when `d` holds no atom, number or unbound cell; else `nothing`."
+function _local_module(
+    ld::PL_local_data{T}, ci::compileInfo{T}, fd::word, i::Int,
+    (k, w, p)::Tuple{UInt8, word, Int}
+)::Union{Nothing, T} where {T}
+    ((k == DU_WORD && _is_gcompound(w)) || k == DU_ATTVAR) || return nothing
+    arityFunctor(ld.functors, fd) == 2 || return nothing
+    key = sym_key(_atom_value(ld, nameFunctor(ld.functors, fd)))
+    (i == 1 && key == sym_key(mk_sym(T, :(:)))) ||
+        (i == 2 && key == sym_key(mk_sym(T, Symbol("@")))) || return nothing
+    lw = ci.local_words::Vector{Pair{T, word}}
+    if k == DU_ATTVAR
+        a = mk_expr(T, T[mk_sym(T, :attvar), mk_var(T, fresh_var_keys!(1))])
+        push!(lw, a => makeRefG(p))
+    else
+        a = _argvar_placeholder(ld, w)
+        push!(lw, a => w)
+    end
+    return a
 end
 
 # ORIGINAL (f3b-3): `localGoal`'s sub-goal, the compound at functor position `q` at depth `depth`,

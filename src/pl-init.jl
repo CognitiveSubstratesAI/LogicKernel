@@ -11,7 +11,7 @@
 # from R2 LB7, the command line and the start-up of the Prolog part: `parseCommandLineOptions` and its helpers,
 # `usage`, `defaultSystemInitFile`, the option records' defaults (`initDefaultOptions`) and the tail of
 # `PL_initialise` that runs `'$initialise'` (`PL_initialise!`; the database it starts is the booted template's copy).
-# LEFT OUT: `script_argv`, the saved states and the use of the resource database (`openResourceDB` is written, INIT3, and called by nothing).
+# A saved state (`-x file`, or a memory image of `PL_set_resource_db_mem`) is loaded into a database without a program (`_open_state!`, `_load_state!`).
 # SURGE-S3 (class A, edit-only): `find_longopt`, `is_boot_session`, `remove_trailing_whitespace`, `match_abi_version` (with the
 # `BAD_HOME_*` answers), `is_hash_bang_file`, `replace_extension`, `getVarFromStream`, `PL_is_initialised`. Still to port: `abi_version`
 # (the signatures are `PL_version_info`'s, not wired here) and `PL_set_resource_db_mem` (needs a zip reader), see evidence/SURGE-S3/handoff.md.
@@ -863,23 +863,64 @@ function _traditional_syntax!(gd::PL_global_data{T})::Nothing where {T}
     return nothing
 end
 
-# ORIGINAL: the option words of `parseCommandLineOptions`, read for `--traditional` alone, before there is a database to give it to.
+# ORIGINAL: the option words of `parseCommandLineOptions`, read for `--traditional` and `-x` alone, before there is a database to give them to.
 "Whether the command line `argv` (the program name first) has the option `--traditional`."
-function _argv_traditional(argv::AbstractVector{<:AbstractString})::Bool
+_argv_traditional(argv::AbstractVector{<:AbstractString})::Bool =
+    _argv_options(argv).traditional
+
+"Whether the command line `argv` (the program name first) has the options `--traditional` and `-x state`."
+function _argv_options(
+    argv::AbstractVector{<:AbstractString}
+)::@NamedTuple{traditional::Bool, state::Bool}
+    traditional = state = false
     k = firstindex(argv) + 1
     while k <= lastindex(argv) && startswith(argv[k], '-')
         s = argv[k]
-        s == "--" && return false                       # swipl <plargs> -- <app-args>
+        s == "--" && break                              # swipl <plargs> -- <app-args>
         if startswith(s, "--")
-            is_longopt(SubString(s, 3), "traditional") === nothing || return true
+            is_longopt(SubString(s, 3), "traditional") === nothing || (traditional = true)
         elseif s == "-D"
             k += 1
         elseif s != "-tty" && !startswith(s, "-D")
+            state |= 'x' in s
             k += count(in("dpxofFlsgt"), s)            # the letters that take the next word
         end
         k += 1
     end
-    return false
+    return (; traditional, state)
+end
+
+# ORIGINAL: upstream's process has an empty database until `PL_initialise` loads a state into it: that of the system (boot.prc) or the one
+# `-x` names. Here a database is the copy of the booted template (src/gd_template.jl), which stands for the system's state; for a
+# saved state, which holds the system's modules itself, it is one that has no program yet (`setupProlog`).
+"A new database for a process started with the command line `argv`: the booted template's copy, or without a program where `argv` has `-x state` or the program carries a state (`carried`)."
+function _new_database(
+    ::Type{T}, argv::AbstractVector{<:AbstractString}; carried::Bool=false
+)::PL_global_data{T} where {T}
+    (; traditional, state) = _argv_options(argv)
+    # a state in the program itself: for class(runtime), the default, the command line holds only arguments of the program
+    carried && return setupProlog(T, false)
+    state && return setupProlog(T, traditional)
+    return traditional ? traditional_global_data(T) : PL_global_data{T}()
+end
+
+# ORIGINAL: upstream opens its executable as a zip before it knows what the database will hold (pl-init.c :1517); here the database is
+# made before `PL_initialise`, so its choice needs this test first.
+"Whether the file `file` ends in a zip archive: its last 65557 bytes (the longest end record) hold the signature `PK\\x05\\x06`."
+function _carries_state(file::String)::Bool
+    isfile(file) || return false
+    return open(file, "r") do io
+        seek(io, max(0, filesize(io) - 65557))
+        findlast(b"PK\x05\x06", read(io)) !== nothing
+    end
+end
+
+"Whether the database `gd` has the program of the boot files, or of a state that was loaded: `'\$initialise'/0` of `system` is defined."
+function _has_program(gd::PL_global_data{T})::Bool where {T}
+    proc = isCurrentProcedure(
+        sym_key(mk_sym(T, Symbol("\$initialise"))), 0, MODULE_system(gd)
+    )
+    return proc !== nothing && _impl_any_defined(proc.definition)
 end
 
 # PORT: pl-init.c memarea_limit
@@ -2485,7 +2526,7 @@ function apply_options_to_flags!(
     setPrologFlag(gd, "gc_thread", FT_BOOL, gcthread, PLFLAG_GCTHREAD)
     gcthread || clearPrologFlagMask!(ld, PLFLAG_GCTHREAD)
     setPrologFlag(gd, "stack_limit", FT_INTEGER, o.stackLimit)
-    ld.stacks_limit = o.stackLimit ÷ 8                                            # initPrologStacks(GD->options.stackLimit)
+    _set_stack_limit_bytes!(ld, o.stackLimit)                                     # initPrologStacks(GD->options.stackLimit)
     home, executable = gd.defaults_home, gd.paths_executable                      # what initPaths found
     home === nothing || setPrologFlag(gd, "home", FT_ATOM | FF_READONLY, home)    # pl-prologflag.c:2578 (af9e2e7e)
     executable === nothing ||
@@ -2532,6 +2573,11 @@ function PL_initialise_tail!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool 
     initialiseForeign(gd, gd.cmdline.os_argv)                      # :1612 (PL_initialise_hook() functions)
     setAccessLevel!(ld, ACCESS_LEVEL_SYSTEM)                       # :1614
     o.nosignals && clearPrologFlagMask!(ld, PLFLAG_SIGNALS)       # :1615-1617
+    if gd.resources_DB === nothing                                 # :1648-1662, the program of the template is there
+        gd.resources_DB = _template_resources(ld)
+    else
+        _load_state!(gd, ld) || return false
+    end
 
     ld.debugstatus_styleCheck =                                    # :1663
         SINGLETON_CHECK | SEMSINGLETON_CHECK | DISCONTIGUOUS_STYLE | NOEFFECT_CHECK
@@ -2643,6 +2689,125 @@ function _boot_session(
            PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, boot_message2, av)
 end
 
+# PORT: pl-init.c PL_initialise as _state_options!
+# (af9e2e7e, src/pl-init.c:1525-1535 and :1565-1591: the resource database, its `$prolog/options.txt` and the command line read again)
+# DIVERGES: upstream first opens its own executable as the resource database. Here that is done for a database without a program (a
+# stand-alone state): else the database is nothing unless `PL_set_resource_db_mem` set it or `-x file` names it, and a start without
+# either takes the booted template as it is, so
+# there is no `openResourceDB` of a home directory's boot file and no `fatalNoResources`: the database is then `_template_resources`.
+# `is_hash_bang` is always false here: a first argument that is a script ends the options, so no `-x` is read after it.
+"The options of a state: forget those of the command line so far, then read `\$prolog/options.txt` of `db`; false where it has none."
+function _state_options!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, db::AbstractZipper, space     # `zipper` is defined in pl-zip.jl, loaded later
+)::Bool where {T}
+    opts = SopenZIP(ld, db::zipper, "\$prolog/options.txt", RC_RDONLY)
+    opts === nothing && return false
+    initDefaultOptions!(                                            # :1576
+        gd.options; stack_limit=space.stack_limit, table_space=space.table_space
+    )
+    loadStateOptions(gd, ld, opts)
+    Sclose(opts, ld)
+    return true
+end
+
+# PORT: pl-init.c PL_initialise as _open_state!
+# (af9e2e7e, src/pl-init.c:1565-1591, the `else if ( !GD->resources.DB )` of the options)
+"""
+Open the file of `-x` as `openResourceDB` does, take its options and read the command line again; false where the start ends here
+(the fatal error with the halt seam on, or a command line the options of the state refuse).
+"""
+function _open_state!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, args::Vector{String}, space
+)::Bool where {T}
+    db = openResourceDB(gd, ld, something(gd.paths_executable, ""), false, zip_open_archive)
+    db === nothing && return false
+    gd.resources_DB = db                                            # :1567
+    if _state_options!(gd, ld, db, space)
+        argvleft = parseCommandLineOptions(gd, ld, gd.options, gd.cmdline, args)
+        if argvleft === nothing
+            usage(ld)
+            return false
+        end
+        gd.cmdline.appl_argv = argvleft
+    end
+    return true
+end
+
+# PORT: pl-init.c PL_initialise as _load_state!
+# (af9e2e7e, src/pl-init.c:1648-1662, the `else` of `if ( GD->bootsession )`, and :1612 the flag `resource_database`)
+# DIVERGES: a database that has the boot's program already (the booted template's copy, `_new_database`) is refused by name: a state holds
+# the system's modules itself, and in upstream it is the first program of its process.
+"""
+Define the flag `resource_database` and load `\$prolog/state.qlf` of the resource database; false where the load fails, a fatal error
+where the archive has no such entry (pl-init.c).
+"""
+function _load_state!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    _has_program(gd) && throw(
+        NotPortedError{T}(
+            mk_sym(T, :x),
+            "a saved state (-x, PL_set_resource_db_mem) loaded into a database that has a program: start with one made by setupProlog",
+            "S13STATE2"
+        )
+    )
+    db = gd.resources_DB::zipper{PL_local_data{T}}
+    rcpath = something(zipper_file(db), "<memory>")
+    setPrologFlag(gd, "resource_database", FT_ATOM | FF_READONLY, rcpath)
+    statefd = SopenZIP(ld, db, "\$prolog/state.qlf", RC_RDONLY)
+    if statefd === nothing
+        fatalError(
+            gd, ld,
+            string(
+                "Resource database \"", rcpath, "\" does not contain \"\$prolog/state.qlf\""
+            )
+        )
+        return false
+    end
+    gd.bootsession = true
+    ok = loadWicFromStream(ld, rcpath, statefd)
+    ok || return false
+    gd.bootsession = false
+    Sclose(statefd, ld)
+    return true
+end
+
+# ORIGINAL: upstream's process always has a resource database, and that of a plain start is the archive `<home>/boot.prc`, whose one entry
+# is the system's program `\$prolog/state.qlf`. Here that program is the booted template and there is no such file: the database is an archive
+# in memory with that one entry, empty. So `'\$rc_handle'/1` has an answer in every process, as `qsave_program/2` (library/qsave.pl
+# `copy_resources`), `open_resource/3` and the `res://` files (boot/rc.pl `index_rc`, which goes to the first entry) expect.
+# ORIGINAL: the little-endian fields of the archive's records.
+"Write the numbers `xs` to `io`, each as a little-endian `I`."
+function _put_le!(io::IOBuffer, ::Type{I}, xs::Vararg{Int, N})::Nothing where {I, N}
+    for x in xs
+        write(io, htol(x % I))
+    end
+    return nothing
+end
+
+"The resource database of a process that started with the program of the booted template: an archive with the empty entry `\$prolog/state.qlf`."
+function _template_resources(ld::LD)::Union{Nothing, zipper{LD}} where {LD <: PL_local_data}
+    name = codeunits("\$prolog/state.qlf")
+    nlen = length(name)
+    io = IOBuffer()
+    write(io, b"PK\x03\x04")                   # the local file header
+    _put_le!(io, UInt16, 20, 0, 0, 0, 33)                        # version 2.0, no flags, stored, 0:00 on 1 January 1980 (33)
+    _put_le!(io, UInt32, 0, 0, 0)                               # the CRC and the sizes of no data
+    _put_le!(io, UInt16, nlen, 0)
+    write(io, name)
+    start = position(io)
+    write(io, b"PK\x01\x02")                   # the central directory: one entry
+    _put_le!(io, UInt16, 20, 20, 0, 0, 0, 33)
+    _put_le!(io, UInt32, 0, 0, 0)
+    _put_le!(io, UInt16, nlen, 0, 0, 0, 0)
+    _put_le!(io, UInt32, 0, 0)                                  # the attributes; the offset of the local header
+    write(io, name)
+    size = position(io) - start
+    write(io, b"PK\x05\x06")                   # the end record
+    _put_le!(io, UInt16, 0, 0, 1, 1)
+    _put_le!(io, UInt32, size, start)
+    _put_le!(io, UInt16, 0)
+    return zip_open_archive_mem(ld, take!(io), RC_RDONLY)
+end
+
 """
     PL_initialise!(gd, ld, argv) -> Bool
 
@@ -2673,17 +2838,31 @@ function PL_initialise!(
     )
 
     args = String[String(a) for a in argv[(firstindex(argv) + 1):end]]   # argc--; argv++
-    if length(args) == 1 && giveVersionInfo(ld, args[1])            # :1541 (af9e2e7e) --help, --version, etc
-        _halt_exit!(gd, 0)                                          # exit(0)
-        return false
+    # :1516-1519: the program may carry a state (stand_alone). Only a database without a program can take one (`_new_database`).
+    exe = gd.paths_executable
+    if gd.resources_DB === nothing && exe !== nothing && !_has_program(gd)
+        gd.resources_DB = zip_open_archive(ld, exe, RC_RDONLY)
     end
-    argvleft = parseCommandLineOptions(gd, ld, o, cmd, args)
-    if argvleft === nothing
-        usage(ld)
-        return false
+    own = gd.resources_DB                                           # :1516-1535, a database set before (PL_set_resource_db_mem)
+    own === nothing || _state_options!(gd, ld, own::zipper{PL_local_data{T}}, space)
+    if own === nothing || o.saveclass != "runtime"                  # :1535
+        if length(args) == 1 && giveVersionInfo(ld, args[1])        # :1541 (af9e2e7e) --help, --version, etc
+            _halt_exit!(gd, 0)                                      # exit(0)
+            return false
+        end
+        argvleft = parseCommandLineOptions(gd, ld, o, cmd, args)
+        if argvleft === nothing
+            usage(ld)
+            return false
+        end
+        cmd.appl_argv = argvleft                                    # :1591-1592
+        gd.bootsession && return PL_initialise_boot!(gd, ld, os_signals)    # -b: ends the process
+        if own === nothing && o.bootFrom !== nothing                # :1565-1571 openResourceDB, for a -x file
+            _open_state!(gd, ld, args, space) || return false
+        end
+    else
+        cmd.appl_argv = args                                        # :1593-1595 saved state: only drop program
     end
-    cmd.appl_argv = argvleft                                        # :1591-1592
-    gd.bootsession && return PL_initialise_boot!(gd, ld, os_signals)    # -b: ends the process
     @static if Sys.iswindows()                                      # :1594-1601
         if truePrologFlag(ld, PLFLAG_TTY_CONTROL) && !truePrologFlag(ld, PLFLAG_EPILOG)
             PL_w32_wrap_ansi_console(gd, ld)                        # decode ANSI color sequences (ESC[...m)
@@ -2708,11 +2887,11 @@ end
 """
     PL_initialise!(T, argv) -> (gd, ld, ok)
 
-A new database of term type `T` (the booted template's copy) and a local data, started by `PL_initialise!(gd, ld, argv)`;
+A new database of term type `T` (`_new_database`: the booted template's copy, or an empty one for `-x state`) and a local data, started by `PL_initialise!(gd, ld, argv)`;
 `ok` is its answer (pl-init.c).
 """
 function PL_initialise!(::Type{T}, argv::AbstractVector{<:AbstractString}) where {T}
-    gd = _argv_traditional(argv) ? traditional_global_data(T) : PL_global_data{T}()
+    gd = _new_database(T, argv)
     ld = PL_local_data{T}(gd)
     ok = PL_initialise!(gd, ld, argv)
     return (gd, ld, ok)

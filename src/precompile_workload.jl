@@ -157,6 +157,9 @@ function _precompile_start()::Nothing
                 text, String(take!(errors))
             )
         end
+        # The booted database is NOT kept in the package image (`keep_boot_state!`, src/gd_template.jl): the key of a symbol is the address of its
+        # interned `Symbol` (`_sym_key`, src/default_term.jl), which is another one in every process, so nothing is found in a database that comes
+        # out of an image (30 December 2026: no `is/2`, no `'$undefined_procedure'/4`). It needs keys that hold in every process first.
     finally
         _restore!(state)
     end
@@ -198,4 +201,6 @@ end
             err
     end
     precompile(start_swipl, (Vector{String}, String))
+    precompile(_exit_await_threads, ())                             # S13HALT2: Julia's exit calls it, no code of the kernel does
+    precompile(_await_thread_tasks, (Vector{PL_global_data}, Float64))
 end

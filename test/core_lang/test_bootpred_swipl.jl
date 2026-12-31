@@ -6,7 +6,7 @@
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, 2026-10-31, lk-channel evidence/BOOTPRED/bootpred_rows.out in the
 #     BOOTPRED branch); with `swipl` on PATH the live answers are compared with the pins too.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
-#   * KNOWN DIFFERENCES (single-thread forms, pinned separately below): with_mutex/2 does not examine its mutex.
+#   * with_mutex/2 examines its mutex argument, as swipl does (`get_mutex`; the testset below).
 #   * Dicts are built by dict_create/3 and put_dict/3 only (the reader refuses dicts, the writer has no dict arm) and never appear in an
 #     answer: the kernel orders the pairs by its own key words, swipl by its atom handles, so every order-dependent row observes a dict
 #     through `dpairs/2` (get_dict/3 findall, msort) or a single get_dict/3, is_dict/2 or `==` between two dicts built here.

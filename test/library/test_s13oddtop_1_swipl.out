@@ -1,0 +1,110 @@
+query-1	0	false.\n\n\n	
+query-2	0	false.\n\n\n	
+query-3	0	false.\n\n\n	
+query-4	0	false.\n\n\n	
+query-5	0	false.\n\n\n	
+query-6	0	false.\n\n\n	
+query-7	0	true.\n\ntrue.\n\n\n	
+query-8	0	X = 1.\n\ntrue.\n\n\n	
+query-9	0	X = f(Y, Y).\n\ntrue.\n\n\n	
+query-10	0	X = f(X).\n\ntrue.\n\n\n	
+query-11	0	X = [a|X].\n\ntrue.\n\n\n	
+query-12	0	A = f(g(A)),\nB = g(A).\n\ntrue.\n\n\n	
+query-13	0	X = Y.\n\ntrue.\n\n\n	
+query-14	0	X = Y, Y = Z, Z = 1.\n\ntrue.\n\n\n	
+query-15	0	X = "a string".\n\ntrue.\n\n\n	
+query-16	0	X = 'A b'.\n\ntrue.\n\n\n	
+query-17	0	X = [].\n\ntrue.\n\n\n	
+query-18	0	X = '[]'.\n\ntrue.\n\n\n	
+query-19	0	X = {a, b}.\n\ntrue.\n\n\n	
+query-20	0	X = 1r3.\n\ntrue.\n\n\n	
+query-21	0	X = -1r2.\n\ntrue.\n\n\n	
+query-22	0	X = 1000000000000000000000000000000.\n\ntrue.\n\n\n	
+query-23	0	X = 40536215597144386832065866109016673800875222251012083746192454448001.\n\ntrue.\n\n\n	
+query-24	0	X = 1.0e+301.\n\ntrue.\n\n\n	
+query-25	0	X = -0.0.\n\ntrue.\n\n\n	
+query-26	0	X = 1.0Inf.\n\ntrue.\n\n\n	
+query-27	0	X = 1.5NaN.\n\ntrue.\n\n\n	
+query-28	0	X = point{x:1, y:2}.\n\ntrue.\n\n\n	
+query-29	0	X = _{a:_B}.\n\ntrue.\n\n\n	
+query-30	0	X = t{}.\n\ntrue.\n\n\n	
+query-31	0	L = [1, 2, 3, 4, 5, 6, 7, 8, 9|…].\n\ntrue.\n\n\n	
+query-32	0	A = abcdefghijklmnopqrstuvwxyz,\nL = [97, 98, 99, 100, 101, 102, 103, 104, 105|…].\n\ntrue.\n\n\n	
+query-33	0	L = [a, a, a, a, a, a, a, a, a|…].\n\ntrue.\n\n\n	
+query-34	0	X = f(B, B1, '$VAR'(x)).\n\ntrue.\n\n\n	
+query-35	0	X = - 1,\nY = - - 1,\nZ = 1- -2.\n\ntrue.\n\n\n	
+query-36	0	X = (a:-b, c;d->e).\n\ntrue.\n\n\n	
+query-37	0	true.\n\n\n	ERROR: Syntax error: Operand expected, unquoted comma or bar found\nERROR: X = [f\nERROR: ** here **\nERROR: (,), '|'] . \n
+query-38	0	X = 'a\\nb'.\n\ntrue.\n\n\n	
+query-39	0	X = [99, 111, 100, 101, 115].\n\ntrue.\n\n\n	
+query-40	0	true.\n\ntrue.\n\n\n	
+query-41	0	Y = 2.\n\ntrue.\n\n\n	
+query-42	0	X = f(_Y, _Z, _Y).\n\ntrue.\n\n\n	
+query-43	0	dif(X, a).\n\ntrue.\n\n\n	
+query-44	0	dif(f(Y, X), f(b, a)).\n\ntrue.\n\n\n	
+query-45	0	freeze(X, writeln(hi)).\n\ntrue.\n\n\n	
+query-46	0	freeze(X, true),\nfreeze(Y, fail).\n\ntrue.\n\n\n	
+query-47	0	when(nonvar(X), writeln(x)).\n\ntrue.\n\n\n	
+query-48	0	when((ground(X-Y);?=(X, Y)), true).\n\ntrue.\n\n\n	
+query-49	0	put_attr(X, foo, bar).\n\ntrue.\n\n\n	
+query-50	0	put_attr(X, foo, X).\n\ntrue.\n\n\n	
+query-51	0	X = Z,\ndif(Y, Z),\nfreeze(Z, true).\n\ntrue.\n\n\n	
+query-52	0	true.\n\ntrue.\n\n\n	
+query-53	0	N = 3.\n\ntrue.\n\n\n	
+query-54	0	L = [].\n\ntrue.\n\n\n	
+query-55	0	X = Y, Y = Z, Z = 'hello world'.\n\ntrue.\n\n\n	
+query-56	0	X = f(B, B, C),\nA = B.\n\ntrue.\n\n\n	
+query-57	0	X = [1, 2, 3|T].\n\ntrue.\n\n\n	
+query-58	0	C = f(_A, _, _A).\n\ntrue.\n\n\n	
+query-59	0	Vs = [X, Y].\n\ntrue.\n\n\n	
+query-60	0	X = a*(b+c)^2.\n\ntrue.\n\n\n	
+query-61	0	true.\n\n\n	ERROR: Syntax error: Operator priority clash\nERROR: X = - - a, Y \nERROR: ** here **\nERROR: = \\+ (a, b), Z = 'op'(+, -) . \n
+query-62	0	X = 97,\nY = 255,\nZ = 1.5e-10.\n\ntrue.\n\n\n	
+query-63	0	A = "",\nB = "ab" A = "a",\nB = "b" 	
+query-64	0	P = '~m~d~l~! ?- '.\n\ntrue.\n\n\n	
+query-65	0	X = user:foo:bar,\nY = (:-a).\n\ntrue.\n\n\n	
+query-66	0	X = a X = a 	
+query-67	0	X = a X = b X = b 	
+query-68	0	X = a X = b \nnext\ntrue.\n\n\n	
+query-69	0	X = a X = b X = c.\n\nfalse.\n\n\n	ERROR: Unknown procedure: (;)/0\nERROR:     However, there are definitions for:\nERROR:         (;)/2 [ISO]\n
+query-70	0	X = a \nnext\ntrue.\n\n\n	
+query-71	0	X = a \nnext\ntrue.\n\n\n	
+query-72	0	X = a \nnext\ntrue.\n\n\n	
+query-73	0	X = a X = b X = b X = b 	
+query-74	0	X = 1 X = 1 	
+query-75	0	X = 1 X = 2 X = 2 	
+query-76	0	X = 1 X = 2 \nnext\ntrue.\n\n\n	
+query-77	0	X = 1 X = 2 X = 3 X = 4.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: ;\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-78	0	X = 1 \nnext\ntrue.\n\n\n	
+query-79	0	X = 1 \nnext\ntrue.\n\n\n	
+query-80	0	X = 1 \nnext\ntrue.\n\n\n	
+query-81	0	X = 1 X = 2 X = 2 X = 2 	
+query-82	0	X = [],\nY = [a, b] X = [],\nY = [a, b] 	
+query-83	0	X = [],\nY = [a, b] X = [a],\nY = [b] X = [a],\nY = [b] 	
+query-84	0	X = [],\nY = [a, b] X = [a],\nY = [b] \nnext\ntrue.\n\n\n	
+query-85	0	X = [],\nY = [a, b] X = [a],\nY = [b] X = [a, b],\nY = [] false.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: ;\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-86	0	X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-87	0	X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-88	0	X = [],\nY = [a, b] \nnext\ntrue.\n\n\n	
+query-89	0	X = [],\nY = [a, b] X = [a],\nY = [b] X = [a],\nY = [b] X = [a],\nY = [b] 	
+query-90	0	X = 1 X = 1 	
+query-91	0	X = 1 X = 2.\n\nnext\ntrue.\n\n\n	
+query-92	0	X = 1 X = 2.\n\nnext\ntrue.\n\n\n	\nERROR: Stream user_input:4:2 Syntax error: Unexpected end of clause\n
+query-93	0	X = 1 X = 2.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: ;\n;\n;\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-94	0	X = 1 \nnext\ntrue.\n\n\n	
+query-95	0	X = 1 \nnext\ntrue.\n\n\n	
+query-96	0	X = 1 \nnext\ntrue.\n\n\n	
+query-97	0	X = 1 X = 2.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: w\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-98	0	true true 	
+query-99	0	true false.\n\nnext\ntrue.\n\n\n	
+query-100	0	true false.\n\nnext\ntrue.\n\n\n	\nERROR: Stream user_input:4:2 Syntax error: Unexpected end of clause\n
+query-101	0	true false.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: ;\n;\n;\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-102	0	true \nnext\ntrue.\n\n\n	
+query-103	0	true \nnext\ntrue.\n\n\n	
+query-104	0	true \nnext\ntrue.\n\n\n	
+query-105	0	true false.\n\n\n	ERROR: Syntax error: Operator expected\nERROR: w\nERROR: ** here **\nERROR: \nwriteln(next) . \n
+query-106	0	X = f(Y, Y) X = f('$VAR'('Y'), '$VAR'('Y')) 	
+query-107	0	X = f(Y, Y) dif(Y, a) dif('$VAR'('Y'), a) 	
+query-108	0	X = f(Y, Y) dif(Y, a) \nnext\ntrue.\n\n\n	
+query-109	0	X = f(Y, Y) dif(Y, a) true.\n\nfalse.\n\n\n	ERROR: Unknown procedure: (;)/0\nERROR:     However, there are definitions for:\nERROR:         (;)/2 [ISO]\n
+query-110	0	X = f(Y, Y) \nnext\ntrue.\n\n\n	

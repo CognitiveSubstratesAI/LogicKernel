@@ -12,7 +12,7 @@ MUTANTS = [
     dict(id="S13RULE1M-O2 a shell saves no terminal (KILL `before + 3`)", file=OS, targets=[TW],
          old="    ctty = save_ctty((no(Suser_input(ld)), no(Suser_output(ld)), no(Suser_error(ld))))\n", new="    ctty = save_ctty((-1, -1, -1))\n"),
     dict(id="S13RULE1M-O3 a shell does not give the duplicates back (KILL `== before` after the shell)", file=OS, targets=[TW],
-         old="            restore_ctty(ctty) ", new="            #"),
+         old="        restore_ctty(ctty) ", new="        #"),
     dict(id="S13RULE1M-O4 a shell that does not start keeps the duplicates (KILL the last `== before`)", file=OS, targets=[TW],
          old="        close_ctty(ctty)\n", new=""),
     dict(id="S13RULE1M-C1 a fatal signal ends the process by exit() (KILL `p.termsignal == 8`)", file="src/os/pl-cstack.jl", targets=[TW],

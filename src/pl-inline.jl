@@ -474,8 +474,10 @@ function _atom_word!(
     if has_blob_handle(v)   # a blob's handle IS its atom word (`_blob_term!`, `_fli_blob_symbol!`); no lookup
         w = _held_atom_word(v)
         i = indexAtom(w)
-        atoms.check_freed && check_freed_atom(fetchAtomArray(atoms, i))     # the handle may be older than a collection
-        atomSymbol(syms, i) === nothing && setAtomSymbol!(syms, i, v)
+        a = fetchAtomArray(atoms, i)
+        atoms.check_freed && check_freed_atom(a)        # the handle may be older than a collection
+        # a slot that was given back gets no name from an old handle: the next atom in it would answer to that name (S13STALE)
+        atomSymbol(syms, i) === nothing && _atom_in_use(a) && setAtomSymbol!(syms, i, v)
         return w
     end
     w = if is_nil(v)    # `mk_nil` names ATOM_nil in both modes: with `--traditional` the atom has the text type and no reserved `[]` exists
@@ -491,6 +493,14 @@ function _atom_word!(
     i = indexAtom(w)
     atomSymbol(syms, i) === nothing && setAtomSymbol!(syms, i, v)
     return w
+end
+
+# ORIGINAL: an atom whose `release` hook runs (`ATOM_PRE_DESTROY_REFERENCE`) is still named by the hook; its name is cleared after it.
+"Whether `a` is an atom, or one that is just being released: its slot is not free (`_atom_word!`)."
+function _atom_in_use(a::atom)::Bool
+    ref = @atomic a.references
+    return ATOM_IS_VALID(ref) ||
+           (ref & ATOM_PRE_DESTROY_REFERENCE) == ATOM_PRE_DESTROY_REFERENCE
 end
 
 # ORIGINAL: upstream's holder has the atom_t and calls `PL_register_atom` on it. Here the holder has the symbol: the lookup of a text

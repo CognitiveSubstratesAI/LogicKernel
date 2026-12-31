@@ -322,10 +322,13 @@ _l8_fd(ld, name::String, arity::Int) =
     # a variable: PL_VARIABLE, the union left unset
     @test LK.PL_get_term_value(ld, _l8_var(ld)) == (LK.PL_VARIABLE, nothing)
 
-    # an integer that fits int64_t: PL_INT64, val->i
+    # a tagged integer: PL_INT64, val->i
     @test LK.PL_get_term_value(ld, _l8_int(ld, 5)) == (LK.PL_INT64, 5)
-    @test LK.PL_get_term_value(ld, _l8_int(ld, typemin(Int))) == (LK.PL_INT64, typemin(Int))
-    @test LK.PL_get_term_value(ld, _l8_int(ld, typemax(Int))) == (LK.PL_INT64, typemax(Int))
+    # past the tagged range get_rational makes a V_MPZ of it (pl-gmp.c:669-679), so val->f and PL_INTEGER
+    @test LK.PL_get_term_value(ld, _l8_int(ld, typemin(Int))) ==
+        (LK.PL_INTEGER, Float64(typemin(Int)))
+    @test LK.PL_get_term_value(ld, _l8_int(ld, typemax(Int))) ==
+        (LK.PL_INTEGER, Float64(typemax(Int)))
 
     # a float: PL_FLOAT, val->f
     t = LK.PL_new_term_refs(ld, 1)

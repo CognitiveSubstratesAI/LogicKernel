@@ -506,9 +506,7 @@ end
 # vector of `state`.
 # DIVERGES: the format text is a vector of code points (`_text_code_points`); the lookup of a user-defined directive is a
 # loop over `gd.format_predicates`, whose directive and the built-in chain below are one chain (upstream's `else { switch }`); `~@` needs `callProlog`'s `ex` argument (O1B,
-# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); an integer VALUE past the tagged range is
-# made the big integer upstream reads it as, for `~e ~f ~g`; the result of an EXPRESSION that fits an int64 goes through a float (upstream keeps a
-# big integer that came of a big operand: `~0f` of 36028797018963969+0; pinned in test_s13fixd3_swipl.jl); `~:d` and `~:f` take the locale of `fd`, the C locale when it has none; no `AR_BEGIN`/`AR_END`.
+# src/pl-pro.jl: `ex::Ref{Int}` for upstream's `term_t *ex`); `~:d` and `~:f` take the locale of `fd`, the C locale when it has none; no `AR_BEGIN`/`AR_END`.
 """
     do_format(ld, fd, fmt, argc, argv, m) -> Bool
 
@@ -649,9 +647,6 @@ function do_format(
                     if !valueExpression(ld, argv, n)
                         return PL_format_arg_error(ld, string(Char(c)), argv)   # returns error
                     end
-                elseif _is_big_int64(n)                     # past the tagged range get_rational gives V_MPZ (pl-gmp.h:209 at af9e2e7e): printed exactly
-                    n.type = V_MPZ
-                    n.mpz = BigInt(n.i)
                 end
                 argc -= 1
                 argv += 1

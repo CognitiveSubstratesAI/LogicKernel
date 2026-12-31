@@ -9,8 +9,9 @@
 #
 # Each row below names a directory here and the PL_LIBS upstream installs into the directory home/library/ext/... links it as. Only
 # those files are indexed: a package directory here also holds test files, which upstream does not install. NOINDEX packages have no row
-# (chr, clpqr, inclpr, ltx2htm, pldoc/pldoc). OPEN: pengines and stomp are indexed upstream and have no row here: one exported name of
-# each (the calls that end a pengine, a STOMP transaction) is a term the push scan does not let through until the audit lists it. The swipl on PATH, or $SWIPL, runs over a copy in a scratch directory.
+# (chr, clpqr, inclpr, ltx2htm, pldoc/pldoc). http_server_health.pl is under the GPL and not here: no line of the index names it
+# (tools/build_home.jl --upstream writes the index with its line).
+# A directory whose files export nothing still gets an index, its header alone (protobufs' gen_pb). The swipl on PATH, or $SWIPL, runs over a copy in a scratch directory.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,7 +27,7 @@ rows=(
     "clib cgi.pl crypt.pl desktop.pl filesex.pl hash_stream.pl mallocinfo.pl md5.pl memfile.pl process.pl prolog_server.pl prolog_stream.pl rlimit.pl sched.pl sha.pl socket.pl streaminfo.pl streampool.pl syslog.pl time.pl udp_broadcast.pl uid.pl unix.pl uri.pl uuid.pl"
     "cql cql.pl cql_autoschema.pl cql_database.pl cql_hooks.pl sql_keywords.pl sql_parser.pl sql_tokenizer.pl sql_write.pl"
     "graphviz graphviz.pl"
-    "http ax.pl dcg_basics.pl graphql.pl html_decl.pl html_head.pl html_quasiquotations.pl html_write.pl htmx.pl http_authenticate.pl http_client.pl http_cookie.pl http_cors.pl http_digest.pl http_dirindex.pl http_dispatch.pl http_dyn_workers.pl http_error.pl http_exception.pl http_files.pl http_header.pl http_hook.pl http_host.pl http_load.pl http_log.pl http_multipart_plugin.pl http_open.pl http_openid.pl http_parameters.pl http_path.pl http_proxy.pl http_pwp.pl http_redis_plugin.pl http_server.pl http_server_files.pl http_server_health.pl http_session.pl http_sgml_plugin.pl http_stream.pl http_unix_daemon.pl http_wrapper.pl hub.pl js_write.pl mimepack.pl mimetype.pl sse.pl term_html.pl thread_httpd.pl websocket.pl yadis.pl"
+    "http ax.pl dcg_basics.pl graphql.pl html_decl.pl html_head.pl html_quasiquotations.pl html_write.pl htmx.pl http_authenticate.pl http_client.pl http_cookie.pl http_cors.pl http_digest.pl http_dirindex.pl http_dispatch.pl http_dyn_workers.pl http_error.pl http_exception.pl http_files.pl http_header.pl http_hook.pl http_host.pl http_load.pl http_log.pl http_multipart_plugin.pl http_open.pl http_openid.pl http_parameters.pl http_path.pl http_proxy.pl http_pwp.pl http_redis_plugin.pl http_server.pl http_server_files.pl http_session.pl http_sgml_plugin.pl http_stream.pl http_unix_daemon.pl http_wrapper.pl hub.pl js_write.pl mimepack.pl mimetype.pl sse.pl term_html.pl thread_httpd.pl websocket.pl yadis.pl"
     "jpl jpl.pl"
     "json json.pl json_convert.pl json_grammar.pl json_rpc_client.pl json_rpc_common.pl json_rpc_server.pl json_schema.pl"
     "json/http http_json.pl js_grammar.pl json.pl json_convert.pl"
@@ -36,14 +37,18 @@ rows=(
     "odbc odbc.pl"
     "paxos paxos.pl"
     "pcre pcre.pl"
+    "pengines pengines.pl pengines_io.pl pengines_sandbox.pl term_to_json.pl"
     "pldoc doc_files.pl doc_http.pl doc_latex.pl doc_markdown.pl pldoc.pl"
     "plunit plunit.pl test_wizard.pl"
     "protobufs protobufs.pl"
+    "protobufs/protobufs/gen_pb/google/protobuf descriptor_pb.pl"
+    "protobufs/protobufs/gen_pb/google/protobuf/compiler plugin_pb.pl"
     "redis redis.pl redis_streams.pl"
     "semweb rdf11.pl rdf11_containers.pl rdf_cache.pl rdf_compare.pl rdf_db.pl rdf_edit.pl rdf_http_plugin.pl rdf_library.pl rdf_litindex.pl rdf_ntriples.pl rdf_persistency.pl rdf_portray.pl rdf_prefixes.pl rdf_sandbox.pl rdf_turtle.pl rdf_turtle_write.pl rdf_zlib_plugin.pl rdfa.pl rdfs.pl sparql_client.pl turtle.pl"
     "sgml c14n2.pl iso_639.pl pwp.pl sgml.pl sgml_write.pl xpath.pl xsdp_types.pl"
     "ssl crypto.pl saml.pl ssl.pl xmldsig.pl xmlenc.pl"
     "ssl/http http_ssl_plugin.pl"
+    "stomp stomp.pl"
     "sweep sweep_link.pl"
     "swipy janus.pl"
     "table table.pl table_util.pl"

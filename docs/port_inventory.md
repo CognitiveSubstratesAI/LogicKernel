@@ -549,7 +549,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-index.h` | code | `af9e2e7ed0be` | `src/pl-index.jl` | 11 | 7 |
 | swipl-devel `src/pl-indirect.c` | code | `af9e2e7ed0be` | `src/pl-trie.jl` | 9 | 8 |
 | swipl-devel `src/pl-indirect.h` | code | `af9e2e7ed0be` | `src/pl-incl.jl` | 1 | 0 |
-| swipl-devel `src/pl-init.c` | code | `af9e2e7ed0be` | `src/pl-init.jl` | 80 | 50 |
+| swipl-devel `src/pl-init.c` | code | `af9e2e7ed0be` | `src/pl-init.jl` | 83 | 52 |
 | swipl-devel `src/pl-init.h` | code | `af9e2e7ed0be` | `src/pl-global.jl` | 1 | 0 |
 | swipl-devel `src/pl-inline.h` | code | `af9e2e7ed0be` | `src/pl-arith.jl` | 1 | 0 |
 | swipl-devel `src/pl-inline.h` | code | `af9e2e7ed0be` | `src/pl-gcdriver.jl` | 1 | 1 |

@@ -193,6 +193,13 @@ const LINT_ALLOWLIST = (
         "the one clock thread of the process that ends the waits of sleep/1 (src/os/pl-os.jl, S13SLEEP): upstream's clock is the " *
         "kernel of the system, one for every engine too. It holds a time and a condition per sleeper, no behaviour; `pid` makes a " *
         "forked child, or a process that loads an image, start its own.",
+    "LogicKernel._EXIT_THREADS" =>
+        "the databases whose threads Julia's exit ends and waits for (src/pl-thread.jl, S13HALT2): the end of the process is one for " *
+        "every database, and so is the hook. It holds weak references and whether the hook is there, no behaviour; empty in an image.",
+    "LogicKernel._EXIT_THREADS_LOCK" => "guards `_EXIT_THREADS`. It carries no state.",
+    "LogicKernel._std_fds_moved" =>
+        "which of the descriptors 0, 1 and 2 `set_system_IO/3` has moved (src/os/pl-file.jl, S13FDMOVE; pl-file.c dup2): the descriptors " *
+        "are the process's, so is the mark. Julia's own standard streams hold duplicates of them and do not follow. Three bits, 0 in an image.",
     "LogicKernel._PAUSE_CLOCK_LOCK" => "guards `_PAUSE_CLOCK` while the first sleep makes the clock. It carries no state.",
     "LogicKernel.win_processes" =>
         "process.c's process-wide list `processes` of the Windows arm (packages/clib/process-win.jl): the children " *

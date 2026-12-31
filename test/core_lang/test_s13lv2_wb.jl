@@ -84,9 +84,12 @@ const _L2_CASES = [
     @test _l2_run(mode, name, nvoid) == expected
 end
 
-@testset "L_VAR: both slots stay one variable, $mode" for mode in ("fast", "slow")
-    # the void argument gets a global cell before the copy (pl-wam.jl, L_VAR). Our exact answer:
-    @test _l2_run(mode, "l_var", 2) == "1"
+@testset "L_VAR: a slot that is the variable is copied, the two stay apart, $mode" for mode in
+                                                                                       (
+    "fast", "slow"
+)
+    # swipl's answer for the same call with two void arguments: O is unbound, written `_<n>`
+    @test startswith(_l2_run(mode, "l_var", 2), "_")
 end
 
 "An engine with a foreign frame, `n` unbound slots `t + 1` to `t + n` and one global cell, unbound."

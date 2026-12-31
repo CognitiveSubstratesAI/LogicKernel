@@ -67,8 +67,8 @@ MUTANTS = [
       "    return _size_stack(ld, which) - _used_stack(ld, which)   # max - top\n"),
     # set_stack_limit
     m("G1E-set-limit-first-test-in-use", S,
-      "    if limit < 8 * ld.stacks_limit && limit < _stacks_size(ld)\n",
-      "    if limit < 8 * ld.stacks_limit && limit < 8 * _stacks_in_use(ld, 0)\n", G1E_OWN),
+      "    if limit < _stack_limit_bytes(ld) && limit < _stacks_size(ld)\n",
+      "    if limit < _stack_limit_bytes(ld) && limit < 8 * _stacks_in_use(ld, 0)\n", G1E_OWN),
     m("G1E-set-limit-second-test-in-use", S,
       "        if limit < _stacks_size(ld)\n",
       "        if limit < 8 * _stacks_in_use(ld, 0)\n", G1E_OWN),

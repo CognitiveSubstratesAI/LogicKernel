@@ -18,6 +18,8 @@ TARGETS = [
     "test/core_lang/test_s13trierows5_wb.jl",
 ]
 TARGETS = TARGETS + ['test/core_lang/test_s13trieagb_wb.jl', T2]
+# S13OWED7: -32..-34, -38 and -48..-61 (the foreign predicates and the enumeration state)
+TARGETS = ["test/core_lang/test_s13owed7_wb.jl"] + TARGETS
 F = "src/pl-trie.jl"
 
 MUTANTS = [

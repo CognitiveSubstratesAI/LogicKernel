@@ -22,6 +22,6 @@ MUTANTS = [
          old="    19 => :enodev, 20", new="    20"),
     dict(id="S13CIFIX25-4 the child's name is the path that is started (KILL terminal)",
          file="packages/clib/process.jl", targets=TARGETS[2:3],
-         old="                pid, exe_path, fa, attr, av, envarg)",
-         new="                pid, argv[1], fa, attr, av, envarg)"),
+         old="_posix_spawn(pid, info.exe, fa, attr, info.argv, env)",
+         new="_posix_spawn(pid, info.argv[1], fa, attr, info.argv, env)"),
 ]

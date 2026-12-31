@@ -20,10 +20,9 @@
 #      S13AQ no predicate stops after a successful `get_zipper`).
 #   2. (retired, S13AM) `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945: `PL_scan_options` reads `OPT_STRING` since this piece
 #      (src/os/pl-option.jl); the entry is opened by `zipOpenNewFileInZip4_64` and the stream is a `ZipEntry` filter (DIVERGES 31).
-#   3. `'$rc_handle'/1`: `GD->resources.DB` (`gd.resources_DB`, S13AS) is the resource database; the kernel sets it only through
-#      `PL_set_resource_db_mem` (pl-init.c 1687) and opens none at boot (pl-init.c 1515-1520 open the executable's own zip; the kernel has
-#      no boot archive: `openResourceDB` (pl-init.c 1351, written in S13AU, called by nothing) would find `<home>/boot.prc`, and the home tree has none),
-#      so the predicate fails until a database is set.
+#   3. `'$rc_handle'/1`: `GD->resources.DB` (`gd.resources_DB`, S13AS) is the resource database; `PL_initialise!` sets it to the
+#      saved state of `-x` (`openResourceDB`), to the image of `PL_set_resource_db_mem` (pl-init.c 1687), or to an archive in memory where the
+#      program is the booted template (upstream: `<home>/boot.prc`; `_template_resources`, pl-init.jl). It fails before that.
 #   4. (retired, S13GETS4) `term_stream_handle` locks the stream as `PL_get_stream` does: the zipper keeps it (`zclose_stream`
 #      releases it) and the error exit releases it.
 #   5. THE MINIZIP CALLBACKS: C's `voidpf opaque` of a file function is always NULL here (`Nothing`); `uLong` and `ZPOS64_T` are
@@ -1087,7 +1086,7 @@ end
 # PORT: pl-zip.c $rc_handle as pl_rc_handle1_va
 # (PRED_IMPL("$rc_handle", 1, rc_handle, 0))
 # pl-zip.c 1179-1195 (the pin)
-# DIVERGES: see the file header, 3: `gd.resources_DB` is `nothing` until `PL_set_resource_db_mem` sets it.
+# DIVERGES: see the file header, 3: `gd.resources_DB` is `nothing` until `PL_initialise!` or `PL_set_resource_db_mem` sets it.
 "`'\$rc_handle'(-Handle)`: the zipper of the resource database; fails when the system has none (pl-zip.c)."
 function pl_rc_handle1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

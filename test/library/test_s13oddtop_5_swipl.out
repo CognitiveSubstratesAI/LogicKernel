@@ -1,0 +1,87 @@
+trace-1	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-2	0	\ntrue.\n\nX = 2.\n\n\n	   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? ERROR: Syntax error: Operator expected\nERROR: c\nERROR: ** here **\nERROR: \nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nc\nwriteln(done) . \n
+trace-3	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? 
+trace-4	0	\ntrue.\n\nX = 2.\n\n\n	   Call: (13) p(_N) ?    Exit: (13) p(2) ? ERROR: Syntax error: Operator expected\nERROR: s\nERROR: ** here **\nERROR: \ns\ns\ns\ns\ns\nwriteln(done) . \n
+trace-5	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? 
+trace-6	0	\ntrue.\n\n\n	   Call: (13) p(_N) ? 
+trace-7	0	\ntrue.\n\nfalse.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? 
+trace-8	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? ERROR: Can't retry at this port\n   Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-9	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?      [13] p(_N)\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-10	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-11	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-12	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-13	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-14	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? Trace commands:\n+                 set spy point         | -              clear spy point\n/c|e|r|f|u|a goal find goal at port     | .              repeat find\na                 abort to toplevel     | A              alternatives\nb                 break (new toplevel)  | c (ret, space) creep to next port\n[depth] d         depth for printing    | e              exit Prolog\nf                 make goal fail        | [depth] g      backtrace (-N from top)\nh (?)             help                  | i              ignore current goal\nl                 leap to spy point     | L              list current goal\n[level] r         retry goal [at level] | s              skip over\n[level] S         save goal [at level]  | u              up (complete goal)\np                 print goals           | w              (quoted) write goals\nm                 exception details     | C              toggle show context\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-15	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? Trace commands:\n+                 set spy point         | -              clear spy point\n/c|e|r|f|u|a goal find goal at port     | .              repeat find\na                 abort to toplevel     | A              alternatives\nb                 break (new toplevel)  | c (ret, space) creep to next port\n[depth] d         depth for printing    | e              exit Prolog\nf                 make goal fail        | [depth] g      backtrace (-N from top)\nh (?)             help                  | i              ignore current goal\nl                 leap to spy point     | L              list current goal\n[level] r         retry goal [at level] | s              skip over\n[level] S         save goal [at level]  | u              up (complete goal)\np                 print goals           | w              (quoted) write goals\nm                 exception details     | C              toggle show context\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-16	0	\ntrue.\n\ntrue.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Exit: (13) p(_N) ? 
+trace-17	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? ERROR: No exception\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-18	4	\ntrue.\n\n	   Call: (13) p(_N) ? exit (status 4)\n
+trace-19	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? ERROR: Unknown option (h for help)\n   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-20	0	\ntrue.\n\n\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-21	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-22	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? p(A) :-\n    q(A),\n    r(A).\n\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-23	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? ERROR: Unknown option (h for help)\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-24	0	\ntrue.\n\nX = 2.\n\n\n	   Call: (13) p(_N) ? ERROR: Syntax error: Operator expected\nERROR: u\nERROR: ** here **\nERROR: \nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nu\nwriteln(done) . \n
+trace-25	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? ERROR: No previous search\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-26	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? ERROR: Unknown option (h for help)\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-27	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	
+trace-28	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	
+trace-29	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N)\n   Call: (14) q(_N)\n   Exit: (14) q(1)\n   Call: (14) r(1)\n   Fail: (14) r(1)\n   Redo: (14) q(_N)\n   Exit: (14) q(2)\n   Call: (14) r(2)\n   Exit: (14) r(2)\n   Exit: (13) p(2)\n
+trace-30	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1)\n   Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2)\n   Call: (14) r(2) ?    Exit: (14) r(2)\n   Exit: (13) p(2)\n
+trace-31	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Call: (14) r(2) ? 
+trace-32	0	\ntrue.\n\ntrue.\n\ndone\ntrue.\n\n\n	   Call: (13) p(2) ?    Unify: (13) p(2)\n   Call: (14) q(2) ?    Unify: (14) q(2)\n   Exit: (14) q(2) ?    Call: (14) r(2) ?    Unify: (14) r(2)\n   Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-33	0	\ntrue.\n\nfalse.\n\ndone\ntrue.\n\n\n	   Call: (13) fail ?    Fail: (13) fail ? 
+trace-34	0	\ntrue.\n\nN = 3.\n\ndone\ntrue.\n\n\n	   Call: (13) atom_length(abc, _N) ?    Exit: (13) atom_length(abc, 3) ? 
+trace-35	0	\ntrue.\n\nE = x.\n\ndone\ntrue.\n\n\n	^  Call: (13) catch(throw(x), _N, true) ? ^  Exit: (13) catch(user:throw(x), x, user:true) ? 
+trace-36	0	\ntrue.\n\ndone\ntrue.\n\n\n	   Call: (13) atom_length(_N, _N) ? ERROR: Arguments are not sufficiently instantiated\nERROR: In:\nERROR:   [13] atom_length(_N,_N)\nERROR:   [12] '<meta-call>'(user:user: ...) <foreign>\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n   Exception: (13) atom_length(_N, _N) ? 
+trace-37	unstable
+trace-38	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	
+trace-39	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? 
+trace-40	0	\ntrue.\n\ntrue.\n\ndone\ntrue.\n\n\n	% No exception traps\n
+trace-41	0	\ntrue.\n\ndone\ntrue.\n\n\n	ERROR: prolog_stack/1: Unknown procedure: nothing/9 (DWIM could not correct goal)\n
+trace-42	0	\ntrue.\n\ntrue.\n\ndone\ntrue.\n\n\n	
+trace-43	0	\ntrue.\n\nL = [1, 2].\n\ndone\ntrue.\n\n\n	^  Call: (13) findall(_N, q(_N), _N) ?    Call: (17) q(_N) ?    Exit: (17) q(1) ?    Redo: (17) q(_N) ?    Exit: (17) q(2) ? ^  Exit: (13) findall(_N, user:q(_N), [1, 2]) ? 
+trace-44	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) q(_N) ?    Exit: (13) q(1) ?    Call: (13) 1>1 ?    Fail: (13) 1>1 ?    Redo: (13) q(_N) ?    Exit: (13) q(2) ?    Call: (13) 2>1 ?    Exit: (13) 2>1 ?    Call: (13) true ?    Exit: (13) true ? 
+trace-45	0	\ntrue.\n\ntrue.\n\ndone\ntrue.\n\n\n	   Call: (13) r(1) ?    Fail: (13) r(1) ? 
+trace-46	0	\ntrue.\n\ndone\ntrue.\n\n\n	ERROR: Type error: `+|-|?(Flag)' expected, found `bad' (an atom)\nERROR: In:\nERROR:   [15] throw(error(type_error('+|-|?(Flag)',bad),_N))\nERROR:   [12] leash(bad) at <home>/boot/syspred.pl:167\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\nERROR: \nERROR: Note: some frames are missing due to last-call optimization.\nERROR: Re-run your program in debug mode (:- debug.) to get more detail.\n
+halt-47	0		
+halt-48	3		
+halt-49	255		
+halt-50	0		
+halt-51	0	\n	ERROR: Domain error: `signal' expected, found `a'\nERROR: In:\nERROR:   [12] halt(a)\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+halt-52	0	\n	ERROR: Arguments are not sufficiently instantiated\nERROR: In:\nERROR:   [12] halt(_N)\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+halt-53	0	\n	ERROR: Cannot represent 2147483648 as `int'\nERROR: In:\nERROR:   [12] halt(2147483648)\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+halt-54	0	a\nafter\ntrue.\n\n\n	ERROR: Domain error: `signal' expected, found `a'\nERROR: In:\nERROR:   [13] halt(a)\nERROR:   [12] '<meta-call>'(user:user: ...) <foreign>\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
+halt-55	0	X = 1 X = 2.\n\n	
+halt-56	0	\n	ERROR: Unknown procedure: (:-)/1\nERROR:   Directives must be loaded from a file\nERROR:   See FAQ at https://www.swi-prolog.org/FAQ/ToplevelMode.html\nERROR: In:\nERROR:   [11] throw(error(existence_error(procedure,...),_N))\nERROR:    [8] correct_goal((:-halt(4)),user,[],_N) at <home>/boot/dwim.pl:92\nERROR: \nERROR: Note: some frames are missing due to last-call optimization.\nERROR: Re-run your program in debug mode (:- debug.) to get more detail.\n
+halt-57	5		
+halt-58	6	in\ntrue.\n\n	
+halt-59	0	in\ntrue.\n\n\n\ntrue.\n\nout\ntrue.\n\n\n	
+halt-60	0	X = 1.\n\n\n\ntrue.\n\n\n\ntrue.\n\ntrue.\n\n\n	
+halt-61	0	cleanup\n	
+halt-62	2	c\n	
+halt-63	2	caught(unwind(halt(2)))\n	
+halt-64	0	true.\n\n\n	
+halt-65	0	a\ntrue.\n\n\n	
+halt-66	0	\n	
+halt-67	0	\n\n	
+halt-68	0		
+halt-69	0	\nX = 1.\n\nY = 2.\n\n\n	
+halt-70	0	a\ntrue.\n\nb\ntrue.\n\n\n	
+halt-71	0	\n	
+halt-72	0	\n	
+halt-73	0	true.\n\n\n	
+halt-74	0	\nX = foo(_A, _A).\n\n\n	
+halt-75	0	\n	\nERROR: Stream user_input:1:3 Syntax error: Operator expected\n
+halt-76	0	true.\n\nbye\n	
+halt-77	0	\nX = 1.\n\n\n	
+halt-78	0	\nC = x.\n\n\n	
+halt-79	0	ok\ntrue.\n\n\n	
+halt-80	0	o\ntrue.\n\n\n	e\n
+halt-81	0	true.\n\n\n	Warning: w x\n
+halt-82	0	true.\n\n\n	ERROR: e\n
+halt-83	0	true.\n\n\n	
+halt-84	0	true.\n\n\n	
+halt-85	0	\n	ERROR: Unknown procedure: message_to_codes/0 (DWIM could not correct goal)\n
+halt-86	0	X = ['.'].\n\n\n	
+halt-87	0	'$VAR'('x y')\ntrue.\n\n\n	

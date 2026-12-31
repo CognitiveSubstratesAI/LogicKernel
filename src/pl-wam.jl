@@ -21,7 +21,8 @@
 # `normal_call` fills at `lTop` — and finds it again by casting its handle (`valTermRef(id)`). The
 # kernel's records are pool entries, so the casts are three functions here: `pushFrame!`,
 # `pushChoice!` and `pushFliFrame!` take the next record of their pool and give it a base;
-# `fliFrameOfFid` finds a foreign frame by its handle.
+# `fliFrameOfFid` finds a foreign frame by its handle. These three and `pushQuery!` are the only places where a pool's live count
+# rises, so they are where a pool gets more records (`_more_frames!`, `_more_records!`, src/pl-gc.jl) when it has none left.
 #
 # THE RECORD DISCIPLINE (decision 3, with the user's refinements of 2026-10-05):
 #   * live records lie below `lTop`, in base order within each pool. The one exception is a frame
@@ -46,8 +47,10 @@ function pushFrame!(ld::PL_local_data{T}, p::Int)::Int where {T}
     n = ld.nframes
     @assert n == 0 || ld.frames[n].base < p "pushFrame!: a live frame at or above the position — a drop was missed"
     n += 1
+    pool = ld.frames
+    n > length(pool) && _more_frames!(ld, n)
     ld.nframes = n
-    ld.frames[n].base = p
+    @inbounds pool[n].base = p                  # the line above is the bounds check
     return n
 end
 
@@ -61,8 +64,10 @@ function pushChoice!(ld::PL_local_data{T}, p::Int)::Int where {T}
     n = ld.nchoices
     @assert n == 0 || ld.choices[n].base < p "pushChoice!: a live choice point at or above the position — a drop was missed"
     n += 1
+    pool = ld.choices
+    n > length(pool) && _more_records!(ld, pool, n)
     ld.nchoices = n
-    ld.choices[n].base = p
+    @inbounds pool[n].base = p                  # the line above is the bounds check
     return n
 end
 
@@ -76,8 +81,10 @@ function pushFliFrame!(ld::PL_local_data{T}, p::Int)::Int where {T}
     n = ld.nfliframes
     @assert n == 0 || ld.fliframes[n].base < p "pushFliFrame!: a live foreign frame at or above the position — a drop was missed"
     n += 1
+    pool = ld.fliframes
+    n > length(pool) && _more_records!(ld, pool, n)
     ld.nfliframes = n
-    ld.fliframes[n].base = p
+    @inbounds pool[n].base = p                  # the line above is the bounds check
     return n
 end
 
@@ -91,8 +98,10 @@ function pushQuery!(ld::PL_local_data{T}, p::Int)::Int where {T}
     n = ld.nqueries
     @assert n == 0 || ld.queries[n].base < p "pushQuery!: a live query frame at or above the position — a drop was missed"
     n += 1
+    pool = ld.queries
+    n > length(pool) && _more_records!(ld, pool, n)
     ld.nqueries = n
-    ld.queries[n].base = p
+    @inbounds pool[n].base = p                  # the line above is the bounds check
     return n
 end
 
@@ -303,15 +312,33 @@ const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
     # the alarm scheduler is a thread of the system beside Julia's (S13UP8), so with it one Julia thread needs the safepoint too
     alarms = @atomic :monotonic _query_gd(ld).time_schedule.scheduler_running
     (alarms || Threads.nthreads() > 1) && GC.safepoint()
-    # DIVERGES (S13CTIME): a Prolog thread is a task (R5 (a)): while a program has alarms, a computing one lets another have its Julia thread
-    alarms && _scheduler_turn()
+    # DIVERGES (S13CTIME): a Prolog thread is a task (R5 (a)): while a program has alarms, a computing one lets another have its Julia thread;
+    # S13HALT2: and while the database has other threads, every `THREAD_TURN_NS`
+    (alarms || thread_turn_due(ld)) && _scheduler_turn()
     is_signalled(ld) &&
         (@atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_SIGNAL)
     os_signals_due(ld) && os_signals_turn!(ld, false)   # S13SIGOS: a running engine sees the OS signals here
     return nothing
 end
 
-"Let another task have this Julia thread (`inference_safepoint`: only while `scheduler_running` is set)."
+# ORIGINAL (S13HALT2): upstream's threads are the system's, which takes the processor from a thread that computes. Julia's scheduler takes nothing
+# from a task: as many computing Prolog threads as Julia has threads kept every other task from running, the threads just made, the tasks that
+# wake a waiting one, and the task of Julia's own that its exit waits for (base/Base.jl `start_profile_listener`), so halt/0 did not end
+# the process. An engine without other threads only reads the thread table's count; the others read the clock at each cadence.
+# What differs still: a long foreign call or a unification that makes no inference is not interrupted.
+"How long a computing Prolog thread keeps its Julia thread while the database has other threads, in nanoseconds (`thread_turn_due`)."
+const THREAD_TURN_NS = UInt64(10_000_000)
+
+"Whether the engine `ld` is to let another task have its Julia thread now: its database has other threads and the last turn is `THREAD_TURN_NS` ago."
+@inline function thread_turn_due(ld::PL_local_data)::Bool
+    _query_gd(ld).thread.highest_id > 1 || return false
+    now = _uv_hrtime()
+    now - ld.last_turn >= THREAD_TURN_NS || return false
+    ld.last_turn = now
+    return true
+end
+
+"Let another task have this Julia thread (`inference_safepoint`: only while `scheduler_running` is set or `thread_turn_due`)."
 @noinline function _scheduler_turn()::Nothing
     yield()
     return nothing
@@ -6074,6 +6101,7 @@ function PL_next_solution_guarded(
     ts_st::Int = _TS_NEXT                           # the status an outlined T_* body returned (T27)
     ar_base::Int = 0                                # A_ENTER's top of the arithmetic stack (AR_THROW_EXCEPTION's base)
     ar_femode::Int = FE_TONEAREST                   # A_ENTER's rounding mode (AR_END, AR_THROW_EXCEPTION put it back)
+    ar_roundmode::Int = -1                          # __PL_ar_ctx.femode: before the last roundtoward, -1 FE_NOTSET
     av_off::Int = 0                                 # a_var_n's offset
     afn_fn::Int = 0                                 # common_an's function index
     afn_an::Int = 0                                 # common_an's argument count
@@ -8772,14 +8800,16 @@ function PL_next_solution_guarded(
     # DIVERGES: on the WORDS (L1c, `_slot_link!`): the references followed while their cells are
     # bound, an unbound cell as a reference to it, an atom or a compound as its word (`*v1 = w`); a
     # value with no word form dereferenced; no space check, as upstream has none here: the vector grows on demand.
-    # Known difference: we globalise the void argument before the copy (`_slot_link!`, S13LV2); the exact answer is pinned in
-    # test/core_lang/test_s13lv2_wb.jl.
+    # A slot that is itself the unbound variable (B_VOID) is copied as it is, as C's `w = *v2`: `p2(Y, Y)` as a last call
+    # then gets two variables, not one (swipl's answer; test_s13lv5_swipl.jl).
     @label L_VAR
-    _slot_link!(
-        ld,
-        varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1,
-        varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1
-    )
+    lv_to = varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1          # v1
+    lv_from = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1    # v2
+    if isVar(ld.slots[lv_from])
+        ld.slots[lv_to] = word(0)
+    else
+        _slot_link!(ld, lv_to, lv_from)
+    end
     PC += 2
     @goto next_instruction
 
@@ -9450,18 +9480,12 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c AR_THROW_EXCEPTION as ar_throw
     # DIVERGES: a shared label (upstream's macro): stack and rounding mode as above, then `b_throw`.
-    # DIVERGES (behavioural, corner case; assumed until Shivaji rules; dispatcher decision of 2026-11-13): the pin's AR_CLEANUP (pl-gmp.h
-    # :281-286 and :312-315 at 18168e62) puts back `__PL_ar_ctx.femode` when it is not FE_NOTSET, and `A_ROUNDTOWARDS_A/V` (pl-vmi.c
-    # :4009, :4026) store `fegetround()` into that field, the mode BEFORE the roundtoward that ran last; AR_END (:276-280, a no-op
-    # for the mode) restores nothing. So after an error thrown inside a NESTED roundtoward the pin leaves the OUTER roundtoward's
-    # mode set (probed: `_ is roundtoward(roundtoward(1/0, to_zero), to_positive)` caught, then `Y is 1/3.0` with the flag at
-    # to_nearest prints 0.33333333333333337; a single roundtoward, or an error before the inner one ran, leaks nothing). The kernel
-    # keeps the ENTRY mode in `ar_femode` (A_ENTER) and puts it back at every end, and A_ENTER sets the flag's mode per evaluation
-    # (the model of pl-arith.jl's header), so that leak is not reproduced: its answer is 0.3333333333333333. Pinned both ways by
-    # the rows k0/k1 of test/core_lang/test_arith_roundopt_swipl.jl; no change of the model.
+    # AR_CLEANUP (pl-gmp.h:286-292 at af9e2e7e) puts back `__PL_ar_ctx.femode` when it is not FE_NOTSET, and
+    # `A_ROUNDTOWARDS_A/V` store into it the mode BEFORE the roundtoward that ran last (`ar_roundmode` here, -1 for
+    # FE_NOTSET). So after an error inside a NESTED roundtoward the OUTER one's mode stays (swipl's answer, D-1812 item 3).
     @label ar_throw
     ld.arith_top = ar_base                              # resetArithStack()
-    fegetround() != ar_femode && fesetround(ar_femode)  # AR_CLEANUP()
+    _ar_cleanup_mode(ld, ar_roundmode, ar_femode)       # AR_CLEANUP()
     @goto b_throw                                       # THROW_EXCEPTION
 
     # PORT: pl-vmi.c A_ENTER
@@ -9473,7 +9497,8 @@ function PL_next_solution_guarded(
     # `a_cmp`, `A_IS`, `A_FIRSTVAR_IS` put the mode back. The pin has no such exception: its error paths are `ar_throw`'s.
     @label A_ENTER
     ar_base = ld.arith_top
-    ar_femode = fegetround()                            # __PL_ar_ctx.femode, kept
+    ar_femode = fegetround()                            # the mode found at the entry (for AR_END)
+    ar_roundmode = -1                                   # __PL_ar_ctx.femode = FE_NOTSET
     ar_mode = Int(ld.arith_f_flags & FLT_ROUND_MASK)
     ar_mode != Int(FLT_ROUND_NEAREST) && set_rounding(ar_mode)
     @goto next_instruction
@@ -9584,7 +9609,8 @@ function PL_next_solution_guarded(
     # puts back); the operand is the `FLT_ROUND_*` value `set_rounding` takes.
     @label A_ROUNDTOWARDS_A
     art_n = _number_alloc!(ld)
-    art_n.i = Int64(fegetround())                       # n->value.i = ctx.femode = fegetround()
+    ar_roundmode = fegetround()                         # n->value.i = ctx.femode = fegetround()
+    art_n.i = Int64(ar_roundmode)
     art_n.type = V_INTEGER
     set_rounding(Int(PCc[PC]))                          # set_rounding(mode)
     PC += 1
@@ -9598,6 +9624,7 @@ function PL_next_solution_guarded(
     PC += 1
     ts_st = _vmi_a_roundtowards_v!(ld, QID, FR, ARGP, PCc, PCl, PC, arv_slot)   # outlined (AR1)
     ts_st == _TS_NEXT || @goto a_status
+    ar_roundmode = Int(ld.arith_numbers[ld.arith_top].i)    # ctx.femode: the number the body pushed
     @goto next_instruction
 
     # PORT: pl-vmi.c A_ADD

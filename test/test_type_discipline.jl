@@ -345,6 +345,30 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_libc_setlocale (CT1a): copies the NUL-terminated name setlocale(3) answers, at once and only " *
         "when the answer is not NULL; libc's static buffer is read before any other call can overwrite it"
     ),
+    "os/pl-spawn.jl @ccall" => (
+        1,
+        "S13SHELL: waitpid (_waitpid), as upstream calls it: a pid and options in, a `Ref{Cint}` the call fills, an Int32 out"
+    ),
+    "os/pl-spawn.jl ccall" => (
+        15,
+        "S13SHELL: the posix_spawn family. The file actions, the attributes and the signal set are zeroed Vector{UInt64}s of 1024, 1024 and 128 bytes " *
+        "(glibc's records take 80, 336 and 128), made by the init call before any other and handed whole; posix_spawn itself gets NUL-ended byte " *
+        "vectors and two NULL-ended pointer vectors, all held by GC.@preserve, and a `Ref{Cint}` for the pid. pipe and pipe2 fill a Vector{Cint} of 2; " *
+        "strlen reads an entry of `environ`, compared with NULL first; ttyname_r gets a 4096-byte vector and its length"
+    ),
+    "os/pl-spawn.jl unsafe_load" => (
+        3,
+        "S13SHELL: `environ` of the C library, twice the variable and once its entries, in order up to the closing NULL"
+    ),
+    "os/pl-spawn.jl unsafe_wrap" => (
+        1,
+        "S13CPROC: _process_environ: the `strlen` bytes of an entry of `environ`, copied at once, not owned"
+    ),
+    "pl-wam.jl @inbounds" => (
+        4,
+        "S13POOL: pushFrame!, pushChoice!, pushFliFrame!, pushQuery!: the store into record `n` of a pool right after `n > length(pool) && " *
+        "_more_records!`, which makes the pool at least `n` long: that test is the bounds check, so a push has one length test as before"
+    ),
     "os/pl-stream.jl ccall" => (
         4,
         "ansi_wcrtomb and ansi_mbrtowc (ENC_ANSI): wcrtomb(3) into the caller's buffer `b` and mbrtowc(3) of one byte in a `Ref`, each with the caller's state vector; the (size_t)-1 answer is read as an error. " *
@@ -508,7 +532,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "(_read_lconv), which takes nothing and returns the pointer to libc's `struct lconv`, read at once"
     ),
     "pl-thread.jl ccall" => (
-        12,
+        13,
+        "_exit_note_threads! (ORIGINAL, S13HALT2): `jl_generating_output()` of Julia's runtime, no argument, returns an integer. " *
         "set_os_thread_name_from_charp on macOS: pthread_setname_np with the name alone, NUL-ended. " *
         "_timer_stop (ORIGINAL): `jl_close_uv`, the call of Base's own `close(::Timer)`, on a timer whose handle is not NULL and that is " *
         "still open, both tested under the iolock; Julia frees the handle. " *
