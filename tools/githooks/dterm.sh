@@ -460,6 +460,34 @@ D0164_PATH_LINES=(
     'tools/mutants/S13RULE1O.py:    dict(id="S13RULE1O-R5 the ball is laid without room (KILL the abo''rt row)", file=AL, targets=[TW, OV, SO],'
     # the name of upstream's own test unit (packages/clib test_udp_sockets.pl, V11.0.4), in a comment of ours
     'test/core_lang/test_s13udp1104_swipl.jl:# `packages/clib/test_udp_sockets.pl` (restart_after_abo''rt) compares the id of the restarted proxy with the old one'\''s and failed so in CI.'
+    # swipl's own names in the autoload indexes and their test (the owner's yes, 30 December)
+    'packages/pengines/INDEX.pl:index(pengine_abo''rt(?), pengines, pengines).'
+    'packages/stomp/INDEX.pl:index(stomp_abo''rt(?,?), stomp, stomp).'
+    'test/library/test_s13index_swipl.out:INDEX.pl	path_seg''ments_atom/2 prolog_source prolog_source'
+    'test/library/test_s13index_swipl.out:ext/pengines/INDEX.pl	pengine_abo''rt/1 pengines pengines'
+    'test/library/test_s13index_swipl.out:ext/stomp/INDEX.pl	stomp_abo''rt/2 stomp stomp'
+    # recorded sessions and message texts of swipl (the owner's yes, 30 December)
+    'test/library/s13oddtop_gen.py:            "atom_chars(X, [a|_]).", "throw(time_limit_exceeded).", "throw(unwind(halt(3))).", "abo''rt.", "char_code(X, -1).",'
+    'test/library/test_s13oddtop_3_swipl.in:|abo''rt.'
+    'test/library/test_s13oddtop_5_swipl.out:trace-14	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? Trace commands:\n+                 set spy point         | -              clear spy point\n/c|e|r|f|u|a goal find goal at port     | .              repeat find\na                 abo''rt to toplevel     | A              alternatives\nb                 break (new toplevel)  | c (ret, space) creep to next port\n[depth] d         depth for printing    | e              exit Prolog\nf                 make goal fail        | [depth] g      backtrace (-N from top)\nh (?)             help                  | i              ignore current goal\nl                 leap to spy point     | L              list current goal\n[level] r         retry goal [at level] | s              skip over\n[level] S         save goal [at level]  | u              up (complete goal)\np                 print goals           | w              (quoted) write goals\nm                 exception details     | C              toggle show context\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? '
+    'test/library/test_s13oddtop_5_swipl.out:trace-15	0	\ntrue.\n\nX = 2.\n\ndone\ntrue.\n\n\n	   Call: (13) p(_N) ? Trace commands:\n+                 set spy point         | -              clear spy point\n/c|e|r|f|u|a goal find goal at port     | .              repeat find\na                 abo''rt to toplevel     | A              alternatives\nb                 break (new toplevel)  | c (ret, space) creep to next port\n[depth] d         depth for printing    | e              exit Prolog\nf                 make goal fail        | [depth] g      backtrace (-N from top)\nh (?)             help                  | i              ignore current goal\nl                 leap to spy point     | L              list current goal\n[level] r         retry goal [at level] | s              skip over\n[level] S         save goal [at level]  | u              up (complete goal)\np                 print goals           | w              (quoted) write goals\nm                 exception details     | C              toggle show context\n   Call: (13) p(_N) ?    Call: (14) q(_N) ?    Exit: (14) q(1) ?    Call: (14) r(1) ?    Fail: (14) r(1) ?    Redo: (14) q(_N) ?    Exit: (14) q(2) ?    Call: (14) r(2) ?    Exit: (14) r(2) ?    Exit: (13) p(2) ? '
+    'test/library/test_s13oddtop_7_swipl.out:325 unwind_message text(['\''Execution Abo''rted'\''],"ERROR: [Thread main] Execution Abo''rted\n")'
+    'test/library/test_s13oddtop_7_swipl.out:648 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[foo]],"ERROR: [Thread main] Abo''rt: closed stream foo\n")'
+    'test/library/test_s13oddtop_7_swipl.out:649 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[3]],"ERROR: [Thread main] Abo''rt: closed stream 3\n")'
+    'test/library/test_s13oddtop_7_swipl.out:650 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[A]],"ERROR: [Thread main] Abo''rt: closed stream _N\n")'
+    'test/library/test_s13oddtop_7_swipl.out:651 prolog_message text(['\''Abo''rt: closed stream ~p'\''-[f(A,A,'\''B'\'')]],"ERROR: [Thread main] Abo''rt: closed stream f(_N,_N,'\''B'\'')\n")'
+    # the built-in that ends a run, in the table of all built-ins and in the list of calls left out (the owner's yes, 30 December)
+    'test/library/s13oddargs_preds.pl:pred(331,abo''rt,0).'
+    'test/library/s13oddargs_rows.pl:skip(abo''rt, unwinds_the_program).'
+    # the C function that ends swipl there, in a comment (the owner's yes, 30 December)
+    'test/core_lang/test_s13state_swipl.jl:            @test gd.halt_exited == [134]           # swipl: a fatal error, abo''rt()'
+    # library(prolog_source)'s exported path_seg''ments_atom/2: rows and swipl's answers
+    'test/library/s13good2_data_17.pl:row((path_seg''ments_atom(P, '\''a/b/c'\''), true), P).'
+    'test/library/s13good2_data_17.pl:row((path_seg''ments_atom(a/b/c, A)), A).'
+    'test/library/s13good2_data_17.pl:row((path_seg''ments_atom(library(a/b), A)), A).'
+    'test/library/test_s13good2_17_swipl.out:58 path_seg''ments_atom/2 sols([a/b/c-det],"")'
+    'test/library/test_s13good2_17_swipl.out:59 path_seg''ments_atom/2 sols(['\''a/b/c'\''-det],"")'
+    'test/library/test_s13good2_17_swipl.out:60 path_seg''ments_atom/2 ex(type_error(file_path,library(a/b)))'
 )
 # WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".

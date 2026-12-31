@@ -13,7 +13,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _INCL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const _INCL_PL = joinpath(@__DIR__, "test_s13incl_swipl.pl")
 const _INCL_OUT = joinpath(@__DIR__, "test_s13incl_swipl.out")
-const _INCL_NROWS = 74
+const _INCL_NROWS = 78
 
 # Rows whose bounds are NOT the installed swipl's (DIVERGES (2), (3) of packages/inclpr/inclpr.jl). Each bound here is
 # the directed rounding of the exact result. Each row's comment names the pin it follows (swipl 18168e62, inclpr
@@ -72,8 +72,6 @@ end
 # 64.00000000000001 for pow(4.0, 3.0) rounding upward where the machine has no FMA (the .out's machine) and 64.0 on a CI
 # runner. inclpr.c calls it as it is, so swipl's own answer moves with the machine too. These rows are therefore the C's
 # formula with THIS machine's libm, compared exactly.
-# KNOWN DIFFERENCE, t44: swipl 10.1.20 as built here prints `0.0-0.0`. fmin/fmax of 0.0 and -0.0 may give either zero (C17
-# F.10.9.2); libm gives its second operand, and the C compiler hands fmax its two operands the other way round.
 "`pow(x, y)` of this machine's libm in the rounding mode `mode`."
 function _incl_pow(mode, x::Float64, y::Float64)::Float64
     LK.fesetround(mode)
@@ -82,13 +80,11 @@ function _incl_pow(mode, x::Float64, y::Float64)::Float64
     return r
 end
 
-"The rows of the .out whose bounds come out of `pow`, `fmin` and `fmax`: name => the answer inclpr.c gives on this machine."
+"The rows of the .out whose bounds come out of `pow`: name => the answer inclpr.c gives on this machine."
 function _incl_libm_rows()::Dict{String, String}
     up(x, y) = _incl_pow(LK.FE_UPWARD, x, y)
     dn(x, y) = _incl_pow(LK.FE_DOWNWARD, x, y)
     i(l, r) = "i($l,$r)"
-    lo = ccall((:fmin, LK.LIBM), Float64, (Float64, Float64), -0.0, 0.0)     # ia_union: fmin(i1.l, i2.l)
-    hi = ccall((:fmax, LK.LIBM), Float64, (Float64, Float64), 0.0, -0.0)     # fmax(i1.r, i2.r)
     root = up(16.0, 0.5)
     r60, l60 = up(16.0, 0.5) / 2, dn(16.0, 0.5) / 2                         # (halving is exact)
     powers = [
@@ -105,7 +101,6 @@ function _incl_libm_rows()::Dict{String, String}
         "t22" => "yes(" * i(-up(8.0, 1.0), -dn(2.0, 1.0)) * ")",
         "t23" => "yes(" * i(-up(8.0, 1.0), up(2.0, 1.0)) * ")",
         "t24" => "yes(" * i(dn(2.0, 1.0), up(8.0, 1.0)) * ")",
-        "t44" => "yes($lo-" * (signbit(hi) ? " " : "") * "$hi)",
         "t60" => "yes(u(" * i(-r60, -l60) * "," * i(l60, r60) * "))"
     )
 end

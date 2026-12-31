@@ -32,12 +32,23 @@ function _ht_links(home::String)::Dict{String, String}
     return out
 end
 
+const _HT_NOT_INSTALLED = [
+    "wasm.pl",
+    "dom.pl",
+    joinpath("build", "build.pl"),
+    joinpath("dialect", "tau.pl"),
+    joinpath("dialect", "tau", "dom.pl")
+]
+Sys.iswindows() || append!(_HT_NOT_INSTALLED, ["dde.pl", "progman.pl"])
+
 "The links the vendored tree calls for, found by this file's own extractor: boot/ and library/ files, and ext/plunit and ext/clib."
 function _ht_wanted()::Vector{String}
     want = String[]
     for top in ("app", "boot", "customize", "demo", "library"),
         f in _ht_files(joinpath(_HT_VENDOR, top))
 
+        # src/CMakeLists.txt:181-185, :224-226: not installed by upstream's build (dde.pl and progman.pl: only for Windows)
+        top == "library" && f in _HT_NOT_INSTALLED && continue
         push!(want, joinpath(top, f))
     end
     push!(want, joinpath("library", "ext", "plunit"))
@@ -101,8 +112,8 @@ mktempdir() do tmp
     @testset "the home tree: relative links, one per vendored file, one per package" begin
         @test _ht_build(home) == home
         links = _ht_links(home)
-        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 210 library files + 5 INDEX.pl + the packages
-        @test length(want) == 6 + 26 + 3 + 5 + 210 + 5 + 47
+        # NON-VACUITY: 6 app files + 26 boot files + 3 customize files + 5 demo files + 203 library files (210 less the 7 upstream's build does not install) + 5 INDEX.pl + the packages
+        @test length(want) == 6 + 26 + 3 + 5 + 203 + 5 + 47
         @test !isempty(links)
         @test sort!(collect(keys(links))) == want       # nothing missing, nothing extra
         for (rel, text) in links
@@ -431,6 +442,17 @@ mktempdir() do tmp
         @test isfile(mine) && !islink(mine)
         rm(mine)
         @test _ht_build(home) == home
+    end
+
+    @testset "a .qlf is kept beside a wanted source and removed without one" begin
+        kept = joinpath(home, "library", "lists.qlf")          # build_qlf's file: a real file beside a link
+        orphan = joinpath(home, "library", "no_such.qlf")
+        write(kept, "kept\n")
+        write(orphan, "orphan\n")
+        @test _ht_build(home) == home
+        @test read(kept, String) == "kept\n"
+        @test !ispath(orphan)
+        rm(kept)
     end
 
     @testset "the default place is home in the package directory" begin

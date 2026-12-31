@@ -50,7 +50,7 @@ MUTANTS = [
     m("S13AGM3-11 destroyAtom: the check mode frees the slot", "    atoms.check_freed && return true ", "    false && return true "),
     m("S13AGM3-12 atomValue does not report a freed atom", "    atoms.check_freed && check_freed_atom(a)\n", "", "src/pl-incl.jl"),
     m("S13AGM3-13 the blob branch of _atom_word! does not report a freed atom",
-      "        atoms.check_freed && check_freed_atom(fetchAtomArray(atoms, i)) ", "        nothing ", I),
+      "        atoms.check_freed && check_freed_atom(a) ", "        nothing ", I),
     m("S13AGM3-14 unregister_atom does not report a freed atom", "        atoms.check_freed && check_freed_atom(p) ", "        nothing "),
     # The generation arm of the second check, and the order of its two reads (VALID first), have no row: under one thread nothing runs
     # between the first check and the second.

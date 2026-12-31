@@ -162,8 +162,8 @@ MUTANTS = [
     # timeout under this mutant: this is a KILL row (the thread test kills it), widen the list to them only if it SURVIVES.
     # NOT LISTED (race not reliably observable): a mutant of `cv_broadcast` or of `notify(cond; all=true)` in the timer: a waiter that misses a wake-up
     # is woken by the next slice, as in the C, so no thread row fails reliably: those stay "no thread test".
-    dict(id="TABWAIT1-TH1a cv_timedwait: the Timer callback does not take the condition's lock (KILL `th02` of test_th1_tabwait.jl)",
-         file=FT, targets=TH1_TARGETS,
-         old="            lock(cond)\n            try\n                fired[] = true",
-         new="            try\n                fired[] = true"),
+    dict(id="TABWAIT1-TH1a cv_timedwait: the clock does not notify the waiter at the end of a slice (KILL `th02` of test_th1_tabwait.jl)",
+         file="src/os/pl-os.jl", targets=TH1_TARGETS,
+         old="        notify(cond)\n    finally\n        unlock(cond)\n    end\n    return true\n",
+         new="    finally\n        unlock(cond)\n    end\n    return true\n"),
 ]

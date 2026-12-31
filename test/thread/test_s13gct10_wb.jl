@@ -56,9 +56,8 @@ end
     ld = LK.PL_local_data{_G10}(gd)
     ld.GD = gd
     other = _g10_record(gd).thread_data
-    LK._resize_local!(other, 0)                             # compiled here, not under the lock
+    LK._more_frames!(other, 1)                              # compiled here, not under the lock
     n = length(other.frames)
-    size = max(length(other.slots), n * LK.SIZEOF_LOCALFRAME) + LK.SIZEOF_LOCALFRAME
     seen = LK.PL_local_data{_G10}[]
     grower = Ref{Union{Nothing, Task}}(nothing)
     LK.forThreadLocalDataUnsuspended(
@@ -69,7 +68,7 @@ end
             started = Threads.Atomic{Bool}(false)
             grower[] = Threads.@spawn begin
                 started[] = true
-                LK._resize_local!(tld, size)
+                LK._more_frames!(tld, n + 1)                # as `pushFrame!` without a record left (S13POOL)
             end
             # the engine stands at the lock before its first vector: neither the slots nor the frames grow (S13ENTERGC)
             @test _g10_until(() -> started[])
@@ -84,7 +83,7 @@ end
     )
     @test length(seen) == 1 && seen[1] === other            # not the caller's own
     @test _g10_until(() -> istaskdone(grower[])) && !istaskfailed(grower[])
-    @test length(other.frames) == cld(size, LK.SIZEOF_LOCALFRAME) > n
+    @test length(other.frames) == LK._pool_size(other, other.frames, n + 1) > n
     @test !islocked(other.scan_lock)
 end
 

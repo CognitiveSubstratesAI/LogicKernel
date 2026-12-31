@@ -1269,6 +1269,37 @@ definition{T}(
     false, word(0)                                          # functor_ref, functor: `newDefinition` sets them
 )
 
+# ORIGINAL (S13SYMKEY): `deepcopy` of a definition. `functor_name` is the key of the COPIED name: a database that comes out of a package image
+# has the keys of another process (`Base.deepcopy_internal` of `Term`, src/default_term.jl). The nested copies are dynamic calls, as in
+# `module_blocks`: a direct one takes inference through the clauses back to this method.
+function Base.deepcopy_internal(d::definition{T}, stay::IdDict) where {T}
+    haskey(stay, d) && return stay[d]::definition{T}
+    name = Base.invokelatest(Base.deepcopy_internal, d.name, stay)::T   # a name leads to no definition, nor do the supervisors
+    code_data = Base.invokelatest(Base.deepcopy_internal, d.code_data, stay)::PL_code_data
+    # an idle record's name is no symbol (`_bare_local_data`): its key stays
+    key = kind(name) === SYM ? sym_key(name) : d.functor_name
+    y = definition{T}(
+        key, d.arity, d.impl_clauses, d.flags, name, d.codes, d.codes_crefs,
+        code_data, d.impl_foreign_function, d.module_, d.shared, (@atomic d.filling),
+        nothing, nothing, nothing, d.last_modified, d.last_erased, nothing, nothing,
+        d.clause_refs, d.functor_ref, d.functor
+    )
+    stay[d] = y                                             # before its clauses, which lead back to it
+    # `setfield!` takes a value of the field's type only
+    for f in (:impl_clauses, :codes, :codes_crefs, :events, :tabling, :local_)
+        setfield!(y, f, Base.invokelatest(Base.deepcopy_internal, getfield(d, f), stay))
+    end
+    @atomic y.lingering =
+        Base.invokelatest(
+            Base.deepcopy_internal, (@atomic d.lingering), stay
+        )::fieldtype(definition{T}, :lingering)
+    @atomic y.erased_args =
+        Base.invokelatest(
+            Base.deepcopy_internal, (@atomic d.erased_args), stay
+        )::Union{Nothing, Vector{arg_info}}
+    return y
+end
+
 # PORT: pl-mutex.h counting_mutex
 # (pl-mutex.h:151-159 at the pin)
 # DIVERGES (TH1-B, representation only): (1) the type is declared here, not in src/pl-thread.jl, because the field types of
@@ -1804,7 +1835,7 @@ end
 # (src/pl-modul.jl), and `code_gc` (no upstream field) is the database's `code_gc_sync`, so that a function which gets only a module
 # (`isCurrentProcedure`, `lookupProcedure`) reaches what is `GD->procedures.gc` and `GD->clauses.gc_level` upstream.
 mutable struct module_t{T}
-    const name::UInt64                                          # name of module, as a sym_key
+    name::UInt64                                                # name of module, as a sym_key (written again only by `_rekey_modules!`)
     const atom::T                                               # name of module, the symbol
     const index::Int                                            # (its place in the module table)
     class::T                                                    # class of the module
@@ -1965,7 +1996,7 @@ end
 # PORT: pl-global.h gc as code_gc_lists
 # SYNC: 11.1.0 77c3148da
 # DIVERGES (representation): the lists of the two structs `gc` (see `code_gc_sync`). `modules_free` and `modules_pending` hold the INDICES
-# of collected modules: the record is not reused (its name is `const`, and a thread that still holds it reads `MG_DESTROY` there for
+# of collected modules: the record is not reused (it keeps its name, and a thread that still holds it reads `MG_DESTROY` there for
 # ever), its place in the module table is, as definitions and frames name a module by its index.
 "The candidates of module and procedure GC of one database and the module indices to reuse (pl-global.h)."
 mutable struct code_gc_lists{T}

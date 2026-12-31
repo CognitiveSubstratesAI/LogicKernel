@@ -87,6 +87,7 @@ include("os/pl-prologflag.jl") # swipl-devel src/os/pl-prologflag.c — setBackQ
 include("pl-version.jl")        # swipl-devel src/pl-version.c — setGITVersion: the version_git flag (ONES)
 include("os/pl-text.jl")       # swipl-devel src/os/pl-text.c — the text a term holds; a stream on it
 include("os/pl-os.jl")         # swipl-devel src/os/pl-os.c — the clocks, the environment, Pause (Y1)
+include("os/pl-spawn.jl")      # ORIGINAL — posix_spawn and waitpid for System, Sopen_pipe and library(process) (S13SHELL)
 include("os/pl-files.jl")      # swipl-devel src/os/pl-files.c — the file name a term holds, delete_file/1 (Y1)
 include("os/pl-glob.jl")       # swipl-devel src/os/pl-glob.c — wildcard_match, expand_file_name, directory_files (LB2b)
 include("os/pl-cstack.jl")     # swipl-devel src/os/pl-cstack.c — the C-stack fallbacks and CStackSize (lane F)

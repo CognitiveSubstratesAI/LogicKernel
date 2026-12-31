@@ -235,9 +235,10 @@ end
     @test ld.fliframes[1].size == 9 + LK.TMP_PTR_SIZE &&
         ld.lTop == perm + 9 + LK.TMP_PTR_SIZE && ld.exception_term == 0
     @test ld.nframes == 0 && ld.nchoices == 0 && ld.BFR == 0 && ld.environment_frame == 0
-    @test length(ld.frames) == cld(ld.lMax + ld.local_spare, LK.SIZEOF_LOCALFRAME)
-    @test length(ld.choices) == cld(ld.lMax + ld.local_spare, LK.SIZEOF_CHOICE)
-    @test length(ld.fliframes) == cld(ld.lMax + ld.local_spare, LK.SIZEOF_FLIFRAME)
+    # the pools of a new engine hold their least number of records (S13POOL; until then as many as fit in the stack)
+    @test length(ld.frames) == LK._pool_least(ld.frames) == 64
+    @test length(ld.choices) == LK._pool_least(ld.choices) == 64
+    @test length(ld.fliframes) == LK._pool_least(ld.fliframes) == 32
     r = LK.PL_new_term_ref(ld)
     @test r == perm + 9 + LK.TMP_PTR_SIZE           # (was perm + 4 before f3b-4; + 4 + TMP before AV1; + 6 + TMP before TB4; + 8 + TMP before TB6)
     LK._bind_const!(ld, LK._slot_new_var!(ld, r + 1), LK._atom_word!(ld, _ls("a")))   # its cell bound
@@ -556,9 +557,9 @@ end
     @test LK.LOCAL_INITIAL + 10_000 + LK.LOCAL_MARGIN + LK.LOCAL_SPARE == 16_690
     @test region(ld) == 32_768 && ld.local_spare == LK.LOCAL_SPARE
     @test ld.lTop + 10_000 + LK.LOCAL_SPARE <= region(ld)
-    @test length(ld.frames) == cld(region(ld), LK.SIZEOF_LOCALFRAME)
-    @test length(ld.choices) == cld(region(ld), LK.SIZEOF_CHOICE)
-    @test length(ld.fliframes) == cld(region(ld), LK.SIZEOF_FLIFRAME)
+    @test length(ld.slots) == length(ld.slot_values) == region(ld)
+    # the record pools do not follow the size (S13POOL): they grow where a record is taken
+    @test (length(ld.frames), length(ld.choices), length(ld.fliframes)) == (64, 64, 32)
     @test LK.growLocalSpace(ld, 10, LK.ALLOW_SHIFT) == LK.BOOLEX_TRUE
     # the limit: the overflow is the pending resource_error, its context the `stack_overflow` dict
     # (six keys: no query is open);
@@ -652,7 +653,7 @@ end
 LK_TERM_IMPL == "reference" &&
     @testset "warm, the primitives allocate nothing: growth is the only allocating path" begin
         ld = LK.PL_local_data{_L}(_LGD)
-        @test LK.ensureLocalSpace(ld, 50_000)               # the pools grow with the stack
+        @test LK.ensureLocalSpace(ld, 50_000)               # (the pools grow at the first `deep!` below)
         cycle!(ld) = begin
             fr = LK.pushFrame!(ld, ld.lTop)
             base = ld.frames[fr].base

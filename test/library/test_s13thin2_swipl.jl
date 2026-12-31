@@ -91,13 +91,13 @@ exit(LK.main(gd, ld, vcat(["swipl", "-q", "-f", "none", "-F", "none"], ARGS[2:en
 end
 
 # The rows with 200 shells do not meet the short time between the start of a shell and the parent's next line on every machine, and nothing of the
-# test's own runs in between. So the ORDER is read off the function: SIGINT is switched off before `setup_stdios`, which starts the shell.
+# test's own runs in between. So the ORDER is read off the function: SIGINT is switched off before `_spawn_shell`, which starts the shell.
 @testset "S13THIN2 System: SIGINT is ignored before the shell starts" begin
     code = map(
         string, only(code_lowered(LK.System, Tuple{LK.PL_local_data{_T2}, String})).code
     )
     off = findfirst(s -> occursin("_shell_signals!", s), code)
-    start = findfirst(s -> occursin("setup_stdios", s), code)
+    start = findfirst(s -> occursin("_spawn_shell", s), code)
     @test (off === nothing) == Sys.iswindows() && (start === nothing) == Sys.iswindows()
     @test Sys.iswindows() || off < start
 end

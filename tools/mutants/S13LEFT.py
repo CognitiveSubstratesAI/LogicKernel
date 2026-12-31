@@ -31,5 +31,5 @@ MUTANTS = [
     m("S13LEFT-7 _spawn_streams!: the error number of a stream is dropped" + SP, P,
       "        rc == 0 || return rc\n    end\n    done = Cint[]", "    end\n    done = Cint[]", [PR]),
     m("S13LEFT-8 do_create_process_fork: the child starts although a file action failed" + SP, P,
-      "    rc = if arc != 0\n        arc\n", "    rc = if false\n        arc\n", [PR]),
+      "    rc = arc != 0 ? arc :", "    rc = false ? arc :", [PR]),
 ]

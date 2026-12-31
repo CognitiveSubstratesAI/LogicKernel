@@ -36,7 +36,7 @@ MUTANTS = [
     m("S13TRAD2-W1 the text atom [] is quoted (KILL writeq(f('[]','.')))", "src/pl-write.jl",
       '!is_reserved_symbol(options.gd.atom_nil) && text == "[]"', 'false && text == "[]"'),
     m("S13TRAD2-I1 `--` does not end the options (KILL the application's word)", "src/pl-init.jl",
-      '        s == "--" && return false ', '        s == "--" && false '),
+      '        s == "--" && break ', '        s == "--" && false '),
     m("S13TRAD2-I2 no letter takes the next word (KILL the goal of -g)", "src/pl-init.jl",
       'k += count(in("dpxofFlsgt"), s) ', "k += 0 "),
     m("S13TRAD2-I3 the finished SWI-7 database is not refused (KILL test_init3 'setTraditional!')", "src/pl-init.jl",

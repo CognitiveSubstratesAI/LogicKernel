@@ -1546,7 +1546,9 @@ end
 function pl_import2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return import_(_query_gd(ld), ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+    gd = _query_gd(ld)
+    import_(gd, ld, PL__t0, PL__t0 + 1) || return FFALSE
+    return FTRUE
 end
 
 # PORT: pl-modul.c MAX_TARGETS
@@ -2203,7 +2205,12 @@ function collectVolatileModules(gd::PL_global_data{T}, ld::PL_local_data{T})::In
             markVolatileModules(ld, marking)
             forThreadLocalDataUnsuspended(ld, markVolatileModules, marking)
             for e in _host_engines(gd)                  # see DIVERGES
-                markVolatileModules(e, marking)
+                lock(e.scan_lock)                       # its frames are read: they grow under this lock (`_more_frames!`)
+                try
+                    markVolatileModules(e, marking)
+                finally
+                    unlock(e.scan_lock)
+                end
             end
 
             for c in Iterators.reverse(marked)          # upstream's list has the last one first

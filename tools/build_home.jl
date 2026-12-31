@@ -3,7 +3,8 @@
 # (cmake/InstallSource.cmake `symlink`: `ln -s` of the path relative to the link's own directory), over the vendored files:
 #
 #     home/boot/<f>.pl          -> vendor/swipl-devel/boot/<f>.pl         (one link per file; directories are real)
-#     home/library/<path>       -> vendor/swipl-devel/library/<path>      (one link per file, INDEX.pl files included)
+#     home/library/<path>       -> vendor/swipl-devel/library/<path>      (one link per file, INDEX.pl files included;
+#                                  only what upstream's build installs: _bh_installed)
 #     home/app/<f>              -> vendor/swipl-devel/app/<f>             (one link per file; `swipl <app>` finds them through
 #                                                                          file_search_path(app, swi(app)), boot/init.pl:1107; upstream
 #                                                                          installs them there, src/CMakeLists.txt:245-276 SWIPL_DATA_app)
@@ -45,6 +46,12 @@
 #     home/library/ext/chr/chr.pl -> packages/chr/chr_swi.pl           (library(chr), S13CHR), and
 #     home/library/ext/chr/chr    -> packages/chr                      (its library(chr/...) files)
 #     home/library/ext/clpqr     -> packages/clpqr                          (library(clpq), library(clpr); S13CHR)
+#
+# THE GPL FILES. 24 files of packages/clpqr (library(clpq), library(clpr)) and packages/http (library(http/http_server_health)) are under
+# the GNU GPL and are not in this repository (tools/package_blobs_pending.txt: their paths and blob ids). `--upstream=<checkout of
+# swipl-devel, submodules included>` links them from the user's own checkout, each checked against its id. Then ext/clpqr and ext/http/http
+# are real directories with one link per file, and ext/http/http/INDEX.pl is written with the index line swipl has for server_health/1. A
+# later build without the option keeps the links a tree already has (as the manual page below is kept); remove home/ to be rid of them.
 #     home/library/ext/pldoc/<f>.pl -> packages/pldoc/<f>.pl            (library(pldoc), doc_latex, doc_files, doc_markdown, doc_http), and
 #     home/library/ext/pldoc/pldoc  -> packages/pldoc                   (library(pldoc/...) files and the web files, S13PLDOC)
 #     home/library/ext/cql/cql      -> packages/cql                     (library(cql/cql), the SQL side of it needs library(odbc))
@@ -69,7 +76,10 @@
 # Directories are real and files are links, because the `ext/<package>` links must sit INSIDE library/ without writing into vendor/.
 # The tree is gitignored (/home); `build_home(dest)` brings any state to the wanted one: a missing link is made, a link to another target
 # is replaced, a link nothing wants is removed, a directory left empty by that is removed. A REAL FILE in the tree that is not the manual page is never deleted: it is
-# an error (the destination is not ours). Julia 1.13, no packages; run it as `julia tools/build_home.jl [dest]`.
+# an error (the destination is not ours). The .qlf files `build_qlf` wrote are the other real files: one is removed when no .pl beside it
+# is wanted. Julia 1.13, no packages; run it as `julia tools/build_home.jl [--qlf] [--upstream=<checkout>] [dest]`.
+#
+# `--qlf` then compiles the library to .qlf files beside the sources (`build_qlf`, tools/qlf_home.pl), as swipl's INSTALL_QLF does.
 
 const _BH_ROOT = normpath(joinpath(@__DIR__, ".."))
 const _BH_VENDOR = joinpath(_BH_ROOT, "vendor", "swipl-devel")
@@ -116,9 +126,32 @@ const _BH_PDT = joinpath(_BH_ROOT, "packages", "PDT")
 const _BH_WINDOWS = joinpath(_BH_ROOT, "packages", "windows")
 const _BH_JPL = joinpath(_BH_ROOT, "packages", "jpl")
 const _BH_DOC = joinpath(_BH_ROOT, "build", "doc")
+const _BH_GPL_LIST = joinpath(_BH_ROOT, "tools", "package_blobs_pending.txt")
+# the line swipl's index of library/ext/http/http has for the one file of packages/http among them, and the line it follows
+const _BH_HEALTH_INDEX = "index(server_health(?), http_server_health, http_server_health).\n"
+const _BH_HEALTH_AFTER = "index(serve_files_in_directory(?,?), http_server_files, http_server_files).\n"
 
 "The home tree's default place: `home` in the package directory (src/os/pl-prologflag.jl's `home` flag names the same path)."
 home_dir()::String = joinpath(_BH_ROOT, "home")
+
+# The files of vendor/swipl-devel/library that upstream's build does not install: the lists SWIPL_DATA_library* of src/CMakeLists.txt
+# name the files of a library directory. dde.pl and progman.pl are listed under WIN32; wasm.pl, dom.pl and library/dialect/tau* under
+# EMSCRIPTEN (no build of this package is one); library/build/build.pl is in no list. help.pl is under INSTALL_DOCUMENTATION, on by
+# default, and tools/build_doc.jl builds the manual: it is linked.
+const _BH_NOT_INSTALLED = (
+    "wasm.pl", "dom.pl", "build/build.pl", "dialect/tau.pl", "dialect/tau/dom.pl"
+)
+const _BH_WIN32_LIBRARY = ("dde.pl", "progman.pl")
+# the lines a Windows build's library/INDEX.pl has on top (tools/gen_library_index.sh writes them)
+const _BH_WINDOWS_INDEX = joinpath(_BH_ROOT, "tools", "library_index_windows.txt")
+
+"Whether upstream's build installs `vendor/swipl-devel/<top>/<rel>`; `windows`: the build is for Windows."
+function _bh_installed(top::String, rel::String, windows::Bool)::Bool
+    top == "library" || return true
+    name = replace(rel, '\\' => '/')
+    name in _BH_NOT_INSTALLED && return false
+    return windows || !(name in _BH_WIN32_LIBRARY)
+end
 
 "Every file under `dir`, relative to it (links are not followed)."
 function _bh_files(dir::String)::Vector{String}
@@ -129,6 +162,85 @@ function _bh_files(dir::String)::Vector{String}
         end
     end
     return sort!(out)
+end
+
+"The rows of the list of GPL files: (blob id, upstream's path)."
+function _bh_gpl_rows()::Vector{Tuple{String, String}}
+    return [
+        (m[1], m[2]) for m in (
+            match(r"^100644 blob ([0-9a-f]{40})\t(packages/\S+)$", l) for
+            l in eachline(_BH_GPL_LIST)
+        ) if m !== nothing
+    ]
+end
+
+"Where the home tree has the GPL file `path` (packages/clpqr/… or packages/http/…)."
+function _bh_gpl_dest(home::String, path::String)::String
+    parts = split(path, '/')
+    top = parts[2] == "http" ? ("http", "http") : (String(parts[2]),)
+    return joinpath(home, "library", "ext", top..., parts[3:end]...)
+end
+
+"The blob id git gives the bytes of each of `files`."
+function _bh_blob_ids(files::Vector{String})::Vector{String}
+    isempty(files) && return String[]
+    return String.(split(read(`git hash-object --no-filters -- $files`, String)))
+end
+
+"""
+The GPL files to link: upstream's path => the file it is linked to. With `upstream` (a checkout of swipl-devel) every file of the list,
+each of which must be there with its blob id; without it those the tree at `home` already links, where they still have their ids.
+"""
+function home_gpl(home::String, upstream::String="")::Dict{String, String}
+    rows = _bh_gpl_rows()
+    have = Tuple{String, String, String}[]                  # (blob, path, file)
+    for (blob, path) in rows
+        if isempty(upstream)
+            dest = _bh_gpl_dest(home, path)
+            islink(dest) && isfile(dest) || continue
+            push!(have, (blob, path, normpath(joinpath(dirname(dest), readlink(dest)))))
+        else
+            file = joinpath(abspath(upstream), path)
+            isfile(file) || error(
+                "build_home: no $file (--upstream wants a checkout of swipl-devel with its submodules packages/clpqr and packages/http)"
+            )
+            push!(have, (blob, path, file))
+        end
+    end
+    ids = _bh_blob_ids(String[file for (_, _, file) in have])
+    out = Dict{String, String}()
+    for ((blob, path, file), id) in zip(have, ids)
+        if id == blob
+            out[path] = file
+        elseif !isempty(upstream)
+            error(
+                "build_home: $file is blob $id, not $blob ($(relpath(_BH_GPL_LIST, _BH_ROOT))): the checkout is not at the version of tools/SWIPL_VERSION"
+            )
+        end
+    end
+    return out
+end
+
+"""
+Replace the link of a package directory, `want[top]`, by one link per file of the package and of `gpl` (upstream's path `packages/<pkg>/…`).
+"""
+function _bh_open_package!(
+    want::Dict{String, String}, top::String, dir::String, pkg::String,
+    gpl::Dict{String, String}
+)::Nothing
+    prefix = "packages/$pkg/"
+    any(startswith(prefix), keys(gpl)) || return nothing
+    delete!(want, top)
+    for rel in _bh_files(dir)
+        link = joinpath(top, rel)
+        want[link] = relpath(joinpath(dir, rel), dirname(link))
+    end
+    for (path, file) in gpl
+        startswith(path, prefix) || continue
+        link = joinpath(top, path[(ncodeunits(prefix) + 1):end])
+        want[link] = relpath(file, dirname(link))
+    end
+    return nothing
 end
 
 "The wanted links: absolute link path => the link's text (the target relative to the link's directory)."
@@ -171,11 +283,14 @@ function home_links(
     sweep::String=_BH_SWEEP,
     pdt::String=_BH_PDT,
     jpl::String=_BH_JPL,
-    doc::String=_BH_DOC
+    doc::String=_BH_DOC,
+    gpl::Dict{String, String}=Dict{String, String}(),
+    windows::Bool=Sys.iswindows()
 )::Dict{String, String}
     want = Dict{String, String}()
     for top in _BH_DIRS
         for rel in _bh_files(joinpath(vendor, top))
+            _bh_installed(top, rel, windows) || continue
             link = joinpath(home, top, rel)
             want[link] = relpath(joinpath(vendor, top, rel), dirname(link))
         end
@@ -266,7 +381,8 @@ function home_links(
     want[extsweep] = relpath(sweep, dirname(extsweep))
     extpdt = joinpath(home, "library", "ext", "PDT")
     want[extpdt] = relpath(pdt, dirname(extpdt))
-    if Sys.iswindows()                                  # packages/windows/CMakeLists.txt: if(WIN32)
+    windows && delete!(want, joinpath(home, "library", "INDEX.pl"))     # written (home_texts)
+    if windows                                          # packages/windows/CMakeLists.txt: if(WIN32)
         extwindows = joinpath(home, "library", "ext", "windows")
         want[extwindows] = relpath(_BH_WINDOWS, dirname(extwindows))
     end
@@ -276,7 +392,21 @@ function home_links(
         homedoc = joinpath(home, "doc")
         want[homedoc] = relpath(doc, dirname(homedoc))
     end
+    _bh_open_package!(want, extclpqr, clpqr, "clpqr", gpl)
+    _bh_open_package!(want, exthttp, http, "http", gpl)
+    # its index is written (home_texts): swipl's has a line for server_health/1
+    haskey(gpl, "packages/http/http_server_health.pl") &&
+        delete!(want, joinpath(exthttp, "INDEX.pl"))
     return want
+end
+
+# ORIGINAL: the header of a stand-alone saved state (library/qsave.pl copies the file of the flag `executable`): bin/swipl with the
+# project folder written in, as upstream's program knows its home. A copy of it may stand anywhere.
+"`script`, the text of bin/swipl, with its line `built=` set to the project folder `root`."
+function header_text(script::String, root::String)::String
+    occursin("\nbuilt=\n", script) || error("build_home: bin/swipl has no line `built=`")
+    quoted = replace(String(rstrip(root, '/')), "'" => "'\\''")
+    return replace(script, "\nbuilt=\n" => "\nbuilt='$quoted'\n"; count=1)
 end
 
 # As upstream's build fills it: `PLARCH` and `BOOTFILE` are no CMake variables where swipl-devel configures the page (af9e2e7ed0be), so the
@@ -285,12 +415,30 @@ end
 # upstream, as tools/build_doc.jl reads man/. Without a checkout no page is made; one made before is kept as it is.
 "The files the tree holds as text, not as links: absolute path => content."
 function home_texts(
-    home::String; upstream::String=get(ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", "")
+    home::String; upstream::String=get(ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", ""),
+    gpl::Dict{String, String}=Dict{String, String}(), http::String=_BH_HTTP,
+    vendor::String=_BH_VENDOR, windows::Bool=Sys.iswindows()
 )::Dict{String, String}
+    script = read(joinpath(_BH_ROOT, "bin", "swipl"), String)
+    texts = Dict(joinpath(home, "bin", "swipl") => header_text(script, _BH_ROOT))
+    if windows
+        lines = filter(startswith("index("), readlines(_BH_WINDOWS_INDEX))
+        isempty(lines) && error("build_home: $_BH_WINDOWS_INDEX has no index line")
+        texts[joinpath(home, "library", "INDEX.pl")] =
+            read(joinpath(vendor, "library", "INDEX.pl"), String) * join(lines .* "\n")
+    end
+    if haskey(gpl, "packages/http/http_server_health.pl")
+        index = read(joinpath(http, "INDEX.pl"), String)
+        occursin(_BH_HEALTH_AFTER, index) ||
+            error("build_home: $http/INDEX.pl has no line to put server_health/1 after")
+        texts[joinpath(home, "library", "ext", "http", "http", "INDEX.pl")] = replace(
+            index, _BH_HEALTH_AFTER => _BH_HEALTH_AFTER * _BH_HEALTH_INDEX
+        )
+    end
     path = joinpath(home, "man", "man1", "swipl.1")
-    if isempty(upstream)
-        isfile(path) && !islink(path) && return Dict(path => read(path, String))
-        return Dict{String, String}()
+    if isempty(upstream) || !isdir(upstream)     # a folder that is named but not there: mutation.yml fetches it only for some lists
+        isfile(path) && !islink(path) && (texts[path] = read(path, String))
+        return texts
     end
     stamp = read(joinpath(_BH_ROOT, "tools", "SWIPL_VERSION"), String)
     version = match(r"^version:\s*(\S+)"m, stamp)
@@ -303,7 +451,8 @@ function home_texts(
         "@BOOTFILE@" => "",
         "@prefix@" => String(rstrip(_BH_ROOT, '/'))
     )
-    return Dict(path => page)
+    texts[path] = page
+    return texts
 end
 
 "Build or repair the home tree at `home`; returns `home`."
@@ -346,7 +495,9 @@ function build_home(
     sweep::String=_BH_SWEEP,
     pdt::String=_BH_PDT,
     jpl::String=_BH_JPL,
-    doc::String=_BH_DOC
+    doc::String=_BH_DOC,
+    gpl_from::String="",
+    windows::Bool=Sys.iswindows()
 )::String
     isdir(joinpath(vendor, "boot")) ||
         error("build_home: no $vendor/boot (the vendored swipl-devel is not there)")
@@ -391,6 +542,7 @@ function build_home(
     isdir(pdt) || error("build_home: no $pdt (the vendored pdt is not there)")
     isdir(jpl) || error("build_home: no $jpl (the vendored jpl is not there)")
     home = String(rstrip(abspath(home), '/'))
+    gpl = home_gpl(home, gpl_from)                          # before anything is changed
     want = home_links(
         home;
         vendor,
@@ -430,9 +582,13 @@ function build_home(
         sweep,
         pdt,
         jpl,
-        doc
+        doc,
+        gpl,
+        windows
     )
-    texts = home_texts(home)
+    texts = home_texts(home; gpl, http, vendor, windows)
+    # the index written for the GPL file, where none is written now, is ours to remove
+    healthindex = joinpath(home, "library", "ext", "http", "http", "INDEX.pl")
     dirs = Set{String}([home])
     for link in Iterators.flatten((keys(want), keys(texts)))
         d = dirname(link)
@@ -447,6 +603,15 @@ function build_home(
             for e in files
                 p = joinpath(d, e)
                 haskey(texts, p) && !islink(p) && continue
+                # a file of a tree without the GPL files lies behind a directory link, so a real file here is the written one
+                if p == healthindex && !islink(p)
+                    rm(p)
+                    continue
+                end
+                if !islink(p) && endswith(e, ".qlf")    # compiled by build_qlf: kept while its source is wanted
+                    haskey(want, string(chop(p; tail=4), ".pl")) || rm(p)
+                    continue
+                end
                 islink(p) ||
                     error("build_home: $p is a file, not a link: $home is not a home tree")
                 get(want, p, nothing) == readlink(p) || rm(p)
@@ -473,10 +638,62 @@ function build_home(
         isfile(file) && read(file, String) == text && continue
         mkpath(dirname(file))
         write(file, text)
+        startswith(text, "#!") && chmod(file, 0o755)
     end
     return home
 end
 
+"""
+    build_qlf(home) -> String
+
+Compile the library of the home tree at `home` to `.qlf` files beside the sources, as an installation of swipl has them
+(tools/qlf_home.pl); a `.qlf` that is up to date is not written again. Runs the kernel in a new Julia process.
+"""
+function build_qlf(home::String=home_dir())::String
+    code = "using LogicKernel; exit(LogicKernel.start_swipl(ARGS[2:end], ARGS[1]))"
+    driver = joinpath(_BH_ROOT, "tools", "qlf_home.pl")
+    list = joinpath(_BH_ROOT, "tools", "swipl_qlf_files.txt")
+    flags = [
+        "--home=$home", "--no-packs", "-f", "none", "-F", "none", "--on-error=status",
+        "-l", driver, "-g", "qlf_home('$list')", "-t", "halt"
+    ]
+    cmd = Cmd(
+        `$(Base.julia_cmd()) --project=$_BH_ROOT --startup-file=no --threads=4,1 -e $code -- $(joinpath(_BH_ROOT, "bin", "swipl")) swipl $flags`;
+        dir=home
+    )
+    # the child does not end with this process (measured: a build cut by `timeout` left it writing .qlf files for hours)
+    child = run(pipeline(cmd; stdout=stdout, stderr=stderr); wait=false)
+    stop() = process_running(child) && kill(child, Base.SIGKILL)
+    atexit(stop)
+    try
+        success(child) || error("build_qlf: the compilation of $home ended with an error")
+    finally
+        stop()
+    end
+    return home
+end
+
+"`[--qlf] [--upstream=<checkout of swipl-devel>] [dest]`."
+function _bh_main(args::Vector{String})::String
+    from, qlf, dest = "", false, String[]
+    for a in args
+        if startswith(a, "--upstream=")
+            from = a[(ncodeunits("--upstream=") + 1):end]
+            isempty(from) && error("build_home: --upstream= names no checkout")
+        elseif a == "--qlf"
+            qlf = true
+        elseif startswith(a, "-")
+            error("build_home: unknown option $a")
+        else
+            push!(dest, a)
+        end
+    end
+    length(dest) <= 1 || error("build_home: one destination at most")
+    home = build_home(dest...; gpl_from=from)
+    qlf && build_qlf(home)
+    return home
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
-    println(build_home(ARGS...))
+    println(_bh_main(ARGS))
 end

@@ -4,7 +4,7 @@
 #   * Every answer line is swipl's, PINNED (the pin's swipl 10.1.20, one run of the driver below over the same program); with `swipl` on PATH the
 #     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`, src/pl-flag.jl) has the rows fg21-fg26 and fg32-fg34 (S13AZ):
 #     swipl enumerates its hash table in its own order, so the rows that enumerate sort the answers (`msort`) or pick one by name.
-#   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^55, 8 mask bits): fg18/fg19, fg28-fg31 pin the pin's
+#   * The kernel's integers: V_INTEGER is the tagged range (+-2^55, 8 mask bits), as upstream's; fg18/fg19, fg28-fg31 pin the pin's
 #     `representation_error(int64_t(Value))` at the boundary.
 #   * The LK-ONLY testset states what only the kernel can: the table (`gd.flags_table`) and the type each flag holds.
 using Test, LogicKernel

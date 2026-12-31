@@ -32,9 +32,10 @@
 #     have nothing to do for the memory: Julia's GC frees a `BigInt`. The rounding mode is the hardware's
 #     (`fegetround`/`fesetround`, src/pl-gmp.jl), held ONLY for the duration of one evaluation:
 #     `evalExpression_cells` sets the mode `float_rounding` names, `roundtoward/2` sets another inside it,
-#     and a `finally` puts the mode found at the entry back (upstream leaves the mode it set after an
-#     error in `roundtoward/2`'s first argument and after `set_prolog_flag(float_rounding, M)`: swipl's
-#     hardware mode is the process's, here it would be the Julia runtime's). Outside an evaluation the mode
+#     and a `finally` puts the mode found at the entry back. After an ERROR inside `roundtoward/2` the mode
+#     upstream leaves stays (`_ar_cleanup_mode`, D-1812 item 3), until `set_prolog_flag(float_rounding, M)`.
+#     After a successful evaluation the hardware holds the entry mode, not the flag's: upstream's mode is
+#     the process's, set by `set_prolog_flag`; here it would be the Julia runtime's. Outside an evaluation the mode
 #     is set around the three places a program sees it: the reader's `strtod` (`ascii_to_double`, src/pl-read.jl), its rationals that
 #     `max_rational_size_action` makes floats (`scan_number`'s caller there) and `~e ~f ~g ~h` of format/2 (src/os/pl-fmt.jl); every other float operation runs to nearest.
 #   * The flags: `LD->arith.f.flags` at upstream's default (`float_overflow`, `float_zero_div` and
@@ -1789,19 +1790,12 @@ function ar_random(ld::PL_local_data{T}, n1::number, r::number)::Bool where {T}
     return true
 end
 
-# ORIGINAL: upstream's `PL_get_number` answers `V_MPZ` for an integer beyond the tagged range
-# (`max_tagged_integer`: 2^56-1 at the pin, 2^55-1 at af9e2e7e); the kernel's term layer holds every `Int64` as `V_INTEGER`
-# (`get_rational`). `set_random/1` takes the two as upstream takes the `V_MPZ`.
-"Whether `n` is a `V_INTEGER` past the tagged range (an upstream `V_MPZ`)."
-_is_big_int64(n::number)::Bool =
-    n.type === V_INTEGER && !(PLMINTAGGEDINT <= n.i <= PLMAXTAGGEDINT)
-
 # ORIGINAL: the value of an integer `number` as a `BigInt`
 "The value of the integer `n` (`V_INTEGER` or `V_MPZ`) as a `BigInt`."
 _number_bigint(n::number)::BigInt = n.type === V_INTEGER ? BigInt(n.i) : n.mpz
 
 # PORT: pl-arith.c set_random as pl_set_random1_va
-# DIVERGES: a `V_INTEGER` past the tagged range takes the `V_MPZ` arms (see `_is_big_int64`); a state (`state(S)`) is copied into the struct as `mpz_set` into the seed limbs does,
+# DIVERGES: a state (`state(S)`) is copied into the struct as `mpz_set` into the seed limbs does,
 # but a number of more than 313 limbs is a `domain_error(random_state, S)` (GMP would reallocate the
 # seed under the generator's struct); the struct has no padding word to copy into.
 # (PRED_IMPL("set_random", 1, set_random, 0))
@@ -1833,10 +1827,10 @@ function pl_set_random1_va(
                     FFALSE
                 end
             end
-            rc = if n.type === V_INTEGER && PLMINTAGGEDINT <= n.i <= PLMAXTAGGEDINT
+            rc = if n.type === V_INTEGER
                 _mt_randseed!(ld.random_state, _ulong_seed(n.i))    # gmp_randseed_ui
                 true
-            elseif n.type === V_INTEGER || n.type === V_MPZ
+            elseif n.type === V_MPZ
                 _mt_randseed!(ld.random_state, _number_bigint(n))   # gmp_randseed
                 true
             else
@@ -1846,7 +1840,7 @@ function pl_set_random1_va(
             return rc ? FTRUE : FFALSE
         elseif sym_key(name) == sym_key(mk_sym(T, :state))
             n = _number_alloc!(ld)
-            if !PL_get_number(ld, arg, n) || !(n.type === V_MPZ || _is_big_int64(n))
+            if !PL_get_number(ld, arg, n) || !(n.type === V_MPZ)
                 _number_free!(ld, 1)
                 return PL_error(ld, ERR_TYPE, mk_sym(T, :state), arg) ? FTRUE : FFALSE
             end
@@ -3459,12 +3453,26 @@ end
     return (w >> 1, (w & 1) != 0)                           # w & 0x1, w & ~0x1
 end
 
+# ORIGINAL (D-1812): the rounding mode part of pl-gmp.h's `AR_CLEANUP` (no GMP context here), for our per-evaluation model.
+# `femode` is upstream's `__PL_ar_ctx.femode`, -1 for FE_NOTSET: then
+# upstream restores nothing and the current mode stays. The flag's mode is one WE set for this evaluation (upstream's hardware
+# holds it already), so where upstream would leave exactly that, the mode found at the entry goes back.
+"The hardware rounding mode after an error in an evaluation: `femode`, or the current one when `femode` is -1; `entry` for the flag's."
+function _ar_cleanup_mode(ld::PL_local_data, femode::Int, entry::Int)::Nothing
+    mode = Int(ld.arith_f_flags & FLT_ROUND_MASK)
+    target = femode == -1 ? fegetround() : femode
+    if mode != Int(FLT_ROUND_NEAREST) && target == rounding_mode[mode]
+        target = entry
+    end
+    fegetround() != target && fesetround(target)
+    return nothing
+end
+
 # PORT: pl-arith.c evalExpression as evalExpression_cells
 # DIVERGES: the rounding mode is scoped to ONE evaluation (see the file header): the mode the
 # `float_rounding` flag names is set for the walk, and the mode found at the entry is put back in a
-# `finally`, also after an error (upstream leaves the hardware mode set by `roundtoward/2` after an
-# error in its first argument: measured at the pin, a later `Y is 1/3.0` answers 0.33333333333333337
-# for the rest of the process). The scope is here, not in `valueExpression`: pl-wam.jl calls this
+# `finally`, also after a Julia exception; after a Prolog error the mode upstream leaves stays
+# (`_ar_cleanup_mode`: the mode a `roundtoward/2` set before the error). The scope is here, not in `valueExpression`: pl-wam.jl calls this
 # function directly.
 "Evaluate the expression `expr` refers to into `result` on the CELLS (pl-arith.c `evalExpression`); false after raising."
 function evalExpression_cells(
@@ -3473,10 +3481,17 @@ function evalExpression_cells(
     entry = fegetround()
     mode = Int(ld.arith_f_flags & FLT_ROUND_MASK)
     mode != Int(FLT_ROUND_NEAREST) && set_rounding(mode)
+    raised = false
     try
-        return _evalExpression_walk(ld, expr, result)
+        ok = _evalExpression_walk(ld, expr, result)
+        raised = !ok
+        return ok
     finally
-        fegetround() != entry && fesetround(entry)
+        if raised
+            _ar_cleanup_mode(ld, -1, entry)
+        else
+            fegetround() != entry && fesetround(entry)
+        end
     end
 end
 
@@ -4277,9 +4292,9 @@ function _set_float_flag(
 end
 
 # PORT: pl-arith.c set_arith_flag
-# DIVERGES: (1) `float_rounding` sets the bits of `arith_f_flags` and NOT the hardware (upstream's
-# `set_rounding(i)`): `evalExpression_cells` applies the mode for one evaluation, the reader and format/2 for one number (see the
-# file header). A float computation elsewhere (the seconds of format_time/3) runs in `to_nearest` here and in the flag's mode in
+# DIVERGES: (1) `float_rounding` sets the bits of `arith_f_flags` and, where upstream's `set_rounding(i)` puts the
+# hardware to that mode, puts it to to_nearest (which drops a mode an error left): `evalExpression_cells` applies the flag's
+# mode for one evaluation, the reader and format/2 for one number (see the file header). A float computation elsewhere (the seconds of format_time/3) runs in `to_nearest` here and in the flag's mode in
 # the pin.
 # (2) `max_rational_size` and `max_rational_size_action` are real (AR1-D): stored in `LD->arith.rat` (`ld.arith_max_rational_size`,
 # `ld.arith_max_rational_size_action`) and enforced by `check_mpq`; `max_integer_size` is stored in `LD->gmp.max_integer_size`
@@ -4331,6 +4346,7 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
         i = atom_to_rounding(T, a)
         i == 0 && return PL_domain_error(ld, "flag_value", val)
         ld.arith_f_flags = (ld.arith_f_flags & ~FLT_ROUND_MASK) | UInt32(i)
+        fegetround() != FE_TONEAREST && fesetround(FE_TONEAREST)    # set_rounding(i): see DIVERGES (1)
     else
         return false
     end

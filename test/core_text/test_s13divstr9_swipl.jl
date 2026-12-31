@@ -71,15 +71,17 @@ end
             LK.Snew(h, LK.SIO_INPUT | LK.SIO_FBUF, LK.Siofunctions)
         end
         @test LK.S_close_wrapped(broken(nothing)) == -1     # a file: the stream's error
-        proc = run(Cmd(["/bin/sh", "-c", "sleep 0.2; exit 3"]); wait=false)
-        @test LK.S_close_wrapped(broken(proc)) == 0         # a pipe: neither the close nor the exit status counts
-        @test process_exited(proc) && proc.exitcode == 3
+        fd, pid, err = LK.S__popen("sleep 0.2; exit 3", 'r')
+        @test err == 0
+        LK.close_ok(fd)
+        @test LK.S_close_wrapped(broken(pid)) == 0          # a pipe: neither the close nor the exit status counts
+        @test LK._waitpid(pid, LK._PROC_WNOHANG)[1] == -1   # the child was waited for
     end
     s, errno = LK.Sopen_pipe("cat >/dev/null; exit 4", "w")
     @test errno == 0
-    proc = (s.handle::LK.Sjulia_io).proc
+    pid = (s.handle::LK.Sjulia_io).proc::Cint
     @test LK.Sclose(s) == 0
-    @test process_exited(proc) && proc.exitcode == 4
+    @test LK._waitpid(pid, LK._PROC_WNOHANG)[1] == -1
 end
 
 @testset "S13DIVSTR9: the file of a failed \$mark_executable/1 is the atom of the name's bytes (pl-files.c MarkExecutable)" begin

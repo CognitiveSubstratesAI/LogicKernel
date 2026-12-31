@@ -1,0 +1,8 @@
+357 lists:max_list/2 [pairs,v] ex(type_error(evaluable,k/0),context(system:(is)/2,A))
+358 lists:max_list/2 [pairs,atom] ex(type_error(evaluable,k/0),context(system:(is)/2,A))
+359 lists:max_list/2 [nested,v] ex(type_error(character,[a,b]),context(system:(is)/2,'"x" must hold one character'))
+360 lists:max_list/2 [nested,atom] ex(type_error(character,[a,b]),context(system:(is)/2,'"x" must hold one character'))
+557 lists:min_list/2 [pairs,v] ex(type_error(evaluable,k/0),context(system:(is)/2,A))
+558 lists:min_list/2 [pairs,atom] ex(type_error(evaluable,k/0),context(system:(is)/2,A))
+559 lists:min_list/2 [nested,v] ex(type_error(character,[a,b]),context(system:(is)/2,'"x" must hold one character'))
+560 lists:min_list/2 [nested,atom] ex(type_error(character,[a,b]),context(system:(is)/2,'"x" must hold one character'))

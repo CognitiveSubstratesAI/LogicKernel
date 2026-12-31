@@ -93,9 +93,17 @@ d3(D) :- statistics(globalused, A), b(_, _, X), statistics(globalused, B), use(X
 df(D) :- statistics(globalused, A), b(f(_), X), statistics(globalused, B), use(X), D is B-A.
 t_gu(R) :- d1(D1), d2(D2), d3(D3), df(D4), V2 is D2-D1, V3 is D3-D1, VF is D4-D1, R = [V2, V3, VF].
 
-% KNOWN DIFFERENCE (L_VAR globalises an unbound slot before the copy)
+% L_VAR copies a slot that is itself the unbound variable: p2(Y, Y) as a last call loses the sharing when the
+% caller passed a void argument (t_kd, t_kdh), and keeps it for a named variable (t_kdn) or under a choice point (t_kdc).
 p(X, Y) :- foo(X), p2(Y, Y).
 foo(_).
 p2(A, B) :- A = 1, kd(B).
 kd(B) :- ( var(B) -> nb_setval(kd, unbound) ; nb_setval(kd, B) ).
 t_kd(R) :- p(_, _), nb_getval(kd, R).
+two(_).
+two(_).
+pc(X, Y) :- two(X), p2(Y, Y).
+r(_, Y) :- p2(Y, Y).
+t_kdc(R) :- pc(_, _), nb_getval(kd, R).
+t_kdh(R) :- r(a, _), nb_getval(kd, R).
+t_kdn(R) :- p(_, Y), use(Y), nb_getval(kd, R).

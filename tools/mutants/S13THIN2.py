@@ -30,18 +30,14 @@ MUTANTS = [
     m("S13THIN2-4 System: SIGINT is not ignored while a shell runs" + SY, O,
       "    set_sighandler(os, 2, OSIG_IGN) ", "    # ", [TH, SG]),
     m("S13THIN2-5 System: SIGINT stays ignored after the shell" + SY, O,
-      "            _shell_signals_back!(ld.GD)\n", "", [TH, SG]),
+      "        _shell_signals_back!(ld.GD)\n", "", [TH, SG]),
     m("S13THIN2-7 System: SIGINT is ignored only once the shell runs (KILL System: SIGINT is ignored before the shell starts)", O,
-      """        _shell_signals!(ld.GD)                                  # before the start, see above
-        try
-            proc = Base.setup_stdios(_shell_stdios(ld)) do stdios
-                Base._spawn_primitive(file, c, stdios)
-            end::Base.Process
-""", """        try
-            proc = Base.setup_stdios(_shell_stdios(ld)) do stdios
-                Base._spawn_primitive(file, c, stdios)
-            end::Base.Process
-            _shell_signals!(ld.GD)
+      """    _shell_signals!(ld.GD)                                      # before the start, see above
+    try
+        pid, err = _spawn_shell(ld, shell, cmd)
+""", """    try
+        pid, err = _spawn_shell(ld, shell, cmd)
+        _shell_signals!(ld.GD)
 """, [TH]),
     m("S13THIN2-8 the attributes of a console are read at the cursor (KILL CONSOLE_SCREEN_BUFFER_INFO: the words Windows fills)",
       "src/os/windows/pl-ntconsole-win.jl", "console_screen_buffer_info(Int(info[5]),", "console_screen_buffer_info(Int(info[4]),",

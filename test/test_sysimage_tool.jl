@@ -32,6 +32,7 @@ function _sysi_repo(dir::String)::String
     write(joinpath(root, ".gitignore"), "/.sysimage/\n/home/\n/fake/\n/Manifest.toml\n")
     write(joinpath(root, "Project.toml"), "name = \"Fake\"\n")
     write(joinpath(root, "Manifest.toml"), "")
+    write(joinpath(root, "src", "pl-main.jl"), "")         # bin/swipl knows the project by it
     write(joinpath(root, "src", "a.jl"), "a = 1\n")
     write(joinpath(root, "packages", "b.jl"), "b = 1\n")
     write(joinpath(root, "docs", "c.md"), "c\n")

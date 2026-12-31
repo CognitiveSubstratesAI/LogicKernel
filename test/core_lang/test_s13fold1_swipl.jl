@@ -131,7 +131,7 @@ if Sys.isunix() && LK_TERM_IMPL == "reference"
                 "[x,'a b','-g',--,*]",
                 "'$_FO_BIN'",
                 "['s.pl',x,'a b','-g',--,*]",
-                "'$_FO_BIN'",
+                "'$(joinpath(_FO_ROOT, "home", "bin", "swipl"))'",     # the header a stand-alone state copies (_executable_program)
                 ""
             ]
             @test err == ""
@@ -170,9 +170,10 @@ end
 # its end (it raises if not) and leave the process as it was. It runs `DefaultTerm`, whatever type this file runs on.
 if LK_TERM_IMPL == "reference"
     @testset "the start of the precompile workload" begin
-        before = LK._WorkloadState()
+        fields(s) = Any[getfield(s, f) for f in fieldnames(typeof(s))]
+        before = fields(LK._WorkloadState())
         @test LK._precompile_start() === nothing
-        @test LK._WorkloadState() === before
+        @test fields(LK._WorkloadState()) == before
     end
 end
 
@@ -182,6 +183,8 @@ if Sys.isunix()
             root = realpath(dir)
             sh = Sys.which("sh")
             mkpath(joinpath(root, "bin"))
+            mkpath(joinpath(root, "src"))
+            touch(joinpath(root, "src", "pl-main.jl"))       # bin/swipl knows the project by it
             prog = joinpath(root, "bin", "swipl")
             cp(_FO_BIN, prog)
             said(env...) = _fo_program(setenv(`$sh $prog --version`, env...))

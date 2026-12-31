@@ -5,8 +5,8 @@
 #     move the test process's own descriptors 0, 1 and 2: `_set_system_IO` takes the dup2 as an argument and a recorder stands in for `_c_dup2`; the expected calls are the
 #     C at the pin (pl-file.c:6225-6259): `if (in != Sinput) dup2(fd_in, 0)`, `if (out != Soutput) dup2(fd_out, 1)`, `if (error != Serror) dup2(fd_error, 2)`, in that order.
 #     NEVER call `pl_set_system_IO3_va` with a triple that moves a descriptor (user_error as Out): it runs the real dup2.
-#     A memory stream has no descriptor (the kernel's streams hold no OS descriptor, FILENO1): `domain_error(file_stream, S)`; swipl moves its descriptor (>= 3) onto 0/1/2
-#     for a file stream, so a file stream is NOT in the differential (it is a known difference: the kernel raises the domain error).
+#     A memory stream has no descriptor: `domain_error(file_stream, S)`, as in swipl. A file or pipe stream has one and moves onto 0/1/2:
+#     test_s13fdmove_swipl.jl asks it in a child process.
 #   * `$check_stacks/1`: swipl 10.1.20 has none (existence_error(procedure, '$check_stacks'/1): the predicate is in the O_DEBUG/O_MAINTENANCE block, pl-gc.c:5937-5939), so the
 #     function is read from the C (pl-gc.c:4288-4301): the label text `[thread N] Checking stacks [Label] ...` before the check and ` (done)\n` after it, for a text atom only.
 #   * globalIndirectFromCode (pl-alloc.c:1051-1058): the literal at the operand position and the position after it; the box is on the global stack, a small integer has none.

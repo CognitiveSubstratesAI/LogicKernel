@@ -8,7 +8,7 @@
 # check leaves them out while trie_gen/2 is not defined in `system` (the .out still holds swipl's answer: `same`, and a live swipl run checks it).
 # KNOWN DIFFERENCES (named; kernel-only testsets at the end):
 #   KD-1 trie_gen_compiled/2,3 with a first argument that is neither a trie nor a clause: the kernel raises
-#        type_error(trie_or_clause, X) (instantiation_error for an unbound X: PL_type_error's own rule); no differential row.
+#        type_error(trie_or_clause, X) (instantiation_error for an unbound X: PL_type_error's own rule), as swipl 11.1.0; no differential row.
 #   KD-2 trie_gen_compiled/2 on a clause reference of a trie with a non-true value: the kernel raises type_error(trie_or_clause, X);
 #        no differential row.
 #   KD-3 attributed variables in a key (TR3), a table's answer trie (TB3/TB6): named refusals, not here; a conditional answer compiles to T_DELAY (TAB1 stack, batch 3), run by the tabling rows.

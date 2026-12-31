@@ -1,0 +1,540 @@
+=consult-1		
+|[user].
+|p(X) :- q.
+|end_of_file.
+|writeln(done).
+=consult-2		
+|[user].
+|p(X, Y) :- true.
+|end_of_file.
+|writeln(done).
+=consult-3		
+|[user].
+|p(_X, Y) :- Z = 1.
+|end_of_file.
+|writeln(done).
+=consult-4		
+|[user].
+|p(A) :- q(B), r(B, C).
+|end_of_file.
+|writeln(done).
+=consult-5		
+|[user].
+|p(__a) :- true.
+|end_of_file.
+|writeln(done).
+=consult-6		
+|[user].
+|p([H|T]).
+|q.
+|end_of_file.
+|writeln(done).
+=consult-7		
+|[user].
+|p(a).
+|q(b).
+|p(c).
+|end_of_file.
+|writeln(done).
+=consult-8		
+|[user].
+|p(a).
+|p(b, c).
+|q.
+|p(d).
+|end_of_file.
+|writeln(done).
+=consult-9		
+|[user].
+|atom(x).
+|end_of_file.
+|writeln(done).
+=consult-10		
+|[user].
+|append([], a, b).
+|end_of_file.
+|writeln(done).
+=consult-11		
+|[user].
+|p :- \+ X = 1.
+|end_of_file.
+|writeln(done).
+=consult-12		
+|[user].
+|p(X) :- X = 'a b', Y = Y.
+|end_of_file.
+|writeln(done).
+=consult-13		
+|[user].
+|:- dynamic d/1.
+|d(1).
+|e.
+|d(2).
+|end_of_file.
+|writeln(done).
+=consult-14		
+|[user].
+|:- discontiguous p/1.
+|p(a).
+|q.
+|p(b).
+|end_of_file.
+|writeln(done).
+=consult-15		
+|[user].
+|:- fail.
+|end_of_file.
+|writeln(done).
+=consult-16		
+|[user].
+|:- throw(oops).
+|end_of_file.
+|writeln(done).
+=consult-17		
+|[user].
+|:- atom_length(X, _).
+|end_of_file.
+|writeln(done).
+=consult-18		
+|[user].
+|:- writeln(directive).
+|end_of_file.
+|writeln(done).
+=consult-19		
+|[user].
+|:- X = 1.
+|end_of_file.
+|writeln(done).
+=consult-20		
+|[user].
+|:- member(X, [a, b]), writeln(X), fail.
+|end_of_file.
+|writeln(done).
+=consult-21		
+|[user].
+|:- initialization(writeln(init)).
+|end_of_file.
+|writeln(done).
+=consult-22		
+|[user].
+|:- initialization(fail).
+|end_of_file.
+|writeln(done).
+=consult-23		
+|[user].
+|:- initialization(writeln(x), now).
+|end_of_file.
+|writeln(done).
+=consult-24		
+|[user].
+|(a, b) :- c.
+|end_of_file.
+|writeln(done).
+=consult-25		
+|[user].
+|a ; b.
+|end_of_file.
+|writeln(done).
+=consult-26		
+|[user].
+|:- module(m, [z/0]).
+|y.
+|end_of_file.
+|writeln(done).
+=consult-27		
+|[user].
+|p(X) :- X == Y.
+|end_of_file.
+|writeln(done).
+=consult-28		
+|[user].
+|p("s", X) :- true.
+|end_of_file.
+|writeln(done).
+=consult-29		
+|[user].
+|:- set_prolog_flag(nonexisting_flag, 1).
+|end_of_file.
+|writeln(done).
+=consult-30		
+|[user].
+|:- use_module(library(nope)).
+|end_of_file.
+|writeln(done).
+=consult-31		
+|[user].
+|:- ensure_loaded(nofile).
+|end_of_file.
+|writeln(done).
+=consult-32		
+|[user].
+|p :- q(A, _B, _C).
+|end_of_file.
+|writeln(done).
+=consult-33		
+|[user].
+|foo(X) --> [X], bar(Y).
+|end_of_file.
+|writeln(done).
+=consult-34		
+|[user].
+|x.
+|end_of_file.
+|writeln(done).
+=consult-35		
+|[user].
+|f(a) :- true.
+|f(b) :- true.
+|end_of_file.
+|writeln(done).
+=consult-36		
+|[user].
+|:- meta_predicate m(0).
+|m(G) :- call(G).
+|end_of_file.
+|writeln(done).
+=consult-37		
+|[user].
+|p([]) :- !.
+|p(x).
+|end_of_file.
+|writeln(done).
+=consult-38		
+|[user].
+|:- style_check(-singleton).
+|p(X) :- true.
+|end_of_file.
+|writeln(done).
+=consult-39		
+|[user].
+|goal_expansion(a, b) :- true.
+|end_of_file.
+|writeln(done).
+=consult-40		
+|[user].
+|p(X) :- ( X = 1, Y = 2 ; true ).
+|end_of_file.
+|writeln(done).
+=consult-41		
+|[user].
+|p(X) :- findall(Y, q(Y), Zs).
+|end_of_file.
+|writeln(done).
+=consult-42		
+|[user].
+|:- initialization(main).
+|main :- writeln(main).
+|end_of_file.
+|writeln(done).
+=consult-43		
+|[user].
+|:- X is 1/0.
+|end_of_file.
+|writeln(done).
+=consult-44		
+|[user].
+|:- nope_directive.
+|end_of_file.
+|writeln(done).
+=unknown-45		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|listing(p/1).
+|writeln(done).
+=unknown-46		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|p(a, b).
+|writeln(done).
+=unknown-47		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|q.
+|writeln(done).
+=unknown-48		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|r(1).
+|writeln(done).
+=unknown-49		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|pp(a).
+|writeln(done).
+=unknown-50		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|P = p, listing(P).
+|writeln(done).
+=unknown-54		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|listing(nothing).
+|writeln(done).
+=unknown-55		
+|[user].
+|p(a).
+|p(b).
+|q(_).
+|end_of_file.
+|portray_clause(a(X, Y, X)).
+|writeln(done).
+=unknown-56		
+|assertz(foo(1)), foo(1, 2).
+|writeln(done).
+=unknown-57		
+|writ(a).
+|writeln(done).
+=unknown-58		
+|writel(a).
+|writeln(done).
+=unknown-59		
+|atom_lenght(a, N).
+|writeln(done).
+=unknown-60		
+|lists:appen(a, b, c).
+|writeln(done).
+=unknown-61		
+|apend([], [], X).
+|writeln(done).
+=unknown-62		
+|foo:bar.
+|writeln(done).
+=unknown-63		
+|nomodule:nothing(1).
+|writeln(done).
+=unknown-64		
+|lenght([], N).
+|writeln(done).
+=unknown-65		
+|memberchk_(a, [a]).
+|writeln(done).
+=flags-66		
+|set_prolog_flag(toplevel_print_anonymous, false).
+|X = f(X).
+|writeln(done).
+=flags-67		
+|set_prolog_flag(toplevel_print_anonymous, false).
+|dif(X, a).
+|writeln(done).
+=flags-68		
+|set_prolog_flag(toplevel_print_anon, false).
+|X = f(X).
+|writeln(done).
+=flags-69		
+|set_prolog_flag(toplevel_print_anon, false).
+|dif(X, a).
+|writeln(done).
+=flags-70		
+|set_prolog_flag(answer_write_options, [quoted(false), max_depth(3)]).
+|X = f(X).
+|writeln(done).
+=flags-71		
+|set_prolog_flag(answer_write_options, [quoted(false), max_depth(3)]).
+|dif(X, a).
+|writeln(done).
+=flags-72		
+|set_prolog_flag(answer_write_options, []).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-73		
+|set_prolog_flag(answer_write_options, []).
+|dif(X, a).
+|writeln(done).
+=flags-74		
+|set_prolog_flag(toplevel_mode, recursive).
+|X = f(X).
+|writeln(done).
+=flags-75		
+|set_prolog_flag(toplevel_mode, recursive).
+|dif(X, a).
+|writeln(done).
+=flags-76		
+|set_prolog_flag(toplevel_mode, backtracking).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-77		
+|set_prolog_flag(toplevel_mode, backtracking).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-78		
+|set_prolog_flag(history, 0).
+|dif(X, a).
+|writeln(done).
+=flags-79		
+|set_prolog_flag(history, 0).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-80		
+|set_prolog_flag(toplevel_list_wfs_residual_program, false).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-81		
+|set_prolog_flag(toplevel_list_wfs_residual_program, false).
+|X = f(X).
+|writeln(done).
+=flags-82		
+|set_prolog_flag(toplevel_residual_vars, true).
+|dif(X, a).
+|writeln(done).
+=flags-83		
+|set_prolog_flag(toplevel_residual_vars, true).
+|X = f(X).
+|writeln(done).
+=flags-84		
+|set_prolog_flag(toplevel_print_factorized, true).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-85		
+|set_prolog_flag(toplevel_print_factorized, true).
+|dif(X, a).
+|writeln(done).
+=flags-86		
+|set_prolog_flag(toplevel_extra_white_line, true).
+|dif(X, a).
+|writeln(done).
+=flags-87		
+|set_prolog_flag(toplevel_extra_white_line, true).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-88		
+|set_prolog_flag(double_quotes, atom).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-89		
+|set_prolog_flag(double_quotes, atom).
+|dif(X, a).
+|writeln(done).
+=flags-90		
+|set_prolog_flag(unknown, fail).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-91		
+|set_prolog_flag(unknown, fail).
+|X = f(X).
+|writeln(done).
+=flags-92		
+|set_prolog_flag(occurs_check, true).
+|dif(X, a).
+|writeln(done).
+=flags-93		
+|set_prolog_flag(occurs_check, true).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-94		
+|set_prolog_flag(occurs_check, error).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-95		
+|set_prolog_flag(occurs_check, error).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-96		
+|set_prolog_flag(float_format, '~2f').
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-97		
+|set_prolog_flag(float_format, '~2f').
+|X = f(X).
+|writeln(done).
+=flags-98		
+|set_prolog_flag(toplevel_name_variables, false).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-99		
+|set_prolog_flag(toplevel_name_variables, false).
+|X = f(X).
+|writeln(done).
+=flags-100		
+|set_prolog_flag(toplevel_prompt, '>> ').
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-101		
+|set_prolog_flag(toplevel_prompt, '>> ').
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-102		
+|set_prolog_flag(character_escapes, false).
+|dif(X, a).
+|writeln(done).
+=flags-103		
+|set_prolog_flag(character_escapes, false).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-104		
+|set_prolog_flag(prefer_rationals, true).
+|dif(X, a).
+|writeln(done).
+=flags-105		
+|set_prolog_flag(prefer_rationals, true).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-106		
+|set_prolog_flag(back_quotes, string).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-107		
+|set_prolog_flag(back_quotes, string).
+|dif(X, a).
+|writeln(done).
+=flags-108		
+|set_prolog_flag(bounded, true).
+|X = f(X).
+|writeln(done).
+=flags-109		
+|set_prolog_flag(bounded, true).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-110		
+|set_prolog_flag(nosuch_flag, true).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-111		
+|set_prolog_flag(nosuch_flag, true).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-112		
+|current_prolog_flag(nosuch_flag, X).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-113		
+|current_prolog_flag(nosuch_flag, X).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).
+=flags-114		
+|create_prolog_flag(mine, a, []).
+|X = 1.5, atom(Y).
+|writeln(done).
+=flags-115		
+|create_prolog_flag(mine, a, []).
+|dif(X, a).
+|writeln(done).
+=flags-116		
+|set_prolog_flag(answer_format, x).
+|dif(X, a).
+|writeln(done).
+=flags-117		
+|set_prolog_flag(answer_format, x).
+|X = f(_A, "s", 'B', [1,2,3,4,5,6,7,8,9,10,11,12]).
+|writeln(done).

@@ -1,0 +1,392 @@
+=query-1		
+|fail.
+=query-2		
+|member(x, []).
+=query-3		
+|atom(1).
+=query-4		
+|1 =:= 2.
+=query-5		
+|false.
+=query-6		
+|append(X, Y, [a]), fail.
+=query-7		
+|true.
+|true.
+=query-8		
+|X = 1.
+|true.
+=query-9		
+|X = f(Y, Y).
+|true.
+=query-10		
+|X = f(X).
+|true.
+=query-11		
+|X = [a|X].
+|true.
+=query-12		
+|A = f(B), B = g(A).
+|true.
+=query-13		
+|X = Y.
+|true.
+=query-14		
+|X = Y, Y = Z, Z = 1.
+|true.
+=query-15		
+|X = "a string".
+|true.
+=query-16		
+|X = 'A b'.
+|true.
+=query-17		
+|X = [].
+|true.
+=query-18		
+|X = '[]'.
+|true.
+=query-19		
+|X = {a, b}.
+|true.
+=query-20		
+|X is 1 rdiv 3.
+|true.
+=query-21		
+|X is -7 rdiv 14.
+|true.
+=query-22		
+|X is 10 ** 30.
+|true.
+=query-23		
+|X is 7 ** 80.
+|true.
+=query-24		
+|X is 1.0e300 * 10.
+|true.
+=query-25		
+|X is -0.0.
+|true.
+=query-26		
+|X is inf.
+|true.
+=query-27		
+|X is nan.
+|true.
+=query-28		
+|X = point{y: 2, x: 1}.
+|true.
+=query-29		
+|X = _{a: _B}.
+|true.
+=query-30		
+|X = t{}.
+|true.
+=query-31		
+|numlist(1, 40, L).
+|true.
+=query-32		
+|atom_codes(A, "abcdefghijklmnopqrstuvwxyz"), atom_codes(A, L).
+|true.
+=query-33		
+|length(L, 30), maplist(=(a), L).
+|true.
+=query-34		
+|X = f('$VAR'(1), '$VAR'(27), '$VAR'(x)).
+|true.
+=query-35		
+|X = - (1), Y = -(-(1)), Z = 1 - -2.
+|true.
+=query-36		
+|X = (a :- b, c ; d -> e).
+|true.
+=query-37		
+|X = [f(,), '|'].
+|true.
+=query-38		
+|X = 'a\nb'.
+|true.
+=query-39		
+|X = `codes`.
+|true.
+=query-40		
+|_X = 1.
+|true.
+=query-41		
+|_X = 1, Y = 2.
+|true.
+=query-42		
+|X = f(_Y, _Z, _Y).
+|true.
+=query-43		
+|dif(X, a).
+|true.
+=query-44		
+|dif(f(X, Y), f(a, b)).
+|true.
+=query-45		
+|freeze(X, writeln(hi)).
+|true.
+=query-46		
+|freeze(X, true), freeze(Y, fail).
+|true.
+=query-47		
+|when(nonvar(X), writeln(x)).
+|true.
+=query-48		
+|when((ground(X-Y) ; ?=(X, Y)), true).
+|true.
+=query-49		
+|put_attr(X, foo, bar).
+|true.
+=query-50		
+|put_attr(X, foo, X).
+|true.
+=query-51		
+|dif(X, Y), freeze(X, true), Z = X.
+|true.
+=query-52		
+|use_module(library(clpfd)).
+|true.
+=query-53		
+|atom_length(abc, N).
+|true.
+=query-54		
+|length(L, 0).
+|true.
+=query-55		
+|X = 'hello world', Y = X, Z = X.
+|true.
+=query-56		
+|X = f(A, B, C), A = B.
+|true.
+=query-57		
+|X = [1,2,3|T].
+|true.
+=query-58		
+|copy_term(f(X, Y, X), C).
+|true.
+=query-59		
+|term_variables(f(X, g(Y, X)), Vs).
+|true.
+=query-60		
+|X = a*(b+c)^2.
+|true.
+=query-61		
+|X = - - a, Y = \+ (a, b), Z = 'op'(+, -).
+|true.
+=query-62		
+|X = 0'a, Y = 16'ff, Z = 1.5e-10.
+|true.
+=query-63		
+|string_concat(A, B, "ab").
+|true.
+=query-64		
+|current_prolog_flag(toplevel_prompt, P).
+|true.
+=query-65		
+|X = user:foo:bar, Y = (:- a).
+|true.
+=query-66		
+|member(X, [a, b, c]).
+|writeln(next).
+=query-67		
+|member(X, [a, b, c]).
+|;
+|writeln(next).
+=query-68		
+|member(X, [a, b, c]).
+|;
+|.
+|writeln(next).
+=query-69		
+|member(X, [a, b, c]).
+|;
+|;
+|;
+|;
+|writeln(next).
+=query-70		
+|member(X, [a, b, c]).
+|.
+|writeln(next).
+=query-71		
+|member(X, [a, b, c]).
+|c
+|writeln(next).
+=query-72		
+|member(X, [a, b, c]).
+|a
+|writeln(next).
+=query-73		
+|member(X, [a, b, c]).
+|;
+|w
+|writeln(next).
+=query-74		
+|between(1, 4, X).
+|writeln(next).
+=query-75		
+|between(1, 4, X).
+|;
+|writeln(next).
+=query-76		
+|between(1, 4, X).
+|;
+|.
+|writeln(next).
+=query-77		
+|between(1, 4, X).
+|;
+|;
+|;
+|;
+|writeln(next).
+=query-78		
+|between(1, 4, X).
+|.
+|writeln(next).
+=query-79		
+|between(1, 4, X).
+|c
+|writeln(next).
+=query-80		
+|between(1, 4, X).
+|a
+|writeln(next).
+=query-81		
+|between(1, 4, X).
+|;
+|w
+|writeln(next).
+=query-82		
+|append(X, Y, [a, b]).
+|writeln(next).
+=query-83		
+|append(X, Y, [a, b]).
+|;
+|writeln(next).
+=query-84		
+|append(X, Y, [a, b]).
+|;
+|.
+|writeln(next).
+=query-85		
+|append(X, Y, [a, b]).
+|;
+|;
+|;
+|;
+|writeln(next).
+=query-86		
+|append(X, Y, [a, b]).
+|.
+|writeln(next).
+=query-87		
+|append(X, Y, [a, b]).
+|c
+|writeln(next).
+=query-88		
+|append(X, Y, [a, b]).
+|a
+|writeln(next).
+=query-89		
+|append(X, Y, [a, b]).
+|;
+|w
+|writeln(next).
+=query-90		
+|( X = 1 ; X = 2 ).
+|writeln(next).
+=query-91		
+|( X = 1 ; X = 2 ).
+|;
+|writeln(next).
+=query-92		
+|( X = 1 ; X = 2 ).
+|;
+|.
+|writeln(next).
+=query-93		
+|( X = 1 ; X = 2 ).
+|;
+|;
+|;
+|;
+|writeln(next).
+=query-94		
+|( X = 1 ; X = 2 ).
+|.
+|writeln(next).
+=query-95		
+|( X = 1 ; X = 2 ).
+|c
+|writeln(next).
+=query-96		
+|( X = 1 ; X = 2 ).
+|a
+|writeln(next).
+=query-97		
+|( X = 1 ; X = 2 ).
+|;
+|w
+|writeln(next).
+=query-98		
+|( true ; fail ).
+|writeln(next).
+=query-99		
+|( true ; fail ).
+|;
+|writeln(next).
+=query-100		
+|( true ; fail ).
+|;
+|.
+|writeln(next).
+=query-101		
+|( true ; fail ).
+|;
+|;
+|;
+|;
+|writeln(next).
+=query-102		
+|( true ; fail ).
+|.
+|writeln(next).
+=query-103		
+|( true ; fail ).
+|c
+|writeln(next).
+=query-104		
+|( true ; fail ).
+|a
+|writeln(next).
+=query-105		
+|( true ; fail ).
+|;
+|w
+|writeln(next).
+=query-106		
+|( X = f(Y, Y) ; dif(Y, a) ; true ).
+|writeln(next).
+=query-107		
+|( X = f(Y, Y) ; dif(Y, a) ; true ).
+|;
+|writeln(next).
+=query-108		
+|( X = f(Y, Y) ; dif(Y, a) ; true ).
+|;
+|.
+|writeln(next).
+=query-109		
+|( X = f(Y, Y) ; dif(Y, a) ; true ).
+|;
+|;
+|;
+|;
+|writeln(next).
+=query-110		
+|( X = f(Y, Y) ; dif(Y, a) ; true ).
+|.
+|writeln(next).

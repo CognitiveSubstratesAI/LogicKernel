@@ -436,13 +436,9 @@ const _IP_KONLY_EXPECTED = [
     _ip_line("ipk06", _ip_a("yes")),
     _ip_line("ipk07", _ip_a("yes")),
     _ip_line("ipk08", _ip_a("yes")),
-    _ip_line(
-        "ipk09",
-        _ip_c(
-            "raised",
-            _ip_c("domain_error", _ip_a("not_less_than_zero"), "i-1")
-        )
-    )
+    # upstream names a term reference past its two arguments as the culprit (pl-index.c, `A3`): what stands there is not defined; an unbound
+    # one is ours, so the error is the one PL_domain_error raises for it
+    _ip_line("ipk09", _ip_c("raised", _ip_a("instantiation_error")))
 ]
 
 # swipl's answer lines, PINNED: "ok" (the load) then one line per row (a failing row is its id alone)

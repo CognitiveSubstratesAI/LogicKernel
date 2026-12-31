@@ -150,13 +150,14 @@ end
     LK.pushPredicateAccessObj!(ld, gd, f)
     LK.popPredicateAccess!(ld, f)
     LK._resize_local!(ld, length(ld.slots))
+    LK._more_frames!(ld, 1)
     @test !_s6_waits(() -> LK.pushPredicateAccessObj!(ld, gd, f), ld)
     @test !_s6_waits(() -> LK.pushPredicateAccessObj!(ld, gd, other), ld)
     @test _s6_waits(() -> LK.popPredicateAccess!(ld, f), ld)
     @test !_s6_waits(() -> LK.popPredicateAccess!(ld, other), ld)
     n = length(ld.frames)
     @test _s6_waits(() -> LK._resize_local!(ld, length(ld.slots)), ld)      # as grow_stacks: enterGC for every shift (S13ENTERGC)
-    @test _s6_waits(() -> LK._resize_local!(ld, (n + 1) * LK.SIZEOF_LOCALFRAME), ld)
+    @test _s6_waits(() -> LK._more_frames!(ld, n + 1), ld)                  # the frame pool has no record left (S13POOL)
     @test length(ld.frames) > n
 end
 

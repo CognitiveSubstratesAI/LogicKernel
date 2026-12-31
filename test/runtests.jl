@@ -276,6 +276,9 @@ Test.@with_testset LK_TS begin
             break
         end
         lk_note(LK_PROGRESS, "start", label)
+        # A file before this one may have read the standard input to its end; Julia closes a pipe then, and a `redirect_stdio` of this file
+        # could not put it back: the error left the output in that file's place, and nothing after it was seen (GitHub, 31 December).
+        isopen(stdin) || redirect_stdin(devnull)
         println("  [unit] ", label, "  starts")                # a job that is cut names its file
         flush(stdout)
         t0 = time_ns()

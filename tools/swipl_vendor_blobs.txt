@@ -390,7 +390,7 @@
 100644 blob 70e647fe22f6ed9cb7c7946a1a6c457a685ac8d2	tests/unprotected/test_reload.pl
 100644 blob 6c5e91f6621d5bfcc6425d4855b6a54943f285ef	tests/unprotected/test_sandbox.pl
 # GENERATED — not in upstream's tree: the five INDEX.pl files (tools/gen_library_index.sh)
-100644 blob c69a66e34414ce3fb33c10d80f73f0802ad89a4d	library/INDEX.pl
+100644 blob 45b2f03988e35f67b60e4d3ae636028e827be717	library/INDEX.pl
 100644 blob 6fc175f6bdcb3d8136a5cc379f1af4b01859d221	library/clp/INDEX.pl
 100644 blob e0f17131ff700b6f230ffe2ab6fecbbdbe1df92d	library/dcg/INDEX.pl
 100644 blob d882fcb3ce5101b9bb0010bb7bf60489b51c142d	library/unicode/INDEX.pl

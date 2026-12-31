@@ -154,15 +154,13 @@ end
 
 # PORT: pl-flag.c set_flag as _set_flag_number
 # DIVERGES: the `else if ( PL_get_number(value, &n) )` and the `type_error:` arms of upstream's `set_flag`, over the pooled number
-# `n` of the caller. The kernel's `V_INTEGER` holds every `Int64` (src/pl-gmp.jl) where the C `V_INTEGER` is the tagged range
-# (`PLMINTAGGEDINT..PLMAXTAGGEDINT`, +-2^55, 8 mask bits), the rest being `V_MPZ`: an `Int64` outside the tagged range takes the `V_MPZ` arm
-# (`representation_error(int64_t(Value))`, the answer at 2^55, -2^55-1 and the `Int64` limits).
+# `n` of the caller.
 "The number and error arms of `set_flag/2` on the flag `f` and the pooled number `n` (pl-flag.c)."
 function _set_flag_number(
     ld::PL_local_data{T}, f::flag{T}, value::term_t, n::number
 )::Bool where {T}
     if PL_get_number(ld, value, n)                      # else if ( PL_get_number(value, &n) )
-        if n.type === V_INTEGER && PLMINTAGGEDINT <= n.i <= PLMAXTAGGEDINT  # case V_INTEGER: (the tagged range)
+        if n.type === V_INTEGER                         # case V_INTEGER:
             gd = _query_gd(ld)
             PL_LOCK(gd, L_FLAG)                         # pl-flag.c:179
             try
@@ -173,7 +171,7 @@ function _set_flag_number(
                 PL_UNLOCK(gd, L_FLAG)                   # pl-flag.c:183
             end
             return true
-        elseif n.type === V_MPZ || n.type === V_INTEGER  # case V_MPZ: (an Int64 beyond the tagged range is V_MPZ upstream)
+        elseif n.type === V_MPZ                         # case V_MPZ:
             return int_range_error(ld, value, mk_sym(T, :int64_t), false)   # SYNC: 10.1.21
         elseif n.type === V_FLOAT                       # case V_FLOAT:
             gd = _query_gd(ld)

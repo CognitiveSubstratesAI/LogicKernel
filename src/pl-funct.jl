@@ -1192,8 +1192,12 @@ end
 FUNCTOR(n::Integer, a::Integer)::Tuple{Int, Int} = (Int(n), Int(a))     # { n, a }
 
 # ORIGINAL: `FUNCTOR_<id><arity>` of the generated pl-funct.ih, by the name's atom id and the arity.
+# `:foldable`: upstream's constant is in the machine code; with a literal id the call folds to the word, else each call would
+# search the tuple of the ids (a tenth of the time of a throw or of a message, 31 December 2026).
 "The word of the built-in functor `FUNCTOR_<id><arity>` (pl-funct.ih)."
-function builtin_functor(id::AbstractString, arity::Int)::UInt64
+Base.@assume_effects :foldable function builtin_functor(
+    id::AbstractString, arity::Int
+)::UInt64
     a = findfirst(==(id), _BUILTIN_ATOM_IDS)
     k = a === nothing ? nothing : findfirst(==((a, arity)), _BUILTIN_FUNCTORS)
     k === nothing && throw(ArgumentError("no built-in functor FUNCTOR_$id$arity"))

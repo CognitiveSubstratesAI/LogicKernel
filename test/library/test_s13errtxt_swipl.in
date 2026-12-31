@@ -1,0 +1,559 @@
+=single-1
+#file a.pl
+p(X) :- true.
+q(X, Y) :- true.
+r(A) :- s(B).
+=single-marked-1
+#file a.pl
+p(_X) :- true.
+q(__a) :- true.
+r(X) :- X = _Y.
+s(_Z, _Z).
+=single-branch-1
+#file a.pl
+p(X) :- ( X = Y ; true ).
+q(X) :- \+ X = Z, Z == 1.
+=single-anon-module-1
+#file a.pl
+p(X) :- findall(Y, q(Y), Zs).
+q(1).
+=semantic-single-1
+#file a.pl
+:- style_check(+semantic).
+p(X, Y) :- X == Y.
+q(X) :- X, X.
+=discontiguous-1
+#file a.pl
+p(a).
+q(a).
+p(b).
+q(b).
+p(c).
+=discontiguous-decl-1
+#file a.pl
+:- discontiguous p/1.
+p(a). q(a). p(b). q(b).
+=redefine-system-1
+#file a.pl
+atom(x).
+is(a, b).
+findall(a, b, c).
+=redefine-system-2
+#file a.pl
+:- redefine_system_predicate(atom/1).
+atom(x).
+=redefine-library-1
+#file a.pl
+:- use_module(library(lists)).
+append(a, b, c).
+=redefine-library-2
+#file a.pl
+:- use_module(library(lists), [append/3]).
+p :- append([], [], _).
+append(a, b, c).
+=permission-control-1
+#file a.pl
+(a, b) :- true.
+(a :- b) :- true.
+(a ; b) :- true.
+(a -> b) :- true.
+call(x) :- true.
+=permission-dynamic-1
+#file a.pl
+:- dynamic atom/1.
+:- dynamic foo/1.
+foo(1).
+=undefined-directive-1
+#file a.pl
+:- nope.
+:- nope(1, _).
+:- X = 1, nope(X).
+=directive-fail-1
+#file a.pl
+:- fail.
+:- member(x, []).
+=directive-throw-1
+#file a.pl
+:- throw(oops).
+:- throw(error(type_error(a, b), c)).
+:- atom_length(1, 2, 3).
+:- atom_length(_, _).
+:- X is foo + 1.
+=directive-warn-1
+#file a.pl
+:- X is 1/0.
+:- current_prolog_flag(bounded, B), succ(B, 1).
+=clauses-together-1
+#file a.pl
+:- module(a, []).
+p(1).
+p(2).
+q.
+p(3).
+=syntax-operator-1
+#file a.pl
+p(a) :- q r s.
+ok.
+=syntax-paren-1
+#file a.pl
+p(a, b.
+q(c)).
+r([a|b|c]).
+=syntax-quote-1
+#file a.pl
+p('abc
+x.
+=syntax-string-1
+#file a.pl
+p("abc).
+=syntax-blockcomment-1
+#file a.pl
+p. /* never closed
+q.
+=syntax-misc-1
+#file a.pl
+p :- a, , b.
+q(X) :- X = 0'.
+r(1e).
+s({a).
+t(a b).
+u :- [a, b | ].
+=syntax-escape-1
+#file a.pl
+p("\q").
+q('\x41').
+r(0'\z).
+=syntax-end-1
+#file a.pl
+p(a)
+=syntax-priority-1
+#file a.pl
+:- op(200, xfx, ===>).
+p(a ===> b ===> c).
+q(f(a, :- b, c)).
+=syntax-varfunct-1
+#file a.pl
+p(X(a)).
+q(F) :- F = 'a'(.
+=syntax-term-position-1
+#file a.pl
+p(a) :- true.
+
+q(b) :-
+    foo(a,
+        b c,
+        d).
+=syntax-read-term-1
+#file a.pl
+:- catch(term_to_atom(X, 'foo('), E, (print_message(error, E))).
+:- catch(atom_to_term('a b', T, B), E, true), print(E), nl.
+:- term_to_atom(X, 'a +').
+:- atom_number('0x', N).
+=encoding-1
+#file a.pl
+:- encoding(nope).
+p.
+=encoding-2
+#file a.pl
+:- encoding(utf8).
+p('é').
+:- p(X), writeln(X).
+=include-missing-1
+#file a.pl
+:- include(nofile).
+p.
+=include-1
+#file a.pl
+p(a).
+:- include(b).
+p(c).
+#file b.pl
+q(X) :- true.
+p(b).
+r :- a b.
+=load-cycle-1
+#file a.pl
+:- module(a, [pa/0]).
+:- use_module(b).
+pa :- pb.
+#file b.pl
+:- module(b, [pb/0]).
+:- use_module(a).
+pb.
+=load-cycle-3
+#file a.pl
+:- ensure_loaded(a).
+p.
+=missing-file-1
+#file a.pl
+:- consult(nofile).
+:- ensure_loaded(nofile).
+:- use_module(nofile).
+:- use_module(library(nofile)).
+:- load_files([nofile], []).
+:- [nofile].
+=missing-file-2
+#file a.pl
+:- load_files([nofile], [if(not_loaded)]).
+:- reexport(nofile).
+:- use_module(library(lists), [nope/1]).
+:- autoload(library(nofile), [x/0]).
+:- autoload(library(lists), [nope/2]).
+=import-conflict-1
+#file a.pl
+:- use_module(b).
+:- use_module(c).
+#file b.pl
+:- module(b, [p/0]).
+p.
+#file c.pl
+:- module(c, [p/0]).
+p.
+=import-conflict-2
+#file a.pl
+p.
+:- use_module(b).
+#file b.pl
+:- module(b, [p/0]).
+p.
+=import-conflict-3
+#file a.pl
+:- use_module(b).
+p.
+q :- p.
+#file b.pl
+:- module(b, [p/0]).
+p.
+=import-weak-1
+#file a.pl
+:- module(a, []).
+:- use_module(library(lists)).
+:- use_module(b).
+#file b.pl
+:- module(b, [append/3]).
+append(_, _, _).
+=import-except-1
+#file a.pl
+:- use_module(b, except([nope/0])).
+:- use_module(b, [p/0 as z, nope/3]).
+#file b.pl
+:- module(b, [p/0]).
+p.
+=import-module-twice-1
+#file a.pl
+:- use_module(b).
+:- use_module(c).
+#file b.pl
+:- module(m, [p/0]).
+p.
+#file c.pl
+:- module(m, [q/0]).
+q.
+=export-undefined-1
+#file a.pl
+:- module(a, [nope/0, p/1, q//0]).
+p(1).
+=module-after-1
+#file a.pl
+p.
+:- module(late, []).
+q.
+=module-bad-1
+#file a.pl
+:- module(a, [foo, bar/x, 1/2]).
+=module-bad-2
+#file a.pl
+:- module(X, []).
+p.
+=init-goal-1
+#file a.pl
+:- initialization(fail).
+:- initialization(throw(x)).
+:- initialization(nope, now).
+=init-goal-2
+#file a.pl
+:- initialization(fail, main).
+=init-goal-3
+#file a.pl
+:- initialization(throw(boom), main).
+=init-goal-4
+#file a.pl
+:- initialization(main, main).
+main :- nope.
+=init-goal-5
+#file a.pl
+:- initialization(main, main).
+main :- throw(error(my, ctx)).
+=init-goal-6
+#file a.pl
+:- initialization(fail, after_load).
+:- initialization(X, after_load).
+=init-goal-7
+#file a.pl
+:- initialization(writeln(x), bogus).
+=halt-load-1
+#file a.pl
+:- writeln(before).
+:- halt.
+:- writeln(after).
+=halt-load-2
+#file a.pl
+:- halt(3).
+=halt-load-3
+#file a.pl
+:- initialization(halt).
+p.
+=style-1
+#file a.pl
+:- style_check(-singleton).
+p(X) :- true.
+:- style_check(+singleton).
+q(X) :- true.
+:- style_check(-discontiguous).
+a(1). b. a(2).
+=style-2
+#file a.pl
+:- style_check(nope).
+:- style_check(+nope).
+=style-3
+#file a.pl
+:- set_prolog_flag(double_quotes, atom).
+:- set_prolog_flag(unknown, nope).
+:- set_prolog_flag(nope, x).
+:- set_prolog_flag(bounded, false).
+:- set_prolog_flag(occurs_check, maybe).
+=dynamic-consult-1
+#file a.pl
+:- dynamic p/1.
+p(1).
+:- p(X), writeln(X).
+:- assertz(atom(1)).
+:- retract(atom(_)).
+:- abolish(atom/1).
+=static-assert-1
+#file a.pl
+p(1).
+:- assertz(p(2)).
+:- retract(p(1)).
+=body-error-1
+#file a.pl
+p :- 1.
+q :- a, 2.
+r --> 3.
+s :- (a ; "x").
+=head-error-1
+#file a.pl
+1 :- a.
+"s".
+[a] :- b.
+X :- true.
+X.
+=dcg-error-1
+#file a.pl
+a --> call(1, 2), 1.
+b, c --> d.
+x --> {1}.
+=op-error-1
+#file a.pl
+:- op(1300, xfx, foo).
+:- op(200, yyy, foo).
+:- op(200, xfx, ',').
+:- op(200, xfx, '|').
+:- op(200, xfx, []).
+:- op(x, xfx, a).
+=term-expansion-1
+#file a.pl
+term_expansion(x, y) :- throw(oops).
+x.
+z.
+=goal-expansion-1
+#file a.pl
+goal_expansion(foo, _) :- throw(oops).
+p :- foo.
+=expansion-bad-1
+#file a.pl
+term_expansion(x, [1, 2]).
+x.
+=meta-predicate-1
+#file a.pl
+:- meta_predicate p(bad).
+:- meta_predicate 1.
+:- meta_predicate(q(0)).
+q(G) :- G.
+=autoload-undefined-1
+#file a.pl
+p :- nope_pred(1).
+:- p.
+=undefined-in-module-1
+#file a.pl
+:- module(a, []).
+p :- lists:nope.
+:- p.
+:- foo:bar.
+=uncaught-goal-1
+#file a.pl
+p :- q(a).
+q(X) :- atom_length(X, foo).
+:- p.
+=print-message-1
+#file a.pl
+:- print_message(warning, format('hello ~w', [x])).
+:- print_message(error, format('bad ~w', [y])).
+:- print_message(informational, format('info', [])).
+:- print_message(debug, format('dbg', [])).
+:- print_message(warning, unknown_term(a, b)).
+:- print_message(error, error(type_error(integer, a), context(foo/1, 'msg'))).
+=print-message-2
+#file a.pl
+:- print_message(error, error(existence_error(procedure, foo/1), _)).
+:- print_message(error, error(domain_error(nonneg, -1), _)).
+:- print_message(error, error(representation_error(character_code), _)).
+:- print_message(error, error(resource_error(memory), _)).
+:- print_message(error, error(permission_error(modify, static_procedure, foo/1), _)).
+:- print_message(error, error(instantiation_error, _)).
+:- print_message(error, error(evaluation_error(undefined), _)).
+:- print_message(error, error(syntax_error(x), string("a b . ", 1))).
+:- print_message(warning, goal_failed(directive, foo)).
+:- print_message(error, unknown).
+=print-message-hook-1
+#file a.pl
+user:message_hook(T, K, L) :- ( K == warning -> print(user_error, K-T), nl(user_error) ; fail ).
+p(X) :- true.
+=warning-count-1
+-g	halt
+--on-warning=status
+a.pl
+#file a.pl
+p(X) :- true.
+=error-status-1
+-g	halt
+--on-error=status
+a.pl
+#file a.pl
+:- nope.
+=thread-1
+#file a.pl
+:- thread_create(fail, Id), thread_join(Id, S), writeln(S).
+:- thread_create(throw(x), Id2), thread_join(Id2, S2), writeln(S2).
+=thread-2
+#file a.pl
+:- thread_create(fail, Id, [detached(true)]), sleep(1).
+=thread-3
+#file a.pl
+:- thread_create(throw(x), _, [detached(true)]), sleep(1).
+=thread-4
+#file a.pl
+:- thread_create(nope, _, [detached(true)]), sleep(1).
+=thread-5
+#file a.pl
+:- thread_create(atom_length(_,_), _, [alias(worker), detached(true)]), sleep(1).
+=thread-6
+#file a.pl
+:- thread_join(nothread).
+:- thread_create(true, T, [alias(main)]).
+:- mutex_unlock(nomutex).
+=goal-flag-1
+-g	fail
+-t	halt
+=goal-flag-2
+-g	throw(x)
+-t	halt
+=goal-flag-3
+-g	nope
+-t	halt
+=goal-flag-4
+-g	atom_length(X,Y)
+-g	foo(
+-t	halt
+=goal-flag-5
+-g	writeln(a), fail
+-g	writeln(b)
+-t	halt
+=toplevel-flag-1
+-t	fail
+=script-1
+script.pl
+#file script.pl
+#!/usr/bin/env swipl
+:- initialization(main, main).
+main(_) :- atom_length(1, 2, 3).
+=script-2
+script.pl
+#file script.pl
+:- initialization(main, main).
+main(Argv) :- print(Argv), nl, fail.
+=script-3
+-s	a.pl
+-t	halt
+#file a.pl
+p(X) :- true.
+=script-4
+-l	nofile.pl
+-t	halt
+=compile-1
+#file a.pl
+:- compile_aux_clauses([x]).
+:- consult(1).
+:- consult(X).
+:- load_files(b, [nope(x)]).
+:- ensure_loaded(f(x)).
+#file b.pl
+p.
+=qlf-1
+#file a.pl
+:- load_files('x.qlf', []).
+:- consult('x.qlf').
+=bad-option-1
+#file a.pl
+:- use_module(library(lists), nope).
+:- use_module(f(x)).
+:- use_module(library(f(x))).
+:- use_module(X).
+:- load_files([b], [if(nope)]).
+:- load_files([b], [imports(x)]).
+#file b.pl
+p.
+=source-sink-1
+#file a.pl
+:- open(nofile, read, S).
+:- see(nofile).
+:- open('/', write, S).
+:- consult('/').
+=check-1
+-g	use_module(library(check))
+-g	list_undefined
+-t	halt
+a.pl
+#file a.pl
+p :- nope1, nope2(x).
+q :- p.
+=check-2
+-g	make
+-t	halt
+a.pl
+#file a.pl
+p :- nope1.
+=consult-twice-1
+-g	consult(a)
+-t	halt
+a.pl
+#file a.pl
+p(1).
+q(X) :- true.
+=consult-user-redefine-1
+#file a.pl
+:- consult(b).
+:- consult(c).
+#file b.pl
+p(1).
+#file c.pl
+p(2).
+=multifile-1
+#file a.pl
+:- multifile m:p/1.
+m:p(1).
+:- multifile q/1.
+q(1).
+:- consult(b).
+#file b.pl
+q(2).

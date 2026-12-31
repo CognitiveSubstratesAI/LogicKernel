@@ -130,7 +130,7 @@ MUTANTS = [
          new='''    elseif key === :epoch
         v.type = V_INTEGER'''),
     dict(id="Y1-29 stack_limit is in positions", file=P, targets=T,
-         old='''        v.i = 8 * ld.stacks_limit''',
+         old='''        v.i = _stack_limit_bytes(ld)''',
          new='''        v.i = ld.stacks_limit'''),
     dict(id="Y1-30 the statistics_key domain error names no predicate", file=P, targets=T,
          old='''PL_error(ld, "statistics", 2, "", ERR_DOMAIN''',

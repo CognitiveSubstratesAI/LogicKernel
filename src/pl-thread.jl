@@ -1128,7 +1128,7 @@ function initialise_thread(info::PL_thread_info{T})::Bool where {T}
         info.stack_limit = _query_gd(ld).options.stackLimit
     end
     if info.stack_limit != 0                        # initPrologStacks(info->stack_limit), in positions
-        ld.stacks_limit = min(info.stack_limit ÷ 8, typemax(Int) >> 8)
+        _set_stack_limit_bytes!(ld, min(info.stack_limit, typemax(Int) >> 5))
     end
     @atomic ld.magic = LD_MAGIC                     # info->thread_data->magic = LD_MAGIC
     return true
@@ -1170,11 +1170,11 @@ function copy_local_data!(
         TLD_set_LD(ldnew)
         caller = ldnew
     end
-    PL_register_atom(ldold, ldold.prompt_current)   # PL_register_atom(ldold->prompt.current)
+    PL_register_atom(caller, ldold.prompt_current)  # PL_register_atom(ldold->prompt.current): not through `ldold`, which may run (S13POOLLINT)
     ldnew.prompt_current = ldold.prompt_current     # ldnew->prompt = ldold->prompt;
     ldnew.prompt_first = ldold.prompt_first
     if ldold.prompt_first !== nothing
-        PL_register_atom(ldold, ldnew.prompt_first::T)  # PL_register_atom(ldnew->prompt.first)
+        PL_register_atom(caller, ldnew.prompt_first::T) # PL_register_atom(ldnew->prompt.first)
     end
     ldnew.prompt_first_used = ldold.prompt_first_used
     ldnew.prompt_next = ldold.prompt_next
@@ -1210,7 +1210,7 @@ function copy_local_data!(
     ldnew.arith_max_rational_size_action = ldold.arith_max_rational_size_action
     ldnew.gmp_max_integer_size = ldold.gmp_max_integer_size         # ldnew->gmp.max_integer_size = ldold->gmp.max_integer_size;
     ldnew.arith_f_flags = ldold.arith_f_flags       # ldnew->arith.f = ldold->arith.f;
-    ldnew.prolog_flag_table = copyPrologFlagTable(gd, ldold)    # copyHTableWP(ldold->prolog_flag.table), under L_PLFLAG
+    ldnew.prolog_flag_table = copyPrologFlagTable(gd, ldold, caller)    # copyHTableWP(ldold->prolog_flag.table), under L_PLFLAG
     copy_restraint!(ldnew.tabling.restraint, ldold.tabling.restraint)   # ldnew->tabling.restraint = ldold->tabling.restraint;
     ldnew.table_flags_compile_threshold = ldold.table_flags_compile_threshold
     ldnew.table_flags_drop_intermediate = ldold.table_flags_drop_intermediate
@@ -1585,8 +1585,8 @@ end
 # THE SYNCHRONISATION FOLD (every DIVERGES below names it): upstream's `simpleMutex` (a `pthread_mutex_t`) is a `ReentrantLock`, and
 # its `pthread_cond_t` / `CONDITION_VARIABLE` is a `Threads.Condition` over the queue's lock (`cond_var` for readers, `drain_var`
 # for writers); `cv_init`, `cv_destroy` and `simpleMutexInit/Delete` have nothing to free (the garbage collector owns them).
-# `pthread_cond_timedwait` has no Julia form: `cv_timedwait` starts a `Timer` that broadcasts on the condition at the end of the
-# slice and waits; the wait timed out iff that `Timer` ran or the wall clock has reached the slice's end when it returns. The broadcast also wakes the
+# `pthread_cond_timedwait` has no Julia form: `cv_timedwait` has the clock thread (src/os/pl-os.jl) broadcast on the condition at the end
+# of the slice and waits; the wait timed out iff the clock did that or the wall clock has reached the slice's end when it returns. The broadcast also wakes the
 # other waiters of that condition (a spurious wake: each rescans its queue and waits again, as after upstream's `CV_MAYBE`). A
 # timespec is the Float64 of seconds (see the timespec helpers above); `struct timespec *deadline` / `*retry` are
 # `Union{Nothing, Float64}` (`nothing`: NULL); `RETRY_BLOCK`, upstream's `(struct timespec *)1`, is the Float64 sentinel -1.0 (a
@@ -1773,23 +1773,15 @@ function cv_timedwait(
 
     timedout = true                                     # rc = pthread_cond_timedwait(cond, mutex, api_timeout)
     if timespec_cmp(api_timeout, now) > 0
-        fired = Ref(false)                              # the Timer ran: the slice is over
-        # a `retry_every` or `signals` of any size: a Timer counts milliseconds in a UInt64
-        timer = Timer(min(timespec_diff(api_timeout, now), 1.0e12)) do _
-            lock(cond)
-            try
-                fired[] = true
-                notify(cond; all=true)
-            finally
-                unlock(cond)
-            end
-        end
+        # the clock of src/os/pl-os.jl, not a `Timer`: it needs no event loop, and so not thread 1
+        id = _clock_arm(cond, timespec_diff(api_timeout, now))
+        fired = false
         try
             wait(cond)
         finally
-            _timer_stop(timer)
+            fired = !_clock_disarm(id)                  # the clock dropped it: the slice is over
         end
-        timedout = fired[] || timespec_cmp(get_current_timespec(), api_timeout) >= 0
+        timedout = fired || timespec_cmp(get_current_timespec(), api_timeout) >= 0
     end
 
     if timedout                                         # case ETIMEDOUT
@@ -4739,7 +4731,7 @@ end
 # compare-and-swap on `GC_starting` is made under `gc_mutex`; the mutex and the condition exist from the start, so the first start
 # only sets `gc_initialized`. (2) the thread is `Threads.@spawn GCmain(gd)`, which cannot fail. With one Julia thread the branch of
 # upstream's `rc != 0` is taken instead: tasks are cooperative, so a collector task would run only when the engine yields, which the VM
-# does not do for it; `GC_starting` is reset, `GC_id` stays what it was and `signalGCThread` raises the signal in the calling engine.
+# does only in a database that has threads already (`thread_turn_due`); `GC_starting` is reset, `GC_id` stays what it was and `signalGCThread` raises the signal in the calling engine.
 "Start the collector thread unless one runs; the id it answers (pl-thread.c)."
 function GCthread(gd::PL_global_data)::Int
     ts = gd.thread
@@ -4761,6 +4753,7 @@ function GCthread(gd::PL_global_data)::Int
                 ts.gc_requests = 0
             end
             if Threads.nthreads() > 1
+                _exit_note_threads!(gd)                 # S13HALT2: the end of the process waits for the task
                 # (inference barrier, docs/architecture.md "The recursive group")
                 Threads.@spawn Base.invokelatest(GCmain, gd)::Nothing   # rc = pthread_create(&thr, &attr, GCmain, NULL)
             else
@@ -6100,10 +6093,19 @@ end
 # (3) records hold their own values: a term recorded in one engine is read in another
 # (`PL_record`/`PL_recorded` take the local data), so the answer and the package need no `duplicate_term`.
 
+# ORIGINAL: `LD->stacks.limit = limit` with `limit` in bytes: the kernel's stacks count words, the bytes past the last whole word are kept
+# apart, so that every report of the limit is the byte count that was set.
+"Set the stacks' limit to `limit` bytes."
+function _set_stack_limit_bytes!(ld::PL_local_data, limit::Int)::Nothing
+    ld.stacks_limit = limit ÷ 8
+    ld.stacks_limit_rest = limit % 8
+    return nothing
+end
+
 # ORIGINAL: upstream's `LD->stacks.limit`, which is in bytes; the local data keeps positions (words).
 "The limit of the stacks of `ld` in bytes."
 _stack_limit_bytes(ld::PL_local_data)::Int =
-    Int(min(widen(ld.stacks_limit) * 8, typemax(Int)))
+    Int(min(widen(ld.stacks_limit) * 8 + ld.stacks_limit_rest, typemax(Int)))
 
 # ORIGINAL: `simpleMutexLock(th->interactor.mutex)` of the engine predicates, with the named TH1 divergence of the block (2).
 "Take the mutex of the engine `th`; false, `permission_error(Op, engine, Ref)` raised, when this task holds it already (pl-thread.c `simpleMutexLock`)."
@@ -7909,6 +7911,7 @@ end
 function _create_thread_task(
     gd::PL_global_data{T}, info::PL_thread_info{T}, c_stack::UInt
 )::Union{Nothing, Task} where {T}
+    _exit_note_threads!(gd)                             # S13HALT2: the end of the process waits for the task
     c_stack == typemax(UInt) && return Threads.@spawn start_thread(gd, info)
     c_stack > UInt(typemax(Int)) - C_STACK_RESERVE && return nothing
     run_thread =
@@ -8035,7 +8038,7 @@ function pl_thread_create3_va(
     else
         info.stack_limit = _stack_limit_bytes(ldold)    # info->stack_limit = ldold->stacks.limit
     end
-    ldnew.stacks_limit = min(info.stack_limit ÷ 8, typemax(Int) >> 8)   # as `initialise_thread`, which runs in the thread
+    _set_stack_limit_bytes!(ldnew, min(info.stack_limit, typemax(Int) >> 5))  # as `initialise_thread`, which runs in the thread
 
     th = create_thread_handle(gd, info)::thread_handle{T}   # th = create_thread_handle(info)
     if alias !== nothing
@@ -8120,24 +8123,21 @@ end
 function _task_timedjoin(task::Task, seconds::Float64)::Bool
     istaskdone(task) && return true
     ended = task.donenotify::Base.ThreadSynchronizer
-    over = Ref(false)                                   # the Timer ran: the slice is over
-    timer = Timer(seconds) do _
-        lock(ended)
-        try
-            over[] = true
-            notify(ended)
-        finally
-            unlock(ended)
-        end
-    end
     lock(ended)
     try
-        while !istaskdone(task) && !over[]
-            wait(ended)
+        if !istaskdone(task)
+            id = _clock_arm(ended, seconds)             # not a `Timer`: see src/os/pl-os.jl
+            try
+                while !istaskdone(task)
+                    wait(ended)
+                    _clock_pending(id) || break         # the slice is over
+                end
+            finally
+                _clock_disarm(id)
+            end
         end
     finally
         unlock(ended)
-        _timer_stop(timer)
     end
     return istaskdone(task)
 end
@@ -8302,7 +8302,8 @@ end
 # `cancel(gd, id)`. The acknowledgements are awaited by polling the statuses every 0.05 seconds, the branch upstream takes when its
 # dispatch semaphore cannot be made: a task posts no `sem_canceled`. `threads_ready` has no member: the main thread's record marks
 # the table as made (`initPrologThreads!`). The join of a thread waits for its task, whose
-# Julia error is not rethrown; `pthread_join` cannot fail. A thread busy on the caller's Julia thread answers only when it yields.
+# Julia error is not rethrown; `pthread_join` cannot fail. A thread that waits for a Julia thread answers when it has one: the computing ones
+# give theirs away every `THREAD_TURN_NS` (`thread_turn_due`).
 "Ask the running threads to end with `unwind(halt(Status))`, wait `halt_grace_time` for them, join the finished ones; false when one is left running (pl-thread.c)."
 function exitPrologThreads!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
     rc = true
@@ -8440,33 +8441,106 @@ end
 # ORIGINAL (S13HALTW): see `EXIT_TASK_WAIT`. A thread that was `PL_THREAD_CREATED` when `exitPrologThreads!` asked the others to end is asked here once
 # it runs, else its goal would run to the limit. The collector's thread has no record until it is attached: `gc_starting` stands for it.
 # Not seen: a task that holds no record (a detached thread after `free_thread_info`, when all it runs is compiled).
-"Wait until no thread of `gd` has a task at work, at most `limit` seconds; false when the limit passed first."
-function _await_thread_tasks(gd::PL_global_data{T}, limit::Float64)::Bool where {T}
+"Whether a thread of `gd` has a task at work; each running one that was not asked to end yet is asked."
+function _thread_tasks_at_work!(gd::PL_global_data{T})::Bool where {T}
     ts = gd.thread
-    Threads.maxthreadid() == 1 && return true           # no other task runs while this one does
     ld = _database_ld(gd)
+    busy = ts.gc_starting && ts.gc_id <= 0
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        info === nothing && continue
+        task = info.task
+        (task === nothing || !_task_at_work(task::Task)) && continue
+        busy = true
+        tld = info.thread_data
+        if ld !== nothing && tld isa PL_local_data{T} &&
+            info.status == PL_THREAD_RUNNING &&
+            !info.is_engine && info.cancel === nothing &&
+            tld.thread_exit_requested != EXIT_REQ_PROCESS
+            tld.thread_exit_requested = EXIT_REQ_PROCESS
+            PL_thread_raise(ld, i, SIG_PLHALT)
+        end
+    end
+    return busy
+end
+
+"Wait until no thread of the databases `gds` has a task at work, at most `limit` seconds in all; false when the limit passed first."
+function _await_thread_tasks(gds::Vector{<:PL_global_data}, limit::Float64)::Bool
+    Threads.maxthreadid() == 1 && return true           # no other task runs while this one does
     t0 = time_ns()
     while true
-        busy = ts.gc_starting && ts.gc_id <= 0
-        for i in 1:ts.highest_id
-            info = ts.infos[i]
-            info === nothing && continue
-            task = info.task
-            (task === nothing || !_task_at_work(task::Task)) && continue
-            busy = true
-            tld = info.thread_data
-            if ld !== nothing && tld isa PL_local_data{T} &&
-                info.status == PL_THREAD_RUNNING &&
-                !info.is_engine && info.cancel === nothing &&
-                tld.thread_exit_requested != EXIT_REQ_PROCESS
-                tld.thread_exit_requested = EXIT_REQ_PROCESS
-                PL_thread_raise(ld, i, SIG_PLHALT)
-            end
+        busy = false
+        for gd in gds                                   # every one is asked before the first wait
+            busy |= _thread_tasks_at_work!(gd)::Bool
         end
         busy || return true
         (time_ns() - t0) / 1.0e9 >= limit && return false
-        sleep(0.001)
+        Pause(nothing, 0.001)                           # not `sleep`: see src/os/pl-os.jl
     end
+end
+_await_thread_tasks(gd::PL_global_data, limit::Float64)::Bool =
+    _await_thread_tasks([gd], limit)
+
+# ORIGINAL (S13HALT2): the same wait for a process that ends without halt/0: its `main` returns or it calls `exit`. Upstream registers nothing
+# for that end (no `atexit` but the statistics of pl-thread.c under O_DEBUG): `exit(3)` leaves the threads at work, which compiled code
+# survives and Julia's code generator does not (see `EXIT_TASK_WAIT`). So the first thread of a database enters it here, and a hook of
+# Julia's exit asks the threads of every entered database to end as `exitPrologThreads!` does and waits for their tasks, `EXIT_TASK_WAIT`
+# seconds at most in all. No clean-up of the database is made: at_halt/1 goals do not run, as upstream's do not at this end. A database is
+# held weakly: a task at work holds its own.
+"The databases whose threads the exit of the process waits for, and whether Julia's exit has the hook."
+mutable struct exit_threads
+    const databases::Vector{WeakRef}
+    hooked::Bool
+end
+const _EXIT_THREADS = exit_threads(WeakRef[], false)
+const _EXIT_THREADS_LOCK = ReentrantLock()                      # guards `_EXIT_THREADS`
+
+"Have the exit of the process wait for the thread tasks of `gd` (`_exit_await_threads`); nothing while Julia writes an image."
+function _exit_note_threads!(gd::PL_global_data)::Nothing
+    ccall(:jl_generating_output, Cint, ()) == 0 || return nothing   # the image must not hold the entry
+    ex = _EXIT_THREADS
+    lock(_EXIT_THREADS_LOCK)
+    try
+        filter!(w -> w.value !== nothing && w.value !== gd, ex.databases)
+        push!(ex.databases, WeakRef(gd))
+        if !ex.hooked
+            ex.hooked = true
+            try
+                atexit(_exit_await_threads)
+            catch                                               # the hooks have run: the process ends already
+            end
+        end
+    finally
+        unlock(_EXIT_THREADS_LOCK)
+    end
+    return nothing
+end
+
+"Take `gd` out of the databases whose threads the exit of the process waits for (`_halt_exit!`)."
+function _exit_forget_threads!(gd::PL_global_data)::Nothing
+    lock(_EXIT_THREADS_LOCK)
+    try
+        filter!(w -> w.value !== nothing && w.value !== gd, _EXIT_THREADS.databases)
+    finally
+        unlock(_EXIT_THREADS_LOCK)
+    end
+    return nothing
+end
+
+"The hook of Julia's exit: end the threads of the databases that were not halted, and wait for their tasks (`_exit_note_threads!`)."
+function _exit_await_threads()::Nothing
+    gds = PL_global_data[]
+    lock(_EXIT_THREADS_LOCK)
+    try
+        for w in _EXIT_THREADS.databases
+            gd = w.value
+            gd isa PL_global_data && push!(gds, gd)
+        end
+    finally
+        unlock(_EXIT_THREADS_LOCK)
+    end
+    isempty(gds) || _await_thread_tasks(gds, EXIT_TASK_WAIT)
+    return nothing
 end
 
 # ── THR-T10 (R6, first half): thread_signal/2 and the thread-signal queue (pl-thread.c at swipl-devel 18168e62) ─────────────────────

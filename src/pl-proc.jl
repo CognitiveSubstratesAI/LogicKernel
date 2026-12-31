@@ -2925,7 +2925,12 @@ function collectVolatileProcedures(
             markVolatileProcedures(ld, marking)
             forThreadLocalDataUnsuspended(ld, markVolatileProcedures, marking)
             for e in _host_engines(gd)                  # see DIVERGES
-                markVolatileProcedures(e, marking)
+                lock(e.scan_lock)                       # its frames are read: they grow under this lock (`_more_frames!`)
+                try
+                    markVolatileProcedures(e, marking)
+                finally
+                    unlock(e.scan_lock)
+                end
             end
 
             for c in Iterators.reverse(marked)          # upstream's list has the last one first
@@ -5864,8 +5869,8 @@ end
 # PORT: pl-index.c $set_candidate_indexes as pl_set_candidate_indexes2_va
 # (PRED_IMPL("$set_candidate_indexes", 2, set_candidate_indexes, PL_FA_TRANSPARENT); pl-index.c:3538-3553 at the pin)
 # Here and not in src/pl-index.jl because `PL_local_data` is defined after that file. `set_candidate_indexes!` takes `L_PREDICATE`, as upstream (`lock` is true).
-# DIVERGES: when `Max` is negative upstream names `A3` in `PL_domain_error` — a term reference past the two arguments of
-# this predicate (swipl 10.1.20 raises an API error there); the culprit here is `A2`, the `Max` given.
+# When `Max` is negative upstream names `A3` in `PL_domain_error`, a term reference past the two arguments of this
+# predicate: an unbound one, so the error is an instantiation_error (swipl 11.1.0). A fresh reference stands for it.
 # DIVERGES: a foreign definition's clause list is its (empty) `impl_clauses` here; upstream reads the `impl` union of such a
 # definition as a clause list (swipl 10.1.20 stops with a fatal error on `'$set_candidate_indexes'(write/1, 10)`).
 "`'\$set_candidate_indexes'(:PI, +Max)` (pl-index.c): set at most `Max` candidate indexes of the predicate, realised on first use."
@@ -5880,7 +5885,7 @@ function pl_set_candidate_indexes2_va(
     maxn = PL_get_integer_ex(ld, A2)
     maxn === nothing && return FFALSE
     if maxn < 0
-        PL_domain_error(ld, "not_less_than_zero", A2)       # (A3 upstream: see the DIVERGES above)
+        PL_domain_error(ld, "not_less_than_zero", PL_new_term_ref(ld))  # A3 (see above)
         return FFALSE
     end
     made = set_candidate_indexes!(gd, def, def.impl_clauses, maxn, true, gd.clause_index)

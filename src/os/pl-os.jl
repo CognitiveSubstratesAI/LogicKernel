@@ -200,58 +200,82 @@ function setEntry(e::EnvironArray, i::Int, name::String, value::String)::Nothing
     return nothing
 end
 
-# ORIGINAL (S13SLEEP): the clock of `Pause`, where the C has the kernel's timer of `nanosleep`. Julia 1.13 runs its event loop, and
-# with it every `Timer`, on the first thread only (src/scheduler.c, `io_loop_tid`; src/jl_uv.c `jl_process_events`): while that thread
-# stands in a C call no `Timer` fires. The clock is a thread of the system that waits with `uv_cond_timedwait`, as library(time)'s
-# scheduler (packages/clib/time.jl), and notifies the condition of each sleeper whose time has come. One per process, made by the
-# first sleep; `pid` tells a clock of this process from one of the image or of the parent of a fork.
-"The thread that ends the waits of `Pause`, and the waits it has: the time (`time_ns`) and the condition of each."
+# ORIGINAL (S13SLEEP, S13IOWAIT): the clock of the timed waits, where the C has the kernel's timer of `nanosleep` and of
+# `pthread_cond_timedwait`. Julia 1.13 runs its event loop, and with it every `Timer`, on the first thread only (src/scheduler.c,
+# `io_loop_tid`; src/jl_uv.c `jl_process_events`): while that thread stands in a C call no `Timer` fires. The clock is a thread of
+# the system that waits with `uv_cond_timedwait`, as library(time)'s scheduler (packages/clib/time.jl), and notifies the condition
+# of each waiter whose time has come. One per process, made by the first timed wait; `pid` tells a clock of this process from one of
+# the image or of the parent of a fork.
+"A condition the clock can notify: of `Pause` and the queues, or of the end of a task or the bytes of a stream."
+const clock_cond = Union{Threads.Condition, Base.ThreadSynchronizer}
+
+"The thread that ends the timed waits, and the waits it has: the time (`time_ns`), the number and the condition of each."
 mutable struct pause_clock
     const wake::alarm_wake
-    const lock::ReentrantLock                                   # guards `waits`
-    const waits::Vector{Tuple{UInt64, Threads.Condition}}
+    const lock::ReentrantLock                                   # guards `waits`, `serial` and `next`
+    const waits::Vector{Tuple{UInt64, UInt64, clock_cond}}
+    serial::UInt64                                              # the number of the last wait
+    next::UInt64                                                # the time the thread sleeps to
     pid::Cint                                                   # the process the thread runs in
 end
 
 const _PAUSE_CLOCK = Ref{Union{Nothing, pause_clock}}(nothing)
 const _PAUSE_CLOCK_LOCK = ReentrantLock()                       # guards `_PAUSE_CLOCK`
 
+# ORIGINAL (S13IOWAIT).
+"Notify `cond` if its lock can be had at once; false when somebody holds it."
+function _clock_notify(cond::clock_cond)::Bool
+    trylock(cond) || return false
+    try
+        notify(cond)
+    finally
+        unlock(cond)
+    end
+    return true
+end
+
+# ORIGINAL (S13IOWAIT): one round of the clock's thread. A waiter holds the lock of its condition until it waits, so the clock only
+# tries that lock and asks again 1 ms later: it never stands behind one waiter while the others are due. Nothing is allocated.
+"Notify and drop each wait of `clock` that is due at `now`; the time of the next one (`typemax` when there is none)."
+function _clock_expire!(clock::pause_clock, now::UInt64)::UInt64
+    next = typemax(UInt64)
+    lock(clock.lock)
+    try
+        i = 1
+        while i <= length(clock.waits)
+            at, _, cond = clock.waits[i]
+            if at > now
+                next = min(next, at)
+                i += 1
+            elseif _clock_notify(cond)
+                deleteat!(clock.waits, i)
+            else
+                next = min(next, now + 1_000_000)
+                i += 1
+            end
+        end
+        clock.next = next
+    finally
+        unlock(clock.lock)
+    end
+    return next
+end
+
 # ORIGINAL (S13SLEEP): the entry of the clock's thread.
-"Notify each sleeper of `clock` when its time has come, for as long as the process runs."
+"Notify each waiter of `clock` when its time has come, for as long as the process runs."
 function _pause_clock_thread(clock::pause_clock)::Cvoid
     try
         while true
-            due = Threads.Condition[]
+            next = _clock_expire!(clock, time_ns())
             secs = Inf
-            lock(clock.lock)
-            try
+            if next != typemax(UInt64)
                 now = time_ns()
-                i = 1
-                while i <= length(clock.waits)
-                    at, cond = clock.waits[i]
-                    if at <= now
-                        push!(due, cond)
-                        deleteat!(clock.waits, i)
-                    else
-                        secs = min(secs, (at - now) / 1.0e9)
-                        i += 1
-                    end
-                end
-            finally
-                unlock(clock.lock)
-            end
-            for cond in due
-                lock(cond)                                      # got once the sleeper waits
-                try
-                    notify(cond)
-                finally
-                    unlock(cond)
-                end
+                secs = next > now ? (next - now) / 1.0e9 : 0.0
             end
             _alarm_timedwait(clock.wake, secs)
         end
     catch e
-        @error "the clock of sleep/1 ended" exception = (e, catch_backtrace())
+        @error "the clock of the timed waits ended" exception = (e, catch_backtrace())
     end
     return nothing
 end
@@ -264,7 +288,8 @@ function _pause_clock()::pause_clock
         clock = _PAUSE_CLOCK[]
         clock !== nothing && clock.pid == getpid() && return clock
         clock = pause_clock(
-            alarm_wake(), ReentrantLock(), Tuple{UInt64, Threads.Condition}[], getpid()
+            alarm_wake(), ReentrantLock(), Tuple{UInt64, UInt64, clock_cond}[],
+            UInt64(0), typemax(UInt64), getpid()
         )
         _alarm_wake_init!(clock.wake)
         _PAUSE_CLOCK[] = clock                                  # holds `clock` for the thread
@@ -284,27 +309,71 @@ function _pause_clock()::pause_clock
     end
 end
 
-# ORIGINAL (S13SLEEP): the timed part of the wait of `Pause`.
-"Wait on `cond`, whose lock the caller holds, until it is notified or `seconds` have passed."
-function _pause_wait(cond::Threads.Condition, seconds::Float64)::Nothing
+# ORIGINAL (S13IOWAIT): the start of one timed wait. The clock's thread is woken only for a time before the one it sleeps to.
+"Have the clock notify `cond` in `seconds`; the number of the wait, for `_clock_disarm`."
+function _clock_arm(cond::clock_cond, seconds::Float64)::UInt64
     clock = _pause_clock()
-    at = time_ns() + ceil(UInt64, min(seconds, 1.0e9) * 1.0e9)
+    at = time_ns() + ceil(UInt64, clamp(seconds, 0.0, 1.0e9) * 1.0e9)
+    id = UInt64(0)
+    earlier = false
     lock(clock.lock)
     try
-        push!(clock.waits, (at, cond))
+        id = (clock.serial += 1)
+        push!(clock.waits, (at, id, cond))
+        if at < clock.next
+            clock.next = at
+            earlier = true
+        end
     finally
         unlock(clock.lock)
     end
-    _alarm_signal(clock.wake)
+    earlier && _alarm_signal(clock.wake)
+    return id
+end
+
+# ORIGINAL (S13IOWAIT): the end of one timed wait.
+"Drop the wait `id`; false when the clock has dropped it, that is when its time has passed."
+function _clock_disarm(id::UInt64)::Bool
+    clock = _pause_clock()
+    pending = false
+    lock(clock.lock)
+    try
+        for i in eachindex(clock.waits)
+            if clock.waits[i][2] == id
+                deleteat!(clock.waits, i)
+                pending = true
+                break
+            end
+        end
+    finally
+        unlock(clock.lock)
+    end
+    return pending
+end
+
+# ORIGINAL (S13IOWAIT).
+"Whether the wait `id` is still to come."
+function _clock_pending(id::UInt64)::Bool
+    clock = _pause_clock()
+    lock(clock.lock)
+    try
+        for w in clock.waits
+            w[2] == id && return true
+        end
+        return false
+    finally
+        unlock(clock.lock)
+    end
+end
+
+# ORIGINAL (S13SLEEP): the timed part of the wait of `Pause`.
+"Wait on `cond`, whose lock the caller holds, until it is notified or `seconds` have passed."
+function _pause_wait(cond::Threads.Condition, seconds::Float64)::Nothing
+    id = _clock_arm(cond, seconds)
     try
         wait(cond)
     finally
-        lock(clock.lock)
-        try
-            filter!(w -> w[2] !== cond, clock.waits)
-        finally
-            unlock(clock.lock)
-        end
+        _clock_disarm(id)
     end
     return nothing
 end
@@ -385,19 +454,7 @@ function prog_shell(ld::PL_local_data{T})::String where {T}
     return "/bin/sh"                                    # POSIX_SHELL
 end
 
-# ORIGINAL: the `dup2()` lines of `System`'s child (pl-os.c:2940-2951), as the descriptors the child is started with.
-"The descriptors 0, 1 and 2 of a shell of `ld`: those of its user streams where all three have one, else the process's."
-function _shell_stdios(ld::PL_local_data)::Vector{Base.Redirectable}
-    fds = (
-        _user_fileno(ld, Suser_input(ld)),
-        _user_fileno(ld, Suser_output(ld)),
-        _user_fileno(ld, Suser_error(ld))
-    )
-    if all(>=(0), fds)                                          # in >=0 && out >= 0 && err >= 0
-        return Base.Redirectable[RawFD(fds[1]), RawFD(fds[2]), RawFD(fds[3])]
-    end
-    return Base.Redirectable[Base.stdin, Base.stdout, Base.stderr]
-end
+"The descriptor of the user stream `s` of `ld`, or -1."
 _user_fileno(ld::PL_local_data, s::Union{Nothing, IOSTREAM})::Int =
     s === nothing ? -1 : Int(_std_fileno(ld, s))
 
@@ -425,16 +482,64 @@ function _shell_signals_back!(gd::PL_global_data)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13SHELL): the `dup2()` lines of `System`'s child (pl-os.c), as file actions of `posix_spawn`.
+"The descriptors the user streams of `ld` give a shell's 0, 1 and 2, where all three have one, else `(-1, -1, -1)`."
+function _shell_stdios(ld::PL_local_data)::NTuple{3, Int}
+    fds = (
+        _user_fileno(ld, Suser_input(ld)),
+        _user_fileno(ld, Suser_output(ld)),
+        _user_fileno(ld, Suser_error(ld))
+    )
+    return all(>=(0), fds) ? fds : (-1, -1, -1)                 # in >=0 && out >= 0 && err >= 0
+end
+
+# ORIGINAL (S13SHELL): `fork`, the child's part of `System` and its `execve`, as one `posix_spawn`.
+"Start `shell -c cmd` for `ld`: its pid and 0, or 0 and the error number."
+function _spawn_shell(ld::PL_local_data, shell::String, cmd::String)::Tuple{Cint, Cint}
+    fds = _shell_stdios(ld)
+    fa = _file_actions()
+    rc = Cint(0)
+    if fds[1] >= 0
+        for n in 1:3
+            rc == 0 && (rc = dup_to(fa, Cint(fds[n]), n - 1))   # dup2(in, 0), dup2(out, 1), dup2(err, 2)
+        end
+    end
+    # adopt_ctty() (pl-os.c): `setsid` and the terminal of the child's descriptor 0
+    fd0 = Cint(max(fds[1], 0))
+    ctty = nothing
+    if _c_isatty(fd0) && _c_tcgetsid(fd0) != _c_getsid(0)
+        ctty = _ttyname(fd0)
+    end
+    ctty === nothing || adopt_ctty(fa, ctty)
+    # SIGINT, which the parent ignores while it waits, is the default in the child (upstream ignores it after the `fork`)
+    attr = _spawnattr(ctty === nothing ? Cshort(0) : _PROC_SPAWN_SETSID, 2)
+    env = filter!(e -> !_is_prologchild(e), _process_environ())
+    push!(env, codeunits("PROLOGCHILD=yes"))                    # Setenv("PROLOGCHILD", "yes")
+    foreach(e -> push!(e, 0x00), env)
+    argv = Vector{UInt8}[
+        _cbytes(something(BaseName(shell), shell)), _cbytes("-c"), _cbytes(cmd)
+    ]
+    pid = Ref{Cint}(0)
+    # execve(shell, argv, environ): no PATH search
+    rc == 0 && (rc = _posix_spawn(pid, _cbytes(shell), fa, attr, argv, env))
+    _file_actions_destroy(fa)
+    _spawnattr_destroy(attr)
+    return (rc == 0 ? pid[] : Cint(0), rc)
+end
+
+"Whether the entry `e` of an environment sets `PROLOGCHILD`."
+_is_prologchild(e::Vector{UInt8})::Bool =
+    length(e) > 11 && view(e, 1:12) == codeunits("PROLOGCHILD=")
+
 # PORT: pl-os.c System
-# (the `__unix__` branch, pl-os.c:2917-3033)
-# DIVERGES: `fork`/`execve`/`waitpid` are Julia's process functions (libuv's spawn), with the environment variable `PROLOGCHILD=yes`
-# (`Setenv("PROLOGCHILD", "yes")` in the child). Where one of the user streams has no descriptor (`in >= 0 && out >= 0 && err >= 0` fails)
-# the child gets `Base.stdin`, `Base.stdout` and `Base.stderr`, the process's 0, 1 and 2. `_spawn_primitive` is the one entry
-# that takes the file apart from `argv[0]`. Left out, as code cannot run between libuv's fork and its exec: the child's `adopt_ctty()` (the
-# parent's half, `save_ctty`, `close_ctty` and `restore_ctty`, is here) and `PL_cleanup_fork` (an exec ends the timers it stops). SIGINT is ignored and SIGTSTP reset while waiting (`_shell_signals!`) where the database has OS handlers; without them
-# (an embedded kernel, `--no-signals`) Julia keeps both. Upstream does so right after its `fork`; here it is done before the start, for libuv's
-# spawn returns only once the shell runs, and a command that sends SIGINT at once came first (libuv gives the child the default actions back). `ERR_SHELL_FAILED` (a failed wait) cannot arise. A spawn that fails
-# with EAGAIN or ENOMEM is upstream's failed `fork`; any other is the failed `execve` of the child, whose report is written here.
+# (the `__unix__` branch, pl-os.c at af9e2e7e)
+# DIVERGES: `fork` and `execve` are one `posix_spawn` (`_spawn_shell`) and the wait is `_waitpid`, which holds no thread.
+# `PL_cleanup_fork` is not called (the exec ends the timers it stops). SIGINT is ignored and SIGTSTP reset while waiting
+# (`_shell_signals!`) where the database has OS handlers; without them (an embedded kernel, `--no-signals`) Julia keeps both.
+# Upstream does so right after its `fork`; here it is done before the start, with SIGINT the default in the child by
+# `POSIX_SPAWN_SETSIGDEF`. SIGQUIT is left alone, as upstream. A failed wait (`ERR_SHELL_FAILED`, where upstream's loop asks
+# again for ever) answers 1. A spawn that fails with EAGAIN or ENOMEM is upstream's failed `fork`; any other is the failed
+# `execve` of the child, whose report is written here.
 """
     System(ld, cmd) -> Int
 
@@ -444,51 +549,37 @@ Run `cmd` through the shell and wait for it (pl-os.c): the exit status; a child 
 function System(ld::PL_local_data{T}, cmd::String)::Int where {T}
     @static Sys.iswindows() && return System_nt(ld, cmd)
     shell = prog_shell(ld)
-    c = addenv(
-        Cmd(String[something(BaseName(shell), shell), "-c", cmd]), "PROLOGCHILD" => "yes"
-    )
-    file = occursin('/', shell) ? shell : string("./", shell)   # execve() searches no PATH, execvp() does
     no = (s::Union{Nothing, IOSTREAM}) -> s === nothing ? -1 : Sfileno(s)
     ctty = save_ctty((no(Suser_input(ld)), no(Suser_output(ld)), no(Suser_error(ld))))
-    p = try
-        _shell_signals!(ld.GD)                                  # before the start, see above
-        try
-            proc = Base.setup_stdios(_shell_stdios(ld)) do stdios
-                Base._spawn_primitive(file, c, stdios)
-            end::Base.Process
-            try
-                wait(proc)                                      # waitpid(pid, &status, 0)
-            finally
-                restore_ctty(ctty)                              # the child may have revoked it
+    status = 0
+    _shell_signals!(ld.GD)                                      # before the start, see above
+    try
+        pid, err = _spawn_shell(ld, shell, cmd)
+        if err != 0
+            close_ctty(ctty)
+            if err == Base.Libc.EAGAIN || err == Base.Libc.ENOMEM   # fork() failed
+                PL_error(ld, "shell", 2, MSG_ERRNO, ERR_SYSCALL, "fork", Int(err))
+                return 1
             end
-            proc
-        finally
-            _shell_signals_back!(ld.GD)
-        end
-    catch e
-        e isa Base.IOError || rethrow()
-        close_ctty(ctty)
-        errno = -Int(e.code)
-        if errno == Base.Libc.EAGAIN || errno == Base.Libc.ENOMEM   # fork() failed
-            PL_error(ld, "shell", 2, MSG_ERRNO, ERR_SYSCALL, "fork", errno)
+            # the child, where execve() came back: fatalError("Failed to execute %s: %s") ends it by SIGABRT, and only it
+            _init_Serror!(
+                ld,
+                string(
+                    "[FATAL ERROR: at ", _init_ctime(), "\n\tFailed to execute ", shell,
+                    ": ", OsError(Int(err)), "]\n"
+                )
+            )
+            PL_shell_signalled_error(ld, cmd, 6)
             return 1
         end
-        # the child, where execve() came back: fatalError("Failed to execute %s: %s") ends it by SIGABRT, and only it
-        _init_Serror!(
-            ld,
-            string(
-                "[FATAL ERROR: at ", _init_ctime(), "\n\tFailed to execute ", shell,
-                ": ",
-                OsError(errno), "]\n"
-            )
-        )
-        PL_shell_signalled_error(ld, cmd, 6)
-        return 1
+        r, status, _ = _waitpid(pid, Cint(0))                   # for(;;) waitpid(pid, &status, 0)
+        restore_ctty(ctty)                                      # the child may have revoked it
+        r == pid || return 1
+    finally
+        _shell_signals_back!(ld.GD)
     end
-    if p.termsignal == 0                                        # WIFEXITED(status)
-        return Int(p.exitcode)                                  # WEXITSTATUS(status)
-    end
-    PL_shell_signalled_error(ld, cmd, Int(p.termsignal))        # WIFSIGNALED(status)
+    _wifexited(status) && return (status >> 8) & 0xff           # WEXITSTATUS(status)
+    PL_shell_signalled_error(ld, cmd, status & 0x7f)            # WIFSIGNALED(status): WTERMSIG(status)
     return 1
 end
 

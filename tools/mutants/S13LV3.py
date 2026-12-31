@@ -70,12 +70,12 @@ MUTANTS = [
     dict(id="S13LV3-P6 the singleton/shared walk takes a local root for a global cell", file=PR, targets=T,
          old="""    if k == DU_CELL && p < 0                                # canBind(w), p on the local stack
         (flags & TV_ATTVAR) != 0 && return (0, v0)          # (flags&TV_ATTVAR) && !isAttVar(w)
-        maxcount < 1 && return (1, v0)                      # if ( ++count > maxcount ) return count
-        (flags & TV_SINGLETON)""",
+        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped, also past maxcount
+        maxcount < 1 && return (1, v0)""",
          new="""    if k == DU_CELL && false                                # canBind(w), p on the local stack
         (flags & TV_ATTVAR) != 0 && return (0, v0)          # (flags&TV_ATTVAR) && !isAttVar(w)
-        maxcount < 1 && return (1, v0)                      # if ( ++count > maxcount ) return count
-        (flags & TV_SINGLETON)"""),
+        (flags & TV_SINGLETON) != 0 || return (0, v0)       # no FIRST_MASK: not shared, dropped, also past maxcount
+        maxcount < 1 && return (1, v0)"""),
     dict(id="S13LV3-P7 free_variables_loop walks a local root as a global cell", file=PR, targets=T,
          old="    if k == DU_CELL && p < 0                                # canBind(*t), t on the local stack",
          new="    if k == DU_CELL && false                                # canBind(*t), t on the local stack"),

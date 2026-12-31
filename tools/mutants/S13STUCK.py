@@ -40,8 +40,8 @@ MUTANTS = [
          new="    S__poll(ld, nothing, fd, events, -1) == S_SIGNALLED && return true\n"),
     dict(id="S13STUCK-11 the parts of a large write start at its beginning (KILL: got == data)", file=N, targets=CT,
          old="fd::SOCKET, (pointer(mem) + from + done)::Ptr{UInt8},", new="fd::SOCKET, (pointer(mem) + from)::Ptr{UInt8},"),
-    dict(id="S13STUCK-12 a signal does not end waitpid (KILL: the EINTR row)", file=P, targets=CT,
+    dict(id="S13STUCK-12 a signal does not end waitpid (KILL: the EINTR row)", file="src/os/pl-spawn.jl", targets=CT,
          old="        ld !== nothing && S__signalled(ld) && return (-1, 0, Int(_PROC_EINTR))\n", new=""),
-    dict(id="S13STUCK-13 waitpid does not wait (KILL: the status of the child)", file=P, targets=CT,
+    dict(id="S13STUCK-13 waitpid does not wait (KILL: the status of the child)", file="src/os/pl-spawn.jl", targets=CT,
          old="(r != 0 || (options & _PROC_WNOHANG) != 0) && return", new="return"),
 ]

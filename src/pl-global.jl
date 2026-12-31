@@ -644,6 +644,7 @@ function _halt_exit!(gd::PL_global_data, status::Int)::Nothing
         if gd.halt_cleaning == CLN_ATEXIT && (ts.highest_id > 1 || ts.gc_starting)
             _await_thread_tasks(gd, EXIT_TASK_WAIT)
         end
+        _exit_forget_threads!(gd)                       # S13HALT2: waited for, or an end that must not wait
         exit(status)
     end
     push!(gd.halt_exited, status)
@@ -1616,6 +1617,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     lTop::Int                                                   # stacks.local.top
     lMax::Int                                                   # stacks.local.max
     stacks_limit::Int                                           # stacks.limit
+    stacks_limit_rest::Int                                      # … its bytes past whole words, 0..7
     local_spare::Int                                            # stacks.local.spare
     local_def_spare::Int                                        # stacks.local.def_spare
     global_spare::Int                                           # stacks.global.spare (L1f f1b)
@@ -1799,6 +1801,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     @atomic magic::UInt64                                       # magic: LD_MAGIC while the engine is valid, 0 before its thread starts and once it ends (S13THRC; atomic: other threads read it)
     read_terms::Vector{Tuple{Int, Vector{UInt64}}}              # the term stacks of the reads that run, innermost last, each with its read's `exception` term reference (S13AGM6: `register_term_stack!`)
     const ssl_errors::ssl_error_queue                           # libcrypto's error queue of this engine while other code runs on its OS thread (S13THIN12: `ssl_own_errors`)
+    last_turn::UInt64                                           # ORIGINAL (S13HALT2): `_uv_hrtime()` when the engine last let another task have its Julia thread (`thread_turn_due`)
 end
 
 # ORIGINAL: see `thread_state.host_engines`. The entries of engines that are gone are dropped here too: a host that never collects atoms
@@ -1899,7 +1902,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
             nothing,
             gd.clause_index
         ),
-        word[], T[], 0, 0, STACK_LIMIT_DEFAULT, 0, 0, 0, 0, 0, 0, localFrame{T}[], 0,
+        word[], T[], 0, 0, STACK_LIMIT_DEFAULT, 0, 0, 0, 0, 0, 0, 0, localFrame{T}[], 0,
         choice{T}[], 0,
         fliFrame[],
         0,
@@ -2042,7 +2045,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         clauses_local{ClauseRef{T}}(),          # clauses.local: nothing erased, no threshold yet (SYNC: 10.1.21)
         LD_MAGIC,                               # magic: valid (setupProlog); `alloc_thread` clears it (S13THRC)
         Tuple{Int, Vector{UInt64}}[],           # read_terms: no read runs (S13AGM6)
-        ssl_error_queue()                       # ssl_errors: no error, and no OS thread's queue is this engine's (S13THIN12)
+        ssl_error_queue(),                      # ssl_errors: no error, and no OS thread's queue is this engine's (S13THIN12)
+        UInt64(0)                               # last_turn: none yet, so the first is due at once (S13HALT2)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

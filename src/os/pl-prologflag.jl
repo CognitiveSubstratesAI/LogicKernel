@@ -682,7 +682,7 @@ function unify_prolog_flag_value(
         # PL_unify_atom(val, accessLevel()): `system` in system mode, else `user` (pl-prologflag.c:2011; R2 LB2)
         return PL_unify_atom(ld, val, mk_sym(T, SYSTEM_MODE(ld) ? :system : :user))
     elseif name == "stack_limit"
-        return PL_unify_int64(ld, val, ld.stacks_limit * 8)
+        return PL_unify_int64(ld, val, _stack_limit_bytes(ld))
     elseif tbl_is_restraint_flag(key)                   # pl-prologflag.c:2127
         return tbl_get_restraint_flag(ld, val, key)
     elseif is_arith_flag(key)
@@ -2344,9 +2344,11 @@ end
 
 # ORIGINAL: upstream's `copyHTableWP(ldold->prolog_flag.table)` of `copy_local_data` (pl-thread.c:2308-2312), which runs under
 # `L_PLFLAG`: the flag table is not a `Table` of words (design D2). A deleted flag's empty slot is not copied.
+# The words of the names come from the engine that makes the copy, `by` (upstream's `LD`): `ld` may run in another thread, and an
+# engine's cache of atom words has no lock (S13POOLLINT).
 "The table a new thread gets: a copy of the thread `ld`'s own flag table, each flag by `copySymbolPrologFlagTable`; `nothing` if it has none."
 function copyPrologFlagTable(
-    gd::PL_global_data{T}, ld::PL_local_data{T}
+    gd::PL_global_data{T}, ld::PL_local_data{T}, by::PL_local_data{T}=ld
 )::Union{Nothing, prolog_flag_table{T}} where {T}
     tab = ld.prolog_flag_table
     tab === nothing && return nothing
@@ -2357,7 +2359,7 @@ function copyPrologFlagTable(
             f === nothing && continue
             k = tab.names[i]
             _add_prolog_flag!(
-                new, _atom_word!(ld, k), k, copySymbolPrologFlagTable(ld, k, f)
+                new, _atom_word!(by, k), k, copySymbolPrologFlagTable(by, k, f)
             )
         end
     finally
@@ -3031,7 +3033,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "executable_format", FT_ATOM | FF_READONLY, EXEC_FORMAT)
     setPrologFlag(gd, "executable", FT_ATOM | FF_READONLY, _running_program())
     setPrologFlag(gd, "pid", FT_INTEGER | FF_READONLY, Int(Libc.getpid()))
-    setPrologFlag(gd, "optimise", FT_BOOL, false, PLFLAG_OPTIMISE)
+    setPrologFlag(gd, "optimise", FT_BOOL, gd.cmdline.optimise, PLFLAG_OPTIMISE)   # pl-prologflag.c:2592
     setPrologFlag(gd, "optimise_unify", FT_BOOL, true, PLFLAG_OPTIMISE_UNIFY)
     setPrologFlag(
         gd, "generate_debug_info", FT_BOOL,

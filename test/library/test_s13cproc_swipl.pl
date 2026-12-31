@@ -129,4 +129,7 @@ t(t67, L) :- r(( bad(F), process_set_method(fork), call_cleanup(process_create(F
 % two streams of the child are one user stream
 t(t68, L) :- r(( pipe(R, W), process_create('/bin/sh', ['-c', 'echo a; echo b >&2'], [stdout(stream(W)), stderr(stream(W))]), close(W), read_string(R, _, S), close(R) ), S, L).
 % the child of a process pipe is waited for by another call: closing its last pipe is an error
-t(t69, L) :- r(( process_create('/bin/true', [], [stdout(pipe(O))]), read_string(O, _, _), wait(P, _), integer(P), catch(close(O), error(E, context(_, M)), true) ), E-M, L).
+% wait/2 takes any child of the process: those that an earlier test file of the same process left are collected first (swipl has none)
+t(t69, L) :- none_left, r(( process_create('/bin/true', [], [stdout(pipe(O))]), read_string(O, _, _), wait(P, _), integer(P), catch(close(O), error(E, context(_, M)), true) ), E-M, L).
+none_left :- catch(wait(_, _), _, fail), !, none_left.
+none_left.

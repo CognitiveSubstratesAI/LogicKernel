@@ -122,6 +122,13 @@ function _vk_indexes()::Dict{String, String}
     return out
 end
 
+"The indexes without an entry, as in swipl's home."
+const _VK_NOENTRY = (
+    "packages/ssl/http/INDEX.pl",
+    "packages/protobufs/protobufs/gen_pb/google/protobuf/INDEX.pl",
+    "packages/protobufs/protobufs/gen_pb/google/protobuf/compiler/INDEX.pl"
+)
+
 "Git's blob id of each of `paths` (as `git hash-object` gives it), `\"\"` for a file that is not there."
 function _vk_blobs(paths::Vector{String})::Vector{String}
     there = filter(isfile, paths)
@@ -233,7 +240,8 @@ end
     indexes = _vk_indexes()
     # an entry may name a pending file of a tree without them (the testset above: all of them or none)
     gone = pk_pending_missing()
-    @test length(indexes) == 32                     # 31 at 10.1.20, and packages/graphviz's
+    # 31 at 10.1.20, packages/graphviz's, and the four S13INDEX added: pengines, stomp and the two folders of protobufs' gen_pb
+    @test length(indexes) == 36
     paths = sort!(collect(keys(indexes)))
     @test _vk_blobs(String[joinpath(_VK_ROOT, p) for p in paths]) ==
         String[indexes[p] for p in paths]
@@ -247,8 +255,8 @@ end
             @test isfile(joinpath(_VK_ROOT, f)) || f in gone
             entries += 1
         end
-        # http_ssl_plugin.pl exports nothing: swipl 10.1.20 has an index without entries for its directory too
-        @test (entries == 0) == (p == "packages/ssl/http/INDEX.pl")
+        # http_ssl_plugin.pl and protobufs' two generated files export nothing an index names: swipl's indexes there have no entry either
+        @test (entries == 0) == (p in _VK_NOENTRY)
     end
     # the row test_qlf.pl of 11.1.0 needs: set_time_file/3 is autoloaded, not imported
     @test "index(set_time_file(?,?,?), files_ex, filesex)." in
