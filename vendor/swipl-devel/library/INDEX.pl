@@ -516,6 +516,7 @@ index(db_attached(?), persistency, persistency).
 index(db_sync(?), persistency, persistency).
 index(db_sync_all(?), persistency, persistency).
 index(:(op,op(1150,fx,persistent)), persistency, persistency).
+index(:(reexport,true), pio, pio).
 index(portray_text(?), portray_text, portray_text).
 index(set_portray_text(?,?), portray_text, portray_text).
 index(set_portray_text(?,?,?), portray_text, portray_text).

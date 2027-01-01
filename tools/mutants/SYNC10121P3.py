@@ -182,3 +182,28 @@ MUTANTS = [
          old='        if rc == 0 && p.type == std_pipe && !p.cloexec\n',
          new='        if rc == 0 && !p.cloexec\n'),
 ]
+
+# The file that caught each row (GitHub run 53122603586, 1 January 2027; its starting run was cut in test_s13plt_clib.jl): a row runs that
+# file alone. The last three rows passed their own files and were cut in test_s13plt_clib.jl, whose child processes need the workload.
+_CAUGHT_BY = {
+    'test/library/test_s13cproc_swipl.jl': (
+        'SYNCV-P1', 'SYNCV-P3', 'SYNCV-P4', 'SYNCV-P5', 'SYNCV-P6', 'SYNCV-P7', 'SYNCV-P9',
+    ),
+    'test/library/test_s13csock2_swipl.jl': (
+        'SYNCV-K1', 'SYNCV-K2', 'SYNCV-K3', 'SYNCV-K4', 'SYNCV-K5', 'SYNCV-K7', 'SYNCV-K8', 'SYNCV-K9', 'SYNCV-K10', 'SYNCV-K11',
+    ),
+    'test/library/test_s13cunix_swipl.jl': (
+        'SYNCQ-L2',
+    ),
+    'test/library/test_s13curi_swipl.jl': (
+        'SYNCV-R1', 'SYNCV-R2', 'SYNCV-R3', 'SYNCV-R4', 'SYNCV-R5', 'SYNCV-R7', 'SYNCV-R8',
+    ),
+    'test/library/test_s13sockgc_wb.jl': (
+        'SYNCV-K6',
+    ),
+}
+_CHILDREN = ('SYNCQ-L1', 'SYNCV-R6', 'SYNCV-P2')
+_FILES = {i: t for t, v in _CAUGHT_BY.items() for i in v}
+MUTANTS = [dict(r, targets=["test/library/test_s13plt_clib.jl"], workload="on") if r["id"].split()[0] in _CHILDREN else
+           dict(r, targets=[_FILES[r["id"].split()[0]]]) for r in MUTANTS]
+TARGETS = list(dict.fromkeys(t for r in MUTANTS for t in r["targets"]))

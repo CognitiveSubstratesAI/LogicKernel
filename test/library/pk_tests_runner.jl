@@ -56,14 +56,18 @@ function pk_own_threads(n::Int, file::String; seconds::Float64=800.0)::Bool
     return false
 end
 
+"The ids of the sockets that are open in this process now."
+pk_open_sockets()::Set{Int64} = lock(() -> Set{Int64}(keys(LK.NBIO_SOCKETS)), LK.NBIO_LOCK)
+
 """
 End the Prolog threads of `gd` that a test file leaves waiting on a socket (upstream's build ends them with the process):
-shutdown(2) of every socket still open makes accept(2) fail and recv(2) answer the end of file. Waits at most 20 seconds;
-whether all of them ended.
+shutdown(2) of every socket opened since `before` (`pk_open_sockets`) makes accept(2) fail and recv(2) answer the end of file. An
+older one is not touched: the table is the process's, and an HTTP server another test file left accepts again after each failure
+(library(http/thread_httpd) prints it), for as long as the process runs. Waits at most 20 seconds; whether all threads of `gd` ended.
 """
-function pk_stop_sockets(gd::LK.PL_global_data{T})::Bool where {T}
+function pk_stop_sockets(gd::LK.PL_global_data{T}, before::Set{Int64})::Bool where {T}
     fds = lock(LK.NBIO_LOCK) do
-        Cint[s.socket for s in values(LK.NBIO_SOCKETS) if s.socket >= 0]
+        Cint[s.socket for (id, s) in LK.NBIO_SOCKETS if s.socket >= 0 && !(id in before)]
     end
     for fd in fds
         @ccall shutdown(fd::Cint, LK.SHUT_RDWR::Cint)::Cint
@@ -151,6 +155,7 @@ function pk_run_test_file(
     dir = joinpath(root, pkg)
     path = joinpath(dir, file)
     @test isfile(path)
+    before = pk_open_sockets()
     mktempdir() do tmp
         cd(dir) do
             gd = LK.PL_global_data{T}()
@@ -185,7 +190,7 @@ function pk_run_test_file(
                 ld, T, LK.mk_expr(T, T[lk_sym(T, :pk_passed), lk_gnd(T, Int64(passed))])
             )
             also === nothing || @test _pk_holds(ld, T, lk_sym(T, also))
-            sockets && @test pk_stop_sockets(gd)
+            sockets && @test pk_stop_sockets(gd, before)
             if executable && !Sys.iswindows()
                 types = pk_child_types(tmp)
                 want = string(

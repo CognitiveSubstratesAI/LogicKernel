@@ -32,6 +32,7 @@ end
 
 @testset "reads that share a kept read data (test_s13rdspeed_swipl.pl)" begin
     gd = LK.PL_global_data{_SRD}()
+    gd.halt_exit = false                # a fatal error fails the row, it does not end the test process
     ld = LK.PL_local_data{_SRD}(gd)
     st, _ = LK.load_file!(gd, ld, _SRDS_PL)
     @test st === :ok

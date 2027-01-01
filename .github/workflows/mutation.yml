@@ -132,6 +132,7 @@ jobs:
       # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
       # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
       - name: xpce's commit of the blob list
+        if: ${{ steps.pin.outputs.commit != '' }}
         run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       # PINNED to commit SHAs (D-0562 item 4), no longer rev="master": the same three commits as CI.yml and evidence.yml
       # (JET 6f20b0f0, LoweredCodeUtils 6f5c109b, Aqua 84f9eb4f). Move the three TOGETHER, in every workflow that installs them, with the reason.
@@ -216,6 +217,7 @@ jobs:
       # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
       # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
       - name: xpce's commit of the blob list
+        if: ${{ steps.pin.outputs.commit != '' }}
         run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       # PINNED to commit SHAs (D-0562 item 4), no longer rev="master": the same three commits as CI.yml and evidence.yml
       # (JET 6f20b0f0, LoweredCodeUtils 6f5c109b, Aqua 84f9eb4f). Move the three TOGETHER, in every workflow that installs them, with the reason.

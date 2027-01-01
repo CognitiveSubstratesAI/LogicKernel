@@ -1,11 +1,13 @@
 """Mutants of S13UPFIX2 (the rest of upstream's fixes after V11.1.2 adopted on the 11.1.0 line)."""
 
 UF = "test/core_lang/test_s13upfix.jl"
-TARGETS = [UF]
+GE = "test/core_lang/test_s13tgtm_gengc_wb.jl"
+AP = "test/core_lang/test_s13r1110l_argp_wb.jl"
+TARGETS = [UF, GE, AP]
 
 MUTANTS = [
-    dict(id="S13UPFIX2-M1 I_EXITFACT keeps the head's ARGP while the tracer runs (KILL: trace_fact_exit)",
-         file="src/pl-wam.jl", targets=[UF],
+    dict(id="S13UPFIX2-M1 I_EXITFACT keeps the head's ARGP while the tracer runs (KILL: the saved pointer is the top of the local stack)",
+         file="src/pl-wam.jl", targets=[AP],
          old="        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)      # ARGP = argFrameP(lTop, 0)\n        if ld.debugstatus_debugging",
          new="        if ld.debugstatus_debugging"),
     dict(id="S13UPFIX2-M2 mode/1 after the clauses keeps the indexes and the supervisor (KILL: mode_change)",
@@ -16,15 +18,21 @@ MUTANTS = [
          file="src/pl-index.jl", targets=[UF],
          old="        (agenda === nothing || isempty(agenda)) && break\n",
          new="        break\n"),
-    dict(id="S13UPFIX2-M4 a minor GC appends the roots to the remembered set (KILL: remembered_set)",
+    dict(id="S13UPFIX2-M4 a minor GC appends the roots to the remembered set",
          file="src/pl-gcdriver.jl", targets=[UF],
          old="        keep && gen_forget(ld)\n",
-         new=""),
-    dict(id="S13UPFIX2-M5 the delay of a non-ground moded answer has no skeleton (KILL: wfs_moded)",
+         new="",
+         equivalent="the set then also holds old cells that point young no longer; gen_compact_remembered, called after the loop, when the set is "
+                    "full and before a minor GC (src/pl-gcdriver.jl), leaves one entry a cell: an extra root is visited, none is missed"),
+    dict(id="S13UPFIX2-M10 the remembered set keeps its duplicates (KILL: the array does not grow)",
+         file="src/pl-gcdriver.jl", targets=[GE],
+         old="    r = ld.gc.remembered\n    n = r.count\n\n    if n > 1\n",
+         new="    r = ld.gc.remembered\n    n = r.count\n\n    if false\n"),
+    dict(id="S13UPFIX2-M5 the delay of a non-ground moded answer has no skeleton (KILL: wfs_moded_residual)",
          file="src/pl-tabling.jl", targets=[UF],
          old="        if skeleton != 0 && !is_ground_trie_node(tr, nid)",
          new="        if skeleton == -1 && !is_ground_trie_node(tr, nid)"),
-    dict(id="S13UPFIX2-M6 a deleted non-ground delay counts as a term of the condition (KILL: the residual rows of the tabling tests)",
+    dict(id="S13UPFIX2-M6 a deleted non-ground delay counts as a term of the condition (KILL: wfs_deleted_nonground)",
          file="src/pl-tabling.jl", targets=[UF],
          old="            d.answer == DA_NONGROUND && (arity -= 1)    # SYNC: 11.1.3 419e3c077\n",
          new=""),

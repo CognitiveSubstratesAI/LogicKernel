@@ -38,9 +38,10 @@ end
             :div_negative_divisor_domain, :product_mixed_signs, :sandbox_dollar,
             :sandbox_dollar_shell, :sandbox_format_args, :sandbox_format_goal,
             :sandbox_push_flag, :sandbox_push_flag_unknown,
-            :trace_fact_exit, :mode_change, :mode_change_list, :retract_deep,
+            :trace_fact_exit, :trace_fact_exit_free, :mode_change, :mode_change_list,
+            :retract_deep,
             :remembered_set,
-            :wfs_moded, :wfs_discard,
+            :wfs_moded, :wfs_moded_residual, :wfs_discard, :wfs_deleted_nonground,
             :detached_exit_status, :detached_exception_status,
             :retry_after_autoload_exception,
             :det_fail_idx, :det_fail_idx_warning,
@@ -50,13 +51,16 @@ end
             :deep_trie_list, :deep_trie_up, :deep_trie_down, :deep_trie_destroy,
             :merge_many_components,
             :decided_delay_none, :decided_delay_om5, :decided_delay_om1, :decided_delay_om,
-            :decided_delay_on, :promoted_reused,
+            :decided_delay_on, :promoted_reused, :promoted_reused_thread,
             :removed_answer_pruned, :removed_answer_premature_false,
-            :negation_of_true, :residual_instance, :residual_table,
+            :negation_of_true, :true_later, :true_beside_removed, :residual_instance,
+            :residual_table,
             :residual_table_subsumptive, :stale_table,
             :removed_answer_no_negation_in_component, :tbl_answer_ac_literals,
             :persistency_reload_close, :persistency_reload_close_created,
-            :quasi_quotation_syntaxes, :colour_meta_args, :xref_chr_propagation
+            :quasi_quotation_syntaxes, :colour_meta_args, :xref_chr_propagation,
+            :xref_public_list_reexport, :listing_decompiled_clause,
+            :listing_decompiled_once, :listing_answer_subsumption
         ]
     )
 end

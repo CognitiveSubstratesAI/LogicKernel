@@ -241,6 +241,12 @@ if HAVE_CAIRO
             X.d_done()
             @test read(file, 5) == b"%PDF-"
         end
+        # graphical.c:3538, window.c:1697: nameToFN() is NULL for a name the locale cannot write, and cairo takes a
+        # NULL name as "draw, write nothing"; ->pdf and ->svg answer true in swipl-devel af9e2e7e under LC_ALL=C
+        for open_ in (X.d_pdf, X.d_svg)
+            @test open_(nothing, 20, 10, 1.0)
+            X.d_done()
+        end
     end
 end
 

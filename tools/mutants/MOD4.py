@@ -68,11 +68,11 @@ MUTANTS = [
     dict(id="MOD4-S1 chainPredicateSupervisor qualifies every argument of a transparent meta-predicate, `?`/`+`/`-` too (KILL a01, a10, catch/3's catcher)", file=S, targets=TS_MP,
          old="                if MA_NEEDS_TRANSPARENT(ma)\n                    loffset = length(codes)",
          new="                if true\n                    loffset = length(codes)"),
-    dict(id="MOD4-S2 chainPredicateSupervisor never emits S_LMQUAL: no context reset after the last qualification (KILL a10, b01, b02)", file=S, targets=TS_MP,
+    dict(id="MOD4-S2 chainPredicateSupervisor never emits S_LMQUAL: no context reset after the last qualification (KILL a10, b01, b02)", file=S, targets=BOOT + TS_MP,
          old="                codes[loffset + 1] = S_LMQUAL       # baseBuffer(&buf, code)[loffset] = encode(S_LMQUAL)\n",
          new="                nothing\n"),
     # ── pl-proc.c isTransparentMetamask, meta_declaration (reached only through meta_predicate/1, mode/1) ──
-    dict(id="MOD4-T1 isTransparentMetamask never answers true: a declared meta-predicate is not transparent (KILL a01-a06, white-box P_TRANSPARENT)", file=P, targets=TS_MP,
+    dict(id="MOD4-T1 isTransparentMetamask never answers true: a declared meta-predicate is not transparent (KILL a01-a06, white-box P_TRANSPARENT)", file=P, targets=BOOT + TS_MP,
          old="        if MA_NEEDS_TRANSPARENT(ma)\n            transparent = true\n",
          new="        if MA_NEEDS_TRANSPARENT(ma)\n            transparent = false\n"),
     dict(id="MOD4-M1 meta_declaration accepts 10 as a meta-argument specifier (KILL e01)", file=P, targets=TS_MP,

@@ -133,6 +133,8 @@ tx_split([], [], []).
 tx_split([E|T], Rb, Ot) :- ( E = rollback(_) -> Rb = [E|Rb1], Ot = Ot1 ; Rb = Rb1, Ot = [E|Ot1] ), tx_split(T, Rb1, Ot1).
 tx_flog(L) :- nb_getval(tx_full, L0), tx_rev(L0, L1), tx_split(L1, Rb, Ot), msort(Rb, RbS), append(Ot, RbS, L).
 % tx_g/1: a listener that raises from its At-th event on, only while tx_gon is on (txx17: announce_updates at a bulk commit).
+% tx_h/1: txx09b alone, which makes it static: the count of a static predicate is the definition's own, not that of the visible clauses.
+:- dynamic tx_h/1.
 :- dynamic tx_g/1.
 tx_evg(A, _) :-
     functor(A, F, _),
@@ -568,6 +570,30 @@ const _TX_CASES = [
     (
         "txx17e",
         raw"tx_gclean(3), catch(transaction(user:(assertz(tx_g(1)), assertz(tx_g(2))), [bulk(true)]), E, true), nb_getval(tx_gn, N), tx_all(tx_g, L), R = r(E, N, L)"
+    ),
+    (
+        "txx05t",
+        raw"assertz(tx_p(0)), transaction((predicate_property(tx_p(_), last_modified_generation(G0)), thread_create(assertz(tx_p(1)), Id), thread_join(Id), predicate_property(tx_p(_), last_modified_generation(G1)))), ( G0 == G1 -> A = eq ; A = ne ), tx_all(tx_p, L), R = r(A, L)"
+    ),
+    (
+        "txx09b",
+        raw"tx_yn(transaction((assertz(tx_h(1)), fail)), _), compile_predicates([tx_h/1]), ( predicate_property(tx_h(_), number_of_clauses(N)) -> R = N ; R = none )"
+    ),
+    (
+        "txx10b",
+        raw"tx_fclean, tx_yn(transaction(user:(asserta(tx_f(2)), fail)), Y), tx_flog(L), R = r(Y, L)"
+    ),
+    (
+        "txx11d",
+        raw"transaction((true, transaction(( current_transaction((true, _)) -> R = yes ; R = no ))))"
+    ),
+    (
+        "txx11e",
+        raw"transaction((true, transaction(once(findnsols(3, N/A, (current_transaction(G), functor(G, N, A)), L))))), R = L"
+    ),
+    (
+        "txc21b",
+        raw"assertz(tx_p(0)), transaction((assertz(tx_p(1)), retract(tx_p(1)))), tx_all(tx_p, L), R = L"
     )
 ]
 
@@ -704,7 +730,13 @@ const _TX_PINNED = [
     "t_txx17b c[116,95,116,120,120,49,55,98]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i2),i2,nil))",
     "t_txx17c c[116,95,116,120,120,49,55,99]/1(c[114]/3(a[110,111],i2,nil))",
     "t_txx17d c[116,95,116,120,120,49,55,100]/1(c[114]/2(i2,c[91,124,93]/2(i1,nil)))",
-    "t_txx17e c[116,95,116,120,120,49,55,101]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i3),i3,nil))"
+    "t_txx17e c[116,95,116,120,120,49,55,101]/1(c[114]/3(c[116,120,95,98,111,111,109]/1(i3),i3,nil))",
+    "t_txx05t c[116,95,116,120,120,48,53,116]/1(c[114]/2(a[101,113],c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil))))",
+    "t_txx09b c[116,95,116,120,120,48,57,98]/1(a[110,111,110,101])",
+    "t_txx10b c[116,95,116,120,120,49,48,98]/1(c[114]/2(a[110,111],c[91,124,93]/2(a[97,115,115,101,114,116,97],c[91,124,93]/2(c[114,111,108,108,98,97,99,107]/1(a[97,115,115,101,114,116,97]),nil))))",
+    "t_txx11d c[116,95,116,120,120,49,49,100]/1(a[121,101,115])",
+    "t_txx11e c[116,95,116,120,120,49,49,101]/1(c[91,124,93]/2(c[47]/2(a[111,110,99,101],i1),c[91,124,93]/2(c[47]/2(a[44],i2),c[91,124,93]/2(c[47]/2(a[44],i2),nil))))",
+    "t_txc21b c[116,95,116,120,99,50,49,98]/1(c[91,124,93]/2(i0,nil))"
 ]
 
 "The program text with the cases appended."
@@ -926,4 +958,39 @@ end
     @test ld.undo_scheduled == [aw]
     LK.free_undo_data(ld)
     @test !LK.UNDO_SCHEDULED(ld)
+end
+
+# txx06w (WHITE-BOX; TX1-H3): `visibleClause` asks the transaction only for a generation of the transaction's own space
+# (pl-inline.h:655-680 `gen >= LD->transaction.gen_base`). A goal begun before the transaction reads at a global generation; no goal of
+# that kind runs inside one (the transaction is called once, and its goals take its generations), so the function is asked directly.
+@testset "a global generation is judged without the transaction (txx06w)" begin
+    gd, ld, st = _tx_load(
+        _TX_PROGRAM * "tx_w06(R) :- assertz(tx_p(1)), assertz(tx_p(2)), R = x.\n"
+    )
+    @test st == "ok"
+    @test _tx_ask(gd, ld, "tx_w06") == "tx_w06 c[116,120,95,119,48,54]/1(a[120])"
+    def = LK.isCurrentProcedure(sym_key(_txs("tx_p")), 1, LK.MODULE_user(gd)).definition
+    c2 = def.impl_clauses.last_clause.clause
+    g2 = c2.generation_created
+    @test (def.flags & LK.P_TRANSACT) != 0                            # premise: the predicate takes part in transactions
+    tr = LK.ld_transaction{_TX}()                                     # a transaction begun after both clauses, without a change
+    tr.gen_start = g2
+    tr.gen_base = LK.GEN_TRANSACTION_BASE
+    tr.generation = tr.gen_base
+    tr.gen_max = LK.GEN_TRMAX(tr.gen_base)
+    @test LK.visibleClause(c2, tr.generation, LK.GEN_INVALID, tr)     # the transaction sees it ...
+    @test LK.visibleClause(c2, g2, LK.GEN_INVALID, tr)
+    @test !LK.visibleClause(c2, g2 - 1, LK.GEN_INVALID, tr)           # ... a goal older than the clause does not
+end
+
+# txd01w (WHITE-BOX; TX1-N17): pl-setup.c:147-153 registers the undo blob type after that of the clause references and before the
+# closures, "so that they exist before the first one is created": its rank in the standard order is fixed before any undo/1 runs.
+@testset "the undo blob type is registered at the start, in upstream's order (txd01w)" begin
+    gd = LK.PL_global_data{_TX}()
+    ranks = [
+        LK._blob_registration(gd.atoms, b) for
+        b in (LK.clause_blob, LK.undo_blob, LK.closure_blob)
+    ]
+    @test all(!isnothing, ranks)
+    @test ranks[1].rank > ranks[2].rank > ranks[3].rank                # non-text types count downwards: -1, -2, ...
 end

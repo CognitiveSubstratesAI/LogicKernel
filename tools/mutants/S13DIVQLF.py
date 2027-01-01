@@ -209,3 +209,7 @@ MUTANTS = [
          old='Sopen_file(file, "rbr")             #',
          new='Sopen_file(file, "rb")             #'),
 ]
+# S13DIVQLF-H1: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("S13DIVQLF-H1 "))["equivalent"] = (
+    "mk_nil names ATOM_nil in both modes (src/pl-inline.jl, _atom_word!: with --traditional the atom has the text type and no reserved [] is made), "
+    "so the two expressions are one word; measured 1 January 2027: 154885 for both, traditional or not")

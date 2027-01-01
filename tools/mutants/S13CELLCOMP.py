@@ -17,6 +17,6 @@ MUTANTS = [
          old="== ld.atom_dexpr ? 0 : 1)\nend\nfunction child(t::comp_cell", new="== ld.atom_dexpr ? 0 : 0)\nend\nfunction child(t::comp_cell"),
     dict(id="S13CELLCOMP-M4 every disjunction has one key (KILL r01, the clause with a nested disjunction)", file=CO, targets=ROWS,
          old="_an_ref_key(t::comp_cell)::UInt64 = t.w\n", new="_an_ref_key(t::comp_cell)::UInt64 = UInt64(0)\n"),
-    dict(id="S13CELLCOMP-M5 an attributed variable of a clause is a plain one", file=CO, targets=ROWS + [DC],
+    dict(id="S13CELLCOMP-M5 an attributed variable of a clause is a plain one (KILL r03: X = b becomes true)", file=CO, targets=ROWS + [DC],
          old="a::comp_cell{T}) where {T} = a.kind == DU_ATTVAR\n", new="a::comp_cell{T}) where {T} = false\n"),
 ]

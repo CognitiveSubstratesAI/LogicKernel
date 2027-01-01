@@ -507,6 +507,10 @@ end
     @test _xr_has(gd, ld, cg, _c(:comp3_xh, _v()))
     @test _xr_has(gd, ld, cg, _c(:(:), _sym(:user), _c(:comp3_xh, _v())))   # a module-qualified predicate
     @test !_xr_has(gd, ld, cg, _c(:(:), _sym(:user), _c(:f, _v())))     # a functor under `:` is no functor operand (fd != FUNCTOR_colon2)
+    # a qualifier naming no module: looked up in user, no module is made (swipl 11.1.0: `'$xr_member'(Ref, nomod:p(_))` is true
+    # for a clause calling user:p/1, and current_module(nomod) stays false)
+    @test _xr_has(gd, ld, cg, _c(:(:), _sym(:comp3_nomod), _c(:comp3_xh, _v())))
+    @test LK.isCurrentModule(gd.modules, _sym(:comp3_nomod)) === nothing
     @test !_xr_has(gd, ld, cc, _c(:(:), _sym(:k), _sym(:v)))            # the clause HAS the functor `:`/2, which is not searched
     @test _xr_has(gd, ld, cc, _sym(:v))
     @test _xr_has(gd, ld, cm, _sym(:comp3_xqm))                         # a module operand, by name

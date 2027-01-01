@@ -422,13 +422,15 @@ end
 Draw on a surface that writes a file (PDF or SVG) of w x h points that holds the drawing scaled by `scale`.  d_done() finishes the
 file.
 """
-@pce function d_file(file::String, surface::Ptr{cairo_surface_t}, scale::Float64)::status
+@pce function d_file(
+    file::Union{Nothing, String}, surface::Ptr{cairo_surface_t}, scale::Float64
+)::status
     rc = cairo_surface_status(surface)
 
     if rc != CAIRO_STATUS_SUCCESS
         cairo_surface_destroy(surface)
         return errorPce(
-            CtoName(file), NAME_openFile, NAME_write,
+            CtoName(file === nothing ? "" : file), NAME_openFile, NAME_write,
             CtoName(unsafe_string(cairo_status_to_string(rc)))
         )
     end
@@ -452,13 +454,19 @@ file.
 end
 
 # PORT: sdldraw.c d_pdf
-@pce function d_pdf(file::String, w::Int, h::Int, scale::Float64)::status
-    return d_file(file, cairo_pdf_surface_create(file, w * scale, h * scale), scale)
+@pce function d_pdf(
+    file::Union{Nothing, String}, w::Int, h::Int, scale::Float64
+)::status
+    # nameToFN() is NULL for a name the locale cannot write: cairo takes a NULL name as "no output"
+    s = cairo_pdf_surface_create(c_text(file), w * scale, h * scale)
+    return d_file(file, s, scale)
 end
 
 # PORT: sdldraw.c d_svg
-@pce function d_svg(file::String, w::Int, h::Int, scale::Float64)::status
-    s = cairo_svg_surface_create(file, w * scale, h * scale)
+@pce function d_svg(
+    file::Union{Nothing, String}, w::Int, h::Int, scale::Float64
+)::status
+    s = cairo_svg_surface_create(c_text(file), w * scale, h * scale)
 
     cairo_svg_surface_set_document_unit(s, CAIRO_SVG_UNIT_PX)
     return d_file(file, s, scale)

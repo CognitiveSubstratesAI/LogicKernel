@@ -462,10 +462,10 @@ end
       r'''        t2 > abs(t1) && (ex += 1)                           # correct exponent
 ''', r'''        nothing
 '''),
-    m("O1A-I21 a rational ~Ne does not correct the exponent of an exact power of ten (KILL f39, f95)",
+    m("O1A-I21 a rational ~Ne does not correct the exponent of an exact power of ten (executed by f40 and f95, EQUIVALENT: see the argument)",
       r'''        t2 == abs(t1) && Rational{BigInt}(t1) == inv(q) && (ex += 1)
 ''', r'''        nothing
-'''),
+''', equivalent='src/os/pl-fmt.jl:1146 (_fmt_mpq_e!, `t2 == abs(t1) && Rational{BigInt}(t1) == inv(q) && (ex += 1)`) — EXECUTED (rows f40 and f95 reach it once each, evidence/O1A/triage.md) but the text is the same: the condition holds only for q = +1/10^k (n = 1, d = 10^k, since t1 = div(d, |n|) must equal inv(q) and a negative q makes inv(q) negative); the guess is then k+1 too small (mpz_sizeinbase10(10^k) = k+1), so t1 (pl-fmt.jl:1149-1156) is (10^(arg+k+1) + d/2) div d = 10^(arg+1) instead of 10^arg, and the renormalisation at pl-fmt.jl:1159-1162 (`_fmt_pow10(arg + 1) == t1` -> t1 div 10, ex += 1) turns it into 10^arg with ex = -k, exactly what the corrected guess gives; for q = -1/10^k the condition is false in both versions. Differential, both functions side by side: 68598 calls (+-1/10^k for k = 0..45, +-m/10^k and +-10^k/m, 3000 random rationals, arg 0..8, e and E), 0 differences (evidence/O1A/triage.md)'),
     m("O1A-I22 a rational ~Ne above 1 divides when the exponent is within the digits (KILL f40)",
       r'''    if ge1 && ex > arg
         t1 = div(n, t1)''', r'''    if ge1

@@ -219,7 +219,11 @@ MUTANTS = [
          new='    # unregisters'),
     dict(id="SYNCS-C6 a failed open fails without an error", file=CRYPTO, targets=SSLC,
          old='return PL_uninstantiation_error(ld, new) ? FTRUE : FFALSE\nend\n\n# PORT: crypto4pl.c pl_crypto_stream_hash_context',
-         new='return FFALSE\nend\n\n# PORT: crypto4pl.c pl_crypto_stream_hash_context'),
+         new='return FFALSE\nend\n\n# PORT: crypto4pl.c pl_crypto_stream_hash_context',
+         equivalent="PL_unify_stream has already raised when it fails: src/os/pl-file.jl:1874-1878 raises "
+                    "uninstantiation_error for a bound term (a free one fails only with a resource error "
+                    "pending), and the second raise is a no-op, PL_error does not overrule a pending "
+                    "exception (src/pl-error.jl:82-83; pl-error.c PL_error, 'do not overrule older exception')."),
     dict(id="SYNCS-C7 any stream is a domain error", file=CRYPTO, targets=SSLC,
          old='PL_type_error(ld, "hash_stream", stream)',
          new='PL_domain_error(ld, "hash_stream", stream)'),
@@ -372,7 +376,10 @@ MUTANTS = [
          new=''),
     dict(id='SYNCU-H5 a bound argument fails', file='packages/clib/hash_stream.jl', targets=CRY,
          old='    return PL_uninstantiation_error(ld, new)\n',
-         new='    return false\n'),
+         new='    return false\n',
+         equivalent="PL_unify_stream has already raised when it fails (src/os/pl-file.jl:1874-1878, a bound term; a free "
+                    "one fails only with a resource error pending), and PL_error does not overrule a pending exception "
+                    "(src/pl-error.jl:82-83): PL_uninstantiation_error adds nothing and answers false."),
     dict(id='SYNCU-H6 a flush without a control function is an error', file='packages/clib/hash_stream.jl', targets=CRY,
          old='return op == SIO_FLUSHOUTPUT ? 0 : -1',
          new='return -1'),

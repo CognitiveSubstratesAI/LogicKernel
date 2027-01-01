@@ -34,6 +34,7 @@ main :- current_prolog_flag(argv, [P]), consult(P),
 "Load the program into a fresh database: its engine."
 function _cr_load(::Type{T}) where {T}
     gd = LK.PL_global_data{T}()
+    gd.halt_exit = false                # a load that ends the process fails the row, not the test run
     ld = LK.PL_local_data{T}(gd)
     st, ball = LK.load_file!(gd, ld, _CR_PL)
     @test st === :ok && ball === nothing

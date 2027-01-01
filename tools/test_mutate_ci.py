@@ -447,6 +447,17 @@ class TheWorkloadIsOffForAMutant(unittest.TestCase):
         self.assertNotIn("### Mutants of", r.stdout)
         self.assertEqual(self.get("LocalPreferences.toml"), self.PREFS)            # put back, byte for byte
 
+    def test_a_test_file_of_xpce_is_run_by_its_driver(self):
+        os.makedirs(os.path.join(self.d, "packages/xpce/test"))
+        self.put("packages/xpce/test/test_h2.jl", "echo Test Failed at the file itself: 1; exit 1\n")
+        self.put("packages/xpce/test/on_package.jl",
+                 "[ \"$LOGICKERNEL_XPCE_TEST\" = h2 ] && grep -q A src/a.jl || { echo Test Failed at test_h2.jl:1; exit 1; }\n")
+        self.put("m.py", self.get("m.py").replace("test/a.jl", "packages/xpce/test/test_h2.jl"))
+        t = "packages/xpce/test/test_h2.jl"
+        self.assertEqual(self.ci("baseline", "20", t, MUTANTS="m.py", IDS="A1").returncode, 0)
+        self.assertEqual(self.ci("one", "m.py", "A1", "20", t).returncode, 0)
+        self.assertEqual(self.record("A1")["verdict"], "caught")
+
     def test_a_mutant_of_the_workload_file_has_it_on_its_own_baseline_and_its_own_table(self):
         r = self.battery("A1", "W1")
         self.assertEqual(r.returncode, 0, r.stdout)
@@ -463,6 +474,20 @@ class TheWorkloadIsOffForAMutant(unittest.TestCase):
         r = self.ci("collect", "m.py", "1", "W1")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("| W1 | NO VERDICT (no baseline with the workload on) |", r.stdout)
+
+    def test_a_row_may_ask_for_the_workload(self):
+        self.put("m.py", self.get("m.py").replace("id='A1", "workload='on', id='A1", 1))
+        self.assertIn("workload='on'", self.get("m.py"))
+        self.ci("baseline", "20", "test/a.jl", MUTANTS="m.py", IDS="A1")
+        self.ci("one", "m.py", "A1", "20", "test/a.jl")
+        self.assertEqual(self.get("builds"), "build precompile_workload = true\n" * 2)
+        self.assertEqual((self.record("A1")["workload"], self.record("A1")["verdict"]), ("on", "caught"))
+        r = self.ci("collect", "m.py", "1", "A1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.put("m.py", self.get("m.py").replace("workload='on'", "workload='yes'"))
+        r = self.ci("one", "m.py", "A1", "20", "test/a.jl")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("expected on or off", r.stdout + r.stderr)
 
     def test_a_workload_mutant_judged_with_the_workload_off_blocks(self):
         self.ci("baseline", "20", "test/a.jl")

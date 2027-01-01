@@ -12,9 +12,6 @@ include("up_tests_runner.jl")
 const _UPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "upstream tests/GC, 3, and tests/signals [$(nameof(_UPT))]" begin
-    # the unit local_margin needs swipl's own agc_margin, 10000: with the kernel's 0 no gc_margin asks for a sweep (pl-atom.c:2135)
-    up_run_test_file(
-        _UPT, "GC", "test_local_blobs.pl"; also=[joinpath(@__DIR__, "up_agc_margin.pl")]
-    )
+    up_run_test_file(_UPT, "GC", "test_local_blobs.pl")
     up_run_test_file(_UPT, "signals", "test_signal_gc.pl")
 end

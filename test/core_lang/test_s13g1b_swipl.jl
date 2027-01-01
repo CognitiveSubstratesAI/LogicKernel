@@ -28,6 +28,10 @@ r_negative :-
 r_small_within :- ran(100, s13g1b_d_, 50, G), G == no.
 r_small_spent :- ran(100, s13g1b_e_, 3000, G), G == yes.
 r_off_again :- ran(0, s13g1b_f_, 30000, G), G == no.
+r_default :- current_prolog_flag(agc_margin, M), M == 10000, statistics(agc, C0), mk(s13g1b_g_, 50000), statistics(agc, C1),
+    C1 > C0, C1 > 0.
+r_default_off :- set_prolog_flag(agc_margin, 0), garbage_collect_atoms, statistics(agc, C0), mk(s13g1b_h_, 50000),
+    statistics(agc, C1), C1 == C0.
 """
 
 function _g1b_new()
@@ -62,6 +66,18 @@ end
 
 _g1b_asked(ld) = LK.pendingGcSignal(ld, LK.SIG_ATOM_GC)
 
+# no set_prolog_flag before r_default: the margin a database starts with collects by itself
+@testset "with the default margin 50000 atoms are collected by themselves, with 0 none is" begin
+    gd, ld = _g1b_new()
+    f = joinpath(mktempdir(), "s13g1b_default.pl")
+    write(f, _G1B_PROGRAM)
+    st, _ = LK.load_file!(gd, ld, f)
+    @test st === :ok
+    for g in (:r_default, :r_default_off)
+        @test (g, _g1b_true(gd, ld, g)) == (g, true)
+    end
+end
+
 @testset "the margin of agc_margin decides whether making atoms collects them" begin
     gd, ld = _g1b_new()
     f = joinpath(mktempdir(), "s13g1b.pl")
@@ -81,10 +97,11 @@ _g1b_asked(ld) = LK.pendingGcSignal(ld, LK.SIG_ATOM_GC)
     end
 end
 
-@testset "KNOWN DIFFERENCE: the default margin is 0 (swipl: 10000), and 0 never asks" begin
+@testset "the default margin is swipl's 10000; with the margin 0 nothing asks" begin
     gd, ld = _g1b_new()
     atoms = gd.atoms
-    @test atoms.margin == 0                                         # swipl: 10000
+    @test atoms.margin == 10000                                     # do_init_atoms (pl-atom.c)
+    atoms.margin = 0
     held = _g1b_held(ld, "s13g1b_zero_", 1)
     @atomic atoms.unregistered = 1_000_000
     @test !LK.unregister_atom(atoms, held[1], ld)

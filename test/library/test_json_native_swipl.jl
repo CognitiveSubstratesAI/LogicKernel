@@ -419,6 +419,10 @@ end
     @test _rn_error(_TL, ".5.3", Int('1'), "syntax_error")
     # MEASURE ON THE LANE: term_to_atom(T,'1e') -> a syntax error (operator expected), raised by the reader under CVT_EXCEPTION
     @test _rn_error(_TL, "e", Int('1'), "syntax_error")
+    # ... and the reader's own error stays (S13JSON-X5; swipl 11.1.0: error(syntax_error(operator_expected), string("1e . ", 0))):
+    # without CVT_EXCEPTION it would be this predicate's illegal_number
+    r = _rn(_TL, "e", Int('1'))
+    @test sym_text(child(child(_exc_term(r.ld), 2), 2)) == "operator_expected"
     # MEASURE ON THE LANE: term_to_atom(T,'--1') -> a syntax error (operator expected): the text is no number and no term
     @test _rn_error(_TL, "-1", Int('-'), "syntax_error")
     # MEASURE ON THE LANE: term_to_atom(T,'1E5') -> T = 100000.0 (`E` joins the text, json.c:122; str_number accepts it)
