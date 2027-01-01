@@ -176,6 +176,21 @@ def script_outcome(text, note):
     return 1 if ["LK-RESULT", "script", "passed"] in lines else 0
 
 
+# The files compared test by test (audit D-1858 (ii)). test_syntax_unicode.pl:521 compiles two tests only where library(unicode) is
+# there; the reference is built without that package, the kernel has it.
+MORE_HERE = ("tests/core_text/test_syntax_unicode.pl",)
+
+
+def by_test(sw_text, k_text):
+    """`(n, more)`: how many of the reference's tests have the same result in the kernel, and the ids of the kernel's other tests when all
+    of those passed (None: one did not, or the lines are not the summary's)."""
+    got = [collections.Counter((m["id"], m["status"]) for m in map(TEST_RX.match, (t or "").split("\n")) if m) for t in (sw_text, k_text)]
+    s, k = summ(sw_text), summ(k_text)
+    more = sorted((got[1] - got[0]).elements())
+    whole = s is not None and k is not None and s[0] == sum(got[0].values()) and k[0] == sum(got[1].values())
+    return sum((got[0] & got[1]).values()), [i for i, _ in more] if whole and all(st == "passed" for _, st in more) else None
+
+
 def make_row(f, sw_text, k_text, k_note="", sw_note="", k_s=None, sw_s=None):
     s, k = summ(sw_text), summ(k_text)
     cls = "plunit"
@@ -185,15 +200,18 @@ def make_row(f, sw_text, k_text, k_note="", sw_note="", k_s=None, sw_s=None):
             cls = "runner" if f == RUNNER else "script"
             s = [1, sw]
             ko = script_outcome(k_text, k_note)
-            # the reference may be built without a package whose presence the file asks for (exists_source/1): it has no unit there,
-            # and the kernel, which has the package, runs them. All of them passed is the script's pass, and the note says so.
-            units = k is not None and k[0] > 0 and k[1] == k[0]
-            k_pass = 1 if ko == 1 and (k is None or units) else 0
+            k_pass = 1 if ko == 1 and k is None else 0
             why = k_note or (result_note(k_text) if not k_pass else "-")
-            note = ("units here: %d of %d passed, none in the reference" % (k[1], k[0]) if units else "-") if k_pass else "script: " + why
+            note = "-" if k_pass else "script: " + why
             if not sw:
                 note = "swipl: " + (sw_note or result_note(sw_text)) + "; " + note
             return row(f, s, [1, k_pass], note, k_s, sw_s, cls)
+    if f in MORE_HERE and s is not None and k is not None and not k_note and not sw_note:
+        n, more = by_test(sw_text, k_text)
+        same = n == s[0] and more is not None
+        note = ("%d more here, passed: %s" % (len(more), ", ".join(more)) if more else "-") if same else (
+            "%d of the reference's %d tests agree; " % (n, s[0]) + first_blocker(k_text, k))
+        return row(f, s, [s[0], s[1] if same else min(n, s[0] - 1)], note, k_s, sw_s, cls)
     if k:
         passed = s is not None and k[1] >= s[1] and k[0] == s[0] and k[1] == k[0]  # compare.py's k_all
         note = "-" if passed else first_blocker(k_text, k)
