@@ -244,6 +244,24 @@ class Scripts(unittest.TestCase):
             self.assertFalse(um.k_all(um.make_row(f, ref, text(*bad))), bad)
         self.assertEqual(um.make_row(f, ref, ref)["note"], "-")
 
+    def test_a_test_behind_a_conditional_one_keeps_its_place(self):
+        f = um.MORE_HERE[0]
+
+        def text(*rows):
+            return "".join("TEST u:%s %s -\n" % r for r in rows) + (
+                "LK-RESULT summary total=%d passed=%d failed=%d timeout=0 blocked=0 fixme=0 skipped=0\n"
+                % (len(rows), sum(s == "passed" for _, s in rows), sum(s == "failed" for _, s in rows)))
+
+        p = "passed"
+        ref = text(("a#1", p), ("b#2", p), ("b#3[1]", p), ("b#3[2]", p))
+        r = um.make_row(f, ref, text(("a#1", p), ("new#2", p), ("b#3", p), ("b#4[1]", p), ("b#4[2]", p)))
+        self.assertTrue(um.k_all(r))
+        self.assertEqual(r["note"], "1 more here, passed: u:new#1")
+        # the same number of tests of one name, one of them failing: not the same results
+        self.assertFalse(um.k_all(um.make_row(f, ref, text(("a#1", p), ("new#2", p), ("b#3", p), ("b#4[1]", p), ("b#4[2]", "failed")))))
+        # one test of the name fewer
+        self.assertFalse(um.k_all(um.make_row(f, ref, text(("a#1", p), ("new#2", p), ("b#3", p), ("b#4[1]", p)))))
+
     def test_a_file_swipl_does_not_pass_is_never_counted(self):
         r = um.make_row("tests/a/s.pl", "LK-RESULT script failed\n", self.OK)
         self.assertEqual(r["sw_passed"], "0")
