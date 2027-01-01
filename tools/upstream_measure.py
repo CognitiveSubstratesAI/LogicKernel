@@ -181,10 +181,26 @@ def script_outcome(text, note):
 MORE_HERE = ("tests/core_text/test_syntax_unicode.pl",)
 
 
+def named_results(text):
+    """`(unit:name#n, status)` per test: n counts the tests of that name in the unit. The shim's own number counts every test of the unit,
+    so it moves for all tests behind a conditional one that only one side compiles. A forall instance keeps its `[k]`."""
+    rows = []
+    for m in map(TEST_RX.match, (text or "").split("\n")):
+        if m:
+            name, _, number = m["id"].rpartition("#")
+            order, bracket, inst = number.partition("[")
+            rows.append((name, int(order), bracket + inst, m["status"]))
+    orders = collections.defaultdict(set)
+    for name, order, _, _ in rows:
+        orders[name].add(order)
+    place = {(name, o): i for name, os_ in orders.items() for i, o in enumerate(sorted(os_), 1)}
+    return [("%s#%d%s" % (name, place[name, order], inst), status) for name, order, inst, status in rows]
+
+
 def by_test(sw_text, k_text):
     """`(n, more)`: how many of the reference's tests have the same result in the kernel, and the ids of the kernel's other tests when all
     of those passed (None: one did not, or the lines are not the summary's)."""
-    got = [collections.Counter((m["id"], m["status"]) for m in map(TEST_RX.match, (t or "").split("\n")) if m) for t in (sw_text, k_text)]
+    got = [collections.Counter(named_results(t)) for t in (sw_text, k_text)]
     s, k = summ(sw_text), summ(k_text)
     more = sorted((got[1] - got[0]).elements())
     whole = s is not None and k is not None and s[0] == sum(got[0].values()) and k[0] == sum(got[1].values())
