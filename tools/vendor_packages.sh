@@ -24,6 +24,9 @@ pinfile="$root/vendor/swipl-devel/PIN"
 [ -e "$pinfile" ] || pinfile="$root/tools/SWIPL_VERSION"
 pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$pinfile")"
 [ "${#pin}" = 40 ] || { echo "vendor_packages: no commit in ${pinfile#"$root/"}" >&2; exit 2; }
+# files with a later repair of upstream, `blob id<TAB>path` (test/test_vendored_packages.jl has the same rows, _VK_SYNCED):
+# doc_library.pl: swipl-devel 730dceb9e = packages-pldoc 3abaaf9c6 (V11.1.3)
+SYNCED=$'2545ff40587177fc7caa83ba2ed7f3258e61eddf\tpackages/pldoc/doc_library.pl'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -74,10 +77,12 @@ manifest() {
     echo "# with a second path is a file that lies at that path here. Written by tools/vendor_packages.sh; read by test/test_vendored_packages.jl"
     echo "# and by tools/githooks/dterm.sh, which pins this file's SHA-256."
     cat "$work/links"
-    awk -F'\t' 'NR == FNR { at[$2] = $1; next }
+    printf '%s\n' "$SYNCED" > "$work/synced"
+    awk -F'\t' 'FILENAME == ARGV[1] { fix[$2] = $1; next }
+        FILENAME == ARGV[2] { at[$2] = $1; if ($2 in fix) sub(/[0-9a-f]+$/, fix[$2], at[$2]); next }
         !($1 in at) { print "vendor_packages: not in the pinned tree: " $1 > "/dev/stderr"; bad = 1; next }
         { print at[$1] "\t" $0 }
-        END { exit bad }' "$work/tree" "$work/rows"
+        END { exit bad }' "$work/synced" "$work/tree" "$work/rows"
 }
 
 case "${1:-}" in
@@ -86,7 +91,7 @@ check)
     [ -d "$up/.git" ] || [ -f "$up/.git" ] || { echo "vendor_packages: no upstream checkout at \$LOGICKERNEL_UPSTREAM_SWIPL_DEVEL or ~/dev-zone/swipl-devel: nothing was compared"; exit 3; }
     grep -v '^#' "$list" | cut -f2- | manifest > "$work/want"
     if cmp -s "$work/want" "$list"; then
-        echo "vendor_packages: $(grep -vc '^#' "$list") lines, each one upstream's at $pin"
+        echo "vendor_packages: $(grep -vc '^#' "$list") lines, each one upstream's at $pin, $(printf '%s\n' "$SYNCED" | wc -l) of them with a later repair of upstream"
     else
         echo "vendor_packages: tools/package_blobs.txt is not upstream's tree at $pin:"
         diff "$work/want" "$list" | cut -c1-200 | awk 'NR <= 20'

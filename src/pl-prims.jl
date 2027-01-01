@@ -5537,8 +5537,9 @@ const SETARG_LINK = UInt32(0x2)
 # PORT: pl-prims.c unify_vp
 # DIVERGES: `vp` is a global position and `val` a location; a value-table word is stored as `_value_word!`
 # makes it (a slot's side value its own entry, f3-1), where upstream copies the word `*val`. A variable in a slot lies
-# above `vp` (`_loc_before`, S13LV3): it is bound to `vp`, untrailed as upstream's.
-"Assign the term at location `val` to the global cell `vp` as a unification would, but untrailed (pl-prims.c)."
+# above `vp` (`_loc_before`, S13LV3): it is bound to `vp`, trailed as a binding is.
+# SYNC: 11.1.3 9b471be31
+"Assign the term at location `val` to the global cell `vp` as a unification would; only a binding of `val` is trailed (pl-prims.c)."
 function unify_vp(ld::PL_local_data{T}, vp::Int, val::Int)::Nothing where {T}
     k, w, v = _deref_loc(ld, val)                           # deRef(val)
     if k == DU_CELL                                         # if ( isVar(*val) )
@@ -5546,7 +5547,7 @@ function unify_vp(ld::PL_local_data{T}, vp::Int, val::Int)::Nothing where {T}
             ld.gstack[vp] = makeRefG(v)                     # *vp = makeRefG(val)
         elseif _loc_before(vp, v)                           # else if ( vp < val )
             ld.gstack[vp] = word(0)                         # setVar(*vp)
-            _loc_store!(ld, v, makeRefG(vp))                # *val = makeRefG(vp)
+            _bind_const!(ld, v, makeRefG(vp))               # Trail(val, makeRefG(vp))
         else
             ld.gstack[vp] = word(0)                         # setVar(*vp)
         end

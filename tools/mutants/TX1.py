@@ -10,8 +10,8 @@
 # KILL ROWS: TX = test/core_lang/test_transaction_swipl.jl. The row ids are the first element of `_TX_CASES` (TX:115-215): txc (commit and discard), txs (snapshot),
 #   txn (nested), txu (transaction_updates/1), txr (current_transaction/1), txd (undo/1), txe (update events), txx (the rows of the first battery, below). A row id names the whole row: its answer is
 #   compared with swipl 10.1.20's pinned one (`_TX_PINNED`), so any difference in the answer kills.
-# TWO CLASSES: KILL (names its row or rows); EQUIVALENT (`equivalent=` with the file:line reason, kernel and upstream both: L1, L2). TWO mutants stay DEFERRED KILL (`equivalent="DEFERRED KILL: ..."`,
-#   audit D-0374 item 2: no row can read what the mutant changes, it must SURVIVE the battery): N18 (owner ATOM1: atom GC) and N19 (owner TH1: thread destruction).
+# TWO CLASSES: KILL (names its row or rows); EQUIVALENT (`equivalent=` with the file:line reason, kernel and upstream both: L1, L2). N19 (free_undo_data) has
+#   its white-box row since S13OWED8.
 # THE txx ROWS (a row id names the whole row; the goal is the second element of `_TX_CASES`):
 #   txx01 nested retract of the parent's last clause, then the nested level fails   (R2, D3)     txx02 the parent reads after a nested retract of its clause   (R4)
 #   txx03 a clause erased at the generation the transaction starts at   (V2)       txx04 a nested transaction after the parent's retract   (V5)
@@ -373,9 +373,8 @@ MUTANTS = [
          file=PU, targets=["test/core_lang/test_s13blobrel_wb.jl"],
          old='    PL_erase(ld, undo_blob_record(gd, aref))            # PL_erase(r)\n',
          new="    nothing\n"),
-    dict(id="TX1-N19 free_undo_data: the schedule is not forgotten (DEFERRED KILL, owner TH1)",
+    dict(id="TX1-N19 free_undo_data: the schedule is not forgotten (KILL S13OWED8: tabling_transaction_wb_swipl)",
          file=PU, targets=TXS,
-         equivalent="DEFERRED KILL: owner TH1 (thread destruction): `free_undo_data` has no caller (pl-undo.jl:41-44, upstream's `PL_thread_destroy_engine`)",
          old="    empty!(ld.undo_scheduled)                       # discardBuffer(), free()\n",
          new="    nothing\n"),
     # ── the engine hooks: Undo!, updateAlerted and the run loop ──

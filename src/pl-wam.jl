@@ -3910,16 +3910,8 @@ end
     PC::Int,
     db_c::choice{T}
 )::Int where {T}
-    if (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0 &&
-        db_c.frame == FR
-        @SAVE_REGISTERS(QID)
-        db_rc = ssu_or_det_failed(ld, FR)
-        @LOAD_REGISTERS(QID)
-        if !db_rc
-            @assert ld.exception_term != 0
-            @goto b_throw                       # THROW_EXCEPTION
-        end
-    end
+    # SYNC: 11.1.3 fe3dcb15f: if FR is det or SSU, `LEAVE_FAILED_FRAME()` at `next_choice` raises the error. This choice
+    # point must be gone by then: otherwise the debugger takes it as the start of FR and traps the exception there.
     DiscardMark(ld, db_c.mark)
     ld.BFR = db_c.parent
     dropRecords!(ld, db_c.base)                 # the popped choice point and all above it
@@ -3927,9 +3919,6 @@ end
     @label deep_backtrack                           # goto next_choice
     @SAVE_REGISTERS(QID)
     return _CS_BACKTRACK
-    @label b_throw                                  # THROW_EXCEPTION
-    @SAVE_REGISTERS(QID)
-    return _CS_THROW
 end
 
 # ORIGINAL (S13LOOP2): pl-vmi.c I_YIELD (:2410-2449) at the pin 18168e629eab, outlined; its port notes are at the label.
@@ -4215,6 +4204,10 @@ end
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF) # since V5c: autoImport, as decided since Q-A
         @LOAD_REGISTERS(QID)
+        if ld.exception_term != 0                       # SYNC: 11.1.3 72d3b05e8: the autoloader raised
+            @SAVE_REGISTERS(QID)
+            return _CS_THROW
+        end
         setFramePredicate(ld.frames[FR], DEF)
         setGenerationFrame(gd, ld, FR)
         if ld.frames[FR].prof_node != 0             # #ifdef O_PROFILE  if ( FR->prof_node )
@@ -4297,6 +4290,7 @@ end
     tgs_tr::trie{T},
     tgs_answer::Int
 )::Int where {T}
+    ld.frames[FR].clause = nothing                  # FR->clause = NULL;  SYNC: 11.1.3 cfcde2a60
     setLTop!(ld, argFrameP(ld.frames[FR].base, 2))  # lTop = (LocalFrame)argFrameP(FR, 2)
     @SAVE_REGISTERS(QID)
     tgs_rc, _ = unify_trie_term(ld, tgs_tr, tgs_answer, argFrameP(ld.frames[FR].base, 1))   # unify_trie_term(answer, NULL, key)
@@ -5708,14 +5702,13 @@ function grow_trail_ptr(ld::PL_local_data, p::Int)::Bool
 end
 
 # PORT: pl-wam.c uncachableException
-# DIVERGES: on the WORDS (`_deref_loc`): the functor is looked up, not a generated constant (as `classify_exception_cells`); the word
+# DIVERGES: on the WORDS (`_deref_loc`): the word
 # returned is the ball's compound word, 0 for none. The pin's `return *p`.
 "The word of the ball `t` when it is `unwind(_)`, else 0 (pl-wam.c)."
 function uncachableException(ld::PL_local_data{T}, t::term_t)::word where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
     if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_unwind1)
-        ld.gstack[valPtr(w)] ==
-        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)
+        ld.gstack[valPtr(w)] == builtin_functor("unwind", 1)
         return w                                    # return *p
     end
 
@@ -7892,6 +7885,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF) # see (*) above
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw         # SYNC: 11.1.3 72d3b05e8: the autoloader raised
         if ld.frames[FR].predicate !== DEF          # auto imported/loaded
             setFramePredicate(ld.frames[FR], DEF)
             setGenerationFrame(gd, ld, FR)
@@ -7949,6 +7943,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF)
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw         # SYNC: 11.1.3 72d3b05e8: the autoloader raised
         if ld.frames[FR].predicate !== DEF          # auto imported/loaded
             setFramePredicate(ld.frames[FR], DEF)
             setGenerationFrame(gd, ld, FR)
@@ -8144,7 +8139,7 @@ function PL_next_solution_guarded(
             (valueFunctor(ld.functors, mc_f).flags & CONTROL_F) != 0 ||  # ison(fd, CONTROL_F)
             (sym_key(mc_name) == gd.subclause_names.atom_call && mc_arity > 8)
         )
-            # the goal clause is compiled from the goal's LOCATION (f3b-3: `localGoal` on the
+            # the goal clause is compiled from the goal's LOCATION (f3b-3: read on the
             # cells); a goal word held in the slot itself has no position: the slot's location
             # pl-vmi.c:5529-5535: `else if ( ison(FR, FR_INRESET) )`; its inner `isoff(fd, CONTROL_F) && fd->name
             # != ATOM_call` arm ("arity > 8 will raise existence error") cannot hold here, as this branch is
@@ -8421,6 +8416,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = trapUndefined(gd, ld, DEF)            # DEF = trapUndefined(DEF)
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw         # SYNC: 11.1.3 72d3b05e8: the autoloader raised
         FR = ld.frames[FR].parent                   # FR = FR->parent
     end
     if (DEF.flags & P_TRANSPARENT) != 0             # ison(DEF, P_TRANSPARENT)
@@ -8526,6 +8522,9 @@ function PL_next_solution_guarded(
 
     newChoice(ld, CHP_CATCH, FR)
     icc_f.flags |= FR_CLEANUP                       # set(FR, FR_CLEANUP)
+    if icc_arity == 5                               # '$tbl_leader'/5: the leader is protected (SYNC: 11.1.3 c7d9ef55e)
+        ld.tabling.fresh_component = nothing
+    end
 
     icc_p = argFrameP(icc_f.base, icc_arg_goal - 1)
     if _slot_is_var(ld, icc_p + 1)                  # (as I_CATCH's: on the words, f3b-5b)
@@ -8631,6 +8630,7 @@ function PL_next_solution_guarded(
     # (`S_DET` sets the `det` property's `FR_DET`). It ends in `exit_profile` since VMID1 (swipl-devel
     # 18168e629eab).
     @label exit_det_error
+    ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)          # SYNC: 11.1.3 3e986a9f3: see I_EXITFACT
     @SAVE_REGISTERS(QID)
     determinism_error(ld, FR, ld.BFR, :nondet)
     @LOAD_REGISTERS(QID)
@@ -8699,6 +8699,8 @@ function PL_next_solution_guarded(
     # The switch knows two answers only, as upstream's: a fail at the unify port of a fact goes on.
     @label I_EXITFACT
     if (@atomic :monotonic ld.alerted) != 0                              # if ( unlikely(LD->alerted) )
+        # SYNC: 11.1.3 3e986a9f3: no `I_ENTER` reset `ARGP`; GC takes the saved one as a root
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)      # ARGP = argFrameP(lTop, 0)
         if ld.debugstatus_debugging                 # if ( debugstatus.debugging )
             @SAVE_REGISTERS(QID)
             dbg_action = tracePort(ld, FR, ld.BFR, UNIFY_PORT, Code{T}(PCc, PCl, PC))
@@ -8888,6 +8890,7 @@ function PL_next_solution_guarded(
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF)
         @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw         # SYNC: 11.1.3 72d3b05e8: the autoloader raised
     end
     if (DEF.flags & P_TRANSPARENT) != 0             # ison(DEF, P_TRANSPARENT)
         il_f.context = il_ctx0                      # FR->context = ctx0
@@ -10865,6 +10868,11 @@ function PL_next_solution_guarded(
     QF = QueryFromQid(ld, QID)
     _reset_argument_stack!(ld, ld.queries[QF])
     @assert ld.exception_term != 0
+    if ld.tabling.fresh_component !== nothing       # SYNC: 11.1.3 c7d9ef55e
+        @SAVE_REGISTERS(QID)
+        tbl_discard_fresh_component(ld)
+        @LOAD_REGISTERS(QID)
+    end
     bt_outofstack = ld.outofstack                   # outofstack = LD->outofstack
     ld.outofstack = nothing                         # LD->outofstack = NULL
 

@@ -208,6 +208,19 @@ _wi_ok(::Type{T}, pre::String, i, t, want::String) where {T} = begin
     r.rc == LK.FTRUE && !r.exc && r.out == want
 end
 
+# INT_MIN with -1 first, on a stream that keeps nothing: were the quotient taken, it is 2^31 tabs, which a memory stream could not
+# hold (a failure by the memory's limit, not by a row). A failure ends the file at this testset.
+@testset "json_write_indent/3: INT_MIN / -1 is a signal before any tab" begin
+    _, ld = _env(_TL)
+    t = LK.PL_new_term_refs(ld, 3)
+    w = LK.Snew(nothing, LK.SIO_FBUF | LK.SIO_OUTPUT, LK.Snullfunctions)
+    w.encoding = LK.ENC_UTF8
+    @test LK.PL_unify_stream(ld, t, w)
+    @test _put!(ld, t + 1, Int(typemin(Int32))) && _put!(ld, t + 2, -1)
+    @test LK.pl_json_write_indent3_va(ld, t, 3, _ctx(_TL)) == LK.FFALSE
+    @test _exc(ld)
+end
+
 @testset "json_write_indent/3: the C-derived rows" begin
     # (indent, tab, output after `x`): n = indent / tab tabs, then indent % tab spaces
     for (i, t, want) in [

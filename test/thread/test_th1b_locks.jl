@@ -31,6 +31,13 @@ const _NAMES = [
 
 _owner(cm::LK.counting_mutex) = @atomic cm.owner
 
+# Building a database takes and releases locks of the table. This runs first and inside a testset: a broken lock table is then a
+# failed test, not an error while the file loads (the top-level databases below build the same way).
+@testset "r00 a new database is built, its locks released" begin
+    gd = LK.PL_global_data{_P}()
+    @test all(cm -> cm.lock_count == 0, gd.mutexes)
+end
+
 # a database with no engine: the fresh-state rows and the copies (a database that has an engine holds streams and refuses the copy)
 const TMPL = LK.PL_global_data{_P}()
 # a database with an engine, whose `GD` is set: the lock rows and enableThreads (a bare engine has `ld.GD === nothing`)

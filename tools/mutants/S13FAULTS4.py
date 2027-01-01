@@ -44,3 +44,11 @@ MUTANTS = [
     ),
 ]
 TARGETS = [t for m in MUTANTS for t in m["targets"]]
+
+# SYNCS-C6: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("SYNCS-C6 "))["equivalent"] = (
+    "PL_unify_stream has already raised when it fails: src/os/pl-file.jl:1874-1876 raises "
+    "uninstantiation_error for a bound term (a free one fails only with a resource error pending), and "
+    "the second raise is a no-op, PL_error does not overrule a pending exception (src/pl-error.jl:82-83; "
+    "pl-error.c PL_error, 'do not overrule older exception')."
+)

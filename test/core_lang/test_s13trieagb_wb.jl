@@ -96,7 +96,7 @@ end
     end
 end
 
-@testset "remove_conditional_answer releases the key of the deleted answer" begin
+@testset "remove_conditional_answer keeps the key of the deleted answer until the trie is emptied" begin
     for with_ld in (true, false)
         gd, ld = _tb_new(_TT)
         answers = LK.trie_create(_TT)
@@ -115,7 +115,11 @@ end
             l -> LK.remove_conditional_answer(gd, agenda, answers, nid, l), ld, with_ld
         )
         @test agenda.done == 1
-        @test _tb_refs(ld, w) == 0
+        # e7f9759b3: the node is not pruned (trie_delete with prune false), so it keeps its key
+        @test _tb_refs(ld, w) == 1
+        @test got == 0
+        got = _tb_run(l -> LK.trie_empty(gd, answers, l), ld, with_ld)
+        @test _tb_refs(ld, w) == 0                      # released when the table's trie is emptied
         @test got == (with_ld ? w : 0)
     end
 end

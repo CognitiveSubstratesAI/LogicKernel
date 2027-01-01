@@ -58,10 +58,10 @@ MUTANTS = [
          old="    end\n\n    return word(0)\nend\n\n# PORT: pl-wam.c resourceException",
          new="    end\n\n    return w\nend\n\n# PORT: pl-wam.c resourceException"),
     dict(id="LR5-X3 uncachableException looks for unwind/2 (KILL EX: the unwind/1 balls give 0, the unwind/2 ball gives its word)", file=PW, targets=[EX, TT],
-         old="       ld.gstack[valPtr(w)] ==\n        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)\n",
+         old="       ld.gstack[valPtr(w)] == builtin_functor(\"unwind\", 1)\n",
          new="       ld.gstack[valPtr(w)] ==\n        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 2)\n"),
     dict(id="LR5-X4 uncachableException looks for error/1 instead of unwind/1 (KILL EX: the unwind/1 balls give 0, `error(x)` gives its word)", file=PW, targets=[EX, TT],
-         old="       ld.gstack[valPtr(w)] ==\n        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)\n",
+         old="       ld.gstack[valPtr(w)] == builtin_functor(\"unwind\", 1)\n",
          new="       ld.gstack[valPtr(w)] ==\n        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 1)\n"),
     # ── resourceException ──
     dict(id="LR5-E1 resourceException looks for error/1 (KILL EX: `error(resource_error(stack), c)` gives 0, `error(x)` is taken)", file=PW, targets=[EX, TT],

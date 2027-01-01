@@ -565,9 +565,11 @@ function reenable_spare_stack(ld::PL_local_data, which::Symbol, rc::boolex_t)::N
 end
 
 # PORT: pl-gc.c growStacks
+# SYNC: 11.1.3 392b8b94c
 # DIVERGES: the requests are in positions: `GROW_TIGHT` and the 1 of `makeMoreStackSpace` are one position where upstream's are one byte, and the two
-# `nextStackSizeAbove` answers differ only when the need plus one position is a power of two. `gBase--; gMax++; tMax++` is in `_sizeStackP`. The loop
-# over the trail that points an address outside the stacks at `LD->trim.dummy` has no work: an address is a position, and no vector gets shorter.
+# `nextStackSizeAbove` answers differ only when the need plus one position is a power of two. `gBase--; gMax++; tMax++` is in `_sizeStackP`. Of the loop
+# over the trail that points an address outside the stacks at `LD->trim.dummy`, only the local stack's arm has work, and only when `lMax` moved: an
+# address is a position, so a stack that grows moves nothing, and no global address is left above the global stack.
 # A global stack that the kernel's unchecked allocations (`allocGlobalCells!`) have put past its size is asked to grow too: upstream has none.
 "Give the stacks new sizes for the requests `l`, `g`, `t` (positions, 0, `GROW_TIGHT` or `GROW_TRIM`), their spares taken in and reserved again; `grow_stacks!`' answer (pl-gc.c `growStacks`)."
 function growStacks(ld::PL_local_data{T}, l::Int, g::Int, t::Int)::boolex_t where {T}
@@ -580,11 +582,27 @@ function growStacks(ld::PL_local_data{T}, l::Int, g::Int, t::Int)::boolex_t wher
     g = include_spare_stack(ld, :global, g)
     t = include_spare_stack(ld, :trail, t)
 
+    olm = ld.lMax
     rc = grow_stacks!(ld, l, g, t)
 
     reenable_spare_stack(ld, :trail, rc)
     reenable_spare_stack(ld, :global, rc)
     reenable_spare_stack(ld, :local, rc)
+
+    if ld.lMax != olm                               # if ( olb != lBase || olm != lMax || … )
+        dummy = _trail_loc_addr(-(ld.trim_dummy + 1))   # valTermRef(LD->trim.dummy)
+        for i in length(ld.trail):-1:1              # for(te = tTop; --te >= tBase; )
+            e = ld.trail[i]
+            isTrailVal(e) && continue
+            p = _trail_loc(e)
+            if p < 0 && -p > ld.lMax                # !onStack(local, p): a slot is negative, and positions 0 up to lMax-1 are on it
+                ld.trail[i] = dummy
+                if i < length(ld.trail) && isTrailVal(ld.trail[i + 1])
+                    ld.trail[i + 1] = dummy         # Undo would give the dummy an old value that may no longer exist
+                end
+            end
+        end
+    end
 
     clear_unused_stack(ld)
 

@@ -6,11 +6,11 @@
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run).
 # Format: tools/mutate_drive.py's (as MOD2.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional
 # `equivalent` and `targets`. Killed by test/core_lang/test_meta_predicate_swipl.jl (rows named in each id's KILL).
-# TARGETS (D-0238): S_MQUAL runs in front of every transparent meta-predicate (call/N, catch/3, findall/3,4, bagof/3,
-# setof/3, the cleanup family, freeze/2, when/2, call_residue_vars/2), so the qualification mutants target EVERY test
-# file that calls one (TS_ALL: the test files whose text names one of them; test/test_gate_split.jl left out, its
-# `call(` is Julia's). meta_declaration and isTransparentMetamask are reached only through meta_predicate/1 and
-# mode/1 (src/pl-proc.jl:1346, :1361, :1364): TS_MP. The meta_predicate file is first: a kill decides there.
+# TARGETS: S_MQUAL runs in front of every transparent meta-predicate, so about 40 test files call the mutated code; with the
+# precompile workload off their baseline passes the job's limit (run 53022939483: cancelled at 100 min, no row got a verdict).
+# The rows' targets are therefore the files that kill them (the mutant jobs of that run): test_meta_predicate_swipl.jl,
+# test_boot_child.jl (a child boot) and the allocation pin of test_zero_exports.jl; C1, declared equivalent, runs the
+# cleanup family's file as well.
 # The `old` strings are written in the repo's formatted style BEFORE `tools/warm.sh fmt` ran (the coding agent had no
 # daemon): RE-FIT any that fmt rewraps (mutate_drive.py refuses a string that does not occur exactly once).
 # NOT LISTED (each with its reason):
@@ -18,84 +18,11 @@
 #     chain never ends (src/pl-wam.jl:1054-1071, the loop's only exit on a cycle) — a HANG, not a verdict; Q5 below
 #     mutates the error the check raises instead.
 TS_MP = ["test/core_lang/test_meta_predicate_swipl.jl"]
-TS_ALL = TS_MP + [
-    "test/core_lang/test_context_module_swipl.jl",
-    "test/core_lang/test_cleanup_swipl.jl",
-    "test/core_lang/test_catch_swipl.jl",
-    "test/core_lang/test_findall_swipl.jl",
-    "test/core_lang/test_bagof_swipl.jl",
-    "test/core_lang/test_colon_body_swipl.jl",
-    "test/core_lang/test_attvar_wakeup.jl",
-    "test/core_lang/test_attvar_store.jl",
-    "test/core_lang/test_exception.jl",
-    "test/core_lang/test_metacall.jl",
-    "test/core_lang/test_metacall_control.jl",
-    "test/core_lang/test_module_swipl.jl",
-    "test/core_lang/test_ssu_swipl.jl",
-    "test/core_lang/test_rules_swipl.jl",
-    "test/core_lang/test_sortlist_swipl.jl",
-    "test/charset/test_umap_swipl.jl",
-    "test/compile/test_body_code_swipl.jl",
-    "test/compile/test_ssu_compile_swipl.jl",
-    "test/core_lang/test_arith_swipl.jl",
-    "test/core_lang/test_assert_cells.jl",
-    "test/core_lang/test_attvar_words.jl",
-    "test/core_lang/test_ball_cells.jl",
-    "test/core_lang/test_between_swipl.jl",
-    "test/core_lang/test_current_op_swipl.jl",
-    "test/core_lang/test_cyclic_term_swipl.jl",
-    "test/core_lang/test_fli_unify_cells.jl",
-    "test/core_lang/test_fli_words.jl",
-    "test/core_lang/test_goal_clause.jl",
-    "test/core_lang/test_hash.jl",
-    "test/core_lang/test_head_unify_swipl.jl",
-    "test/core_lang/test_numbervars_cells.jl",
-    "test/core_lang/test_occurs_cells.jl",
-    "test/core_lang/test_op_swipl.jl",
-    "test/core_lang/test_prolog_flag_swipl.jl",
-    "test/core_lang/test_read_swipl.jl",
-    "test/core_lang/test_repeat_swipl.jl",
-    "test/core_lang/test_same_term_swipl.jl",
-    "test/core_lang/test_slot_words.jl",
-    "test/core_lang/test_softcut.jl",
-    "test/core_lang/test_stack_limit.jl",
-    "test/core_lang/test_stack_overflow_swipl.jl",
-    "test/core_lang/test_sys_swipl.jl",
-    "test/core_lang/test_unify_swipl.jl",
-    "test/core_lang/test_write_cells.jl",
-    "test/core_lang/test_zero_exports.jl",
-    "test/core_text/test_atom_text_swipl.jl",
-    "test/core_text/test_canonical_readatom_swipl.jl",
-    "test/core_text/test_read.jl",
-    "test/core_text/test_read_term_swipl.jl",
-    "test/core_text/test_roundtrip_swipl.jl",
-    "test/core_text/test_write_family_swipl.jl",
-    "test/core_text/test_write_swipl.jl",
-    "test/db/test_assert_swipl.jl",
-    "test/db/test_clause_swipl.jl",
-    "test/db/test_db.jl",
-    "test/db/test_index_swipl.jl",
-    "test/db/test_jit.jl",
-    "test/db/test_retractall_swipl.jl",
-    "test/db/test_retract_swipl.jl",
-    "test/db/test_update_view_gc.jl",
-    "test/files/test_load_swipl.jl",
-    "test/foreign/test_builtins_swipl.jl",
-    "test/foreign/test_query.jl",
-    "test/foreign/test_typetests_swipl.jl",
-]
-# The FUNCTOR_colon2 mutants (K1, K2): every file of TS_ALL plus the ones that name PL_strip_module (the other
-# callers of `_is_colon2_word`, src/pl-fli.jl), the allocation pin's file first.
-TS_ZX = ["test/core_lang/test_zero_exports.jl"] + [f for f in TS_ALL if f != "test/core_lang/test_zero_exports.jl"] + [
-    "test/core_lang/test_module_path.jl",
-    "test/core_lang/test_slot_indirects.jl",
-    "test/foreign/test_query_answers.jl",
-]
 # a fault that ends the boot is a failing test only in a child process (S13R1110R; the run log shows the boot end)
 BOOT = ["test/core_lang/test_boot_child.jl"]
-TARGETS = BOOT + TS_ZX                                      # the baseline's targets (mutate_ci.py plan reads TARGETS): every list's files
-# Q1-Q8 run the file with the a and b rows, K2 the allocation pin of findall/3 and bagof/3: the whole lists were 65 and 68 files
 ZPIN = ["test/core_lang/test_zero_exports.jl"]
+TS_CL = TS_MP + ["test/core_lang/test_cleanup_swipl.jl"]
+TARGETS = BOOT + TS_CL + ZPIN                               # the baseline's targets (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 S = "src/pl-supervisor.jl"
 P = "src/pl-proc.jl"
@@ -138,10 +65,10 @@ MUTANTS = [
          old="    setContextModule!(ld.frames[FR], (ld.frames[FR].predicate::Definition{T}).module_)  # setContextModule(FR, FR->predicate->module)\n",
          new="    nothing\n"),
     # ── pl-supervisor.c chainPredicateSupervisor ──
-    dict(id="MOD4-S1 chainPredicateSupervisor qualifies every argument of a transparent meta-predicate, `?`/`+`/`-` too (KILL a01, a10, catch/3's catcher)", file=S, targets=TS_ALL,
+    dict(id="MOD4-S1 chainPredicateSupervisor qualifies every argument of a transparent meta-predicate, `?`/`+`/`-` too (KILL a01, a10, catch/3's catcher)", file=S, targets=TS_MP,
          old="                if MA_NEEDS_TRANSPARENT(ma)\n                    loffset = length(codes)",
          new="                if true\n                    loffset = length(codes)"),
-    dict(id="MOD4-S2 chainPredicateSupervisor never emits S_LMQUAL: no context reset after the last qualification (KILL a10, b01, b02)", file=S, targets=TS_ALL,
+    dict(id="MOD4-S2 chainPredicateSupervisor never emits S_LMQUAL: no context reset after the last qualification (KILL a10, b01, b02)", file=S, targets=TS_MP,
          old="                codes[loffset + 1] = S_LMQUAL       # baseBuffer(&buf, code)[loffset] = encode(S_LMQUAL)\n",
          new="                nothing\n"),
     # ── pl-proc.c isTransparentMetamask, meta_declaration (reached only through meta_predicate/1, mode/1) ──
@@ -164,12 +91,12 @@ MUTANTS = [
     # MOD4-B1 removed with the code it mutated (6dbe7952); ledger: evidence/MUTREFIT/deleted_mutants.tsv
     # MOD4-B2 removed with the code it mutated (6dbe7952); ledger: evidence/MUTREFIT/deleted_mutants.tsv
     # ── pl-wam.c callCleanupHandler, mustBeCallable ──
-    dict(id="MOD4-C1 callCleanupHandler calls the cleanup goal in user, not the frame's context", file=W, targets=TS_ALL,
+    dict(id="MOD4-C1 callCleanupHandler calls the cleanup goal in user, not the frame's context", file=W, targets=TS_CL,
          old="                rval = call_term(gd, ld, contextModule(gd, ld, fr), clean)  # call_term(contextModule(fr), clean)\n",
          new="                rval = call_term(gd, ld, MODULE_user(gd).index, clean)\n",
          equivalent=_CLEANUP_QUALIFIED + "; call_term's module is the default of an unqualified goal only, a `Module:Goal` "
                     "runs in Module"),
-    dict(id="MOD4-C2 mustBeCallable accepts a goal that is not `_:_` (MOD2's interim acceptance back) (KILL a25)", file=W, targets=TS_ALL,
+    dict(id="MOD4-C2 mustBeCallable accepts a goal that is not `_:_` (MOD2's interim acceptance back) (KILL a25)", file=W, targets=TS_MP,
          old=('    _is_colon2_word(ld, k, w) ||                            # !hasFunctor(*p, FUNCTOR_colon2)\n'
               '        return PL_error(ld, ERR_TYPE, mk_sym(T, :callable), call)\n'),
          new="    _is_colon2_word(ld, k, w) || return true\n"),
@@ -177,7 +104,7 @@ MUTANTS = [
     # Behaviour-neutral (the looked-up word IS the constant: builtin functors are registered in index order,
     # src/pl-funct.jl registerBuiltinFunctors); killed by the allocation pin of test_zero_exports.jl (a Term box per
     # call on the reference type), which therefore runs first.
-    dict(id="MOD4-K1 _is_colon2_word looks the `:/2` functor up per call (a boxed `:` symbol) (KILL zero_exports pin)", file="src/pl-fli.jl", targets=TS_ZX,
+    dict(id="MOD4-K1 _is_colon2_word looks the `:/2` functor up per call (a boxed `:` symbol) (KILL zero_exports pin)", file="src/pl-fli.jl", targets=ZPIN,
          old="    return ld.gstack[valPtr(w)] == FUNCTOR_colon2           # valueTerm(w)->definition == FUNCTOR_colon2\n",
          new="    return ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(:))), 2)\n"),
     dict(id="MOD4-K2 m_qualify_argument looks the `:/2` functor up per call (a boxed `:` symbol) (KILL zero_exports pin)", file=W, targets=ZPIN,

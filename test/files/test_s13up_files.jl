@@ -1,5 +1,6 @@
 # ORIGINAL: upstream's own test files of tests/files and tests/unprotected
-# that are new or changed between 18168e629eab (10.1.20) and af9e2e7e (11.1.0), byte for byte (vendor/swipl-devel/tests), run by
+# that are new or changed between 18168e629eab (10.1.20) and af9e2e7e (11.1.0), byte for byte (vendor/swipl-devel/tests; test_sandbox.pl with the rows of
+# upstream's later library(sandbox) repairs, tools/swipl_vendor_blobs.txt), run by
 # test/core_lang/up_tests_runner.jl. 3 files.
 # NOT RUN when written (edit-only, S13TGTN): swipl 11.1.0 passes every file here; every kernel answer is UNVERIFIED: gate decides.
 

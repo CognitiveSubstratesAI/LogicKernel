@@ -101,7 +101,23 @@ function _s4_answer(gd, ld, name::String, on)
     o = on === nothing ? LK.delay(0, 0) : on
     di = LK.delay_info(tr.serial, UInt32(0), [LK.delay_set(0, 1, UInt32(1))], [o])
     LK.set_node_delayinfo(gd, tr, nid, di)
-    return tr, nid, w, wl
+    # an atom as the node's value, held by the node only: what the removal releases, with `ld`
+    v = _s4_atom(ld, name * "_value")
+    @test LK.set_trie_value_word(gd, tr, nid, v, ld)
+    LK.PL_unregister_atom(ld.atoms, v)
+    @test _s4_refs(ld, v) == 1
+    return tr, nid, w, wl, v
+end
+
+# e7f9759b3: a removed conditional answer is not pruned (trie_delete with prune false): its value goes now, the node keeps the key
+# until the table's trie is emptied
+function _s4_key_goes_with_the_trie(gd, ld, tr, w)
+    @test _s4_refs(ld, w) == 1
+    @atomic ld.atoms_unregistering = LK.word(0)
+    LK.trie_empty(gd, tr, ld)
+    @test _s4_refs(ld, w) == 0
+    @test (@atomic ld.atoms_unregistering) == w
+    return nothing
 end
 
 @testset "simplify_answer: the agenda removes a conditional answer with ld" begin
@@ -110,13 +126,14 @@ end
     LK.trie_serial!(gd, a)
     wla = LK.new_worklist(ld, a)
     a.worklist = wla
-    b, nid, w, _ = _s4_answer(gd, ld, "s4_simplified", LK.delay(a.serial, 2))
+    b, nid, w, _, v = _s4_answer(gd, ld, "s4_simplified", LK.delay(a.serial, 2))
     push!(wla.delays, LK.delay(b.serial, nid))
     @atomic ld.atoms_unregistering = LK.word(0)
-    @test LK.simplify_answer(ld, wla, 2, false)         # answer 2 of `a` is false
+    @test LK.simplify_answer(ld, wla, 2, false, false)         # answer 2 of `a` is false
     @test isempty(wla.delays)
-    @test _s4_refs(ld, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    @test _s4_refs(ld, v) == 0
+    @test (@atomic ld.atoms_unregistering) == v
+    _s4_key_goes_with_the_trie(gd, ld, b, w)
 end
 
 "Call `'\$tbl_force_truth_value'(AnswerNode, false, Count)`; `(succeeded, Count)`."
@@ -133,25 +150,28 @@ end
 
 @testset "\$tbl_force_truth_value/3 removes the answer with ld" begin
     gd, ld = _s4_new(_TT)
-    b, nid, w, _ = _s4_answer(gd, ld, "s4_forced", nothing)
+    b, nid, w, _, v = _s4_answer(gd, ld, "s4_forced", nothing)
     rc, count = _s4_force(gd, ld, LK.answer_ref(b.serial, nid))
     @test rc
     @test count == 1
-    @test _s4_refs(ld, w) == 0
-    @test (@atomic ld.atoms_unregistering) == w
+    @test _s4_refs(ld, v) == 0
+    @test (@atomic ld.atoms_unregistering) == v
+    _s4_key_goes_with_the_trie(gd, ld, b, w)
 end
 
 @testset "\$tbl_force_truth_value/3 propagates the removal with ld" begin
     gd, ld = _s4_new(_TT)
-    b, nid, w, wlb = _s4_answer(gd, ld, "s4_forced_first", nothing)
-    c, cnid, cw, _ = _s4_answer(gd, ld, "s4_forced_next", LK.delay(b.serial, nid))
+    b, nid, w, wlb, v = _s4_answer(gd, ld, "s4_forced_first", nothing)
+    c, cnid, cw, _, cv = _s4_answer(gd, ld, "s4_forced_next", LK.delay(b.serial, nid))
     push!(wlb.delays, LK.delay(c.serial, cnid))
     rc, count = _s4_force(gd, ld, LK.answer_ref(b.serial, nid))
     @test rc
     @test count == 2
-    @test _s4_refs(ld, w) == 0
-    @test _s4_refs(ld, cw) == 0
-    @test (@atomic ld.atoms_unregistering) == cw                  # the propagated answer goes last
+    @test _s4_refs(ld, v) == 0
+    @test _s4_refs(ld, cv) == 0
+    @test (@atomic ld.atoms_unregistering) == cv                  # the propagated answer goes last
+    _s4_key_goes_with_the_trie(gd, ld, b, w)
+    _s4_key_goes_with_the_trie(gd, ld, c, cw)
 end
 
 @testset "transaction commit and rollback free the table trail with ld" begin

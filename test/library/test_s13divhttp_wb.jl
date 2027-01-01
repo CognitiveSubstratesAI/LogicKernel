@@ -22,6 +22,7 @@ keep(S) :- assertz(st(S)).
 done :- retract(st(S)), close(S).
 ws_new :- out(O), websocket:ws_open(O, W, [subprotocol(s13dh_one)]), keep(W).
 ws_two :- st(W), websocket:ws_set(W, subprotocol, s13dh_two).
+ws_tmo :- st(W), set_stream(W, timeout(2)).
 ws_same :- st(W), websocket:ws_set(W, subprotocol, s13dh_two).
 ws_bound :- out(O), catch(websocket:ws_open(O, x, [subprotocol(s13dh_one)]), _, true), close(O).
 cgi_new :- out(O), cgi_open(O, S, s13dh_hook, [request([method(get), a(s13dh_req)])]),
@@ -72,6 +73,32 @@ end
         @test (_hw_count(ld, :s13dh_one), _hw_count(ld, :s13dh_two)) == (n1, n2)
         @test _hw_run(ld, :ws_bound)                            # ws_open's `error:` closes the stream it made
         @test _hw_count(ld, :s13dh_one) == n1
+    end
+end
+
+# websocket.c push_timeout/pop_timeout: a timeout of the websocket stream applies to the reading from its parent
+@testset "websocket.c: the stream's timeout is the parent's while it is read ($LK_TERM_IMPL)" begin
+    cd(mktempdir()) do
+        gd, ld = _hw_db()
+        @test _hw_run(ld, :ws_new)
+        ws = only(
+            s for s in gd.stream_table if
+            s !== nothing && s.filter !== nothing && s.filter[] isa LK.ws_context
+        )
+        ctx = ws.filter[]
+        ctx.stream.timeout = 7000
+        @test ws.timeout < 0                                     # none set: the parent keeps its own
+        old = LK.push_timeout(ctx)
+        @test (old, ctx.stream.timeout) == (7000, 7000)
+        LK.pop_timeout(ctx, old)
+        @test _hw_run(ld, :ws_tmo)
+        @test (ws.timeout, ctx.stream.timeout) == (2000, 2000)   # set_stream/2 gives it to the whole chain (pl-stream.c Sset_timeout)
+        ctx.stream.timeout = 7000                                # the parent's own, set later
+        old = LK.push_timeout(ctx)
+        @test (old, ctx.stream.timeout) == (7000, 2000)          # milliseconds
+        LK.pop_timeout(ctx, old)
+        @test ctx.stream.timeout == 7000
+        @test _hw_run(ld, :done)
     end
 end
 

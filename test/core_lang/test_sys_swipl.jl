@@ -157,6 +157,16 @@ function _in_prepared_dir(f::Function)
     end
 end
 
+# `Pause` returns at once for a time nanosleep cannot represent (pl-os.c), where a wait for it would never end: here first, on a
+# task with an end of its own, because the rows t73 and t74 below would wait for ever. A failure ends the file at this testset.
+@testset "Y1: Pause of a time that cannot be waited for returns at once" begin
+    for t in (NaN, Inf, 1.0e19)
+        pause = @async LK.Pause(nothing, t)
+        @test timedwait(() -> istaskdone(pause), 60.0; pollint=0.05) === :ok
+        istaskdone(pause) && @test fetch(pause)
+    end
+end
+
 @testset "Y1: the system predicates == swipl's answers (the .out), through a program" begin
     names = _sys_names()
     expected = String.(readlines(_SYS_OUT))

@@ -11,13 +11,18 @@ const LK = LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — a child process runs on the reference type whatever type this file runs on
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include("up_tests_runner.jl")
+include(joinpath(@__DIR__, "..", "child_run.jl"))
 
 "Run `goal` over the file `path` in a child of the kernel's command line; its exit status and all it wrote."
 function _upf_run(tmp::String, path::String, goal::String)::Tuple{Int, String}
     exe = pk_prolog_executable(tmp)
     out = joinpath(tmp, "out.txt")
     cmd = `$exe -f none --no-packs -g "consult('$path')" -g $goal -t halt`
-    p = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=out, stderr=out))
+    # an end of its own: a child that waits for ever (a sleep of the alarm's scheduler that does not end) fails here in minutes,
+    # not at the target's limit. With the precompile workload off a child compiles what it runs first, several minutes of it.
+    p, _ = lk_run_child(
+        "test_s13upfail: $goal", cmd; seconds=480.0, stdin=devnull, stdout=out, stderr=out
+    )
     return (p.exitcode, read(out, String))
 end
 

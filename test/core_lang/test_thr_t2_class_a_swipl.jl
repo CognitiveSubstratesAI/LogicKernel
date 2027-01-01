@@ -18,6 +18,8 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-incl.jl, src/pl-global.jl, src/pl-setup.jl, src/pl-thread.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "file_deadline.jl"))
+lk_file_deadline(@__FILE__)          # a row that waits for another thread ends the file when run by itself
 const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 # a database with an engine whose `GD` is set (as test/core_lang/test_thr_t1_class_a_swipl.jl)

@@ -7,8 +7,9 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "child_run.jl"))
 # TERM TYPES PER CHUNK: REFERENCE — the driver holds no term
 
-# the child: `ARGS` are the case, the temporary file, a script, the output file. A process started by `julia -e` ends on
-# SIGINT unless `Base.exit_on_sigint(false)`, which `catchSignals` calls.
+# the child: `ARGS` are the case, the temporary file, a script, the output file. A process that runs a script FILE ends
+# on SIGINT unless `Base.exit_on_sigint(false)`, which `catchSignals` calls (Julia sets `exit_on_sigint(true)` for a
+# file, not for `-e`: a child started by `-e` would hide a missing call).
 const _LDSIG_CHILD = raw"""
 using LogicKernel
 const LK = LogicKernel
@@ -37,8 +38,10 @@ function _ldsig_run(which_case::String, body::String)::String
         chmod(script, 0o755)
         tmp, out = joinpath(dir, "pltmp-x"), joinpath(dir, "out.txt")
         project = dirname(Base.active_project())
+        child = joinpath(dir, "child.jl")
+        write(child, _LDSIG_CHILD)
         cmd = addenv(
-            `$(Base.julia_cmd()) --code-coverage=none --startup-file=no --project=$project -e $_LDSIG_CHILD -- $which_case $tmp $script $out`,
+            `$(Base.julia_cmd()) --code-coverage=none --startup-file=no --project=$project $child $which_case $tmp $script $out`,
             "LOGICKERNEL_TERM" => "reference"
         )
         p, _ = lk_run_child("swipl-ld SIGINT $which_case", cmd)

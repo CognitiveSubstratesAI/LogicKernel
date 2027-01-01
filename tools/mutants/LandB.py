@@ -21,10 +21,10 @@ MUTANTS = [
          old="            ld.slots[i] = makeRefG(p)                          # *k = makeRefG(vd->address)\n            return nothing\n",
          new=""),
     # compileArgument's argvar (pl-comp.c 3181): an argvar's cell takes its argument's word
-    dict(id="LB3 an argvar's cell takes its placeholder, not the argument's word", file=CMP,
+    dict(id="LB3 an argvar's cell stays empty, without the argument's word", file=CMP,
          targets=["test/core_lang/test_metacall_control.jl"],
-         old="                ld.slots[i] = lw[j].second                     # *k = *arg\n",
-         new="                setSlotValue!(ld, i, t)                        # *k = *arg\n"),
+         old="+ 1] = _node_word(t)   # *k = *arg; a variable",
+         new="+ 1] = word(0)   # *k = *arg; a variable"),
     # boot's catch(…, error(_,_), …): an error ball is printed, any other ends the load
     # LB4 removed with the code it mutated (d6faa3f7); ledger: evidence/MUTREFIT/deleted_mutants.tsv
     # _pattr_error (f3b-3b): its message terms live in a frame of their own, gone before the query closes

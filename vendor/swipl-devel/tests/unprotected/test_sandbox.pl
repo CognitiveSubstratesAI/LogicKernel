@@ -53,6 +53,7 @@ test_sandbox :-
 :- use_module(library(sandbox)).
 :- use_module(library(aggregate)).
 :- use_module(library(settings)).
+:- use_module(library(broadcast)).
 
 my_call(G) :-
 	phrase({G},_).
@@ -67,13 +68,17 @@ test(phrase) :-
 	safe_goal(phrase("hello", `hello`, [])).
 test(apply) :-
 	safe_goal(forall(true,true)).
+test(dollar) :-
+	safe_goal($(true)).
+test(dollar, error(permission_error(call, sandboxed, _))) :-
+	safe_goal($(shell(ls))).
 test(aggregate) :-
 	safe_goal(aggregate(count, between(1,10,_), _Count)).
 test(aggregate) :-
 	safe_goal(aggregate(sum(I), X^between(1,X,I), _Count)).
 test(dcg, error(permission_error(call, sandboxed, open(_,_,_)))) :-
 	safe_goal(my_call(open(_,_,_))).
-test(contexr, error(permission_error(call, sandboxed, @(_,_)))) :-
+test(contexr, error(permission_error(call, sandboxed, _))) :-
 	safe_goal(@(open(_,_,_), user)).
 test(assert) :-
 	safe_goal(assert(bar)).
@@ -87,6 +92,16 @@ test(flag, error(permission_error(call, sandboxed, _))) :-
 	safe_goal(set_prolog_flag(threads, false)).
 test(flag) :-
 	safe_goal(set_prolog_flag(double_quotes, chars)).
+test(push_flag) :-
+	safe_goal(( push_prolog_flag(double_quotes, chars),
+		    pop_prolog_flag(double_quotes)
+		  )).
+test(push_flag, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(push_prolog_flag(unknown, fail)).
+test(push_flag, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(push_prolog_flag(_, fail)).
+test(push_flag, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(pop_prolog_flag(unknown)).
 test(portray_goal, error(permission_error(call, sandboxed, _))) :-
 	safe_goal(write_term(a, [portray_goal(shell)])).
 test(portray_goal, error(permission_error(call, sandboxed, _))) :-
@@ -144,5 +159,37 @@ test(setting, error(permission_error(call, sandboxed, _))) :-
 test(setting) :-
 	safe_goal(setting(my_setting, _)),
 	safe_goal(setting(_, _)).
+
+% Goals registered in global hooks run later, outside the sandbox
+test(hook, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(listen(x, open(_,write,_))).
+test(hook, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(listen(x, true)).
+test(hook, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(listen(_, x, true)).
+test(hook, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(unlisten(_)).
+test(hook, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(at_halt(true)).
+test(hook, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(cancel_halt(x)).
+
+% Unqualified asserts in library code refer to the library module
+test(assert, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(lists:assert(bar)).
+test(assert, error(permission_error(call, sandboxed, _))) :-
+	G = lists:retract(bar),
+	safe_goal(G).
+
+% The meta arguments of a predicate that stores its goal
+:- dynamic stored/1.
+:- meta_predicate store(0).
+store(G) :-
+	assertz(stored(G)).
+
+test(meta_store) :-
+	safe_goal(store(true)).
+test(meta_store, error(permission_error(call, sandboxed, _))) :-
+	safe_goal(store(open(_,write,_))).
 
 :- end_tests(sandbox).

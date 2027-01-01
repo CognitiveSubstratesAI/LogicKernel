@@ -93,7 +93,8 @@ end
     @test isempty(gd.stream_alias_names) && isempty(gd.stream_context_flags)
 end
 
-# with_tty_raw/1 (pl-file.c:1988-2012) puts user_input in raw mode when the process's Sinput is a terminal, whatever user_input is.
+# with_tty_raw/1 (pl-file.c) puts user_input in raw mode when the thread's user_input is a terminal (SYNC: 11.1.3 0a2437583;
+# until then it asked the process's Sinput).
 # The goal at_end_of_stream reads user_input through Sread_user, which writes the prompt only outside raw mode (pl-file.c:6036).
 function _ds11_raw_output(sinput_tty::Bool, user_tty::Bool)::String
     gd = LK.PL_global_data{_TL}()
@@ -121,8 +122,9 @@ function _ds11_raw_output(sinput_tty::Bool, user_tty::Bool)::String
     return String(take!(buf))
 end
 
-@testset "S13DIVSTR11: with_tty_raw/1 asks the process's input whether it is a terminal" begin
-    @test _ds11_raw_output(false, true) == "|: "
+@testset "S13DIVSTR11: with_tty_raw/1 asks the thread's user_input whether it is a terminal" begin
+    @test _ds11_raw_output(false, true) == ""
+    @test _ds11_raw_output(true, false) == "|: "
     @test _ds11_raw_output(true, true) == ""
 end
 

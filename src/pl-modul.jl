@@ -666,7 +666,7 @@ function stripModuleName_cells(
     ld::PL_local_data{T}, l::Int
 )::Tuple{Bool, Tuple{UInt8, word, Int}, word} where {T}
     depth = 100
-    colon2 = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(:))), 2)
+    colon2 = builtin_functor("colon", 2)                    # FUNCTOR_colon2 (S13HOT2: no atom term made)
     k, w, p = _deref_loc(ld, l)                             # deRef(term)
     nm = word(0)
     while k == DU_WORD && _is_gcompound(w) && ld.gstack[valPtr(w)] == colon2   # hasFunctor(*term, FUNCTOR_colon2)

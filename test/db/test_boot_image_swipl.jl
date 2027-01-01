@@ -122,11 +122,18 @@ const _BI_CONFIG_ONLY = String[
 # ---- THE KERNEL'S PINS (LB4 b2 gate, slice 6: the booted run, reference; each with its cause and owner; every list only shrinks).
 # Upstream lines at swipl-devel cbf4e189. The earlier "tabling chain" pins (tabling.pl's load ending at :2356, topvars.pl never
 # loaded) are gone: the whole boot loads, T3 lists the same 24 files.
-const _BI_KERNEL_ONLY = String[]          # rows the kernel defines that swipl's boot image does not (`t1` lines): none since WHEN2
+# The five names of this list, the two of `_BI_KERNEL_MISSING_PROLOG` and the row of `_BI_KERNEL_T3_DIFFER` are upstream's own later boot files,
+# which the port holds (asked of swipl 11.1.3: the five are defined there, the two are gone); the .out is swipl 11.1.0's boot.
+# SYNC: 11.1.3 5e1598561 (boot/autoload.pl); `$tbl_answer_ac`/3: SYNC: 11.1.3 74a460b04 (src/pl-tabling.c, boot/tabling.pl)
+const _BI_KERNEL_ONLY = String[
+    "\$autoload:exports/6", "\$autoload:exports_/6", "\$autoload:index_term/5",
+    "\$autoload:reexport_directive/1", "system:\$tbl_answer_ac/3"
+]
+# (rows the kernel defines that swipl's boot image does not, `t1` lines)
 # removed the AV8 stand-in (`system:when/2`, `system:trigger_first/2`: library/when.pl is autoloaded)
 # swipl's Prolog (foreign 0) rows the kernel lacks after the config rewrite, sorted, as the guard compares: none since TR4 made
 # system:trie_gen_compiled/2,3 in `initTries!(gd)` (pl-trie.c:5233-5243, supervisor code, no clauses)
-const _BI_KERNEL_MISSING_PROLOG = String[]
+const _BI_KERNEL_MISSING_PROLOG = String["\$autoload:exports_/5", "\$autoload:index_term/4"]
 # rows on both sides whose columns differ: "KEY swipl-flags swipl-clauses kernel-flags kernel-clauses". THR-T15 (2026-12-06): three thread-local
 # predicates of init.pl keep their clauses in the main thread's instance (`def.local_`), which swipl's `$get_predicate_attribute` reads
 # (`getProcDefinition(proc)`, as pl-wam.h) and `boot_image_predicates(gd)` (no local data) does not: it reads the shared definition, 0 clauses.
@@ -284,9 +291,12 @@ const _BI_KERNEL_COLUMNS = String[
 # S13VV (2026-12-22): CI MEASURED 47 on gate/s13vv ceca1e3ce, before the registrations above; the pin is the list of names now, so a miss prints which.
 const _BI_KERNEL_MISSING_FOREIGN = String[]
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
-# T3, `(row, kernel, swipl)`: none. The threads flag is true unless `--no-threads`, so the boot compiles the threaded
+# T3, `(row, kernel, swipl)`: see `_BI_KERNEL_ONLY` above. The threads flag is true unless `--no-threads`, so the boot compiles the threaded
 # branches and consults boot/threads.pl as swipl's does.
-const _BI_KERNEL_T3_DIFFER = Tuple{Int, Any, Any}[]
+const _BI_KERNEL_T3_DIFFER = Tuple{Int, Any, Any}[(
+    15, ("autoload.pl", "system", 1, 155, "false", "true", ["\$autoload"]),
+    ("autoload.pl", "system", 1, 151, "false", "true", ["\$autoload"])
+)]
 
 "The oracle's T1/T3."
 _bi_oracle() = _bi_parse(readlines(_BI_OUT))

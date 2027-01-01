@@ -15,8 +15,7 @@
 #   clean_trie_compile_state; rows in the testset "trie blob hooks, unify_node_id, start_trie_code, clean_trie_compile_state", `_tr_hook_rows`):
 #   `unify_node_id` is also the data step of `trie_gen_unify_data` (the `$trie_gen_node/3` handle), so TR2-N1 and TR2-N2 list the files that
 #   read that handle: TG (t17), TP, TA (audit D-0238).
-# DEFERRED KILL (audit D-0374 item 2): TR2-S2 (the wording of save_trie's warning): the row runs with the report of the warning off, no row
-#   reads the text; it must SURVIVE until a row collects the message through `user:message_hook/3`.
+# TR2-S2 (the wording of save_trie's warning): the S13OWED8 row of the trie predicates file reads it through user:message_hook/3.
 # Otherwise no equivalent mutant is declared. Every `old` was counted EXACTLY once in src/pl-trie.jl by a python3 -I script (no Julia ran);
 #   `new` != `old`; no duplicate id. RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
 TW = "test/core_lang/test_trie_swipl.jl"
@@ -72,9 +71,8 @@ MUTANTS += [
          new='        _trie_symbol_cas!(gd, t, aref, word(0))\n    end\n    return false\n'),
     dict(id="TR2-S1 save_trie answers true without the warning (KILL TW `_tr_hook_rows`: `save_trie(gd, ld, w) === false`)",
          file=F, targets=T, old=WARN, new="return true"),
-    dict(id="TR2-S2 save_trie's warning reads `Cannot save ref to` (DEFERRED KILL: no row reads the text, see the header)",
-         file=F, targets=T, old='"Cannot save reference to "', new='"Cannot save ref to "',
-         equivalent="DEFERRED KILL: owner a row that collects the warning through user:message_hook/3"),
+    dict(id="TR2-S2 save_trie's warning reads `Cannot save ref to` (KILL S13OWED8: trie_preds_swipl)",
+         file=F, targets=[*T, "test/core_lang/test_trie_preds_swipl.jl"], old='"Cannot save reference to "', new='"Cannot save ref to "',),
     dict(id="TR2-LT1 load_trie takes three characters of the text (KILL TW `_tr_hook_rows`: `sym_text(load_trie(ld)) == \"<saved-trie-ref>\"`)",
          file=F, targets=T, old='codeunits("<saved-trie-ref>")', new='codeunits("<sa")'),
     dict(id="TR2-LT2 load_trie makes the atom `<saved-trie>` (KILL TW `_tr_hook_rows`: the text)",

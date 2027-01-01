@@ -1402,7 +1402,11 @@ function trapUndefined(
                 !isVolatileProcedure(proc)              # else still our volatile stub
                 def = lookupProcedure(name, arity, m).definition    # lookupDefinition(functor, module)
             end
-            if answer !== nothing
+            # SYNC: 11.1.3 72d3b05e8. (*): if the autoloader raised an exception (e.g. the thread was aborted while loading
+            # the library) the definition is returned as it is; the next call traps again, and it is not cached as undefined.
+            if answer === nothing && ld.exception_term != 0
+                return def
+            elseif answer !== nothing
                 key = sym_key(answer)
                 key == sym_key(mk_sym(T, :fail)) && return def
                 key == sym_key(mk_sym(T, :error)) && break          # goto error
@@ -4352,9 +4356,13 @@ end
 "Give `def` the argument masks `args`: `P_META`, and `P_TRANSPARENT` as `isTransparentMetamask` says (pl-proc.c)."
 function setMetapredicateMask(def::Definition{T}, args::Vector{arg_info})::Nothing where {T}
     arity = def.arity
+    unbound_changed = false
     if arity > 0
         dargs = (@atomic :acquire def.impl_clauses.args)::Vector{arg_info}
         for i in 0:(arity - 1)
+            if (dargs[i + 1].meta == MA_VAR) != (args[i + 1].meta == MA_VAR)    # SYNC: 11.1.3 694a2f834
+                unbound_changed = true
+            end
             dargs[i + 1].meta = args[i + 1].meta    # def->impl.any.args[i].meta = args[i].meta
         end
     end
@@ -4364,6 +4372,10 @@ function setMetapredicateMask(def::Definition{T}, args::Vector{arg_info})::Nothi
         clear(def, P_TRANSPARENT)
     end
     set(def, P_META)
+    if unbound_changed                              # SYNC: 11.1.3 694a2f834: both ignore mode `-` arguments
+        reconsiderIndexes!(def)
+        freeCodesDefinition!(def, true)             # reset to S_VIRGIN
+    end
     return nothing
 end
 

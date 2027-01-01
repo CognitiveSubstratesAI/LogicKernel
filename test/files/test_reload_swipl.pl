@@ -120,3 +120,10 @@ t19(R) :- reload(n_count, ":- module(n_count, []).\np(1).\np(2).\np(3).\n"),
     '$source_file_property'('n_count.pl', number_of_clauses, A),
     reload(n_count, ":- module(n_count, []).\np(1).\n"),
     '$source_file_property'('n_count.pl', number_of_clauses, B), R = r(A,B).
+% the deleted predicate, defined again by assertz/1 and by another file: no meta declaration and no old file come back
+t20(R) :- reload(back_meta, ":- module(back_meta, []).\n:- meta_predicate p(0).\np(G) :- call(G).\n"),
+    reload(back_meta, ":- module(back_meta, []).\nq.\n"),
+    reload(other_back, "back_meta:p(x).\n"),
+    yn(predicate_property(back_meta:p(_), meta_predicate(_)), A),
+    ( predicate_property(back_meta:p(_), file(F)) -> true ; F = none ),
+    findall(X, back_meta:p(X), Xs), R = r(A,F,Xs).

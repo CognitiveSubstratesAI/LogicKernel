@@ -41,7 +41,7 @@ MUTANTS = [
     m("PROC6-perased-bit-dirtyreg (KILL the booted database: P_ERASED != P_DIRTYREG)", I,
       "const P_ERASED = FLAG64(24)\n", "const P_ERASED = FLAG64(23)\n"),
     m("PROC6-perased-bit-25 (KILL the booted database: P_ERASED == FLAG64(24))", I,
-      "const P_ERASED = FLAG64(24)\n", "const P_ERASED = FLAG64(25)\n"),
+      "const P_ERASED = FLAG64(24)\n", "const P_ERASED = FLAG64(25)\n", BOOT),
     # ── unallocClause! / freeClause! ──
     m("PROC6-unallocclause-owner-dropped (KILL unallocClause!: owner != source)", P,
       "    if c.source_no != 0                             # set by assert_term()\n"

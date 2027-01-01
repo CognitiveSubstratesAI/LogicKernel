@@ -11,6 +11,8 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-thread.jl, src/pl-ext.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "file_deadline.jl"))
+lk_file_deadline(@__FILE__)          # a row that waits for another thread ends the file when run by itself
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 # a booted database and its engine, attached to the calling task as the main thread, with an open foreign frame
@@ -238,20 +240,27 @@ end
     @test lk_lock_free(gd, LK.L_THREAD)
 end
 
-# KILL2 (T8-M6, `if info.detached` replaced by `if false`): a DETACHED record keeps no ball and ends with EXCEPTION, also for a thread_exit/1
-# ball (pl-thread.c:2147-2174: `if ( info->detached ) { info->return_value = 0; }` before the EXCEPT_THREAD_EXIT test, then
-# `info->status = PL_THREAD_EXCEPTION`). No Prolog goal reads these fields of a detached thread (its record is freed at once), so the call is direct.
-# With the mutant the first ball is recorded (`return_value !== nothing`) and the second takes the EXITED branch.
-@testset "THR-T8 r09: a detached record records no ball and ends with EXCEPTION (pl-thread.c:2147-2174)" begin
+# SYNC: 11.1.3 c6ac05cc7. A DETACHED record keeps its ball and its status as any other: at_exit goals read them (until that commit
+# `if ( info->detached ) info->return_value = 0;` stood first, and the row expected no ball and EXCEPTION for both). The call is direct.
+@testset "THR-T8 r09: a detached record keeps its ball and its status (pl-thread.c set_thread_completion)" begin
     gd, ld = _gd_ld()
-    for ball in (_rs("oops"), _rf("unwind", _rf("thread_exit", _rf("done", _rg(1)))))
+    for (ball, status, kept) in (
+        (_rs("oops"), LK.PL_THREAD_EXCEPTION, _rs("oops")),
+        (
+            _rf("unwind", _rf("thread_exit", _rf("done", _rg(1)))), LK.PL_THREAD_EXITED,
+            _rf("done", _rg(1))
+        )
+    )
         info = LK.alloc_thread(gd)
         info.detached = true
         ex = LK.PL_new_term_refs(ld, 1)
         _put!(ld, ex, ball)
         LK.set_thread_completion(gd, ld, info, false, ex)
-        @test info.status == LK.PL_THREAD_EXCEPTION
-        @test info.return_value === nothing
+        @test info.status == status
+        rv = info.return_value
+        @test rv !== nothing
+        r = _ref_var(ld)
+        @test LK.PL_recorded(ld, rv::LK.record{_R}, r) && lk_eq(_ans(ld, r), kept)
         @test lk_lock_free(gd, LK.L_THREAD)
     end
     # the same two balls on a non-detached record keep their records (the other branch of the same `if`)

@@ -20,3 +20,11 @@ MUTANTS = [
       'if def.arity == 0                                       # the atom, also for the head `name()`',
       'if false                                       # the atom, also for the head `name()`'),
 ]
+
+# S13DIVMISC2-3: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("S13DIVMISC2-3 "))["equivalent"] = (
+    "For arity 0 unify_wrapped gives the same atom: src/pl-wrap.jl:357-370 takes PL_unify_functor(t, clo, "
+    "0) for a head name() and PL_unify_atom for an atom head, and src/pl-fli.jl:276-284 binds or compares "
+    "the atom itself for arity 0. The branch is kept as the C's (pl-wrap.c, the else of "
+    "def->functor->arity > 0)."
+)

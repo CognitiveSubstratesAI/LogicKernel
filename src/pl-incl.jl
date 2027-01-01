@@ -1391,6 +1391,10 @@ const GC_CODE_MODULE = 2
 "The supertype of `functor_atoms`, the functor table a module's new definitions take their functor from."
 abstract type AbstractFunctorAtoms end
 
+# ORIGINAL: the field `spare_reads` of the local data is declared before src/pl-read.jl defines `read_data{T}`.
+"The supertype of `read_data{T}` (src/pl-read.jl): what an engine keeps of the readers that ended."
+abstract type AbstractReadData{T} end
+
 # PORT: pl-global.h gc as code_gc_sync
 # DIVERGES (representation): upstream has two structs `gc`, in `GD->modules` and in `GD->procedures`, and `GD->clauses.gc_level`. Their
 # members that name no procedure or module are here, one record per database that every module names (`module_t.code_gc`); the lists are
@@ -4371,6 +4375,7 @@ prof_mem() = prof_mem(0, 0)
 mutable struct call_node{T}
     magic::Int                                  # PROFNODE_MAGIC
     parent::Int
+    depth::Int                                  # #ancestors (SYNC: 11.1.3 fdf7c0733)
     handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}       # handle to procedure-id
     type::Int
     calls::Int                                  # Calls from the parent
@@ -4389,7 +4394,7 @@ mutable struct call_node{T}
 end
 call_node{T}(handle::Union{Nothing, Definition{T}, Ptr{Cvoid}}, type::Int) where {T} =
     call_node{T}(
-        PROFNODE_MAGIC, 0, handle, type, 0, 0, 0, 0, 0, 0, 0, prof_mem(), prof_mem(), 0,
+        PROFNODE_MAGIC, 0, 0, handle, type, 0, 0, 0, 0, 0, 0, 0, prof_mem(), prof_mem(), 0,
         false, 0, 0
     )
 
@@ -4707,10 +4712,18 @@ end
 "The supertype of `tbl_handles`, the owner of the handles of worklists and components."
 abstract type AbstractTblHandles end
 
+# ORIGINAL: upstream's own struct of this name in pl-tabling.h after our target (11.1.3, 65cb6c403), taken with the repair it belongs to.
+# SYNC: 11.1.3 65cb6c403
+"A truth to propagate when the component completes (pl-tabling.h `late_delay`): the goal's answer trie (by serial), its answer node (0: none, negative) and whether it is an instance of an answer."
+struct late_delay
+    variant::Int                                        # Table of the goal
+    answer::Int                                         # Its answer or 0 (negative)
+    instance::Bool                                      # Instance of an answer
+end
+
 # PORT: pl-tabling.h worklist
 # DIVERGES: `C` is the type of `component` (`tbl_component{T}`, alias `tbl_worklist{T}` below) only to break the cycle
-# worklist -> tbl_component -> worklist_set -> worklist; `delays`, `pos_undefined` are typed vectors (`pos_undefined`
-# holds trie node ids); `predicate` is `Union{Nothing, definition{T}}`, `table` an index into the trie table.
+# worklist -> tbl_component -> worklist_set -> worklist; `delays`, `late_delays` are typed vectors; `predicate` is `Union{Nothing, definition{T}}`, `table` an index into the trie table.
 "The worklist of a table under evaluation (pl-tabling.h `struct worklist`): its answer and suspension clusters."
 mutable struct worklist{T, C}
     head::Union{Nothing, cluster{T}}                    # answer and dependency clusters
@@ -4732,7 +4745,7 @@ mutable struct worklist{T, C}
     table::Int                                          # My answer table (a trie index)
     predicate::Union{Nothing, definition{T}}            # Predicate we are associated with
     delays::Vector{delay}                               # Delayed answers
-    pos_undefined::Vector{Int}                          # Positive undefined (trie node ids)
+    late_delays::Vector{late_delay}                     # Propagate at completion (SYNC: 11.1.3 65cb6c403)
     # DIVERGES (TAB1 TB2): `ptr` is the handle Prolog sees (upstream `handle`, a word), 0: none yet;
     # see `tbl_pointer!` in src/pl-tabling.jl.
     ptr::Int                                            # the handle of this worklist (`LD->tabling.handles`)
@@ -4741,7 +4754,7 @@ end
 worklist{T, C}() where {T, C} = worklist{T, C}(
     nothing, nothing, nothing, nothing, WORKLIST_MAGIC, false, false, false, false,
     false, false,
-    false, false, false, 0, nothing, 0, nothing, delay[], Int[], 0, nothing
+    false, false, false, 0, nothing, 0, nothing, delay[], late_delay[], 0, nothing
 )
 
 # PORT: pl-tabling.h worklist_set
@@ -5265,8 +5278,9 @@ mutable struct tbl_status{T}
     hsc::Bool                                           # We have an active SCC
     iac::Bool                                           # We are in answer completion
     iap::Int32                                          # We are in assert propagation
+    fresh::Union{Nothing, tbl_component{T}}             # Fresh, leader not running (SYNC: 11.1.3 c7d9ef55e)
 end
-tbl_status{T}() where {T} = tbl_status{T}(nothing, nothing, false, false, Int32(0))
+tbl_status{T}() where {T} = tbl_status{T}(nothing, nothing, false, false, Int32(0), nothing)
 
 # ── the stack collector's statistics (G1-GC, piece G1-1; pl-incl.h:1592-1630, :2546, :2354-2411, :2756-2772) ──
 # PORT: pl-incl.h SMALLSTACK

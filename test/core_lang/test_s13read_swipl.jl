@@ -55,6 +55,10 @@ end
 const _SRD_SWIPL =
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 
+# The row swipl 11.1.0, the reference of the live run, answers otherwise: upstream changed it after that version.
+# SYNC: 11.1.3 303707ae1 (asked: 11.1.3 succeeds, 11.1.0 fails)
+const _SRD_LATER = ["clause_again"]
+
 if _SRD_SWIPL !== nothing
     @testset "the values of test_s13read_swipl.pl are still swipl's" begin
         ids = join(_SRD_IDS, ",")
@@ -63,7 +67,9 @@ if _SRD_SWIPL !== nothing
             pipeline(`swipl -q -f none -F none -g $goal`; stdin=devnull, stderr=devnull),
             String
         )
-        @test split(chomp(out), '\n') == fill("ok", length(_SRD_IDS))
+        # (a check that fails writes the value it got on a line before)
+        @test filter(in(("ok", "no")), split(chomp(out), '\n')) ==
+            [id in _SRD_LATER ? "no" : "ok" for id in _SRD_IDS]
     end
 else
     @info "S13READ DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here."

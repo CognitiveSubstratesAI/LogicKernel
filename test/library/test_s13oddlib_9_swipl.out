@@ -286,9 +286,9 @@
 286 strings:indent_lines/4 [c_yall,string,string,nan] fail
 287 strings:indent_lines/4 [c_throw,v,v,v] ex(instantiation_error,context(system:split_string/4,A))
 288 strings:interpolate_string/4 [v,v,v,v] ex(instantiation_error,context(system:string_codes/2,A))
-289 strings:interpolate_string/4 [word2,v,v,v] true(user:strings:interpolate_string('Running, Thompson and the célèbres flies',"Running, Thompson and the célèbres flies",A,B),nondet)
+289 strings:interpolate_string/4 [word2,v,v,v] true(user:strings:interpolate_string('Running, Thompson and the célèbres flies',"Running, Thompson and the célèbres flies",A,B),det)
 290 strings:interpolate_string/4 [word2,atom,one,v] fail
-291 strings:interpolate_string/4 [codes,v,v,v] true(user:strings:interpolate_string([49,50,46,53,101,51,32|…],"12.5e3 abc_D x\n",A,B),nondet)
+291 strings:interpolate_string/4 [codes,v,v,v] true(user:strings:interpolate_string([49,50,46,53,101,51,32|…],"12.5e3 abc_D x\n",A,B),det)
 292 strings:interpolate_string/4 [codes,atom,one,v] fail
 293 strings:interpolate_string/4 [v,word2,v,v] ex(instantiation_error,context(system:string_codes/2,A))
 294 strings:interpolate_string/4 [list,word2,one,v] fail
@@ -319,12 +319,12 @@
 319 strings:interpolate_string/4 [list,string,string,string] fail
 320 strings:interpolate_string/4 [string,wide,string,string] fail
 321 strings:interpolate_string/4 [string,list,string,string] fail
-322 strings:interpolate_string/4 [string,string,wide,string] true(user:strings:interpolate_string("str","str",'<ucs_text>',"str"),nondet)
-323 strings:interpolate_string/4 [string,string,list,string] true(user:strings:interpolate_string("str","str",[a],"str"),nondet)
-324 strings:interpolate_string/4 [string,string,string,wide] true(user:strings:interpolate_string("str","str","str",'<ucs_text>'),nondet)
-325 strings:interpolate_string/4 [string,string,string,list] true(user:strings:interpolate_string("str","str","str",[a]),nondet)
-326 strings:interpolate_string/4 [wide,v,v,v] true(user:strings:interpolate_string('<ucs_text>',"Ω€x",A,B),nondet)
-327 strings:interpolate_string/4 [list,v,v,v] true(user:strings:interpolate_string([a],"a",A,B),nondet)
+322 strings:interpolate_string/4 [string,string,wide,string] true(user:strings:interpolate_string("str","str",'<ucs_text>',"str"),det)
+323 strings:interpolate_string/4 [string,string,list,string] true(user:strings:interpolate_string("str","str",[a],"str"),det)
+324 strings:interpolate_string/4 [string,string,string,wide] true(user:strings:interpolate_string("str","str","str",'<ucs_text>'),det)
+325 strings:interpolate_string/4 [string,string,string,list] true(user:strings:interpolate_string("str","str","str",[a]),det)
+326 strings:interpolate_string/4 [wide,v,v,v] true(user:strings:interpolate_string('<ucs_text>',"Ω€x",A,B),det)
+327 strings:interpolate_string/4 [list,v,v,v] true(user:strings:interpolate_string([a],"a",A,B),det)
 328 strings:string/4 [v,v,v,v] ex(instantiation_error,A)
 329 strings:string/4 [word2,v,v,v] ex(instantiation_error,A)
 330 strings:string/4 [word2,atom,one,v] ex(type_error(list,1),A)

@@ -113,9 +113,11 @@ MUTANTS = [
     dict(id="PFLAG1-33 initPrologFlags! does not call set_libswipl (KILL libswipl; test_debug_flag_swipl)", file=P, targets=T,
          old="    set_libswipl(gd)\n",
          new=""),
-    dict(id="PFLAG1-34 initPrologFlags! does not call setTmpDirPrologFlag (KILL tmp_dir)", file=P, targets=T,
+    dict(id="PFLAG1-34 initPrologFlags! does not call setTmpDirPrologFlag (EQUIVALENT: a start sets it again)", file=P, targets=T,
          old="    setTmpDirPrologFlag(gd)\n",
-         new=""),
+         new="",
+         equivalent="src/pl-setup.jl:2811 (_init_process_values!) calls it again on the database a program starts with, so what the "
+         "build of the template wrote is never what a program reads; tried: TMP=/var/tmp bin/swipl answers /var/tmp, as swipl 11.1.0"),
     dict(id="PFLAG1-35 initPrologFlags! does not call setTZPrologFlag (KILL timezone)", file=P, targets=T,
          old="    setTZPrologFlag(gd)\n",
          new=""),

@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/pl-init.h @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/os/pl-locale.h @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-variant.c @ af9e2e7ed0be
+# UPSTREAM: swipl-devel src/pl-rec.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/os/pl-file.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-gc.c @ af9e2e7ed0be
 # UPSTREAM: swipl-devel src/pl-qlf.c @ af9e2e7ed0be
@@ -907,6 +908,46 @@ sigset_darwin() = sigset_darwin((UInt32(0),))
 "The set of signals of this system."
 const SigSet = Sys.isapple() ? sigset_darwin : sigset_linux
 
+# ── the records of pl-rec.c's two walks, before PL_local_data, which keeps one of each (S13HOT2) ──
+
+# PORT: pl-rec.c compile_info
+# DIVERGES: `vars` holds the variable cells' positions; an attributed variable's is two entries, its
+# saved word (`reinterpret`ed) under its NEGATED position (upstream: the word under `mkAttVarP(p)`, the
+# pointer's low bit set); `values` the indirects (see the file
+# header); `marks` is upstream's `LD->cycle.lstack` of `cycle_mark` (the functor cell's position and
+# its word); `econtext` holds atom WORDS. `external` is upstream's (RECB): `addFloat`, `addAtom` and `addFunctor` write the external
+# form (`compile_external_record` sets it). The six-argument constructor leaves `error` `ENONE`, `econtext` two zero
+# words, `external` and `lock` false.
+"The state of one `compile_term_to_heap` (pl-rec.c `compile_info`)."
+mutable struct compile_info{T}
+    const code::Vector{UInt8}               # code buffer
+    const vars::Vector{Int}                 # variable cells (positions; an attvar's: word, -position)
+    const values::Vector{T}                 # (the indirects, see the file header)
+    const marks::Vector{Tuple{Int, word}}   # (LD->cycle.lstack: functor cell, its word)
+    size::Int                               # size on global stack
+    nvars::Int                              # # variables
+    error::Int                              # cerror: `ENONE` or `EFAST_SERIALIZE`
+    econtext::NTuple{2, word}               # atoms to give the error context (2 entries; a tuple: no array per record, D-0245's allocation pin)
+    external::Bool                          # Allow for external storage
+    lock::Bool                              # lock compiled atoms
+end
+
+# PORT: pl-rec.c copy_info
+# DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
+# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE; `dicts` (SYNC: 10.1.21, the
+# offsets of the dicts of an external record, upstream `TmpBuffer`, `nothing` for `NULL`) is the last field. NOT KEPT: `base` (the code's
+# first byte is index 1), `avars`, `vars_buf` (no `avars`: no attributed variable's value is stored apart; the vector is
+# the buffer). The four- and five-argument constructors leave `version_map` (and `dicts`) `nothing`.
+"The state of one `copy_record` (pl-rec.c `copy_info`)."
+mutable struct copy_info
+    data::Int                           # the next byte of the code
+    const vars::Vector{Int}             # variable cells (0: not met)
+    gbase::Int                          # base of term on global stack
+    gstore::Int                         # current storage location
+    version_map::Union{Nothing, NTuple{18, Int}}    # map of the opcodes of an older record version
+    dicts::Union{Nothing, Vector{Int}}  # offsets of dicts (external records)
+end
+
 # ── the compiler's records, before PL_local_data, which keeps one comp_buffers (S13BENCHW) ──────
 # PORT: pl-comp.c vardef as VarDef
 # DIVERGES: what the analysis needs of upstream's record — the slot, the occurrence count, the
@@ -955,18 +996,30 @@ mutable struct an_node
 end
 an_node(parent::Int, disj::Int) = an_node(parent, disj, 0, 0, 0, 0, 0, 0, 0)
 
+# ORIGINAL (S13CELLCOMP): the compiler reads its term through the term interface, and the term is either a `T` or, for a clause or a goal
+# on the stacks, this: a `Word` of upstream's `compileClause`, `compileBody` and `compileArgument`, dereferenced (`_deref_loc`). It holds
+# the engine `ld` (its type `L` is `PL_local_data{T}`, which is defined below: `comp_cell`), for the interface asks a term alone. The
+# interface's functions for it are in src/pl-comp.jl.
+"A term on the stacks of the engine `ld` as the compiler reads it: what `_deref_loc` says of its location."
+struct cell_term{T, L}
+    ld::L
+    kind::UInt8         # DU_CELL, DU_WORD, DU_VALUE or DU_ATTVAR; CT_LOCAL is added in a goal clause (`islocal`)
+    w::word             # the word (0: an unbound variable)
+    p::Int              # the position of its cell (0: a slot holds the word)
+end
+
 # PORT: pl-comp.c an_disj
 "A disjunction of the branch tree of a clause body (pl-comp.c `an_disj`)."
-mutable struct an_disj{T}
+mutable struct an_disj{N}
     parent::Int         # Node holding the disjunction
     first::Int          # First alternative node
     second::Int         # Second alternative node (10.1.21)
     size::Int           # Max size of the alternatives
     start::Int          # First slot
     placed::Bool        # start is assigned
-    term::T             # The (A;B) term (10.1.21; upstream's `Word term`, here the compound itself, found by `===`)
+    term::N             # The (A;B) term (10.1.21; upstream's `Word term`, here the compound itself, found by `_an_ref_key`)
 end
-an_disj{T}(parent::Int, term::T) where {T} = an_disj{T}(parent, 0, 0, 0, 0, false, term)
+an_disj{N}(parent::Int, term::N) where {N} = an_disj{N}(parent, 0, 0, 0, 0, false, term)
 
 # PORT: pl-comp.c an_occ
 "An occurrence of a variable in a branch node (pl-comp.c `an_occ`; 10.1.21)."
@@ -976,8 +1029,8 @@ struct an_occ
 end
 
 # ── the compiler's view of a clause on the cells (L1f f3a, audit D-0044) ─────────────────────────────
-# ORIGINAL: upstream's compiler reads the clause's CELLS (`Word`s); the kernel's takes VALUES (the L1 design
-# keeps the compiler on values; upstream compiles from the cells). `export_cells` makes that value
+# ORIGINAL: a VALUE made of the cells, for the readers that take one; the compiler did until it read the cells themselves (`cell_term`,
+# S13CELLCOMP), and has it now for the terms of its warnings only. `export_cells` makes that value
 # straight from the cells. ONE `cell_export` per clause: the same unbound cell is the same
 # variable across head, body and `$variable_names`, each a fresh kernel key (`fresh_var_keys!`: no stamp,
 # no cell, no binding); `cells` maps it back, so what the compiler hands back to Prolog (its warnings,
@@ -1003,31 +1056,33 @@ cell_export{T}() where {T} = cell_export{T}(
 # (`initBuffer`) have their space inside it, and `LD->comp.vardefs` stays with the thread: a clause compiles without the allocator.
 # Here they are one record the local data keeps. `_take_comp_buffers!` takes it out, so a compilation inside a compilation makes its
 # own (the C stack's rule), and `_give_comp_buffers!` empties it and puts it back.
-"The containers of a `compileInfo` and the cell export, kept between compilations."
-struct comp_buffers{T}
+"The containers of a `compileInfo` whose term is an `N`, and the cell export, kept between compilations."
+struct comp_buffers{T, N}
     codes::Vector{code}
     vardefs::Dict{UInt64, VarDef}
     used_var::BitVector
     literals::Vector{T}
     procedures::Vector{Procedure{T}}
-    arg_value::Dict{Int, T}
+    arg_value::Dict{Int, N}
     an_nodes::Vector{an_node}
-    an_disjs::Vector{an_disj{T}}
+    an_disjs::Vector{an_disj{N}}
     an_occs::Vector{an_occ}
     an_slots::Vector{Int}
-    an_index::IdDict{T, Tuple{Int, Int}}
+    an_index::Dict{UInt64, Tuple{Int, Int}}
     held_atoms::Vector{word}
     held_functors::Vector{word}
     procs::Vector{Procedure{T}}
     ex::cell_export{T}
 end
-comp_buffers{T}() where {T} = comp_buffers{T}(
-    code[], Dict{UInt64, VarDef}(), falses(0), T[], Procedure{T}[], Dict{Int, T}(),
+comp_buffers{T, N}() where {T, N} = comp_buffers{T, N}(
+    code[], Dict{UInt64, VarDef}(), falses(0), T[], Procedure{T}[], Dict{Int, N}(),
     an_node[an_node(-1, -1)],                               # node 0 (the clause): `analyseVariables2!` called alone sees it
-    an_disj{T}[], an_occ[], Int[], IdDict{T, Tuple{Int, Int}}(), word[], word[],
+    an_disj{N}[], an_occ[], Int[], Dict{UInt64, Tuple{Int, Int}}(), word[], word[],
     Procedure{T}[],
     cell_export{T}()
 )
+"The buffers of a compilation from a term of type `T`."
+comp_buffers{T}() where {T} = comp_buffers{T, T}()
 
 # PORT: pl-global.h gc as ld_gc
 # DIVERGES: `LD->gc` is `{inferences, status, [marked_attvars], active, stats}`; here also the parameters of the four stacks (the kernel's stacks are
@@ -1175,6 +1230,7 @@ tbl_handles{T}() where {T} = tbl_handles{T}(tbl_handle_slot{T}[], 0, 0, UInt64(0
 mutable struct ld_tabling{T}
     component::Union{Nothing, tbl_component{T}}                 # active component
     saved_status::Union{Nothing, tbl_status{T}}                 # Hidden components (break, ...)
+    fresh_component::Union{Nothing, tbl_component{T}}           # Created, leader not running (SYNC: 11.1.3 c7d9ef55e)
     incomplete_tables::Int                                      # # tables in created_worklists
     active_components::Int                                      # # components with SCC_ACTIVE
     variant_table::Int                                          # Variant --> table (a trie index; 0: none)
@@ -1206,7 +1262,8 @@ mutable struct ld_tabling{T}
     mdep_ref_serial::Int
 end
 ld_tabling{T}() where {T} = ld_tabling{T}(
-    nothing, nothing, 0, 0, 0, nothing, nothing, nothing, 0, 0, false, false, Int32(0),
+    nothing, nothing, nothing, 0, 0, 0, nothing, nothing, nothing, 0, 0, false, false,
+    Int32(0),
     UInt32(0),
     0, 0,
     tbl_free_objects{T}(), tbl_restraint{T}(),
@@ -1644,6 +1701,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     exception_printed::Int                                      # exception.printed
     exception_tmp::Int                                          # exception.tmp
     exception_pending::Int                                      # exception.pending
+    trim_dummy::Int                                             # trim.dummy
     exception_cells::Int                                        # (bin's PERMANENT cell; printed's +1, pending's +3: L1c)
     attvar_head::Int                                            # attvar.head: the wakeup list (AV1; Q1, D-0122)
     attvar_tail::Int                                            # attvar.tail: its tail
@@ -1684,6 +1742,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     placeholder::T                                              # (argp_t's unread term)
     GD::Union{Nothing, PL_global_data{T}}                       # (the database the engine is made for; L1c)
     read_source::source_location{T}                             # read_source: file, line, …
+    spare_reads::Vector{AbstractReadData{T}}                    # read data that ended, kept for the next read (pl-read.jl)
     debugstatus_styleCheck::Int                                 # _debugstatus.styleCheck
     modules_source::Int                                         # modules.source (an index)
     modules_typein::Int                                         # modules.typein (an index)
@@ -1763,7 +1822,10 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     gc_force::Bool                                              # ORIGINAL (FAKE_GC's model, pl-vmi.c:238): every ALLOW_GC safe point runs the hook (G1-2)
     gc_safe_hits::Vector{Symbol}                                # ORIGINAL: the sites at which the hook fired while `gc_force` (G1-2)
     gc::ld_gc                                                   # gc: the stack collector's state (G1-1)
-    comp_buffers::Union{Nothing, comp_buffers{T}}               # ORIGINAL: the compiler's kept buffers (nothing: none, or in use; S13BENCHW)
+    comp_buffers::Union{Nothing, comp_buffers{T, cell_term{T, PL_local_data{T}}}}               # ORIGINAL: the compiler's kept buffers (nothing: none, or in use; S13BENCHW)
+    rec_buffers::Union{Nothing, compile_info{T}}                # ORIGINAL: compileTermToHeap's kept buffers (nothing: none, or in use; S13HOT2)
+    rec_copy::Union{Nothing, copy_info}                         # ORIGINAL: copyRecordToGlobal's kept state (the same rule; S13HOT2)
+    no_values::Vector{T}                                        # ORIGINAL: the `values` of a record with no indirect; never written (S13HOT2)
     shift_status::pl_shift_status_t                             # shift_status: the shifter's counters (G1-1)
     trail_size::Int                                             # ORIGINAL stacks.trail's size in entries, MODELLED: the trail vector has no capacity; `_growTrail!`'s shift count and `grow_stacks!` read it (G1, D-0966; G1-D)
     global_size::Int                                            # ORIGINAL stacks.global's size in words, MODELLED: the size `grow_stacks` last asked the allocator for (`gsize`), the vector grows on demand (G1-D)
@@ -1910,7 +1972,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0, Code{T}(code[], T[], 0),
         queryFrame{T}[], 0, 0,
         Vector{argstack_entry{T}}(undef, 64), 0,
-        0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0,
         0, 0, 0,                                # attvar: head, tail (set by emptyStacks!), attvars: none
         0,                                      # attvar.call_residue_vars_count (AV9)
         Int32(0),                               # alerted: nothing
@@ -1931,6 +1993,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         ClauseChoice{T}(nothing, word(0)), e,
         gd,                                     # GD: the engine's database (PL_open_query sets it again)
         source_location{T}(nothing, IOPOS()),
+        AbstractReadData{T}[],                  # spare_reads: none
         SINGLETON_CHECK | SEMSINGLETON_CHECK | DISCONTIGUOUS_STYLE | NOEFFECT_CHECK,  # pl-init.c:1663
         2,                                      # modules.source: user (the module table's 2nd)
         2,                                      # modules.typein: user (the module table's 2nd)
@@ -2010,6 +2073,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         Symbol[],                               # gc_safe_hits: none (G1-2)
         ld_gc(),                                # gc: nothing collected, policies at init_stack's (G1-1)
         nothing,                                # comp_buffers: made at the first compilation
+        nothing,                                # rec_buffers: made at the first record
+        nothing,                                # rec_copy: made at the first copy of a record
+        T[],                                    # no_values
         pl_shift_status_t(),                    # shift_status: nothing shifted (G1-1)
         0,                                      # trail_size: set by allocStacks! (G1, D-0966)
         0,                                      # global_size: set by allocStacks! (G1-D)

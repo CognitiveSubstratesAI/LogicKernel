@@ -684,9 +684,11 @@ end
     vm = LK.gc_get_vmi_state(ld, 0, nothing)
     @test LK.gcEnsureSpace(ld, vm) == LK.BOOLEX_TRUE
     @test (ld.lMax, ld.local_spare) == (lm0, sp0)
-    # the global variables: SIZEOF_FLIFRAME + gvar_grefs; exact fit uses nothing, one more uses the spare
-    for n in (5, 1)
-        need = LK.SIZEOF_FLIFRAME + n
+    # always: a foreign frame with its MINFOREIGNSIZE room (upstream 440cb8e15), and the global variables' references;
+    # exact fit uses nothing, one more uses the spare
+    base = LK.MINFOREIGNSIZE + LK.SIZEOF_FLIFRAME
+    for n in (5, 1, 0)
+        need = base + n
         for (extra, spare_used) in ((0, false), (1, true))
             ld = scratch()
             ld.gvar_grefs = n
@@ -703,7 +705,7 @@ end
         ld = scratch()
         ld.frozen_bar = fb
         lm0, sp0 = ld.lMax, ld.local_spare
-        ld.lTop = lm0
+        ld.lTop = lm0 - base
         vm = LK.gc_get_vmi_state(ld, 0, nothing)
         @test LK.gcEnsureSpace(ld, vm) == LK.BOOLEX_TRUE
         @test (ld.local_spare == 0) == spare_used
@@ -712,7 +714,7 @@ end
     for (sa, spare_used) in ((false, false), (true, true))
         ld = scratch()
         lm0, sp0 = ld.lMax, ld.local_spare
-        ld.lTop = lm0 - (LK.SIZEOF_FLIFRAME + ld.aTop)
+        ld.lTop = lm0 - (base + LK.SIZEOF_FLIFRAME + ld.aTop)
         vm = LK.gc_get_vmi_state(ld, 0, nothing)
         vm.save_argp = sa
         @test LK.gcEnsureSpace(ld, vm) == LK.BOOLEX_TRUE

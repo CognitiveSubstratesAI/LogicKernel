@@ -1018,33 +1018,27 @@ function classify_exception_cells(
 )::except_class where {T}
     k == DU_CELL && return EXCEPT_NONE                                  # isVar(*p)
     if k == DU_WORD && isAtomW(w)                                       # isTextAtom(*p)
-        w == _atom_word!(ld, mk_sym(T, :time_limit_exceeded)) && return EXCEPT_TIMEOUT
+        w == builtin_atom("time_limit_exceeded") && return EXCEPT_TIMEOUT
     elseif k == DU_WORD && _is_gcompound(w)
         q = valPtr(w)
         f = ld.gstack[q]
-        if f == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)                                          # hasFunctor(*p, FUNCTOR_error2)
+        if f == builtin_functor("error", 2)                             # hasFunctor(*p, FUNCTOR_error2)
             ka, wa, _ = _deref_loc(ld, q + 1)                          # p = argTermP(*p, 0); deRef(p)
             ka == DU_WORD && _is_gcompound(wa) &&
-                ld.gstack[valPtr(wa)] == lookupFunctorDef(
-                    ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1
-                ) &&
+                ld.gstack[valPtr(wa)] == builtin_functor("resource_error", 1) &&
                 return EXCEPT_RESOURCE
             return EXCEPT_ERROR
-        elseif f == lookupFunctorDef(
-            ld.functors, _atom_word!(ld, mk_sym(T, :time_limit_exceeded)), 1
-        )
+        elseif f == builtin_functor("time_limit_exceeded", 1)
             return EXCEPT_TIMEOUT
-        elseif f == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)
+        elseif f == builtin_functor("unwind", 1)
             ka, wa, _ = _deref_loc(ld, q + 1)
-            ka == DU_WORD && isAtomW(wa) && wa == _atom_word!(ld, mk_sym(T, :abort)) &&
+            ka == DU_WORD && isAtomW(wa) && wa == builtin_atom("abort") &&
                 return EXCEPT_ABORT
             if ka == DU_WORD && _is_gcompound(wa)
                 fa = ld.gstack[valPtr(wa)]
-                fa == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :halt)), 1) &&
+                fa == builtin_functor("halt", 1) &&
                     return EXCEPT_HALT
-                fa == lookupFunctorDef(
-                    ld.functors, _atom_word!(ld, mk_sym(T, :thread_exit)), 1
-                ) && return EXCEPT_THREAD_EXIT
+                fa == builtin_functor("thread_exit", 1) && return EXCEPT_THREAD_EXIT
             end
             return EXCEPT_UNWIND
         end
@@ -3390,6 +3384,7 @@ function _agc_run(
             atoms, atoms.invalid_atoms, nothing, w -> _agc_may_free(ld, atoms, w),
             invalid -> clear_atom_holders!(atoms, gd.atom_symbols, invalid), gd
         )
+        atoms.local_hole_scan = 0                       # see holeLocalChunk() (SYNC: 11.1.3 47959a7dc)
         atoms.collected += reclaimed
         @atomic atoms.statistics_atoms -= reclaimed         # ATOMIC_SUB(&GD->statistics.atoms, reclaimed)
         t = CpuTime(ld, CPU_USER) - t

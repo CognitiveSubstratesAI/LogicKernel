@@ -14,11 +14,7 @@
 # of an SCC, twm05/06 the closure through a second predicate, twm07 a bound first argument (a fresh variant inside nothing).
 # The upstream flow the rows run (vendor/swipl-devel/boot/tabling.pl, the pin): `run_leader/6` :640-669 (activate, `'$tbl_pop_worklist'`, `completion_step`, `'$tbl_leader_complete'`,
 # `'$tbl_wkl_make_follower'` for status `merged` :662), `completion/3` :866-880, `completion_/1` :883-891 and `'$tbl_wkl_work'/6` (:893-940).
-# DEFERRED KILL (audit D-0374 item 2, as PIN1.py): a row declared `equivalent="DEFERRED KILL: owner ..."` has no killing assertion yet — no row of TW reads what the mutant
-# changes; it must SURVIVE the battery, and the owner step's new row replaces the declaration. Owners: TB3 = answers, subsumptive tables (the suspension index
-# with an instance: `$tbl_wkl_add_suspension/3`, the keyed `sindex_*` candidates) and the white-box counters; TB4 = WFS (tnot: `negative`, `neg_delayed`,
-# `needs_answer_gc`, `$tbl_pop_worklist`'s negative branch, the component status of a finished SCC); TB5 = abolish, exceptions out of a tabled goal, the inspection
-# predicates (`$tbl_scc/1`, `$tbl_scc_data/2`, `$tbl_worklist_data/2`) and `$tbl_wkl_done/1` (no caller in boot/tabling.pl at the pin); TB6 = IDG (the refusals).
+# The rows once declared DEFERRED KILL have their rows since S13OWED8 (the worklist file, the WFS and cleanup-throw files).
 # EQUIVALENT: one (TB2-E1), with the file:line reason. Every `old` was counted EXACTLY once in its file at wip/tb2 by a python3 -I script (no Julia ran). RE-FIT any
 # `old` that `tools/warm.sh fmt` rewraps.
 # TARGETS (audit D-0238): TW (the step's own file, every tabled call); the engine mutants also list the files that run the mutated instruction WITHOUT tabling:
@@ -28,7 +24,7 @@
 TW = "test/core_lang/test_tabling_worklist_swipl.jl"
 TCR = "test/core_lang/test_cont_run_swipl.jl"
 TCL = "test/core_lang/test_cleanup_swipl.jl"
-TARGETS = [TW, TCR, TCL, "test/core_text/test_synb_fixes.jl"]                  # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
+TARGETS = [TW, TCR, TCL, "test/core_text/test_synb_fixes.jl", "test/core_lang/test_tabling_wfs_swipl.jl", "test/core_lang/test_tabling_engine_finding_cleanup_throw_swipl.jl"]                  # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
 TAB = "src/pl-tabling.jl"
 WAM = "src/pl-wam.jl"
 CONT = "src/pl-cont.jl"
@@ -38,15 +34,14 @@ MUTANTS = [
          file=TAB, targets=[TW, "test/core_text/test_synb_fixes.jl"],
          old="    c.ptr == 0 && (c.ptr = new_tbl_handle(",
          new="    (c.ptr = new_tbl_handle("),
-    dict(id="TB2-C1 set_component_status never counts a completed component off (DEFERRED KILL: `active_components` is read only by the sweep of table_complete_all)",
+    dict(id="TB2-C1 set_component_status never counts a completed component off (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (white-box row after the queries: `ld.tabling.active_components == 0`); table_complete_all reads it once, to call `sweep_orphan_dynamic_tables` (TB1), which frees only orphaned DYNAMIC tables, none in TW's static program",
          old="        ld.tabling.active_components -= 1           # assert(LD->tabling.active_components > 0)\n",
          new="        ld.tabling.active_components -= 0\n"),
-    dict(id="TB2-C2 merge_one_component merges nothing, `==` for `!=` (KILL twm05/twm06: the two predicates of tw_r1/tw_r2 are one SCC and stay two components, the closure through the second predicate is never completed; twm08 reads two statuses)",
+    dict(id="TB2-C2 merge_children takes no active child, `!=` for `==` (KILL twm05/twm06: the two predicates of tw_r1/tw_r2 are one SCC and stay two components, the closure through the second predicate is never completed; twm08 reads two statuses)",
          file=TAB, targets=[TW],
-         old="    m.status != SCC_ACTIVE && return nothing\n",
-         new="    m.status == SCC_ACTIVE && return nothing\n"),
+         old="            if child.status == SCC_ACTIVE\n",
+         new="            if child.status != SCC_ACTIVE\n"),
     dict(id="TB2-C3 a merged component stays completed, not merged (KILL twm01/twm02: the leader answers status `completed` (table_complete_all), run_leader (boot/tabling.pl:660) does not turn it into a follower)",
          file=TAB, targets=[TW],
          old="    set_component_status(ld, m, SCC_MERGED)\n",
@@ -71,9 +66,8 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="            wl.in_global_wl = false\n            wl_has_work(wl) && return wl\n",
          new="            wl_has_work(wl) && return wl\n"),
-    dict(id="TB2-C9 add_newly_created_worklist counts nothing, `+= 0` (DEFERRED KILL: `incomplete_tables` is read only by the restraint tripwire)",
+    dict(id="TB2-C9 add_newly_created_worklist counts nothing, `+= 0` (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (white-box row after the queries: `ld.tabling.incomplete_tables == 0`, and a `max_incomplete_subgoals` row); `uncount_created_worklists` subtracts the same count, `tripwire_incomplete_subgoals` (TB0's restraint, default -1 unlimited) reads it and no TW row sets a limit",
          old="    ld.tabling.incomplete_tables += 1\n",
          new="    ld.tabling.incomplete_tables += 0\n"),
     # ── clusters and the worklist (pl-tabling.c:3335-4205) ──
@@ -106,14 +100,12 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="            answer_nodes_discardable(ld, atrie) && set(atrie, TRIE_DISCARDABLE)\n            set(atrie, TRIE_COMPLETE)\n",
          new="            answer_nodes_discardable(ld, atrie) && set(atrie, TRIE_DISCARDABLE)\n"),
-    dict(id="TB2-W7 worklist_negative does not mark the worklist negative (DEFERRED KILL: tnot is TB4's, TW has no negation)",
-         file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB4 (a tnot/1 row: a tabled goal under tnot in a stratified program, pinned from swipl; `$tbl_wkl_negative/1` is the caller, pl-tabling.c:5374)",
+    dict(id="TB2-W7 worklist_negative does not mark the worklist negative (KILL S13OWED8: tabling_wfs_swipl)",
+         file=TAB, targets=[TW, "test/core_lang/test_tabling_wfs_swipl.jl"],
          old="    if !wl.negative\n        wl.negative = true\n",
          new="    if !wl.negative\n        wl.negative = false\n"),
-    dict(id="TB2-W8 negative_worklist leaves `neg_delayed` unset (DEFERRED KILL: the delayed-negation worklist of a tnot, TB4's)",
-         file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB4 (a tnot/1 row that completes through `negative_worklist`, i.e. an SCC with a negative loop; the function ends in the TB4 refusal `simplify_component` for the other path)",
+    dict(id="TB2-W8 negative_worklist leaves `neg_delayed` unset (KILL S13OWED8: tabling_wfs_swipl)",
+         file=TAB, targets=[TW, "test/core_lang/test_tabling_wfs_swipl.jl"],
          old="                wl.neg_delayed = true\n",
          new="                wl.neg_delayed = false\n"),
     # ── `$tbl_pop_worklist/2`, `$tbl_wkl_add_suspension/2,3`, `$tbl_wkl_make_follower/1`, `$tbl_wkl_done/1` (pl-tabling.c:4686-5400) ──
@@ -121,18 +113,16 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="        if scc.status == SCC_ACTIVE\n            wl = pop_worklist(ld, scc)\n",
          new="        if scc.status != SCC_ACTIVE\n            wl = pop_worklist(ld, scc)\n"),
-    dict(id="TB2-P2 `$tbl_pop_worklist` takes the negative branch for a component with no delay (DEFERRED KILL: `neg_status` is SCC_NEG_NONE until a tnot)",
-         file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB4 (a tnot/1 row); only `worklist_negative` and `wl_set_component` move `neg_status` off SCC_NEG_NONE, and both need a negative worklist",
+    dict(id="TB2-P2 `$tbl_pop_worklist` takes the negative branch for a component with no delay (KILL S13OWED8: tabling_wfs_swipl)",
+         file=TAB, targets=[TW, "test/core_lang/test_tabling_wfs_swipl.jl"],
          old="            if scc.neg_status != SCC_NEG_NONE\n                wl = negative_worklist(ld, scc)\n",
          new="            if scc.neg_status == SCC_NEG_NONE\n                wl = negative_worklist(ld, scc)\n"),
     dict(id="TB2-P3 `$tbl_wkl_add_suspension/2` stores its FIRST argument as the suspension, `A1` for `A2` (KILL twl01: the suspension is the worklist handle, `PL_recorded` returns an integer where the dependency term is expected)",
          file=TAB, targets=[TW],
          old="    wl !== nothing && return wkl_add_suspension(ld, wl, A2, is_tnot, 0) ? FTRUE : FFALSE\n",
          new="    wl !== nothing && return wkl_add_suspension(ld, wl, A1, is_tnot, 0) ? FTRUE : FFALSE\n"),
-    dict(id="TB2-P4 `$tbl_wkl_add_suspension/3` swaps the instance and the suspension (DEFERRED KILL: the three-argument form is the subsumptive tables', TB3)",
+    dict(id="TB2-P4 `$tbl_wkl_add_suspension/3` swaps the instance and the suspension (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (a subsumptive-tabling row: `:- table p/2 as subsumptive`, boot/tabling.pl's `'$tbl_wkl_add_suspension'(WL, Instance, Dependency)`); the variant tables TW runs call the /2 form (boot/tabling.pl:712, :720)",
          old="    wl !== nothing && return wkl_add_suspension(ld, wl, A3, is_tnot, A2) ? FTRUE : FFALSE\n",
          new="    wl !== nothing && return wkl_add_suspension(ld, wl, A2, is_tnot, A3) ? FTRUE : FFALSE\n"),
     dict(id="TB2-P5 `$tbl_wkl_make_follower` does not schedule the merged worklist (KILL the white-box testset `TB2K2 white-box: '$tbl_wkl_make_follower' ...` of TW: after the call the worklist is `in_global_wl` and `c.worklist.members == [wl]`; the mutant leaves it unscheduled; no Prolog row reads the queue, the completion loop hides it)",
@@ -143,20 +133,17 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="            wkl_append_left(wl, acp)\n            wl.riac = acp\n",
          new="            wkl_append_left(wl, acp)\n            wl.riac = nothing\n"),
-    dict(id="TB2-P7 `$tbl_wkl_done/1` answers the opposite (DEFERRED KILL: boot/tabling.pl has no caller of `$tbl_wkl_done` at the pin)",
+    dict(id="TB2-P7 `$tbl_wkl_done/1` answers the opposite (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB5 (a direct-call row of `'$tbl_wkl_done'(WL)` on a fresh worklist and after a completion, pinned from swipl; vendor/swipl-devel/boot/tabling.pl does not call it)",
          old="    return (wl !== nothing && worklist_work_done(wl)) ? FTRUE : FFALSE\n",
          new="    return (wl !== nothing && !worklist_work_done(wl)) ? FTRUE : FFALSE\n"),
     # ── the suspension index (pl-tabling.c:4290-4560): built only for a cluster of many suspensions, keyed only with an instance ──
-    dict(id="TB2-S1 sindex_candidates takes the smallest candidate, `<` for `>` (DEFERRED KILL: the keyed index needs a suspension with an instance)",
+    dict(id="TB2-S1 sindex_candidates takes the smallest candidate, `<` for `>` (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (a subsumptive-tabling row with a keyed suspension cluster: more than one suspension with an instance in one worklist, so `scp_index` builds the table); `state.sindex` is `nothing` for every variant table (an `instance === nothing` suspension is unkeyed, wkl_work6 passes `A2`'s instance only when `sp.instance !== nothing`)",
          old="        c.at > first && (first = c.at)\n",
          new="        c.at < first && (first = c.at)\n"),
-    dict(id="TB2-S2 sindex_next takes the smallest next candidate, `<` for `>` (DEFERRED KILL: as TB2-S1)",
+    dict(id="TB2-S2 sindex_next takes the smallest next candidate, `<` for `>` (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (the same keyed-cluster row as TB2-S1, with two matching suspensions so `$tbl_wkl_work/6` redoes through `sindex_next`)",
          old="        c.at > next && (next = c.at)\n",
          new="        c.at < next && (next = c.at)\n"),
     # ── `$tbl_wkl_work/6` (pl-tabling.c:5800-6020) ──
@@ -176,9 +163,8 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="    wl.executing = false\n    state.list = state.acp = state.scp = nothing\n",
          new="    state.list = state.acp = state.scp = nothing\n"),
-    dict(id="TB2-K5 free_wkl_state never prunes the answers of a worklist that asked for it (DEFERRED KILL: `needs_answer_gc` is set by TB4's answer deletion)",
+    dict(id="TB2-K5 free_wkl_state never prunes the answers of a worklist that asked for it (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB4 (a row with a conditional answer that is later deleted: `needs_answer_gc` is set only by the simplification of delayed answers); TW's tables have no delay",
          old="    wl.needs_answer_gc && prune_answers_worklist(ld, wl)\n",
          new="    nothing\n"),
     dict(id="TB2-K6 wkl_work tells unify_dependency the skeleton was NOT unified, `!=` for `==` (KILL twl01: the dependency is built on an unbound skeleton, answers come back unbound)",
@@ -202,9 +188,8 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="                leader.value_count == 0 &&\n                    return PL_unify_atom(ld, status, mk_sym(T, Symbol(\"false\")))\n",
          new="                leader.value_count == 0 &&\n                    return PL_unify_atom(ld, status, mk_sym(T, Symbol(\"true\")))\n"),
-    dict(id="TB2-Q5 unify_leader_clause never takes the trie form for a small table, `>` for `<` (DEFERRED KILL: the compiled clause answers the same)",
+    dict(id="TB2-Q5 unify_leader_clause never takes the trie form for a small table, `>` for `<` (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB3 (a row that reads the Clause argument of `'$tbl_table_complete_all'/3`, or `table_flags_compile_threshold` set to 1 and a table of two answers: trie versus compiled clause); every TW answer comes back the same through the compiled clause (`compile_trie` of TR4)",
          old="                    div(atrie.node_count, atrie.value_count + 1) <\n",
          new="                    div(atrie.node_count, atrie.value_count + 1) >\n"),
     dict(id="TB2-Q6 tbl_leader_finished does not free the component after `exit` (KILL the white-box `ld.tabling.component === nothing` at the end of TW's first testset; later rows reuse the component)",
@@ -219,9 +204,8 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="    if a !== nothing &&\n        (sym_key(a) == sym_key(mk_sym(T, :exit)) || sym_key(a) == sym_key(mk_sym(T, :fail)))\n",
          new="    if a !== nothing &&\n        (sym_key(a) == sym_key(mk_sym(T, :exit)))\n"),
-    dict(id="TB2-Q9 tbl_leader_finished does not discard the component on an exception (DEFERRED KILL: no TW row raises out of a tabled goal)",
-         file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB5 (a row: `catch(tabled_goal_that_throws, _, true)` then the white-box `ld.tabling.component === nothing` and a re-call of a tabled goal; pinned from swipl)",
+    dict(id="TB2-Q9 tbl_leader_finished does not discard the component on an exception (KILL S13OWED8: tabling_engine_finding_cleanup_throw_swipl)",
+         file=TAB, targets=[TW, "test/core_lang/test_tabling_engine_finding_cleanup_throw_swipl.jl"],
          old="        c !== nothing && table_discard_all(ld, c)\n        return true\n    end\n\n    msg = PL_new_term_ref(ld)\n",
          new="        return true\n    end\n\n    msg = PL_new_term_ref(ld)\n"),
     dict(id="TB2-Q10 the first component of a leader has no leader trie (KILL twl01: `unify_leader_clause` reads `tries[0]`, BoundsError)",
@@ -232,9 +216,8 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="        c.parent = p\n        tab.component = c\n",
          new="        tab.component = c\n"),
-    dict(id="TB2-Q12 unify_component_status calls a finished child `final` (DEFERRED KILL: boot/tabling.pl only compares the status with `merged`)",
+    dict(id="TB2-Q12 unify_component_status calls a finished child `final` (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB4 (a row that reads the Status of `'$tbl_table_complete_all'/3` of a nested SCC, `complete` against `final`, through the WFS completion of boot/tabling.pl's `done_leader`/`completion`); only the top-level status is not `merged` in TW",
          old="        status = scc.parent !== nothing ? :complete : :final\n",
          new="        status = scc.parent !== nothing ? :final : :complete\n"),
     dict(id="TB2-Q13 a handle is accepted without the check of its slot (KILL sb2 of S13SYNB)",
@@ -255,9 +238,8 @@ MUTANTS = [
          old="    return get_worklist(ld, argFrameP(ld.frames[fr].base, 3))\n",
          new="    return get_worklist(ld, argFrameP(ld.frames[fr].base, 2))\n"),
     # ── the inspection predicates (pl-tabling.c:6767-6942) ──
-    dict(id="TB2-N1 unify_component_status names an active component `merged` (DEFERRED KILL: TW calls none of the inspection predicates)",
+    dict(id="TB2-N1 unify_component_status names an active component `merged` (KILL S13OWED8: tabling_worklist_swipl)",
          file=TAB, targets=[TW],
-         equivalent="DEFERRED KILL: owner TB5 (rows that call `'$tbl_scc'(L)`, `'$tbl_scc_data'(SCC, D)` and `'$tbl_worklist_data'(WL, D)` in the middle of a tabled call and encode the result, pinned from swipl: one row per unify_* function: unify_wl_set, unify_scc_set, unify_component_or_null, unify_cluster, unify_clusters); the status atom of an active component is read by `$tbl_scc_data/2`",
          old="        status = :active\n    elseif scc.status == SCC_MERGED\n",
          new="        status = :merged\n    elseif scc.status == SCC_MERGED\n"),
     # ── the engine hooks (pl-vmi.c:4823-5839, pl-wam.c:873-944, pl-cont.c:586-626) ──

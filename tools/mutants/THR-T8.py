@@ -51,16 +51,10 @@ MUTANTS = [
     dict(
         id='T8-M5 an exception is recorded as EXITED (KILL b3, T9 r01)',
         file=T,
-        old='                    info.return_value = PL_record(ld, ex)\n                    info.status = PL_THREAD_EXCEPTION\n',
-        new='                    info.return_value = PL_record(ld, ex)\n                    info.status = PL_THREAD_EXITED\n',
+        old='                info.return_value = PL_record(ld, ex)\n                info.status = PL_THREAD_EXCEPTION\n',
+        new='                info.return_value = PL_record(ld, ex)\n                info.status = PL_THREAD_EXITED\n',
     ),
-    dict(
-        id="T8-M6 a detached thread's exception is recorded like another's",
-        file=T,
-        old='            if info.detached\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n',
-        new='            if false\n                info.return_value = nothing\n                info.status = PL_THREAD_EXCEPTION\n',
-        # kills: refuted equivalence (the GitHub battery of 2026-12-20: the mutant's run failed, so a test already kills it)
-    ),
+    # T8-M6 removed (S13UPFIX2): the branch for a detached thread is gone (11.1.3 c6ac05cc7); S13UPFIX2-M8 covers it
     dict(
         id='T8-M7 freePrologThread! counts no finished thread (KILL b1-b4 count, T8)',
         file=T,

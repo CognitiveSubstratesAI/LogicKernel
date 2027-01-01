@@ -1523,15 +1523,16 @@ domain_expand_more_(from_to(From0, To0), M, Op, D) :-
             )
         ;   Op = div ->
             From1 cis From0*n(M1),
-            To1 cis (To0+n(1))*n(M1)-sign(n(M))
+            To1 cis (To0+n(1))*n(M1)-n(1)
         ),
         (   M < 0 -> domain_negate(from_to(From1,To1), D)
         ;   D = from_to(From1,To1)
         ).
 domain_expand_more_(split(S0, Left0, Right0), M, Op, split(S, Left, Right)) :-
         S is M*S0,
-        domain_expand_more_(Left0, M, Op, Left),
-        domain_expand_more_(Right0, M, Op, Right).
+        (   M < 0 -> L1 = Right0, R1 = Left0 ; L1 = Left0, R1 = Right0 ),
+        domain_expand_more_(L1, M, Op, Left),
+        domain_expand_more_(R1, M, Op, Right).
 
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
    Scale a domain down by a constant multiplier. Assuming (//)/2.
@@ -5810,6 +5811,9 @@ del_attr_(Attr, Var) :- del_attr(Var, Attr).
 
 with_local_attributes(Vars, Attrs, Goal, Result) :-
         catch((maplist(del_vars_attr(Vars), Attrs),
+               % Goal may post constraints.  Do not let these run the
+               % propagators that are pending outside this scope.
+               b_setval('$clpfd_queue', fast_slow([],[])),
                Goal,
                maplist(del_attrs, Vars),
                % reset all attributes, only the result matters

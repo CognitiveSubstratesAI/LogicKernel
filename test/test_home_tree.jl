@@ -382,7 +382,9 @@ mktempdir() do tmp
     @testset "the manual page is upstream's, its variables filled" begin
         page = joinpath(home, "man", "man1", "swipl.1")
         upstream = get(ENV, "LOGICKERNEL_UPSTREAM_SWIPL_DEVEL", "")
-        if isempty(upstream)                # its source is not in this repository (tools/build_home.jl)
+        # its source is not in this repository (tools/build_home.jl). The variable may name a checkout that was not
+        # fetched (a workflow sets it for every job and fetches only for the targets that read upstream's tree).
+        if isempty(upstream) || !isdir(upstream)
             @info "test_home_tree: no upstream checkout: the manual page is not tested"
             @test_skip false
         else

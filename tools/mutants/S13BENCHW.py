@@ -44,3 +44,10 @@ MUTANTS = [
          new='length(b.codes) > 400000 || length(b.vardefs) > 512',
          targets=T),
 ]
+
+# S13BENCHW-07: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("S13BENCHW-07 "))["equivalent"] = (
+    "A node's size is written before every read: assign_shared_slots! sets n.size = n.own + n.acc for "
+    "every node, node 0 included (src/pl-comp.jl:1356-1358), and reads it only after that (:1361-1388). "
+    "No other code reads an analysis node's size."
+)

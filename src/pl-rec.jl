@@ -132,28 +132,6 @@ const ENONE = 0
 "A blob that has no external form met while recording (pl-rec.c `EFAST_SERIALIZE`)."
 const EFAST_SERIALIZE = 1
 
-# PORT: pl-rec.c compile_info
-# DIVERGES: `vars` holds the variable cells' positions; an attributed variable's is two entries, its
-# saved word (`reinterpret`ed) under its NEGATED position (upstream: the word under `mkAttVarP(p)`, the
-# pointer's low bit set); `values` the indirects (see the file
-# header); `marks` is upstream's `LD->cycle.lstack` of `cycle_mark` (the functor cell's position and
-# its word); `econtext` holds atom WORDS. `external` is upstream's (RECB): `addFloat`, `addAtom` and `addFunctor` write the external
-# form (`compile_external_record` sets it). The six-argument constructor leaves `error` `ENONE`, `econtext` two zero
-# words, `external` and `lock` false.
-"The state of one `compile_term_to_heap` (pl-rec.c `compile_info`)."
-mutable struct compile_info{T}
-    const code::Vector{UInt8}               # code buffer
-    const vars::Vector{Int}                 # variable cells (positions; an attvar's: word, -position)
-    const values::Vector{T}                 # (the indirects, see the file header)
-    const marks::Vector{Tuple{Int, word}}   # (LD->cycle.lstack: functor cell, its word)
-    size::Int                               # size on global stack
-    nvars::Int                              # # variables
-    error::Int                              # cerror: `ENONE` or `EFAST_SERIALIZE`
-    econtext::NTuple{2, word}               # atoms to give the error context (2 entries; a tuple: no array per record, D-0245's allocation pin)
-    external::Bool                          # Allow for external storage
-    lock::Bool                              # lock compiled atoms
-end
-
 # ORIGINAL: the constructor of a `compile_info` with no error (upstream's `memset`/`init` of the fields it uses).
 function compile_info{T}(
     code::Vector{UInt8}, vars::Vector{Int}, values::Vector{T},
@@ -538,6 +516,29 @@ function restoreVars(ld::PL_local_data, info::compile_info)::Nothing
     return nothing
 end
 
+# ORIGINAL (S13HOT2): upstream's `compile_info` is on the C stack and its code buffer starts in a `tmp_buffer` there. Here one
+# `compile_info` the local data keeps: taken out, so a record made while another is written makes its own (the C stack's rule).
+"The `compile_info` for one `compileTermToHeap`: the kept one of `ld`, or a new one when it is in use."
+function _take_rec_buffers!(ld::PL_local_data{T})::compile_info{T} where {T}
+    info = ld.rec_buffers
+    info === nothing &&
+        return compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)
+    ld.rec_buffers = nothing
+    return info
+end
+
+# ORIGINAL (S13HOT2): as upstream's `discardBuffer`, which frees what a large term took, a large `compile_info` is dropped.
+"Empty `info` and keep it in `ld`, unless the term was large."
+function _give_rec_buffers!(ld::PL_local_data{T}, info::compile_info{T})::Nothing where {T}
+    (length(info.code) > 4096 || info.size > 4096 || info.nvars > 512) && return nothing
+    empty!(info.code)
+    empty!(info.values)                                     # (`vars` and `marks` were popped empty)
+    info.size = 0
+    info.nvars = 0
+    ld.rec_buffers = info
+    return nothing
+end
+
 # PORT: pl-rec.c compileTermToHeap_ex as compileTermToHeap
 # DIVERGES: the record is the code with `gsize`, `nvars`, `flags` and the indirects (see the file header). NOT
 # PORTED: `allocate` and `ctx` (the caller's allocator). `R_EXTERNAL` is `compile_external_record`'s (upstream passes it
@@ -554,7 +555,7 @@ function compileTermToHeap(
 )::record{T} where {T}
     @assert (flags & R_EXTERNAL) == 0
     init_cycle(ld)
-    info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)    # initBuffer
+    info = _take_rec_buffers!(ld)                          # initBuffer
     info.lock = (flags & R_NOLOCK) == 0                     # !(info.external || (flags&R_NOLOCK))
     a = ld.walk_agenda
     initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
@@ -566,7 +567,11 @@ function compileTermToHeap(
     endHideFunctors(ld)
     @assert rc                                              # (no external record: see above)
     info.code[1] == PL_TYPE_VARIABLE && (info.size += 1)    # (a root variable: its cell)
-    return record{T}(info.size, info.nvars, flags, info.code, info.values)
+    # one copy of what was written, as upstream's `memcpy` into the allocated record (S13HOT2)
+    values = isempty(info.values) ? ld.no_values : copy(info.values)
+    r = record{T}(info.size, info.nvars, flags, copy(info.code), values)
+    _give_rec_buffers!(ld, info)
+    return r
 end
 
 # PORT: pl-rec.c record_data
@@ -675,22 +680,6 @@ function PL_record_external(
     rec = data.simple ? copy(data.info.code) : vcat(data.hdr, data.info.code)
     discard_record_data(data)
     return rec
-end
-
-# PORT: pl-rec.c copy_info
-# DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
-# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE; `dicts` (SYNC: 10.1.21, the
-# offsets of the dicts of an external record, upstream `TmpBuffer`, `nothing` for `NULL`) is the last field. NOT KEPT: `base` (the code's
-# first byte is index 1), `avars`, `vars_buf` (no `avars`: no attributed variable's value is stored apart; the vector is
-# the buffer). The four- and five-argument constructors leave `version_map` (and `dicts`) `nothing`.
-"The state of one `copy_record` (pl-rec.c `copy_info`)."
-mutable struct copy_info
-    data::Int                           # the next byte of the code
-    const vars::Vector{Int}             # variable cells (0: not met)
-    gbase::Int                          # base of term on global stack
-    gstore::Int                         # current storage location
-    version_map::Union{Nothing, NTuple{18, Int}}    # map of the opcodes of an older record version
-    dicts::Union{Nothing, Vector{Int}}  # offsets of dicts (external records)
 end
 
 # ORIGINAL: the constructors of a `copy_info`: for the current record version (upstream: `b.version_map = NULL`), or for a
@@ -1125,11 +1114,20 @@ function copyRecordToGlobal(
 )::Bool where {T}
     ensureGlobalSpace(ld, r.gsize, flags, :copyRecordToGlobal) || return false   # G1-GC safe point: copyRecordToGlobal (flags from the caller, as upstream)
     gbase = r.gsize > 0 ? allocGlobalCells!(ld, r.gsize) : ld.gTop + 1   # gTop += r->gsize
-    b = copy_info(1, Int[], gbase, gbase)
+    b = ld.rec_copy                                         # (upstream: `b` on the C stack; S13HOT2)
+    if b === nothing
+        b = copy_info(1, Int[], gbase, gbase)
+    else
+        ld.rec_copy = nothing                               # taken: a nested copy makes its own
+        b.data, b.gbase, b.gstore = 1, gbase, gbase
+        b.version_map = nothing
+        b.dicts = nothing
+    end
     init_copy_vars(b, Int(r.nvars))
     copy_record(ld, copy + 1, r, b)
     free_copy_vars(b)
     @assert b.gstore == ld.gTop + 1                         # assert(b.gstore == gTop)
+    r.nvars <= 512 && (ld.rec_copy = b)                     # a large variables table goes with its vector
     return true
 end
 

@@ -243,7 +243,7 @@ end
 # upstream's order), then since AV1 `attvar.head` and `attvar.tail`, each with a PERMANENT global cell
 # (audit D-0122 Q1 (a), a representation-only divergence: upstream assigns the two local-stack cells
 # themselves, pl-attvar.c:127 "on local stack!", and its own TBD, pl-wam.c:1565, names the global
-# stack); `trim.dummy` is not made: its one use is a loop of `growStacks` that has no work here (src/pl-gc.jl);
+# stack); `trim.dummy` follows `exception.pending`, as upstream's (the loop of `growStacks`, src/pl-gc.jl);
 # `attvar.gc_attvars`, the collector's reference to the newest attvar link, is not made here: `save_grefs`
 # (src/pl-gcmark.jl) makes it for the length of a collection, in a foreign frame of its own, and `restore_grefs` reads it back; since TAB1 TB4 `tabling.delay_list` (`init_delay_list`, after the
 # attvar pair as upstream), since TB6 `tabling.idg_current` (one more reference and permanent cell, right after it as upstream).
@@ -281,6 +281,7 @@ function emptyStacks!(ld::PL_local_data{T})::Nothing where {T}
     ld.exception_printed = _new_permanent_ref!(ld)
     ld.exception_tmp = _new_permanent_ref!(ld)                     # LD->exception.tmp
     ld.exception_pending = _new_permanent_ref!(ld)                 # LD->exception.pending
+    ld.trim_dummy = PL_new_term_ref(ld)                            # LD->trim.dummy
     # the three the kernel RESETS (`setVar(*valTermRef(…))`, pl-wam.c resumeAfterException and
     # restore_after_query): their cells, made here below every mark the engine will take, are
     # PERMANENT — a reset makes the slot reference its cell again, unbound (`_reset_exception_slot!`).
@@ -600,6 +601,8 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
 
     sync || blockGC(ld, 0)
     ld.signal_current = sig
+    saved_fresh = ld.tabling.fresh_component        # see tbl_discard_fresh_component (SYNC: 11.1.3 c7d9ef55e)
+    ld.tabling.fresh_component = nothing
     ld.signal_is_sync = sync
 
     # DIVERGES (S13FOLD2): the thread also prints its stack here when the stack signal asked for it, whatever handler the signal has
@@ -644,6 +647,7 @@ function dispatch_signal(ld::PL_local_data{T}, sig::Int, sync::Bool)::Nothing wh
     end
 
     ld.signal_current = saved_current_signal
+    ld.tabling.fresh_component = saved_fresh        # SYNC: 11.1.3 c7d9ef55e
     ld.signal_is_sync = saved_sync
     if sync
         PL_close_foreign_frame(ld, fid)

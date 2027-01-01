@@ -182,16 +182,33 @@ end
         (@atomic atoms.unregistered) == 1 &&
         r[] === false
     @atomic atoms.unregistered = 0
-    @atomic a.references = _AG_VR                                         # valid, no reference left: the count goes below 0
+    @atomic a.references = _AG_VR                                         # valid, no reference left: nothing is dropped
     @test _ag_stderr(() -> r[] = LK.unregister_atom(atoms, a)) ==
         "OOPS: PL_unregister_atom('ag_oops'): -1 references\n"
     @test r[] === false
-    @test (@atomic a.references) == _AG_VR - UInt32(1) && (@atomic atoms.unregistered) == 0
+    @test (@atomic a.references) == _AG_VR && (@atomic atoms.unregistered) == 0
     @atomic a.references = UInt32(0)                                      # neither valid nor referenced: both, in this order
     @test _ag_stderr(() -> r[] = LK.unregister_atom(atoms, a)) ==
         "OOPS: PL_unregister_atom('ag_oops'): invalid atom\nOOPS: PL_unregister_atom('ag_oops'): -1 references\n"
     @test r[] === false
-    @test (@atomic a.references) == typemax(UInt32) && (@atomic atoms.unregistered) == 0
+    @test (@atomic a.references) == UInt32(0) && (@atomic atoms.unregistered) == 0
+    # upstream a55632700: a count at its maximum stays there, whoever registers or unregisters, AGC running or not
+    full = _AG_VR | LK.ATOM_REF_COUNT_MASK
+    for gc_active in (false, true)
+        @atomic atoms.gc_active = gc_active
+        @atomic a.references = full
+        @test LK.register_atom(atoms, a) == full
+        @test LK.registerAtomIfLive(atoms, a.atom) && (@atomic a.references) == full
+        @test _ag_stderr(() -> r[] = LK.unregister_atom(atoms, a)) == ""
+        @test r[] === false && (@atomic a.references) == full
+        # one below the maximum counts up to it and then stays
+        @atomic a.references = full - UInt32(1)
+        LK.register_atom(atoms, a)
+        LK.unregister_atom(atoms, a)
+        @test (@atomic a.references) == full
+    end
+    @atomic atoms.gc_active = false
+    @atomic a.references = _AG_VR
 end
 
 @testset "PL_unregister_blob_type: every valid atom of the type is discarded" begin

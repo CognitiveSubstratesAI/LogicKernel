@@ -2,7 +2,9 @@
 # Run in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's. Every `old` occurs exactly once.
 _HT = "test/test_home_tree.jl"
 _SM = "test/library/test_s13man_section.jl"
-TARGETS = [_HT, _SM]
+# The workflow fetches upstream's checkout only for a target list that names, among others, a test/test_vendored_*.jl; the rows
+# of _SM read upstream's sources (and _SM fails in CI without them), so the smallest of those files is a target of the baseline.
+TARGETS = [_HT, _SM, "test/test_vendored_plunit.jl"]
 MUTANTS = [
     dict(id="S13MAN-1 the home tree never links the built manual (KILL test_home_tree.jl `home/doc links the built manual`)",
          file="tools/build_home.jl", targets=[_HT],

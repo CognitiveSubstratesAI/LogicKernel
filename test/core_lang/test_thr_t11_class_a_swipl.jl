@@ -10,6 +10,8 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — src/pl-wam.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "file_deadline.jl"))
+lk_file_deadline(@__FILE__)          # a row that waits for another thread ends the file when run by itself
 include(joinpath(@__DIR__, "rules_common.jl"))
 
 # a booted database with the test's predicates, its engine attached to the calling task as the main thread, with an open foreign frame

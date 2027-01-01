@@ -31,7 +31,7 @@ const ATOM_dict = builtin_atom("dict")
 # PORT: pl-dict.c dict_functor
 # DIVERGES: no `GD->dict.dict_functors` cache for the small arities: the table is asked every time. The reserved
 # symbol `dict` is recorded in the database's symbol store (`_atom_word!`) so a reader of the functor's name
-# (the compiler's argvar placeholder, `_atom_value`) finds its interface symbol; the word is `ATOM_dict` either way.
+# (`_atom_value`) finds its interface symbol; the word is `ATOM_dict` either way.
 "The functor word of a dict with `pairs` key-value pairs: `dict`/(2*pairs+1) (pl-dict.c)."
 function dict_functor(ld::PL_local_data{T}, pairs::Int)::word where {T}
     _atom_word!(ld, mk_reserved_symbol(T, :dict))

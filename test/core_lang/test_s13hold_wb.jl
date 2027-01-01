@@ -97,9 +97,17 @@ const _HO_ROWS = [
     :h_rewrap => 1, :h_unwrap => 1
 ]
 
-# The same for goals that index inside a list, run one after the other on one database with `h_step`: clause GC does not clean an index inside a list, whose
-# references hold the erased clause until the index goes (pl-index.c newClauseRef, freeClauseListRef, unallocClauseIndexTableEntries).
+# The same for goals that index inside a list, run one after the other on one database with `h_step`. Up to 11.1.0 clause GC did not clean an index inside
+# a list, whose references held the erased clause until the index went. Upstream cbac036f6 (S13UPFIX2: retract and clause GC update the indexes of the
+# clause lists of a list index) ends that: swipl 11.1.3 answers 0 for every row, and so do we.
 const _HO_DEEP = [
+    :d_fill => 0, :d_hash => 0, :d_list => 0, :d_two => 0, :d_grow => 0, :d_one => 0,
+    :d_all => 0, :d_next => 0, :d_again => 0, :d_abol => 0, :d_last => 0,
+    :d_again => 0, :d_all => 0, :d_next => 0, :d_tl => 0, :d_last => 0
+]
+
+# swipl 11.1.0 (af9e2e7e), for the live run below with that binary
+const _HO_DEEP_1110 = [
     :d_fill => 0, :d_hash => 0, :d_list => 1, :d_two => 1, :d_grow => 0, :d_one => -1,
     :d_all => 197, :d_next => -198, :d_again => 1, :d_abol => -1, :d_last => 0,
     :d_again => 1, :d_all => 29, :d_next => -30, :d_tl => 0, :d_last => 0
@@ -192,6 +200,7 @@ if get(ENV, "LOGICKERNEL_NO_SWIPL", "") != "1" && Sys.which("swipl") !== nothing
         names = join((String(first(r)) for r in _HO_ROWS), ",")
         deep = join((String(first(r)) for r in _HO_DEEP), ",")
         goal =
+            "current_prolog_flag(version,V),writeln(V)," *
             "h_gc(_),h_gc(_),forall(member(X,[$names]),(h_run(X,D),writeln(X=D)))," *
             "forall(member(X,[$deep]),(h_step(X,D),writeln(X=D))),halt"
         write(f, _HO_PROGRAM)
@@ -202,7 +211,8 @@ if get(ENV, "LOGICKERNEL_NO_SWIPL", "") != "1" && Sys.which("swipl") !== nothing
             String
         )
         lines = [filter(!isspace, l) for l in split(chomp(out), '\n')]      # a negative number is written `X= -1`
-        @test lines == ["$(first(r))=$(last(r))" for r in [_HO_ROWS; _HO_DEEP]]
+        held = parse(Int, lines[1]) >= 110103 ? _HO_DEEP : _HO_DEEP_1110
+        @test lines[2:end] == ["$(first(r))=$(last(r))" for r in [_HO_ROWS; held]]
     end
 end
 
@@ -461,20 +471,18 @@ _ho_bucket(ci, cl) = first(
     @test !_ho_run(ld, seven) && _ho_run(ld, eight)
     LK.popPredicateAccess!(ld, def)
 
-    # no walker: the cells of the predicate's own indexes go with the clause list's reference, in one collection. Clause GC does not clean an
-    # index inside a list (pl-index.c 1739 walks the predicate's own indexes): its cell still points at the clause and holds it.
+    # no walker: the cells of the predicate's own indexes and of the index inside a list go with the clause list's reference, in one collection
+    # (cbac036f6: retract updates the deep indexes and clause GC cleans them), so the clause is given back here
     _ho_collect!(gd, ld)
-    @test _ho_cells(def.impl_clauses, c7) == (0, n7[2]) &&
-        _ho_cells(def.impl_clauses, c8) == n8
+    @test _ho_cells(def.impl_clauses, c7) == (0, 0) && _ho_cells(def.impl_clauses, c8) == n8
     @test !any(c -> c === c7, _ho_clauses(def)) && any(c -> c === c8, _ho_clauses(def))
-    @test _ho_count(c7) == n7[2] && _ho_count(c8) == 1 + n8[2]
-    kept = name === :hj
-    @test _ho_refs(gd) == b0 - !kept && gd.clauses_erased == e0 + kept
+    @test _ho_count(c7) == 0 && _ho_count(c8) == 1 + n8[2]
+    @test _ho_refs(gd) == b0 - 1 && gd.clauses_erased == e0
     @test !_ho_run(ld, seven) && _ho_run(ld, eight)
 
-    # the index goes: what its cells hold goes with it, once
+    # the index goes: what its cells hold goes with it; what went is not given back twice
     LK.deleteIndexes!(def, def.impl_clauses, false, gd)
-    @test _ho_count(c7) == n7[2] && _ho_refs(gd) == b0 - !kept    # it lingers on the definition
+    @test _ho_count(c7) == 0 && _ho_refs(gd) == b0 - 1
     @test _ho_erase!(gd, ld, c8)
     _ho_collect!(gd, ld)
     @test _ho_count(c7) == 0 && _ho_count(c8) == 0
@@ -515,13 +523,13 @@ end
     @test _ho_run(ld, seven) && _ho_run(ld, eight)            # makes the index again
     @test _ho_erase!(gd, ld, c7)
     _ho_collect!(gd, ld)
-    held = _ho_cells(def.impl_clauses, c7)[2]
-    @test _ho_count(c7) == held && (held >= 1) == (name === :hj)
-    @test _ho_refs(gd) == b0 - (held == 0) && gd.clauses_erased == e0 + (held > 0)
+    # cbac036f6: clause GC cleans the index inside a list too, so no cell holds the clause and it is given back
+    @test _ho_cells(def.impl_clauses, c7) == (0, 0) && _ho_count(c7) == 0
+    @test _ho_refs(gd) == b0 - 1 && gd.clauses_erased == e0
     @test !_ho_run(ld, seven) && _ho_run(ld, eight)
 end
 
-# No goal reaches these: clause GC cleans the predicate's own indexes only, and deleteClauseBucket has no caller, as upstream.
+# No goal reaches these: they take cells out by hand, and deleteClauseBucket has no caller, as upstream.
 @testset "h14 a cell taken out of an index inside a list gives its clause back" begin
     gd, ld = _ho_env()
     @test _ho_run(ld, :h_ix) && _ho_run(ld, :hj_7)

@@ -5,7 +5,7 @@ t04 [usr1]
 t05 []
 t06 [int]
 t07 [hup]
-t08 [usr1]
+t08 seen-[usr1]
 t09 [term]
 t10 default
 t11 [int]

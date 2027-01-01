@@ -145,6 +145,11 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_sym_text_murmur: the interned Symbol's name pointer, as sym_first_byte does (default_term.jl), held by " *
         "GC.@preserve: term_hash hashes an atom's text without building the String of sym_text (no allocation)"
     ),
+    "pl-read.jl ccall" => (
+        1,
+        "_text_atom: Julia's own jl_symbol_n, which Symbol(::AbstractVector{UInt8}) calls too, on `len` bytes of the read buffer; the " *
+        "range is CHECKED first (checkbounds) and the buffer is held by GC.@preserve during the call; it returns a Symbol, no pointer"
+    ),
     "pl-termhash.jl ccall" => (
         1,
         "_sym_text_murmur: strlen of that Symbol's NUL-terminated name, the length every later read is bounded by " *

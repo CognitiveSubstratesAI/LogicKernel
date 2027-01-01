@@ -18,7 +18,7 @@
 #      `_drain_ticks`, below).
 #   3. `resetProfiler`'s two `assert`s on `LD->gc._local_frames` and `_choice_count` are not made: the walks keep no such
 #      counter (as `unmark_environments`, src/pl-gcwalk.jl).
-#   4. A NODE THAT WAS FREED: the index a choice point keeps from before `reset_profiler` names no node: `lookback` ends there and
+#   4. A NODE THAT WAS FREED: the index a choice point keeps from before `reset_profiler` names no node: `profFailToCP` ends there and
 #      `profFail` leaves no current node, so the next call makes a root.
 #   5. MEMORY: no `allocHeap`; the `prof_ref` chains are vectors (new references are pushed at the end and unified from the end,
 #      upstream's order of `r->next = callers; callers = r`), so `free_relatives` empties a vector where C `freeHeap`s each link; `free_prof_index` has no twin.
@@ -1876,6 +1876,7 @@ function prof_call(
     ptr = new_call_node!(ld, handle, type)
     nn = prof_node_at(ld, ptr)::call_node{T}
     nn.parent = p.current
+    nn.depth = cur.depth + 1     # SYNC: 11.1.3 fdf7c0733
     nn.calls += 1
     nn.next = cur.siblings
     cur.siblings = ptr
@@ -1929,27 +1930,20 @@ function profExit(ld::PL_local_data{T}, node::Int)::Nothing where {T}
     return nothing
 end
 
-# PORT: pl-prof.c lookback
-# DIVERGES: file-wide 4: a node that is no live node ends the walk.
-"Is `to_node` on the parent chain of `from_node`? (pl-prof.c)"
-function lookback(ld::PL_local_data{T}, from_node::Int, to_node::Int)::Bool where {T}
-    node = from_node
-    while node != 0
-        node == to_node && return true
-        n = prof_node_at(ld, node)
-        n === nothing && return false
-        node = n.parent
-    end
-    return false
-end
-
 # PORT: pl-prof.c profFailToCP
 # DIVERGES: a node that is no live node ends the walk (upstream reads its `parent` from freed memory).
 "Fail every node from `current` back to a common ancestor with `cp_node` (pl-prof.c)."
 function profFailToCP(ld::PL_local_data{T}, current::Int, cp_node::Int)::Nothing where {T}
-    while current != 0 && !lookback(ld, cp_node, current)
+    ancestor = cp_node                  # self or ancestor of cp_node (SYNC: 11.1.3 fdf7c0733)
+    while current != 0
         n = prof_node_at(ld, current)
         n === nothing && break
+        a = prof_node_at(ld, ancestor)
+        while a !== nothing && a.depth > n.depth
+            ancestor = a.parent
+            a = prof_node_at(ld, ancestor)
+        end
+        ancestor == current && break
         n.fails += 1
         current = n.parent
     end

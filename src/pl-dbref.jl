@@ -41,13 +41,33 @@ const DB_REF_CLAUSE = 0
 "`PL_get_dbref`'s answer: the reference names a record (pl-dbref.h `DB_REF_RECORD`)."
 const DB_REF_RECORD = 1
 
+# ORIGINAL (S13HOT2): upstream stores and reads the pointer itself; the two directions, with no array on the way.
+"The 8 bytes of `serial`, little-endian."
+function _serial_bytes(serial::Int)::Vector{UInt8}
+    b = Vector{UInt8}(undef, 8)
+    for i in 1:8
+        b[i] = (serial >> (8 * (i - 1))) % UInt8
+    end
+    return b
+end
+
+# ORIGINAL (S13HOT2): see `_serial_bytes`.
+"The number in the first 8 bytes of a blob's `name`, little-endian."
+function _blob_serial(name::AbstractVector{UInt8})::Int64
+    x = UInt64(0)
+    for i in 1:8
+        x |= UInt64(name[i]) << (8 * (i - 1))
+    end
+    return reinterpret(Int64, x)
+end
+
 # ORIGINAL: the payload of a clause blob (upstream: the 24 bytes of a `clause_ref` with `value.clause` set).
 "The 8 bytes of a clause blob: the clause's number in `gd.clause_refs`, little-endian."
-_clref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+_clref_bytes(serial::Int)::Vector{UInt8} = _serial_bytes(serial)
 
 # ORIGINAL: the payload of a record blob (upstream: the 8 bytes of a `recref`, the `RecordRef` pointer).
 "The 8 bytes of a record blob: the reference's number in `gd.record_refs`, little-endian."
-_recref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+_recref_bytes(serial::Int)::Vector{UInt8} = _serial_bytes(serial)
 
 # ORIGINAL: upstream's `((recref*)PL_blob_data(aref, NULL, NULL))->record` with the type test of its
 # callers (`type == &record_blob`), as `clause_clref` for the clause blob.
@@ -58,7 +78,7 @@ function recref_record(
     is_blob(aref) || return nothing
     at = atomValue(gd.atoms, blob_handle(aref))
     at.type === record_blob || return nothing                   # type == &record_blob
-    serial = reinterpret(Int64, at.name[1:8])[1]
+    serial = _blob_serial(at.name)
     return gd.record_refs[Int(serial)]
 end
 
@@ -164,7 +184,7 @@ end
 "The `release` slot of `clause_blob`: `release_clause_blob` of the clause the atom word `aref` names, which is then forgotten; true."
 function release_clause_blob(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
-    serial = Int(reinterpret(Int64, atomValue(gd.atoms, aref).name[1:8])[1])
+    serial = Int(_blob_serial(atomValue(gd.atoms, aref).name))
     clause = gd.clause_refs[serial]
     clause === nothing && return true                           # released before
     release_clause_blob(gd, clause)
@@ -234,7 +254,7 @@ function write_record_ref(
     ld::PL_local_data{T}, out::IOSTREAM, aref::word, flags::Int
 )::Bool where {T}
     gd = _query_gd(ld)
-    serial = reinterpret(Int64, atomValue(gd.atoms, aref).name[1:8])[1]
+    serial = _blob_serial(atomValue(gd.atoms, aref).name)
     return write_record_ref(out, gd.record_refs[Int(serial)]::RecordRef{T}, flags)
 end
 
@@ -248,7 +268,7 @@ busy: the hook is called again later.
 """
 function release_record(ld::PL_local_data{T}, aref::word)::Bool where {T}
     gd = _query_gd(ld)
-    serial = Int(reinterpret(Int64, atomValue(gd.atoms, aref).name[1:8])[1])
+    serial = Int(_blob_serial(atomValue(gd.atoms, aref).name))
     ref = gd.record_refs[serial]
     ref === nothing && return true                              # released before
     PL_TRYLOCK(gd, L_RECORD) || return false

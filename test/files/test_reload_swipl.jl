@@ -7,7 +7,8 @@
 # swipl's own, printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
 # Rows t0-t4 clause add/delete/replace, t5 the same text twice, t6-t7 predicates added and deleted, t8-t11 attributes (public,
 # dynamic remains, det), t12-t13 meta predicates, t14 exports, t15 a long dynamic predicate, t16 the file stays one file, t17 a deleted predicate's meta
-# declaration, t18 a clause added at run time stays, t19 the file's clause count (t17-t19 asked of swipl 11.1.0 af9e2e7e).
+# declaration, t18 a clause added at run time stays, t19 the file's clause count,
+# t20 the deleted predicate defined again (t17-t20 asked of swipl 11.1.0 af9e2e7e).
 # UNTESTED when written: nothing was run (edit-only step PORT-D1).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -156,7 +157,7 @@ _rl_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = _rl_names()
     expected = String.(readlines(_RL_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 20 && names == ["t$i" for i in 0:19]
+    @test length(names) == 21 && names == ["t$i" for i in 0:20]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]

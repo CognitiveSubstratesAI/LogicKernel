@@ -827,7 +827,7 @@ o="$(mkdiff $TM "            $SEGM = 0" | d0164_added 2>&1 > /dev/null)"
 case "$o" in *"1 line(s) not read"*) ok "LINE-v16: the number of lines let through is said";; *) bad "LINE-v16: lines are let through without a word" "$o";; esac
 
 # the one file outside packages/ that passes by path and blob id (rows "BLOB-*"); the text is hand-made: the diff's id decides
-BLOB=d7265664492e6898b11a97b6da3f81fc9f887552 BLOBP=vendor/swipl-devel/library/sandbox.pl
+BLOB=160b372174aff17a9a7a0bae98f5d3357097ed65 BLOBP=vendor/swipl-devel/library/sandbox.pl
 blobdiff() { printf 'diff --git a/%s b/%s\nindex %s..%s 100644\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+the %s\n' "$2" "$2" 0000000000000000000000000000000000000000 "$1" "$2" "$2" "$ABO"; }
 [ "${D0164_BLOBS[*]}" = "$BLOB $BLOBP" ] && ok "BLOB-list: one file, the reviewed one" || bad "BLOB-list: the files differ from the reviewed list" "${D0164_BLOBS[*]}"
 blobdiff "$BLOB" "$BLOBP" | dhits > /dev/null && bad "BLOB-t: the file is read" || ok "BLOB-t: the file passes at its path with its blob id"
@@ -953,7 +953,7 @@ echo "no commit" > "$UPT/vendor/swipl-devel/PIN"
 uprow "UP-p8: a pin file without a commit is not passed over" 0 "$(upentries "$PINX $G")"
 rm "$UPT/vendor/swipl-devel/PIN"
 uprow "UP-p9: in a tree without vendor/swipl-devel/PIN the pin is tools/SWIPL_VERSION's" 3 "$(upentries "$PINX $G")"
-[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = 94344417032ee197 ] && ok "UP-p10: the reviewed lists are these four" || bad "UP-p10: the reviewed lists are others"
+[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = 977af6acf6cac9d6 ] && ok "UP-p10: the reviewed lists are these four" || bad "UP-p10: the reviewed lists are others"
 
 # the two moved files of the real list (audit D-1674 item 1), read with the real list; the files are this repository's
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

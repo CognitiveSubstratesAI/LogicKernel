@@ -76,17 +76,20 @@ end
     @test ld.gstack[g] == a && ld.slots[i + 1] == b && length(ld.trail) == n
 end
 
-@testset "unify_vp: a variable above the cell is bound to it, untrailed" begin
+# SYNC: 11.1.3 9b471be31: the binding of the variable is trailed
+@testset "unify_vp: a variable above the cell is bound to it, trailed" begin
     ld, i = _l3_engine(1)
     g = LK.allocGlobalCells!(ld, 1)
     n, top = length(ld.trail), ld.gTop
     ld.gstack[g] = _l3_aw(ld, :old)
-    LK.unify_vp(ld, g, -(i + 1))                                 # vp < val: setVar(*vp); *val = makeRefG(vp)
+    LK.unify_vp(ld, g, -(i + 1))                                 # vp < val: setVar(*vp); Trail(val, makeRefG(vp))
     @test ld.gstack[g] == 0 && ld.slots[i + 1] == LK.makeRefG(g)
-    @test length(ld.trail) == n && ld.gTop == top
+    @test length(ld.trail) == n + 1 && LK._trail_loc(ld.trail[end]) == -(i + 1) &&
+        ld.gTop == top
     lo = LK.allocGlobalCells!(ld, 2)
     LK.unify_vp(ld, lo + 1, lo)                                  # val < vp: *vp = makeRefG(val)
     @test ld.gstack[lo] == 0 && ld.gstack[lo + 1] == LK.makeRefG(lo)
+    @test length(ld.trail) == n + 1                              # the cell itself is no variable of the program: not trailed
 end
 
 @testset "bindConsVal: a local variable becomes the argument cell, no cell of its own, untrailed" begin

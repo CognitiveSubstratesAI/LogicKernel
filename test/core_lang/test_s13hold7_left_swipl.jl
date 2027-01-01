@@ -83,11 +83,12 @@ const _VL_ROWS = [
     ("v_queue", 1, 0, 0, 0, 0, 0, 0, 0),
     ("v_mutex", 2, 0, 0, 0, 0, 0, 0, 1),
     ("v_cleanup", 3, 0, 0, 0, 0, 0, 0, 2),
-    ("v_index", 41, 80, 80, 560, 0, 0, 0, 21),
+    # SYNC: 11.1.3 cbac036f6: retract updates the deep indexes, which held the erased clauses (11.1.0: 41, 80, 80, 560, 0, 0, 0, 21)
+    ("v_index", 3, 0, 0, 0, 0, 0, 0, 0),
     ("v_flag", 21, 0, 0, 0, 0, 0, 0, 20)
 ]
 
-@testset "what a workload leaves held, as swipl 11.1.0" begin
+@testset "what a workload leaves held, as swipl 11.1.0 (v_index: 11.1.3)" begin
     f = joinpath(realpath(mktempdir()), "s13hold7_left.pl")
     write(f, _VL_PROGRAM)
     gd = LK.PL_global_data{_VL}()
@@ -120,7 +121,12 @@ const _VL_ROWS = [
                 String
             )
             lines = [parse.(Int, split(l)) for l in split(chomp(out), '\n')]
-            @test [l[2:7] for l in lines] == [collect(r[3:8]) for r in _VL_ROWS]
+            # the live swipl is 11.1.0: its answer for v_index, before upstream's cbac036f6
+            want = [
+                r[1] == "v_index" ? [80, 80, 560, 0, 0, 0] : collect(r[3:8]) for
+                r in _VL_ROWS
+            ]
+            @test [l[2:7] for l in lines] == want
         end
     end
 end

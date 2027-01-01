@@ -513,7 +513,8 @@ end
     @test rc === :true && lk_eq(child(ans[2], 2), lk_gnd(_TL, 7))
     rc, ans = _call(gd, ld, "\$module_property", [_tls(:wp_m), _tlf("file", _tlv())])
     @test rc === :true && lk_eq(child(ans[2], 2), _tls(:wp_file))
-    # exports(L): the public table in the order its procedures were added (swipl's order is its hash table's: D-0149 item 1)
+    # exports(L): the public table in upstream's table order, which follows the functor words (S13ORDER2): the
+    # order itself is not pinned here, the set is.
     pb = LK.lookupProcedure(_tls(:b), 2, m)
     pa = LK.lookupProcedure(_tls(:a), 1, m)
     for (k, p) in (((sym_key(_tls(:b)), 2), pb), ((sym_key(_tls(:a)), 1), pa))
@@ -524,17 +525,21 @@ end
     nilt = LK.mk_nil(_TL)
     cons(h, t) = mk_expr(_TL, _TL[_tls("[|]"), h, t])
     slash(n, k) = _tlf("/", _tls(n), lk_gnd(_TL, k))
-    @test rc === :true &&
-        lk_eq(child(ans[2], 2), cons(slash(:b, 2), cons(slash(:a, 1), nilt)))
-    # exports(L) with L bound: compares — the exact list unifies; a different order, and a longer list, do not
+    orders = (
+        cons(slash(:b, 2), cons(slash(:a, 1), nilt)),
+        cons(slash(:a, 1), cons(slash(:b, 2), nilt))
+    )
+    hit = findfirst(o -> lk_eq(child(ans[2], 2), o), orders)
+    @test rc === :true && hit !== nothing
+    # exports(L) with L bound: compares — the answered list unifies; the other order, and a longer list, do not
     rc, _ = _call(
         gd, ld, "\$module_property",
-        [_tls(:wp_m), _tlf("exports", cons(slash(:b, 2), cons(slash(:a, 1), nilt)))]
+        [_tls(:wp_m), _tlf("exports", orders[something(hit, 1)])]
     )
     @test rc === :true
     rc, _ = _call(
         gd, ld, "\$module_property",
-        [_tls(:wp_m), _tlf("exports", cons(slash(:a, 1), cons(slash(:b, 2), nilt)))]
+        [_tls(:wp_m), _tlf("exports", orders[3 - something(hit, 1)])]
     )
     @test rc === :false
     rc, _ = _call(

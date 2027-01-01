@@ -262,13 +262,14 @@ end
 end
 
 """
-An answer table with one answer keyed by a new atom, its worklist, and the answer conditional on `on` (a `delay`).
+An answer table with one answer whose value is a new atom, its worklist, and the answer conditional on `on` (a `delay`).
+The value is what a removed answer gives back: its node and its key stay (`trie_delete` does not prune; SYNC: 11.1.1 e7f9759b3).
 """
 function _t5_conditional(gd, ld, name::String, on)
     tr = _t5_trie(gd)
     w = _t5_atom(ld, name)
-    nid = LK.insert_child(tr, 1, w, ld)
-    LK.set_trie_value_word(gd, tr, nid, LK.MONO_INDEX_VALUE, ld)
+    nid = LK.insert_child(tr, 1, _T5_STATIC, ld)
+    LK.set_trie_value_word(gd, tr, nid, w, ld)
     LK.PL_unregister_atom(ld.atoms, w)
     wl = LK.new_worklist(ld, tr)
     tr.worklist = wl
@@ -313,11 +314,11 @@ end
     wla = LK.new_worklist(ld, a)
     a.worklist = wla
     b, bnid, bw, _ = _t5_conditional(gd, ld, "t5_pos_false", LK.delay(a.serial, an))
-    push!(wla.pos_undefined, LK.answer_ref(a.serial, an))
+    push!(wla.late_delays, LK.late_delay(a.serial, an, false))
     push!(wla.delays, LK.delay(b.serial, bnid))
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.simplify_component(ld, _t5_component(wla))
-    @test isempty(wla.pos_undefined)
+    @test isempty(wla.late_delays)
     @test _t5_refs(ld, bw) == 0
     @test (@atomic ld.atoms_unregistering) == bw
 end

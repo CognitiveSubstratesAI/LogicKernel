@@ -41,6 +41,8 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — these built-ins ride the term layer through the FLI (unify, get, strip module)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "file_deadline.jl"))
+lk_file_deadline(@__FILE__)          # a row that waits for another thread ends the file when run by itself
 const _TLO = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _tlos(x) = lk_sym(_TLO, Symbol(x))
 

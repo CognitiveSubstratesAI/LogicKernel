@@ -597,7 +597,7 @@ function _manifest_index(T)
     FST = LK.format_state                                      # O1A: pl-fmt.jl's state
     CIP = Vector{Union{Nothing, CI}}
     NT4, NT8, NTW = NTuple{4, UInt8}, NTuple{8, UInt8}, NTuple{4, UInt64}
-    CInfo, HA, HH = LK.compileInfo{T}, LK.hash_assessment, LK.hash_hints
+    CInfo, HA, HH = LK.compileInfo{T, T}, LK.hash_assessment, LK.hash_hints
     PR, MOD, MT = LK.Procedure{T}, LK.module_t{T}, LK.module_table{T}
     PCd = LK.Code{T}
     AF = LK.argv_frame{LK.PL_local_data{T}}
@@ -815,7 +815,7 @@ function _manifest_index(T)
         (LK.compileArith!, Tuple{LD, LK.SubClauseNames, CInfo, T}, false),
         (LK.compileArithArgument!, Tuple{LD, LK.SubClauseNames, CInfo, T}, false),
         (LK.arithVarOffset, Tuple{LD, CInfo, T}, false),
-        (LK.arithCompilable, Tuple{GD, T}, false),
+        (LK.arithCompilable, Tuple{CInfo, T}, false),
         (LK.compileArithCmpVar!, Tuple{LD, CInfo, T, Int}, false),
         (LK.cmpFunctor, Tuple{Int}, false),
         (LK._arith_type_error!, Tuple{LD, CInfo, String, Symbol, T}, false),
@@ -857,113 +857,34 @@ function _manifest_index(T)
         (LK._export_leaf!, Tuple{LD, LK.cell_export{T}, Tuple{UInt8, UInt64, Int}}, false),
         (LK.export_cells, Tuple{LD, LK.cell_export{T}, Int}, false),
         (LK.import_cells!, Tuple{LD, LK.cell_export{T}, T}, false),
-        (LK.localGoal, Tuple{GD, LD, LK.compileInfo{T}, Int}, false),               # f3b-3
-        (LK._local_subgoal, Tuple{LD, LK.compileInfo{T}, Int, Int}, false),         # f3b-3
-        (LK._argvar_placeholder, Tuple{LD, UInt64}, false),                         # f3b-3
+        # S13CELLCOMP: the clause and the goal compiled from the cells
         (
-            LK._local_module,
-            Tuple{LD, LK.compileInfo{T}, UInt64, Int, Tuple{UInt8, UInt64, Int}},
+            LK.compileClause,
+            Tuple{GD, LD, LK.comp_cell{T}, LK.comp_cell{T}, PR, MOD, Int, UInt32}, false
+        ),
+        (
+            LK._compileClauseOf,
+            Tuple{
+                GD, LD, Type{LK.comp_cell{T}}, LK.comp_cell{T}, LK.comp_cell{T}, PR, MOD,
+                Int, UInt32,
+                Nothing
+            },
             false
-        ),  # S13CYCAT
-        (LK.compileGoalClause, Tuple{GD, LD, Int, MOD, Int}, false),                # f3b-3
-        (LK._compileGoalClause!, Tuple{GD, LD, LK.compileInfo{T}, T, Int, Int}, false),  # f3b-3
-        (LK.register_clause_symbols, Tuple{GD, C, Bool, LD}, false),                # SYNC: 10.1.21, to _ci_release_symbols!
-        (LK.register_clause_atom, Tuple{UInt64, GD}, false),
-        (LK.register_local_clause_atom, Tuple{UInt64, GD}, false),
-        (LK._data_operand_atom, Tuple{GD, UInt64, UInt64, Vector{T}, LD}, false),
-        (LK._ci_atom_word!, Tuple{LK.compileInfo{T}, T}, false),
-        (LK._ci_functor!, Tuple{LK.compileInfo{T}, UInt64, Int}, false),
-        (LK._ci_release_symbols!, Tuple{LK.compileInfo{T}}, false),
-        (LK.release_compile_procs, Tuple{LK.compileInfo{T}}, false),               # 11.1.0 (S13TGTE)
-        # src/pl-funct.jl — the control functors the global data holds
-        (LK.registerControlFunctors, Tuple{Type{T}}, false),
-        (LK._subclause_names, Tuple{Type{T}}, false),
-        (LK._name_key, Tuple{Type{T}, String}, false),
-        (LK._arith_functors, Tuple{Type{T}}, false),
-        (LK._has_functor, Tuple{T, UInt64, Int}, true),
-        (LK._is_control, Tuple{T, LK.ControlFunctors}, true),
-        # src/pl-index.jl
-        (LK.STATIC_RELOADING, Tuple{UInt64, D}, true),
-        (LK.cref_matches, Tuple{CR, UInt64}, true),
-        (LK.is_clean_predicate, Tuple{D}, true), (LK.is_clean_definition, Tuple{D}, true),
-        (LK.visibleClause, Tuple{C, UInt64, UInt64}, true),
-        (LK.visibleClauseCNT, Tuple{C, UInt64, UInt64}, true),
-        (LK.visibleClause, Tuple{LD, C, UInt64}, true),
-        (LK.visibleClauseCNT, Tuple{LD, C, UInt64}, true),
-        # TX1c: the forms with the transaction state. The parameter is `Union{Nothing, ld_transaction{T}}`, which is no dispatch
-        # tuple (GPUCompiler asserts `Base.isdispatchtuple(sig)`): the two types it names are listed one by one.
-        (LK.visibleClause, Tuple{C, UInt64, UInt64, Nothing}, true),
-        (LK.visibleClause, Tuple{C, UInt64, UInt64, LK.ld_transaction{T}}, true),
-        (LK.visibleClauseCNT, Tuple{CTX, C}, true),
-        (LK._index_context_done!, Tuple{LD, CTX}, true),
-        (LK.ISDEADCI, Tuple{CI}, true), (LK.ISDEADCI, Tuple{Nothing}, true),
-        (LK.UNUSABLECI, Tuple{CI}, true), (LK.UNUSABLECI, Tuple{Nothing}, true),
-        (LK.next_clause_unindexed!, Tuple{CTX}, true),
-        (LK.next_clause_primary_index!, Tuple{CTX}, true),
-        (LK.nextClauseFromList!, Tuple{GD, CI, AF, CTX}, false),
-        (LK.nextClauseFromList!, Tuple{GD, CI, AC, CTX}, false),
-        (LK.nextClauseFromBucket!, Tuple{GD, CI, AF, CTX}, false),
-        (LK.nextClauseFromBucket!, Tuple{GD, CI, AC, CTX}, false),
-        (LK.setClauseChoice!, Tuple{CR, CTX}, true),
-        (LK.setClauseChoice!, Tuple{Nothing, CTX}, true),
-        # (L1c-5: on the words; the boundary — a slot's side value, a keyed variable — until L1f)
-        (LK.indexKeyFromArgv, Tuple{CI, AF}, false),
-        (LK.indexKeyFromArgv, Tuple{CI, AC}, false),
-        (LK.is_satifies_index, Tuple{CI, AF}, false),
-        (LK.is_satifies_index, Tuple{CI, AC}, false),
-        (LK.iargsName, Tuple{NTuple{LK.MAX_MULTI_INDEX, LK.iarg_t}}, false),    # LEFTROWS3: builds a String
-        (LK.existing_hash, Tuple{CIP, AF}, false),
-        (LK.existing_hash, Tuple{CIP, AC}, false),
-        (LK.createIndex!, Tuple{GD, AF, Int, CL, CI, CTX}, false),
-        (LK.createIndex!, Tuple{GD, AF, Int, CL, Nothing, CTX}, false),
-        (LK.createIndex!, Tuple{GD, AC, Int, CL, CI, CTX}, false),
-        (LK.first_clause_guarded!, Tuple{GD, AF, Int, CL, CTX}, false),
-        (LK.first_clause_guarded!, Tuple{GD, AC, Int, CL, CTX}, false),
-        (LK.firstClause!, Tuple{LD, AF, UInt64, D, CH}, false),
-        (LK.nextClause!, Tuple{LD, CH, AF, UInt64, D}, true),
-        # S13TGTC — 11.1.0: the static fast path (pl-index.h), old goals and erased clauses (pl-index.c)
-        (LK.firstClauseVM!, Tuple{LD, AF, UInt64, D, CH}, false),
-        (LK.first_clause_search!, Tuple{LD, AF, UInt64, D, CH}, false),
-        (LK.next_clause_search!, Tuple{LD, CH, AF, UInt64, D}, true),
-        # S13TGTMAN: called by itself it boxes the pair it returns, as `first_clause_static!`; inlined in `nextClause!` (`true` above) it does not
-        (LK.matching_clause, Tuple{CR, UInt64, LK.clause_index_conf}, false),
-        (LK.matching_clause, Tuple{Nothing, UInt64, LK.clause_index_conf}, true),
-        (LK.static_clause_key, Tuple{LD, CL, Int, AF, LK.clause_index_conf}, false),
-        (LK.first_clause_static!, Tuple{LD, AF, D, CH}, false),
-        (LK.next_clause_static!, Tuple{LD, CH, D}, false),
-        (LK.sees_erased, Tuple{CTX}, true), (LK.index_keeps_erased, Tuple{CTX}, true),
-        (LK.assessed_clauses, Tuple{CL, Bool}, true),
-        (LK.indexed_clauses, Tuple{CI, CL}, true),
-        (LK.no_visible_clause, Tuple{CL, CTX}, true),
-        (LK.index_covers, Tuple{CI, CTX}, true),
-        (LK.erased_arg_info!, Tuple{D}, false),
-        (LK.clear_erased_assessments!, Tuple{D}, true),
-        (LK.index_after, Tuple{CL, CI}, false),
-        (LK.first_clause_scan!, Tuple{AF, CL, CTX}, false),
-        (LK.first_clause_scan!, Tuple{AC, CL, CTX}, false),
-        (LK.index_in_clist, Tuple{CL, CI}, true),
-        (LK.fill_erased_clause!, Tuple{GD, CI, C, Bool, LK.erased_fill}, false),
-        (LK.retireIndex!, Tuple{GD, D, CL, CI}, false),
-        (LK._fill_or_retire!, Tuple{GD, CI, CL, CTX}, false),
-        (LK.STORE_RELEASE, Tuple{CR, Val{:next}, CR}, true),
-        # the frame and cell argv forms read the WORDS since L1c-5 (the term form, `argv_term`, and its
-        # reader `argv_at` were deleted with the term `indexOfWord`, 2026-10-23)
-        (LK._argv_loc, Tuple{AF, Int}, true), (LK._argv_loc, Tuple{AC, Int}, true),
-        (LK._index_key_loc, Tuple{LD, UInt8, UInt64, Int}, false),
-        (LK.index_of_word, Tuple{LD, Int}, false),     # non-inlined `indexOfWord` (used in tabling upstream)
-        (LK._argv_key, Tuple{AF, Int}, false),
-        (LK._argv_key, Tuple{AC, Int}, false),
-        (LK.getIndexOfTerm, Tuple{LD, Int}, false),        # THR-QTS (pl-index.c)
-        (LK._argv_is_var, Tuple{AF, Int}, false),
-        (LK._argv_is_var, Tuple{AC, Int}, false),
-        (LK.canIndex, Tuple{AF, Int}, false), (LK.canIndex, Tuple{AC, Int}, false),   # SMALL6 (pl-index.c)
-        (LK.index_of_word, Tuple{LD, UInt8, UInt64, Int}, false),
-        (LK._descend_first_clause!, Tuple{GD, AF, Int, CL, CTX}, false),
-        (LK._descend_first_clause!, Tuple{GD, AC, Int, CL, CTX}, false),
+        ),
         (
-            LK._index_context!,
-            Tuple{LK.index_context{T}, UInt64, D, CH, UInt64, LK.ld_transaction{T}},
-            true
+            LK._compileClauseOf,
+            Tuple{GD, LD, Type{T}, T, T, PR, MOD, Int, UInt32, Nothing},
+            false
+        ),
+        (LK._cell_node, Tuple{LD, Int, UInt8}, false),
+        (LK.child, Tuple{LK.comp_cell{T}, Int}, false),
+        (LK.nchildren, Tuple{LK.comp_cell{T}}, false),
+        (LK.kind, Tuple{LK.comp_cell{T}}, false),
+        (LK._node_value, Tuple{LK.comp_cell{T}}, false),
+        (
+            LK.compileBody!,
+            Tuple{GD, LD, LK.compileInfo{T, LK.comp_cell{T}}, LK.comp_cell{T}, UInt64},
+            false
         ),
         (LK.realize_clause_index!, Tuple{CI}, false),
         (LK.newClauseIndexTable, Tuple{HH, Bool, CTX}, false),
@@ -1089,8 +1010,15 @@ function _manifest_index(T)
         (LK.deleteClauseList!, Tuple{CL, C}, true),                              # LEFTROWS9
         (LK.deleteClauseBucket!, Tuple{CB, C, UInt64, Bool}, true),
         (LK.delClauseFromIndex!, Tuple{GD, D, C}, false),
-        (LK.deleteActiveClauseFromBucket!, Tuple{CB, UInt64}, true),
+        # (not allocation-free since S13UPFIX2: the agenda of clause lists with deep indexes, upstream's `addBuffer`)
+        (LK.deleteActiveClauseFromBucket!, Tuple{CB, UInt64}, false),
         (LK.deleteActiveClauseFromIndex!, Tuple{GD, CI, C}, false),
+        (LK._agenda_push, Tuple{Union{Nothing, Vector{CL}}, CL}, false),
+        (
+            LK.deleteActiveClauseFromListIndexes!,
+            Tuple{GD, D, CL, C, Union{Nothing, Vector{CL}}},
+            false
+        ),
         (LK.deleteActiveClauseFromIndexes!, Tuple{GD, D, C}, false),
         # src/pl-incl.jl, src/pl-inline.jl
         (LK.GLOBALLY_VISIBLE_CLAUSE, Tuple{C, UInt64}, true),
@@ -3451,6 +3379,7 @@ function _manifest_index(T)
         (LK.vmi_fopen, Tuple{LD, Int, D}, false),            # `POOL_GROWTH_ENTRIES`
         (LK.error_foreign_return_code, Tuple{LD, UInt}, false),
         (LK.createForeignSupervisor!, Tuple{D, Int}, false),
+        (LK.foreignSupervisor, Tuple{D}, false),
         (LK.supervisorLength, Tuple{GD, LK.PL_code_data, Vector{LK.code}}, false),
         (LK.skipWrapperPrefix, Tuple{GD, Vector{LK.code}}, false),
         (LK.skipWrapperPrefix, Tuple{GD, Vector{LK.code}, Int}, false),
@@ -5607,7 +5536,9 @@ function _manifest_index(T)
         (LK.wls_reeval_complete, Tuple{LD, Vector{LK.tbl_worklist{T}}}, false),
         (LK.unify_leader_clause, Tuple{LD, LK.tbl_component{T}, Int}, false),
         (LK.table_complete_all, Tuple{LD, Int, Int, Int, Int}, false),
+        (LK.skeleton_has_attvar, Tuple{LD, Int}, false),
         (LK.table_discard_all, Tuple{LD, LK.tbl_component{T}}, false),
+        (LK.tbl_discard_fresh_component, Tuple{LD}, false),
         (LK.tbl_leader_finished, Tuple{LD, Int, Int, Int, Int}, false),
         (LK.tbl_create_subcomponent, Tuple{LD, LK.trie{T}}, false),
         (LK.unify_component_status, Tuple{LD, Int, LK.tbl_component{T}}, false),
@@ -5678,16 +5609,17 @@ function _manifest_index(T)
         (LK.unify_dependency, Tuple{LD, Int, Int, LK.tbl_worklist{T}, Int, Bool}, false),
         (LK.tbl_put_moded_args, Tuple{LD, LK.trie{T}, Int, Int}, false),
         (LK.tbl_single_answer, Tuple{LK.trie{T}}, false),
-        (LK.unify_delay_info, Tuple{LD, Int, LK.trie{T}, Int, Int}, false),
+        (LK.unify_delay_info, Tuple{LD, Int, LK.trie{T}, Int, Int, Bool}, false),
         (
             LK.put_delay_set,
-            Tuple{LD, Int, LK.trie{T}, LK.delay_info, LK.delay_set, Int},
+            Tuple{LD, Int, LK.trie{T}, LK.delay_info, LK.delay_set, Int, Bool},
             false
         ),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for
             f in (
                 LK.pl_tbl_answer3_va,
+                LK.pl_tbl_answer_ac3_va,
                 LK.pl_tbl_answer_c4_va,
                 LK.pl_tbl_answer_dl3_va,
                 LK.pl_tbl_answer_dl4_va
@@ -5729,7 +5661,9 @@ function _manifest_index(T)
         (LK.destroy_delay_info_answer, Tuple{GD, LK.trie{T}, Int}, false),
         (LK.destroy_delay_info_worklist, Tuple{GD, LK.tbl_worklist{T}}, false),
         (LK.add_to_wl_delays, Tuple{LK.trie{T}, Int, Int, LK.tbl_worklist{T}}, false),
-        (LK.add_to_wl_pos_undefined, Tuple{LK.tbl_worklist{T}, LK.trie{T}, Int}, false),
+        (LK.add_to_wl_late_delays, Tuple{LK.tbl_worklist{T}, LK.trie{T}, Int, Bool}, false),
+        (LK.delay_is_decided, Tuple{LK.PL_global_data{T}, LK.delay}, false),
+        (LK.need_simplify_component, Tuple{LK.tbl_component{T}}, false),
         (LK._udl_undefined, Tuple{GD, LK.trie{T}, Int}, false),
         (
             LK.update_delay_list_any,
@@ -5772,7 +5706,7 @@ function _manifest_index(T)
         ),
         (LK._run_agenda, Tuple{GD, LK.spf_agenda{T}}, false),
         (LK._run_agenda, Tuple{GD, LK.spf_agenda{T}, Union{Nothing, LD}}, false),
-        (LK.simplify_answer, Tuple{LD, LK.tbl_worklist{T}, Int, Bool}, false),
+        (LK.simplify_answer, Tuple{LD, LK.tbl_worklist{T}, Int, Bool, Bool}, false),
         (LK.live_answer_node, Tuple{LK.trie{T}, Int}, false),
         (LK.table_has_no_answers, Tuple{LK.trie{T}}, false),
         (LK.simplify_component, Tuple{LD, LK.tbl_component{T}}, false),
@@ -5780,7 +5714,8 @@ function _manifest_index(T)
         (LK.has_positive_dl, Tuple{GD, LK.trie{T}, Int}, false),
         (LK.is_ac_candidate_wl, Tuple{GD, LK.tbl_worklist{T}}, false),
         (LK.answer_completion, Tuple{LD, LK.tbl_component{T}}, false),
-        (LK.answer_update_delay_list, Tuple{LD, Int, LK.trie{T}, Int}, false),
+        (LK.answer_update_delay_list, Tuple{LD, Int, LK.trie{T}, Int, Int}, false),
+        (LK.delete_delay, Tuple{GD, LK.delay}, false),
         # SURGE S22: the O_DEBUG prints of pl-tabling.c and `put_delay_info` (src/pl-tabling.jl; nothing calls them)
         (LK.put_delay_info, Tuple{LD, Int, LK.trie{T}, Int}, false),
         (LK._tbl_debug_term_text, Tuple{LD, Int, Int}, false),
@@ -7432,6 +7367,269 @@ _manifest_cstack_plain() = (
     (LK.addr2line2, Tuple{LK.a2l_state, String, UInt64, Int}, false)
 )
 
+# S13N14: the methods of the joint batch without a row, taken from their compiled specializations (dispatch only).
+_manifest_s13n14(T) = begin
+    CL = LK.clause{T, LK.definition{T}}
+    CR = LK.clause_ref{CL, LK.clause_list{CL}}
+    LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
+    CT = LK.cell_term{T, LD}
+    (
+        (LK.ISDEADCI, Tuple{LK.clause_index{CR}}, false),
+        (LK.STATIC_RELOADING, Tuple{UInt, LK.definition{T}}, false),
+        (LK.STORE_RELEASE, Tuple{LK.clause_bucket{CR}, Val{:head}, CR}, false),
+        (LK.UNUSABLECI, Tuple{LK.clause_index{CR}}, false),
+        (LK._an_ref_key, Tuple{T}, false),
+        (LK._an_ref_key, Tuple{CT}, false),
+        (LK._argv_is_var, Tuple{LK.argv_cells{LD}, Int}, false),
+        (LK._argv_key, Tuple{LK.argv_cells{LD}, Int}, false),
+        (LK._argv_loc, Tuple{LK.argv_cells{LD}, Int}, false),
+        (LK._argv_loc, Tuple{LK.argv_frame{LD}, Int}, false),
+        (LK._arith_functors, Tuple{Type{T}}, false),
+        (LK._ci_atom_word!, Tuple{LK.compileInfo{T, CT}, CT}, false),
+        (LK._ci_atom_word!, Tuple{LK.compileInfo{T, T}, T}, false),
+        (LK._ci_functor!, Tuple{LK.compileInfo{T, CT}, CT, Int, Int}, false),
+        (LK._ci_functor!, Tuple{LK.compileInfo{T, T}, T, Int, Int}, false),
+        (LK._ci_functor!, Tuple{LK.compileInfo{T, T}, UInt, Int}, false),
+        (LK._ci_release_symbols!, Tuple{LK.compileInfo{T, T}}, false),
+        (LK._compileGoalClause!, Tuple{GD, LD, LK.compileInfo{T, CT}, CT, Int, Int}, false),
+        (LK._data_operand_atom, Tuple{GD, UInt, UInt, Vector{T}, LD}, false),
+        (
+            LK._descend_first_clause!,
+            Tuple{GD, LK.argv_cells{LD}, Int, LK.clause_list{CL}, LK.index_context{T}},
+            false
+        ),
+        (
+            LK._fill_or_retire!,
+            Tuple{GD, LK.clause_index{CR}, LK.clause_list{CL}, LK.index_context{T}},
+            false
+        ),
+        (LK._give_comp_buffers!, Tuple{LD, LK.comp_buffers{T, T}}, false),
+        (LK._give_rec_buffers!, Tuple{LD, LK.compile_info{T}}, false),
+        (LK._has_functor, Tuple{T, UInt, Int}, false),
+        (LK._has_functor, Tuple{CT, UInt, Int}, false),
+        (LK._holds_payload, Tuple{Type{CT}, Type{Int}}, false),
+        (
+            LK._index_context!,
+            Tuple{
+                LK.index_context{T},
+                UInt,
+                LK.definition{T},
+                LK.clause_choice{CR},
+                UInt,
+                LK.ld_transaction{T}
+            },
+            false
+        ),
+        (LK._index_context_done!, Tuple{LD, LK.index_context{T}}, false),
+        (LK._index_key_loc, Tuple{LD, UInt8, UInt, Int}, false),
+        (LK._is_attvar, Tuple{LK.compileInfo{T, CT}, CT}, false),
+        (LK._is_cell_compound, Tuple{CT}, false),
+        (LK._is_control, Tuple{T, LK.ControlFunctors}, false),
+        (LK._is_control, Tuple{CT, LK.ControlFunctors}, false),
+        (LK._is_nil, Tuple{GD, CT}, false),
+        (LK._is_pair, Tuple{GD, CT}, false),
+        (LK._local_cell!, Tuple{LK.compileInfo{T, CT}, Int, CT}, false),
+        (LK._name_key, Tuple{Type{T}, String}, false),
+        (LK._names_node, Tuple{LK.compileInfo{T, CT}, Int}, false),
+        (LK._names_node, Tuple{LK.compileInfo{T, T}, Int}, false),
+        (LK._node_acyclic, Tuple{T}, false),
+        (LK._node_acyclic, Tuple{CT}, false),
+        (LK._node_term, Tuple{LK.compileInfo{T, CT}, CT}, false),
+        (LK._node_term, Tuple{LK.compileInfo{T, T}, T}, false),
+        (LK._node_value, Tuple{T}, false),
+        (LK._node_word, Tuple{CT}, false),
+        (
+            LK._reuse_read_data!,
+            Tuple{LK.read_data{T}, GD, LD, LK.IOSTREAM, LK.module_t{T}},
+            false
+        ),
+        (LK._subclause_names, Tuple{Type{T}}, false),
+        (LK._take_comp_buffers!, Tuple{LD, Type{T}}, false),
+        (LK._take_rec_buffers!, Tuple{LD}, false),
+        (LK._target_culprit, Tuple{LD, LK.compileInfo{T, CT}, CT}, false),
+        (LK._vardef_term, Tuple{LK.compileInfo{T, CT}, UInt}, false),
+        (LK._vardef_term, Tuple{LK.compileInfo{T, T}, UInt}, false),
+        (LK._warning_arg!, Tuple{Vector{T}, LK.compileInfo{T, CT}, CT}, false),
+        (LK._warning_arg!, Tuple{Vector{T}, LK.compileInfo{T, T}, T}, false),
+        (LK.addLiteral!, Tuple{LK.compileInfo{T, CT}, CT}, false),
+        (LK.assessed_clauses, Tuple{LK.clause_list{CL}, Bool}, false),
+        (LK.blob_type, Tuple{CT}, false),
+        (
+            LK.cleanClauseIndex!,
+            Tuple{
+                GD,
+                LK.definition{T},
+                LK.clause_list{CL},
+                LK.clause_index{CR},
+                LK.dirty_def_info{T},
+                UInt,
+                Nothing,
+                LD,
+                Vector{LK.clause_list{CL}}
+            },
+            false
+        ),
+        (LK.clear_erased_assessments!, Tuple{LK.definition{T}}, false),
+        (LK.compileGoalClause, Tuple{GD, LD, Int, LK.module_t{T}, Int}, false),
+        (
+            LK.createIndex!,
+            Tuple{
+                GD,
+                LK.argv_cells{LD},
+                Int,
+                LK.clause_list{CL},
+                LK.clause_index{CR},
+                LK.index_context{T}
+            },
+            false
+        ),
+        (LK.cref_matches, Tuple{CR, UInt}, false),
+        (
+            LK.deleteActiveClauseFromBucket!,
+            Tuple{LK.clause_bucket{CR}, UInt, Nothing},
+            false
+        ),
+        (
+            LK.deleteActiveClauseFromIndex!,
+            Tuple{GD, LK.clause_index{CR}, CL, Nothing},
+            false
+        ),
+        (LK.erased_arg_info!, Tuple{LK.definition{T}}, false),
+        (LK.export_cells, Tuple{LD, LK.cell_export{T}, Tuple{UInt8, UInt, Int}}, false),
+        (
+            LK.fill_erased_clause!,
+            Tuple{GD, LK.clause_index{CR}, CL, Bool, LK.erased_fill},
+            false
+        ),
+        (
+            LK.firstClauseVM!,
+            Tuple{LD, LK.argv_frame{LD}, UInt, LK.definition{T}, LK.clause_choice{CR}},
+            false
+        ),
+        (
+            LK.first_clause_guarded!,
+            Tuple{GD, LK.argv_cells{LD}, Int, LK.clause_list{CL}, LK.index_context{T}},
+            false
+        ),
+        (
+            LK.first_clause_scan!,
+            Tuple{LK.argv_cells{LD}, LK.clause_list{CL}, LK.index_context{T}},
+            false
+        ),
+        (
+            LK.first_clause_search!,
+            Tuple{LD, LK.argv_cells{LD}, UInt, LK.definition{T}, LK.clause_choice{CR}},
+            false
+        ),
+        (
+            LK.first_clause_static!,
+            Tuple{LD, LK.argv_cells{LD}, LK.definition{T}, LK.clause_choice{CR}},
+            false
+        ),
+        (
+            LK.gcClauseBucket!,
+            Tuple{
+                GD,
+                LK.definition{T},
+                LK.clause_bucket{CR},
+                UInt32,
+                Bool,
+                LK.dirty_def_info{T},
+                UInt,
+                Nothing,
+                LD,
+                Bool,
+                Vector{LK.clause_list{CL}}
+            },
+            false
+        ),
+        (LK.getIndexOfTerm, Tuple{LD, Int}, false),
+        (LK.indexKeyFromArgv, Tuple{LK.clause_index{CR}, LK.argv_cells{LD}}, false),
+        (LK.index_after, Tuple{LK.clause_list{CL}, LK.clause_index{CR}}, false),
+        (LK.index_covers, Tuple{LK.clause_index{CR}, LK.index_context{T}}, false),
+        (LK.index_in_clist, Tuple{LK.clause_list{CL}, LK.clause_index{CR}}, false),
+        (LK.index_keeps_erased, Tuple{LK.index_context{T}}, false),
+        (LK.indexed_clauses, Tuple{LK.clause_index{CR}, LK.clause_list{CL}}, false),
+        (LK.bigint_value, Tuple{CT}, false),
+        (LK.int64_value, Tuple{CT}, false),
+        (LK.integer_is_int64, Tuple{CT}, false),
+        (LK.is_blob, Tuple{CT}, false),
+        (LK.is_clean_definition, Tuple{LK.definition{T}}, false),
+        (LK.is_clean_predicate, Tuple{LK.definition{T}}, false),
+        (LK.is_nil, Tuple{CT}, false),
+        (LK.is_pointer_integer, Tuple{CT}, false),
+        (LK.is_reserved_symbol, Tuple{CT}, false),
+        (LK.is_satifies_index, Tuple{LK.clause_index{CR}, LK.argv_cells{LD}}, false),
+        (LK.matching_clause, Tuple{CR, UInt, LK.clause_index_conf}, false),
+        (
+            LK.nextClauseFromBucket!,
+            Tuple{GD, LK.clause_index{CR}, LK.argv_cells{LD}, LK.index_context{T}},
+            false
+        ),
+        (
+            LK.nextClauseFromList!,
+            Tuple{GD, LK.clause_index{CR}, LK.argv_cells{LD}, LK.index_context{T}},
+            false
+        ),
+        (LK.next_clause_primary_index!, Tuple{LK.index_context{T}}, false),
+        (
+            LK.next_clause_search!,
+            Tuple{LD, LK.clause_choice{CR}, LK.argv_cells{LD}, UInt, LK.definition{T}},
+            false
+        ),
+        (LK.next_clause_static!, Tuple{LD, LK.clause_choice{CR}, LK.definition{T}}, false),
+        (LK.next_clause_unindexed!, Tuple{LK.index_context{T}}, false),
+        (LK.no_visible_clause, Tuple{LK.clause_list{CL}, LK.index_context{T}}, false),
+        (LK.number_kind, Tuple{CT}, false),
+        (LK.registerControlFunctors, Tuple{Type{T}}, false),
+        (LK.register_clause_symbols, Tuple{GD, CL, Bool, LD}, false),
+        (LK.register_local_clause_atom, Tuple{UInt, GD}, false),
+        (LK.release_compile_procs, Tuple{LK.compileInfo{T, T}}, false),
+        (
+            LK.retireIndex!,
+            Tuple{GD, LK.definition{T}, LK.clause_list{CL}, LK.clause_index{CR}},
+            false
+        ),
+        (LK.sees_erased, Tuple{LK.index_context{T}}, false),
+        (LK.setClauseChoice!, Tuple{CR, LK.index_context{T}}, false),
+        (
+            LK.static_clause_key,
+            Tuple{LD, LK.clause_list{CL}, Int, LK.argv_cells{LD}, LK.clause_index_conf},
+            false
+        ),
+        (LK.sym_key, Tuple{CT}, false),
+        (LK.sym_first_byte, Tuple{CT}, false),
+        (LK.sym_text, Tuple{CT}, false),
+        (LK.var_key, Tuple{CT}, false),
+        (LK.visibleClause, Tuple{LD, CL, UInt}, false),
+        (LK.visibleClause, Tuple{CL, UInt, UInt, LK.ld_transaction{T}}, false),
+        (LK.visibleClause, Tuple{CL, UInt, UInt}, false),
+        (LK.visibleClauseCNT, Tuple{LD, CL, UInt}, false),
+        (LK.visibleClauseCNT, Tuple{CL, UInt, UInt}, false),
+        (LK.visibleClauseCNT, Tuple{LK.index_context{T}, CL}, false),
+        (LK.canIndex, Tuple{LK.argv_cells{LD}, Int}, false),
+        (
+            LK.existing_hash,
+            Tuple{Vector{Union{Nothing, LK.clause_index{CR}}}, LK.argv_cells{LD}},
+            false
+        ),
+        (LK.index_of_word, Tuple{LD, Int}, false),
+        (LK.index_of_word, Tuple{LD, UInt8, UInt64, Int}, false),
+        (LK.is_text_blob, Tuple{CT}, false),
+        (LK.register_clause_atom, Tuple{UInt, GD}, false)
+    )
+end
+_manifest_s13n14_plain() = (
+    (LK.UNUSABLECI, Tuple{Nothing}, false),
+    (LK._ascii_text_string, Tuple{LK.PL_chars_t}, false),
+    (LK._blob_serial, Tuple{Vector{UInt8}}, false),
+    (LK._serial_bytes, Tuple{Int}, false),
+    (LK.fixed_references, Tuple{LK.atom, UInt32}, false),
+    (LK.iargsName, Tuple{NTuple{4, UInt8}}, false),
+    (LK.matching_clause, Tuple{Nothing, UInt, LK.clause_index_conf}, false)
+)
+
 # PLAT1 — pl-dde.c (src/pl-dde.jl): the DDE client and server over a seam. The state and every function that reads the terms are checked
 # for each term type over the seam's default, `dde_refusal_api{T}` (the DDEML calls refused by name); the UTF-16 helpers take no term type.
 _manifest_dde(T) = begin
@@ -7898,7 +8096,6 @@ _manifest_prof(T) = begin
         (LK.profResumeParent, Tuple{LD, Int}, false),
         (LK.profExit, Tuple{LD, Int}, false),
         (LK.profFail, Tuple{LD, Int}, false),
-        (LK.lookback, Tuple{LD, Int, Int}, false),
         (LK.profFailToCP, Tuple{LD, Int, Int}, false),
         (LK.profSetHandle, Tuple{NODE, Union{Nothing, DEF, Ptr{Cvoid}}}, false),
         (LK.PL_register_profile_type, Tuple{LD, LK.PL_prof_type_t}, false),
@@ -13254,6 +13451,7 @@ _manifest_g1gc6c(::Type{T}) where {T} = (
     (LK.gen_remember, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.gen_assign, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
     (LK.gen_forget, Tuple{LK.PL_local_data{T}}, false),
+    (LK.gen_compact_remembered, Tuple{LK.PL_local_data{T}}, false),
     (LK.gen_young_base!, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.gen_minor_gc, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.gen_points_young, Tuple{LK.PL_local_data{T}, Int}, false),
@@ -14238,8 +14436,8 @@ function _manifest_s13mrow(::Type{T}) where {T}
         (LK.handleSigInt, Tuple{LD}, false),
         (LK.sigint_forced, Tuple{LD}, true),
         # src/pl-comp.jl: the compile buffers a thread keeps
-        (LK._take_comp_buffers!, Tuple{LD}, false),
-        (LK._give_comp_buffers!, Tuple{LD, LK.comp_buffers{T}}, false),
+        (LK._take_comp_buffers!, Tuple{LD, Type{LK.comp_cell{T}}}, false),
+        (LK._give_comp_buffers!, Tuple{LD, LK.comp_buffers{T, LK.comp_cell{T}}}, false),
         (LK.os_signals_due, Tuple{LD}, true),       # S13SPAN: the run loop makes this test itself
         # src/pl-fli.jl, src/pl-alloc.jl
         (LK._record_atom_symbol!, Tuple{LD, UInt64, LK.PL_chars_t}, false),
@@ -17709,6 +17907,7 @@ function _manifest_manif_kernel(::Type{T}) where {T}
         (LK.freeCodesDefinition!, Tuple{GD, LK.definition{T}, Bool, LD}, false),
         (LK._create_wrapped_supervisor!, Tuple{GD, LK.closure{T}}, false),
         (LK.createForeignSupervisor!, Tuple{LK.definition{T}, Int, LD}, false),
+        (LK.foreignSupervisor, Tuple{LK.definition{T}, LD}, false),
         # src/pl-tabling.jl
         (LK.install_shared_table, Tuple{GD, LK.trie{T}, Int, LK.trie{T}, LD}, false),
         (
@@ -18291,13 +18490,13 @@ function _manifest_tgtlint(::Type{T}) where {T}
         # src/pl-comp.jl
         (LK.register_clause_atom, Tuple{UInt, GD, Int}, false),
         (LK.register_clause_symbols, Tuple{GD, CL, Bool}, false),
-        (LK.an_node_ptr, Tuple{LK.compileInfo{T}, Int}, false),
-        (LK.an_disj_ptr, Tuple{LK.compileInfo{T}, Int}, false),
-        (LK.an_new_node!, Tuple{LK.compileInfo{T}, Int, Int}, false),
-        (LK.an_record!, Tuple{LK.compileInfo{T}, LK.VarDef}, false),
+        (LK.an_node_ptr, Tuple{LK.compileInfo{T, T}, Int}, false),
+        (LK.an_disj_ptr, Tuple{LK.compileInfo{T, T}, Int}, false),
+        (LK.an_new_node!, Tuple{LK.compileInfo{T, T}, Int, Int}, false),
+        (LK.an_record!, Tuple{LK.compileInfo{T, T}, LK.VarDef}, false),
         (
             LK._compileClause!,
-            Tuple{GD, LD, LK.compileInfo{T}, DEF, T, Union{Nothing, T}, UInt32},
+            Tuple{GD, LD, LK.compileInfo{T, T}, DEF, T, Union{Nothing, T}, UInt32},
             false
         ),
         (LK._data_operand_atom, Tuple{GD, UInt, UInt, Vector{T}}, false),
@@ -18788,6 +18987,8 @@ const _MANIFEST_TGTLINT_FREE = _ManifestRow[
     (LK.popLocalChunk, Tuple{LK.atoms_t}, false),
     (LK.pushLocalChunk, Tuple{LK.atoms_t, Int}, false),
     (LK.newLocalChunk, Tuple{LK.atoms_t}, false),
+    (LK.holeLocalChunk, Tuple{LK.atoms_t}, false),
+    (LK.shedPromotedAtoms, Tuple{LK.atoms_t, Int}, false),
     (LK.getLocalChunk, Tuple{LK.atoms_t, Int}, false),
     (LK.reserveLocalAtom, Tuple{LK.atoms_t, Int}, false),
     (LK.unreserveLocalAtom, Tuple{LK.atoms_t, LK.atom, Int}, false),
@@ -19072,6 +19273,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_dde(_M2)...,
     _manifest_dde(_M3)...,
     _manifest_dde_plain()...,
+    _manifest_s13n14(_M1)...,
+    _manifest_s13n14(_M2)...,
+    _manifest_s13n14(_M3)...,
+    _manifest_s13n14_plain()...,
     _manifest_ntconsole(_M1)...,
     _manifest_ntconsole(_M2)...,
     _manifest_ntconsole(_M3)...,
@@ -20454,6 +20659,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.compareMatch, Tuple{LK.atom, LK.atom}, false),                      # LEFTROWS10
     (LK._strcmp_key, Tuple{LK.atom}, false),                                # LEFTROWS10
     (LK.ATOM_REF_COUNT, Tuple{UInt32}, true),                               # ATOM-API
+    (LK.ATOM_REFS_FIXED, Tuple{UInt32}, true),                              # S13UPFIX
     (LK.initDBRef!, Tuple{LK.atoms_t}, false),                          # R2 D1 (pl-dbref.c)
     (LK._clref_bytes, Tuple{Int}, false),
     (LK.allocateAtomBlock, Tuple{LK.atoms_t, Int}, false),
@@ -20469,6 +20675,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.atoms_reserved, Tuple{}, false),                                    # S13RESATOM
     (LK.unregister_atom, Tuple{LK.atoms_t, LK.atom}, false),                # ATOMGAP1
     (LK._unregister_oops, Tuple{LK.atom, Bool, Nothing}, false),            # ATOMGAP1, S13DIVATOM1
+    (LK.fixed_references, Tuple{LK.atom, UInt32, Nothing}, false),          # S13UPFIX
     (LK.PL_unregister_blob_type, Tuple{LK.atoms_t, LK.PL_blob_t}, false),   # ATOMGAP1
     (LK.same_name, Tuple{LK.atom, Vector{UInt8}, Int, LK.PL_blob_t}, false),
     (LK.lookupBlob, Tuple{LK.atoms_t, Vector{UInt8}, Int, LK.PL_blob_t}, false),

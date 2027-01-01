@@ -493,7 +493,12 @@ end
     c, chunk = _la_chunk(ld, held), LK.indexAtom(held) >> 6
     LK.releaseLocalAtoms(ld)                            # `held` is promoted, the other slots go to the pool
     ref(i) = @atomic LK.fetchAtomArray(ld.atoms, i).references
-    slots = [i for i in (chunk << 6):((chunk << 6) + 63) if i != LK.indexAtom(held)]
+    # the chunk may be built from holes (holeLocalChunk, upstream 47959a7dc): only the slots it owns are its own
+    owned = c.avail | c.used
+    slots = [
+        i for i in (chunk << 6):((chunk << 6) + 63) if
+        i != LK.indexAtom(held) && (owned >> (i & 63)) & 1 == 1
+    ]
     @test ld.atoms.local_pool == [chunk] &&
         all(i -> ref(i) == LK.ATOM_RESERVED_REFERENCE, slots)
     LK.drop_boot_atom_pool!(ld)

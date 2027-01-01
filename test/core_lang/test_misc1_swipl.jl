@@ -284,6 +284,13 @@ end
     # no halt, an unknown topic answers false at once
     let (gd, ld) = _m1_engine(_M1; booted=true)
         n0 = length(ld.messages)
+        # asked quietly first, and the rest only after it: when the comma stays in the list, the quiet form answers false, but the loud one
+        # goes round for ever, as the halt returns in this engine
+        LK.prolog_debug_from_string(gd, ld, "MSG_VMI,MSG_CUT", -2) ||
+            error("the comma between two topics is not taken off the list")
+        LK.prolog_debug_from_string(gd, ld, "MSG_VMI,MSG_CUT", -1) ||
+            error("the comma between two topics is not taken off the list")
+        @test isempty(_m1_codes(gd))
         @test LK.prolog_debug_from_string(gd, ld, "MSG_VMI,MSG_CUT", 1)
         @test _m1_codes(gd) == [10, 40]
         @test LK.prolog_debug_from_string(gd, ld, "MSG_VMI", 0)

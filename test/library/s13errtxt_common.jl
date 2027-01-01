@@ -140,6 +140,16 @@ function _et_known(key::String, w::String)::String
            (pce ? "" : _ET_HELP_OFF)
 end
 
+# The undefined exports of a module come in the order of a hash table on both sides (pl-modul.c `undefined_export`, `module->public`), which follows
+# the numbers of the atoms: swipl 11.0.4 and 11.1.0 name `nope/0` and `q/2` in one order, 11.1.2 and 11.1.3 in the other, for one file.
+"Whether `got` is the text `want` of `key`; the lines of an undefined export in any order."
+function _et_same(key::String, got::String, want::String)::Bool
+    got == want && return true
+    startswith(key, "export-undefined-") || return false
+    lines(x) = sort(split(x, r"\t|\\n"))          # status, output and messages, a tab between them
+    return lines(got) == lines(want)
+end
+
 "Run the programs of chunk `k`; print each differing one; return the number of differing results."
 function _et_check(k::Int)::Int
     want = Dict{String, String}()
@@ -160,7 +170,8 @@ function _et_check(k::Int)::Int
         flush(stdout)
         got = _et_run(name, args, files, quiet)
         n += 1
-        if got != _et_known(key, want[key]) && got != get(want, key * "+src", nothing)
+        if !_et_same(key, got, _et_known(key, want[key])) &&
+            got != get(want, key * "+src", nothing)
             differ += 1
             println("DIFF ", key, "\n  want:   ", _et_part(want[key], got), "\n  kernel: ",
                 _et_part(got, want[key]))

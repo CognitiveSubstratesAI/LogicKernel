@@ -390,6 +390,7 @@ function createSupervisor(
     gd::PL_global_data{T}, def::Definition{T}
 )::Tuple{Vector{code}, Vector{ClauseRef{T}}} where {T}
     codes = undefSupervisor(def)
+    codes === nothing && (codes = foreignSupervisor(def))   # SYNC: 11.1.3 e339520ec
     codes === nothing && (codes = dynamicSupervisor(def))
     codes === nothing && (codes = multifileSupervisor(def))
     codes === nothing && (codes = singleClauseSupervisor(gd, def))
@@ -560,17 +561,19 @@ end
 "The most arguments a foreign predicate with the `a1, a2, …` convention takes (pl-supervisor.c)."
 const MAX_FLI_ARGS = 10
 
-# PORT: pl-supervisor.c createForeignSupervisor as createForeignSupervisor!
-# DIVERGES: `f` is the built-in's index in its dispatch table (decision 5; src/pl-ext.jl), where
+# ORIGINAL: upstream's own function of this name in pl-supervisor.c after our target (11.1.3, e339520ec), split from `createForeignSupervisor`.
+# SYNC: 11.1.3 e339520ec
+# `f` is the built-in's index in its dispatch table (decision 5; src/pl-ext.jl), where
 # upstream's operand is the function's address (`ptr2code`). Since NF1 the non-deterministic
 # supervisor is built as upstream's; since NF4 its `I_FCALLNDET<N>` (the `a1, a2, …` convention) runs
 # too (`_fcall_ndet`, src/pl-ext.jl).
 # `ld` is the engine `sysError` reports with (upstream's `LD`), `nothing` while the database is built.
-"Give foreign predicate `def` its supervisor calling built-in `f` (pl-supervisor.c)."
-function createForeignSupervisor!(
-    def::Definition{T}, f::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
-)::Bool where {T}
-    @assert (def.flags & P_FOREIGN) != 0
+"The supervisor calling the foreign function of `def`, or `nothing` for a predicate that is not foreign (pl-supervisor.c)."
+function foreignSupervisor(
+    def::Definition{T}, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::_SV{T} where {T}
+    f = def.impl_foreign_function
+    ((def.flags & P_FOREIGN) == 0 || f == 0) && return nothing
     if (def.flags & P_VARARG) == 0 && def.arity > MAX_FLI_ARGS
         name = if ld === nothing                        # predicateName(def)
             string(_message_text(def.name), "/", def.arity)
@@ -578,7 +581,7 @@ function createForeignSupervisor!(
             _autoload_predicate_name(_query_gd(ld), def)
         end
         sysError(ld, "Too many arguments to foreign function $name (>$MAX_FLI_ARGS)")
-        return false
+        return nothing
     end
     codes = if (def.flags & P_NONDET) == 0
         if (def.flags & P_VARARG) != 0
@@ -595,9 +598,22 @@ function createForeignSupervisor!(
             ]
         end
     end
-    def.codes_crefs = supervisor_table(codes, ClauseRef{T}[])   # no clause reference; before the code, see `_supervisor_fields`
+    return (codes, ClauseRef{T}[])                      # no clause reference
+end
+
+# PORT: pl-supervisor.c createForeignSupervisor as createForeignSupervisor!
+# SYNC: 11.1.3 e339520ec
+"Give foreign predicate `def` its supervisor calling built-in `f` (pl-supervisor.c)."
+function createForeignSupervisor!(
+    def::Definition{T}, f::Int, ld::Union{Nothing, PL_local_data{T}}=nothing
+)::Bool where {T}
+    @assert (def.flags & P_FOREIGN) != 0
+    @assert def.impl_foreign_function == f
+    sv = foreignSupervisor(def, ld)
+    sv === nothing && return false
+    def.codes_crefs = supervisor_table(sv[1], sv[2])    # before the code, see `_supervisor_fields`
     MEMORY_RELEASE()
-    def.codes = codes
+    def.codes = sv[1]
     return true
 end
 

@@ -40,9 +40,9 @@ MUTANTS = [
       "    Suser_input(ld), process_stream(ld, SNO_USER_OUTPUT),\n"),
     m("S2 dieIO keeps the alias names (KILL the stream another task holds)",
       "        empty!(gd.stream_alias_names)\n", "\n", targets=N),
-    m("T1 with_tty_raw asks user_input for the terminal (KILL the first raw row)",
-      "    sin = process_stream(ld, SNO_USER_INPUT)            # Sinput\n",
-      "    sin = Suser_input(ld)            # Sinput\n"),
+    m("T1 with_tty_raw asks the process's input for the terminal (KILL the first raw row)",
+      "    save = (stream.flags & SIO_ISATTY) != 0             # SYNC: 11.1.3 0a2437583: the thread's user_input\n",
+      "    save = (process_stream(ld, SNO_USER_INPUT).flags & SIO_ISATTY) != 0\n"),
     m("T2 with_tty_raw leaves the mode alone (KILL the second raw row)",
       "    save && PushTty(gd, ld, stream, buf, TTY_RAW)\n", ""),
     # B1 and B2 (pl_break1's Scurin = Sinput and Scurout = Soutput read from the user streams) are EQUIVALENT: query_loop starts with resetProlog, which

@@ -14,6 +14,17 @@ _pools(ld) = [
     fieldtype(typeof(ld), i) <: LK.foreign_state_pool
 ]
 
+# `_task_timedjoin` is one slice: it comes back when the slice is over though the task still runs (a join that does not would
+# never let its caller see a signal). First in this file, and with an end of its own, so that a slice that never ends fails here.
+@testset "S13THRLOC: a timed join of a running task ends with its slice" begin
+    release = Base.Event()
+    running = @async wait(release)
+    waiter = @async LK._task_timedjoin(running, 0.05)
+    @test timedwait(() -> istaskdone(waiter), 60.0; pollint=0.05) === :ok
+    notify(release)
+    @test fetch(waiter) == false
+end
+
 @testset "S13THRLOC: a pool of a new engine holds nothing" begin
     db = _RDB()
     ld = LK._bare_local_data(db.gd)

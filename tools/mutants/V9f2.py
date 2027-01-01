@@ -154,9 +154,7 @@ MUTANTS = [
             newChoice(ld, CHP_DEBUG, FR)''',
          new='''            (ld.frames[FR].flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0
             nothing'''),             # kill: `warning` — t21(c) reports twice
-    dict(id="MD10 backtracking into a guarded frame's CHP_DEBUG reports nothing", file=W,
-         old='''        db_rc = ssu_or_det_failed(ld, FR)''',
-         new='''        db_rc = true'''),         # kill: `warning` — t21(c) reports twice
+    # MD10 removed (S13UPFIX2): the CHP_DEBUG arm no longer checks det/SSU (11.1.3 fe3dcb15f); S13UPFIX2-M9
     dict(id="MD11 determinism_error: the frame a last call reused reports `guard`", file=W,
          old='''                decl = :guard_in_caller''',
          new='''                decl = :guard'''),

@@ -104,8 +104,7 @@ function _rdt_goals()
             _rf("t20", _rs("a"), E), _rf("t20", _rs("b"), E), _rf("t21", _rs("b"), E),
             _rf("t25", _rg(1), E), _rf("t25", _rg(2), E), _rf("t28", _rg(2), E),
             _rf("t17", _rg(2), E), _rf("t1", _rg(2), E), _rf("t12", _rg(2), E),
-            # no clause of w3/1 matches: the frame's `CHP_DEBUG` choice point (S_STATIC) reports,
-            # and under `warning` the failing frame reports again — twice, as swipl
+            # no clause of w3/1 matches: reported once, by the failing frame (`_rdt_once`)
             _rf("t21", _rs("c"), E),
             # upstream's units: det (1), nondet (2: two clauses match), fail (3: none does)
             _rf("t33", _rg(1), E), _rf("t33", _rg(2), E), _rf("t33", _rg(3), E),
@@ -192,6 +191,16 @@ user:message_hook(error(determinism_error(A, B, C, D), _), warning, _) :-
     assertz(rdt_warned(determinism_error(A, B, C, D))).
 """
 
+"""
+The lines of swipl 11.1.0, the live reference, as upstream answers since its fe3dcb15f: a guarded predicate of which no clause
+matches is reported once (11.1.0 reports it from the debug choice point and again from the failing frame).
+"""
+function _rdt_once(lines::Vector{String})::Vector{String}        # SYNC: 11.1.3 fe3dcb15f
+    again(i) =
+        i > 1 && lines[i] == lines[i - 1] && endswith(lines[i], "det,fail,guard_in_caller)")
+    return [lines[i] for i in eachindex(lines) if !again(i)]
+end
+
 @testset "determinism_error = warning: the same answers, and the reported terms equal swipl's, in order" begin
     clauses = _rdt_clauses()
     goals = _rdt_goals()
@@ -210,7 +219,7 @@ user:message_hook(error(determinism_error(A, B, C, D), _), warning, _) :-
             "main :- " * join(("r($(_rsrc(g)))" for g in goals), ", ") *
             ", forall(rdt_warned(W), (write_canonical(W), nl))."
         theirs = _rswipl(clauses, goals; extra=_RDT_HOOK, main_text=main)
-        _rdt_compare([ours; reported], theirs)
+        _rdt_compare([ours; reported], _rdt_once(theirs))
     elseif _R_SWIPL_REQUIRED
         @test false
     end

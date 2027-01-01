@@ -69,7 +69,14 @@ const _BC_SHLIB = (
 
 # ---- THE KERNEL'S PIN (G9 fills it from the first boot run, each entry with its cause; the list only shrinks):
 # the common rows whose (clauses, hash) differ: "KEY swipl-nc swipl-hash kernel-nc kernel-hash"
-const _BC_KERNEL_DIFFER = String[]
+# SYNC: 11.1.3 5e1598561 (boot/autoload.pl), b7bb88742 (boot/dwim.pl), 74a460b04 (boot/tabling.pl): upstream's own later text
+const _BC_KERNEL_DIFFER = String[
+    "\$autoload:exports/5 1 1983064229 1 578446915",
+    "\$autoload:index_files/3 2 1714200500 2 654342484",
+    "\$dwim:correct_goal/4 8 1365955398 8 1975446532",
+    "\$tabling:eval_dl_in_residual/1 5 552985346 5 1197003900",
+    "\$tabling:eval_subgoal_in_residual/2 2 1423611328 2 690760141"
+]
 
 "The driver's rows over the modules `mods`, run in the booted kernel and printed in the driver's text."
 function _bc_kernel(mods)::Vector{String}

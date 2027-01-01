@@ -626,10 +626,11 @@ const _TBW_CASES = [
 ]
 
 # swipl 18168e62 (10.1.20), `LC_ALL=C swipl -q`, the file's driver, two byte-identical runs (evidence/TAB1/s9_row_notes.md)
+# SYNC: 11.1.3: after the refusal the table has no answers (asked: 11.1.2 and older keep 5, and 5 and 7; 11.1.3 none)
 const _TBW_PINNED = [
     "ok",
-    "t_tbw01 c[116,95,116,98,119,48,49]/1(c[114]/3(c[91,124,93]/2(c[101,120]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[100,101,108,97,121,95,108,105,115,116],c[45]/1(a[102,111,111])),c[99,111,110,116,101,120,116]/2(c[58]/2(a[115,121,115,116,101,109],c[47]/2(a[36,116,98,108,95,119,107,108,95,97,100,100,95,97,110,115,119,101,114],i4)),V0))),nil),a[102,111,111],c[91,124,93]/2(c[45]/2(a[114,101,116],i5),nil)))",
-    "t_tbw02 c[116,95,116,98,119,48,50]/1(c[114]/3(c[91,124,93]/2(c[111,107]/1(V0),c[91,124,93]/2(c[101,120]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[100,101,108,97,121,95,108,105,115,116],c[45]/1(a[102,111,111])),c[99,111,110,116,101,120,116]/2(c[58]/2(a[115,121,115,116,101,109],c[47]/2(a[36,116,98,108,95,119,107,108,95,97,100,100,95,97,110,115,119,101,114],i4)),V1))),nil)),a[102,111,111],c[91,124,93]/2(c[45]/2(a[114,101,116],i5),c[91,124,93]/2(c[45]/2(a[114,101,116],i7),nil))))",
+    "t_tbw01 c[116,95,116,98,119,48,49]/1(c[114]/3(c[91,124,93]/2(c[101,120]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[100,101,108,97,121,95,108,105,115,116],c[45]/1(a[102,111,111])),c[99,111,110,116,101,120,116]/2(c[58]/2(a[115,121,115,116,101,109],c[47]/2(a[36,116,98,108,95,119,107,108,95,97,100,100,95,97,110,115,119,101,114],i4)),V0))),nil),a[102,111,111],nil))",
+    "t_tbw02 c[116,95,116,98,119,48,50]/1(c[114]/3(c[91,124,93]/2(c[111,107]/1(V0),c[91,124,93]/2(c[101,120]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[100,101,108,97,121,95,108,105,115,116],c[45]/1(a[102,111,111])),c[99,111,110,116,101,120,116]/2(c[58]/2(a[115,121,115,116,101,109],c[47]/2(a[36,116,98,108,95,119,107,108,95,97,100,100,95,97,110,115,119,101,114],i4)),V1))),nil)),a[102,111,111],nil))",
     "t_tbw03 c[116,95,116,98,119,48,51]/1(c[114]/3(c[91,124,93]/2(c[111,107]/1(V0),nil),nil,c[91,124,93]/2(c[45]/2(a[114,101,116],i5),nil)))"
 ]
 
@@ -657,12 +658,13 @@ end
     err = "c[101,120]/1(c[101,114,114,111,114]/2(c[116,121,112,101,95,101,114,114,111,114]/2(a[100,101,108,97,121,95,108,105,115,116],c[45]/1(a[102,111,111]))"
     ok1 = "c[111,107]/1("
     # not vacuous: tbw01 is the raised error and NOT an `ok`; tbw02 is `ok` for the clean answer, the error for the one with `foo`;
-    # tbw03 (the control) is `ok` and no error; the delay list stays `foo` after the refusal, the answers are in the trie in both
+    # tbw03 (the control) is `ok` and no error; the delay list stays `foo` after the refusal, and the trie gives no answers in both
     @test occursin(err, pin("tbw01")) && !occursin(ok1, pin("tbw01"))
     @test occursin(err, pin("tbw02")) && count(ok1, pin("tbw02")) == 1
     @test occursin("c[114]/3(c[91,124,93]/2(c[111,107]/1(", pin("tbw02"))      # the clean one comes FIRST, the error second
     @test occursin(ok1, pin("tbw03")) && !occursin(err, pin("tbw03"))
-    @test occursin("a[102,111,111],c[91,124,93]/2(c[45]/2(a[114,101,116],i5)", pin("tbw01"))
+    @test occursin("a[102,111,111],nil)", pin("tbw01")) &&
+        occursin("a[102,111,111],nil)", pin("tbw02"))
     # the MUST-FAIL corruptions (what TB3-S9 returns: the error replaced by `ok(_)`): the corrupted line differs from the pin, so a kernel
     # line that swallowed the error cannot pass `k == p`
     s9(l) = replace(l, "c[101,120]/1(" => "c[111,107]/1("; count=1)
@@ -682,7 +684,16 @@ end
     else
         f = joinpath(mktempdir(), "tbw_swipl.pl")
         write(f, _ta_text(_TBW_PROGRAM, _TBW_CASES))
-        @test _ta_swipl_lines(f, ["t_$id" for (id, _) in _TBW_CASES]) == _TBW_PINNED
+        # the swipl beside the tests is 11.1.0, which keeps the answers after the refusal: 5 in tbw01, 5 and 7 in tbw02
+        ret(n, rest) = "c[91,124,93]/2(c[45]/2(a[114,101,116],i$n),$rest)"
+        kept = ["t_tbw01" => ret(5, "nil"), "t_tbw02" => ret(5, ret(7, "nil"))]
+        at_pin = copy(_TBW_PINNED)
+        for (i, (id, answers)) in enumerate(kept)
+            @test startswith(at_pin[i + 1], id * " ") &&
+                endswith(at_pin[i + 1], "a[102,111,111],nil))")
+            at_pin[i + 1] = chopsuffix(at_pin[i + 1], "nil))") * answers * "))"
+        end
+        @test _ta_swipl_lines(f, ["t_$id" for (id, _) in _TBW_CASES]) == at_pin
     end
 end
 

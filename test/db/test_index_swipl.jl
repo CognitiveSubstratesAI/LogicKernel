@@ -567,6 +567,54 @@ function _xline_diff(a::Vector{String}, b::Vector{String})::Vector{String}
     return out
 end
 
+# SYNC: 11.1.3 a4af178d8, cbac036f6: what these two repairs change in swipl 11.1.0's report of this program, the live reference. Measured with a
+# swipl built from 11.1.0 and these two commits (src/pl-index.c), to which the kernel is identical (1 January 2027). Later releases differ
+# again: they choose the clauses of a small static predicate by a decision tree (02bb6edd6).
+const _X_LATER_LINES = [
+    "482 p54(zz,a1,g(u48,_),a3) nondet" => "482 p54(zz,a1,g(u48,_),a3) det",
+    "513 p58(u14,a2,f(a3)) nondet" => "513 p58(u14,a2,f(a3)) det"
+]
+# the indexes of 11.1.0 that are not there or are no list index, and what stands for them: a compound in clauses that are not
+# adjacent counts, so the argument gets a list index, and three predicates get deep indexes below it
+const _X_LATER_DROP = [
+    ("p3/4", [3, 4], Int[]), ("p3/4", [4], Int[]), ("p3/4", [3], Int[]),
+    ("p10/4", [3], Int[]),
+    ("p24/4", [4], Int[]), ("p54/4", [3], Int[]), ("p54/4", [4], Int[]),
+    ("p58/3", [3], Int[]),
+    ("nqf_d/2", [1], Int[]), ("nqf_s/2", [1], Int[]), ("lt_d/2", [1], Int[]),
+    ("lt_s/2", [1], Int[])
+]
+const _X_LATER_ADD = _XIdx[
+    ("p3/4", [4], Int[], 3.224981f0, true, false, 16),
+    ("p3/4", [3], Int[], 2.7072542f0, true, false, 16),
+    ("p10/4", [3], Int[], 3.0628705f0, true, true, 16),
+    ("p10/4", [1], [3], 1.5f0, false, true, 4),
+    ("p24/4", [4], Int[], 2.6576006f0, true, true, 16),
+    ("p54/4", [3], Int[], 3.4038825f0, true, true, 16),
+    ("p54/4", [1], [3], 3.6730268f0, false, true, 16),
+    ("p54/4", [1], [3], 31.0f0, false, true, 64),
+    ("p54/4", [4], Int[], 3.3856606f0, true, true, 16),
+    ("p58/3", [3], Int[], 2.2857144f0, true, true, 16),
+    ("p58/3", [1], [3], 2.714066f0, false, true, 16),
+    ("nqf_d/2", [1], Int[], 3.0f0, true, true, 4),
+    ("nqf_s/2", [1], Int[], 3.0f0, true, true, 4),
+    ("lt_d/2", [1], Int[], 17.359798f0, true, true, 64),
+    ("lt_s/2", [1], Int[], 17.359798f0, true, true, 64)
+]
+"The report `theirs` of swipl 11.1.0 as it is with the two repairs; each row that changes must be there once."
+function _x_later(theirs)
+    lines, idx = copy(theirs.lines), copy(theirs.idx)
+    for (old, new) in _X_LATER_LINES
+        @test count(==(old), lines) == 1
+        replace!(lines, old => new)
+    end
+    for k in _X_LATER_DROP
+        @test count(i -> i[1:3] == k, idx) == 1
+        filter!(i -> i[1:3] != k, idx)
+    end
+    return (; lines, idx=append!(idx, _X_LATER_ADD), pidx=theirs.pidx)
+end
+
 const _XSWIPL = (get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl"))
 const _XSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
 const _XSEED = 20261002
@@ -622,7 +670,7 @@ const _XSEED = 20261002
 
     if _XSWIPL !== nothing
         @testset "identical to swipl" begin
-            theirs = _xswipl(program)
+            theirs = _x_later(_xswipl(program))
             # every call: the same answers, in order
             d = _xline_diff(_xstrip_det(ours.lines), _xstrip_det(theirs.lines))
             isempty(d) || foreach(x -> println(stderr, "  answers: ", x), d)

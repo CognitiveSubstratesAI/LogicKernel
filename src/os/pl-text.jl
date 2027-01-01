@@ -878,12 +878,29 @@ end
 "The `String` of the characters of `text`, in any of its encodings."
 function _text_string(text::PL_chars_t)::String
     text.encoding === ENC_UTF8 && return String(copy(text.text))
+    s = _ascii_text_string(text)                            # S13HOT2: no array of code points for plain ASCII
+    s === nothing || return s
     b = UInt8[]
     sizehint!(b, text.length)
     for c in _text_code_points(text)
         utf8_put_char(b, c)
     end
     return String(b)
+end
+
+# ORIGINAL (S13HOT2): a one-byte text of ASCII alone is its own UTF-8, so its bytes are copied once (upstream stores the bytes).
+"The `String` of a one-byte `text` whose bytes are all ASCII; `nothing` for any other text."
+function _ascii_text_string(text::PL_chars_t)::Union{Nothing, String}
+    e = text.encoding
+    (e === ENC_ISO_LATIN_1 || e === ENC_OCTET || e === ENC_ASCII) || return nothing
+    n = Int(text.length)
+    b = text.text
+    for i in 1:n
+        b[i] < 0x80 || return nothing
+    end
+    v = Base.StringVector(n)
+    copyto!(v, 1, b, 1, n)
+    return String(v)
 end
 
 # ORIGINAL (T1): the code points of `text`, in order (what `unify_text` walks for a list).

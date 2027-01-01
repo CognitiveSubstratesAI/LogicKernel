@@ -86,5 +86,15 @@ for _m in MUTANTS:
     if _g is not None:
         _t = list(_m.get('targets') or TARGETS)
         _m['targets'] = _t + [x for x in _g if x not in _t]
+# S13SURV2: with the workload off all the files do not fit the job's limit. The file the rows' labels name goes first (a row
+# that waits for ever ends it by test/file_deadline.jl); M6, declared equivalent, must survive and runs that file alone.
+_T11 = 'test/core_lang/test_thr_t11_class_a_swipl.jl'
+for _m in MUTANTS:
+    _i = _m['id'].split()[0]
+    if _i in ('T11-M3', 'T11-M4'):
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = [_T11, *[x for x in _t if x != _T11]]
+    elif _i == 'T11-M6':
+        _m['targets'] = [_T11]
 TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
 TARGETS = list(dict.fromkeys(TARGETS))

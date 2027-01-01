@@ -179,10 +179,26 @@ const _CV_KERNEL_PCS = Dict(
     ]
 )
 "The line the KERNEL answers for the .out line `l` (swipl's): the same, but for the PCs of the rows in `_CV_KERNEL_PCS`."
+# AN ADOPTED FIX (SYNC: 11.1.3 8a75842ec, src/pl-comp.jl `$clause_term_position`): the return address of a last call that reuses the frame
+# (I_LCALL, I_TCALL) is the goal itself; before it the .out's swipl maps it to the goal's first argument (a 1 more). swipl 11.1.3 answers
+# the shorter position. (pc, the number of 2s before that 1):
+_cv_pos(pc::Int, twos::Int, one::Bool) =
+    "c[45]/2(i$pc," * "c[91,124,93]/2(i2,"^twos * (one ? "c[91,124,93]/2(i1,nil)" : "nil") *
+    ")"^(twos + 1)
+const _CV_ADOPTED = Dict(
+    "t35" => [_cv_pos(8, 2, true) => _cv_pos(8, 2, false)],
+    "t44" => [_cv_pos(17, 4, true) => _cv_pos(17, 4, false)],
+    "t68" => [_cv_pos(8, 2, true) => _cv_pos(8, 2, false)]
+)
+
 function _cv_kernel_expected(l::String)::String
     row = String(first(split(l, ' ')))
-    haskey(_CV_KERNEL_PCS, row) || return l
-    for (swipl_text, kernel_text) in _CV_KERNEL_PCS[row]
+    pairs = vcat(
+        get(_CV_KERNEL_PCS, row, Pair{String, String}[]),
+        get(_CV_ADOPTED, row, Pair{String, String}[])
+    )
+    isempty(pairs) && return l
+    for (swipl_text, kernel_text) in pairs
         occursin(swipl_text, l) ||
             error("_CV_KERNEL_PCS: $row has no `$swipl_text` in the .out")
         l = replace(l, swipl_text => kernel_text; count=1)

@@ -131,6 +131,9 @@ _j11_other_pool() = Threads.threadpool() === :default ? :interactive : :default
     end
 end
 
+# The GIL is held by a thread of Python's own, which sleeps in a C call that does not give it up, not by this task: a wait for
+# the GIL that holds off the collector then makes `GC.gc` wait for the whole sleep and the row fails; were this task the
+# holder, the wait would never end.
 @testset "janus GIL: the garbage collector runs while a task waits for the GIL [$(nameof(_J11))]" begin
     _, ld = _j11_engine()
     pool = _j11_other_pool()
@@ -138,6 +141,19 @@ end
     if Threads.nthreads(pool) >= 1
         state = LK.py_gil_ensure(ld)
         @test state !== nothing
+        handle = LK.PL_dlopen("libpython3.12.so.1.0", LK.RTLD_NOW | LK.RTLD_GLOBAL)
+        run_string = LK.PL_dlsym(handle, "PyRun_SimpleStringFlags")
+        @test run_string != C_NULL
+        code =
+            "import ctypes, threading, time\n" *
+            "_s13_usleep = ctypes.PyDLL(None).usleep\n" *
+            "def _s13_hold():\n" *
+            "    time.sleep(0.5)\n" *                       # without the GIL: else start() returns only when the other sleep is over
+            "    _s13_usleep(20000000)\n" *
+            "threading.Thread(target=_s13_hold).start()\n"
+        @test ccall(run_string, Cint, (Cstring, Ptr{Cvoid}), code, C_NULL) == 0
+        LK.py_gil_release(state)
+        sleep(1.0)                                      # Python's thread has the GIL and sleeps with it
         started = Channel{Nothing}(1)
         task = Threads.@spawn pool begin
             put!(started, nothing)
@@ -148,9 +164,8 @@ end
         take!(started)
         sleep(0.5)                                      # the task reaches PyGILState_Ensure
         @test !istaskdone(task)
-        GC.gc()                                         # hangs here without gc_safe
+        @test (@elapsed GC.gc()) < 10.0
         @test !istaskdone(task)
-        LK.py_gil_release(state)
         @test fetch(task)
     end
 end

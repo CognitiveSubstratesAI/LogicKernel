@@ -2415,6 +2415,7 @@ mutable struct atoms_local
     current::Int                                        # = chunks[cursor] or 0
     live::Int                                           # # live local atoms
     created::Int                                        # # created since the last sweep
+    promoted::Int                                       # # we promoted since the last shed (SYNC: 11.1.3 47959a7dc)
     threshold::Int                                      # sweep when live reaches this
     units::Int                                          # gc_margin units of live atoms
     units_kept::Int                                     # units after the last sweep
@@ -2423,7 +2424,7 @@ mutable struct atoms_local
     collected::Int                                      # total reclaimed by the sweep
     sweeps::Int                                         # # sweeps done
 end
-atoms_local() = atoms_local(Int[], 0, 0, 0, 0, 0, 0, 0, false, false, 0, 0)
+atoms_local() = atoms_local(Int[], 0, 0, 0, 0, 0, 0, 0, 0, false, false, 0, 0)
 
 # PORT: pl-incl.h local_atom_chunk
 # SYNC: 10.1.21
@@ -2514,6 +2515,7 @@ mutable struct atoms_t
     const local_chunks::local_chunk_array               # See "THREAD-LOCAL BLOBS"
     const local_pool::Vector{Int}                       # returned chunks, for reuse: changed under `misc_lock` (L_MISC)
     @atomic local_unique::Int                           # # local atoms in the table: ATOMIC_INC / ATOMIC_DEC
+    local_hole_scan::Int                                # holeLocalChunk() scans from here (SYNC: 11.1.3 47959a7dc)
 end
 
 "An empty atom table, before `do_init_atoms!`."
@@ -2523,7 +2525,8 @@ atoms_t() = atoms_t(
     atom_array(),
     0, 0, 0, 0, 0, 0, false, blob_registration[], counting_mutex("L_MISC"), 0, 0,
     nothing, false, nothing, false, false, 0, 0, false,
-    0, 0, 0.0, C_NULL, nothing, nothing, atom[], 0, 0, 0, local_chunk_array(), Int[], 0
+    0, 0, 0.0, C_NULL, nothing, nothing, atom[], 0, 0, 0, local_chunk_array(), Int[], 0,
+    0
 )
 
 # ORIGINAL: the interface symbol of each atom (L1b stage C6b; user, 2026-10-15), held by the
@@ -2882,6 +2885,21 @@ function register_atom(
     end
 end
 
+# ORIGINAL: upstream's own macro of this name in pl-atom.c after our target (11.1.3, a55632700), taken with the repair it belongs to.
+# SYNC: 11.1.3 a55632700
+"Is the count of this reference word at its maximum (no further references were counted) or at zero? Such a count is never changed."
+function ATOM_REFS_FIXED(ref::UInt32)::Bool
+    return ATOM_REF_COUNT(ref) == ATOM_REF_COUNT_MASK || ATOM_REF_COUNT(ref) == 0
+end
+
+# ORIGINAL: upstream's own function of this name in pl-atom.c after our target (11.1.3, a55632700), taken with the repair it belongs to.
+# SYNC: 11.1.3 a55632700
+"An unregistration of an atom whose count is fixed: the message where there is no reference to drop (pl-atom.c)."
+function fixed_references(p::atom, ref::UInt32, ld::L=nothing)::Nothing where {L}
+    ATOM_REF_COUNT(ref) == 0 && _unregister_oops(p, true, ld)
+    return nothing
+end
+
 # ORIGINAL: the two `Sdprintf` calls of `unregister_atom`, apart so that the function has no format code. `Serror` is the `user_error` of the
 # engine `ld`; without an engine, or without that stream, the line goes to the standard error of the process. `write` of `dbgAtomName` is the
 # type's hook, or for a type whose writer is a branch of `writeAtom` the form that branch prints.
@@ -2952,6 +2970,10 @@ function unregister_atom(atoms::atoms_t, p::atom, ld::L=nothing)::Bool where {L}
     if @atomic atoms.gc_active
         while true
             oldref = @atomic p.references
+            if ATOM_REFS_FIXED(oldref)                  # SYNC: 11.1.3 a55632700
+                fixed_references(p, oldref, ld)
+                return false
+            end
             newref = oldref - UInt32(1)
             if ATOM_REF_COUNT(newref) == 0
                 newref |= ATOM_MARKED_REFERENCE
@@ -2961,6 +2983,10 @@ function unregister_atom(atoms::atoms_t, p::atom, ld::L=nothing)::Bool where {L}
     else                                                # no AGC in progress
         while true
             oldref = @atomic p.references
+            if ATOM_REFS_FIXED(oldref)                  # SYNC: 11.1.3 a55632700
+                fixed_references(p, oldref, ld)
+                return false
+            end
             newref = oldref - UInt32(1)
             if ATOM_REF_COUNT(newref) == 0
                 if ld !== nothing                       # HAS_LD
@@ -2974,10 +3000,6 @@ function unregister_atom(atoms::atoms_t, p::atom, ld::L=nothing)::Bool where {L}
             end
             (@atomicreplace p.references oldref => newref).success && break    # COMPARE_AND_SWAP_UINT
         end
-    end
-
-    if ATOM_REF_COUNT(newref) == ATOM_REF_COUNT(typemax(UInt32))
-        _unregister_oops(p, true, ld)
     end
 
     dropped || return false
@@ -4635,11 +4657,104 @@ function newLocalChunk(atoms::atoms_t)::Int
     return chunk
 end
 
+# ORIGINAL: upstream's own function of this name in pl-atom.c after our target (11.1.3, 47959a7dc), taken with the repair it belongs to.
+# SYNC: 11.1.3 47959a7dc
+"""
+Claim a chunk from the holes in the atom array, returning its number or 0 (pl-atom.c `holeLocalChunk`). Slots of local atoms that were
+promoted leave their chunk and become holes when global AGC reclaims them; a chunk without owner and without slots is neither in the pool nor
+owned, so we can claim its free slots. Chunks with few free slots are skipped. The scan starts where the previous one stopped; global AGC
+resets that position. Called with L_MISC held, which also excludes `newLocalChunk`, whose chunk has no slots before it claims them.
+"""
+function holeLocalChunk(atoms::atoms_t)::Int
+    high = @atomic :acquire atoms.highest
+    stop = high >> LOCAL_CHUNK_BITS                     # chunks below highest
+    chunk = max(atoms.no_hole_before >> LOCAL_CHUNK_BITS, atoms.local_hole_scan)
+    chunk == 0 && (chunk = 1)                           # see promoteAtomIfLocal()
+
+    while chunk < stop
+        c = localChunk(atoms, chunk)
+        base = chunk << LOCAL_CHUNK_BITS
+        if c === nothing || ((@atomic :acquire c.owner) === nothing && c.avail == 0)
+            nfree = 0
+            for i in 0:(LOCAL_CHUNK_SIZE - 1)
+                a = fetchAtomArray(atoms, base + i)
+                ATOM_IS_FREE(@atomic a.references) && (nfree += 1)
+            end
+            if nfree >= LOCAL_CHUNK_SIZE ÷ 4
+                avail = UInt64(0)
+                for i in 0:(LOCAL_CHUNK_SIZE - 1)
+                    claimAtomSlot(atoms, base + i) && (avail |= UInt64(1) << i)
+                end
+                if avail != 0                           # else the hole scan was faster
+                    if c === nothing
+                        allocateLocalChunkBlock(atoms, MSB(chunk))
+                        c = localChunk(atoms, chunk)::local_atom_chunk
+                    end
+                    c.avail = avail
+                    atoms.local_hole_scan = chunk + 1
+                    return chunk
+                end
+            end
+        end
+        chunk += 1
+    end
+
+    atoms.local_hole_scan = chunk
+    return 0
+end
+
+# ORIGINAL: upstream's own function of this name in pl-atom.c after our target (11.1.3, 47959a7dc), taken with the repair it belongs to.
+# SYNC: 11.1.3 47959a7dc
+"""
+Remove the slots of the atoms the engine `ld` promoted from its chunks and return the chunks that became empty (pl-atom.c
+`shedPromotedAtoms`). If our local atoms escape, `live` does not grow and we do not sweep, while the chunks fill with promoted atoms. This
+needs no marking, so it is cheap.
+"""
+function shedPromotedAtoms(atoms::atoms_t, ld::L)::Nothing where {L}
+    al = ld.atoms_local
+    for chunk in al.chunks
+        c = localChunk(atoms, chunk)::local_atom_chunk
+        base = chunk << LOCAL_CHUNK_BITS
+        used = c.used
+
+        while used != 0
+            bit = trailing_zeros(used)
+            a = fetchAtomArray(atoms, base + bit)
+            if !ATOM_IS_LOCAL(@atomic a.references)
+                mask = UInt64(1) << bit
+                c.used &= ~mask
+                c.avail &= ~mask
+            end
+            used &= used - UInt64(1)
+        end
+    end
+
+    al.promoted = 0
+    returnEmptyLocalChunks(atoms, al.threshold, ld)
+    al.current = 0                                      # caller resets the cursor
+    return nothing
+end
+
 # PORT: pl-atom.c getLocalChunk
+# SYNC: 11.1.3 47959a7dc
 "Add a chunk to the chunks of the engine `ld` (pl-atom.c)."
 function getLocalChunk(atoms::atoms_t, ld::L)::Nothing where {L}
+    al = ld.atoms_local
+    if al.promoted != 0 && al.promoted * 4 >= length(al.chunks) * LOCAL_CHUNK_SIZE &&
+        !al.sweeping                                    # the sweep walks chunks
+        shedPromotedAtoms(atoms, ld)
+        al.cursor = length(al.chunks)
+    end
     chunk = popLocalChunk(atoms)
-    chunk == 0 && (chunk = newLocalChunk(atoms))
+    if chunk == 0
+        countingMutexLock(atoms.misc_lock)              # PL_LOCK(L_MISC)
+        try
+            chunk = holeLocalChunk(atoms)
+            chunk == 0 && (chunk = newLocalChunk(atoms))
+        finally
+            countingMutexUnlock(atoms.misc_lock)
+        end
+    end
     c = localChunk(atoms, chunk)::local_atom_chunk
     c.used = UInt64(0)
     c.marked = UInt64(0)
@@ -4931,10 +5046,11 @@ end
 # PORT: pl-atom.c returnLocalChunk
 "Put a chunk in the pool (pl-atom.c). Its used slots must be ordinary atoms by now: they leave the chunk. The free slots remain reserved."
 function returnLocalChunk(atoms::atoms_t, c::local_atom_chunk, chunk::Int)::Nothing
-    @atomic c.owner = nothing
-    c.avail &= ~c.used
+    avail = c.avail & ~c.used
+    c.avail = avail
     c.used = UInt64(0)
-    c.avail != 0 && pushLocalChunk(atoms, chunk)
+    @atomic :release c.owner = nothing                  # MEMORY_RELEASE(): holeLocalChunk() may take it
+    avail != 0 && pushLocalChunk(atoms, chunk)
     return nothing
 end
 
@@ -5104,6 +5220,7 @@ function collectLocalAtoms(ld::L)::Int where {L}
     al.units_due = false
     al.live = live
     al.created = 0
+    al.promoted = 0
     al.cursor = 0
     al.current = 0
     al.threshold = max(live * 2, LOCAL_AGC_MIN)
@@ -5141,9 +5258,10 @@ sweep recomputes `live`.
 function promoted_atom(
     atoms::atoms_t, a::atom, nref::UInt32, ld::L=nothing
 )::Nothing where {L}
-    if ld !== nothing && ld.atoms_local.live != 0 &&
+    if ld !== nothing && !isempty(ld.atoms_local.chunks) &&
         localAtomOwner(atoms, a.atom) === ld.atoms_local
-        ld.atoms_local.live -= 1
+        ld.atoms_local.live != 0 && (ld.atoms_local.live -= 1)
+        ld.atoms_local.promoted += 1                    # see shedPromotedAtoms (SYNC: 11.1.3 47959a7dc)
     end
     @atomic atoms.statistics_atoms += 1
     a.type.flags & PL_BLOB_UNIQUE != 0 && (@atomic atoms.local_unique -= 1)
@@ -5342,7 +5460,8 @@ function registerAtomIfLive(atoms::atoms_t, a::UInt64, ld::L=nothing)::Bool wher
             ref = @atomic x.references
 
             (ref & ATOM_DESTROY_REFERENCE != 0 || !ATOM_IS_VALID(ref)) && return false  # ATOM_IS_DESTROYED(ref)
-            if ATOM_IS_LOCAL(ref)
+            # SYNC: 11.1.3 a55632700 (a count at its maximum is left to register_atom, which keeps it)
+            if ATOM_IS_LOCAL(ref) || ATOM_REF_COUNT(ref + UInt32(1)) == 0
                 register_atom(atoms, x, true, ld)
                 return true
             end

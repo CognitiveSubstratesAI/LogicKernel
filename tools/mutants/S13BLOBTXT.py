@@ -18,9 +18,9 @@ def m(name, file, targets, old, new, **more):
 
 MUTANTS = [
     m("S13BLOBTXT-1 thread_property/2: the class is made again from its name (KILL row 4)", THR, THR_T,
-      "PL_unify_atom(ld, prop, info.class::T)", "PL_unify_atom(ld, prop, mk_sym(T, sym_name(info.class::T)))"),
+      "PL_unify_atom(ld, prop, class::T)", "PL_unify_atom(ld, prop, mk_sym(T, sym_name(class::T)))"),
     m("S13BLOBTXT-2 $debug_thread_class/4: every thread with a class matches (KILL row 7)", THR, THR_T,
-      "info.class !== nothing && sym_key(info.class::T) == sym_key(class) && ", "info.class !== nothing && "),
+      "of !== nothing && sym_key(of::T) == sym_key(class) && ", "of !== nothing && "),
     m("S13BLOBTXT-3 the OS name of a thread is asked for an alias without a text (KILL the alias row)", THR, [OWN, THR_T[1]],
       "    isTextAtom(alias) || return false                   # get_atom_text(alias, &text) fails: no blob, not `[]`\n", ""),
     m("S13BLOBTXT-4 syntax_errors(Blob) reads the text (KILL the read_term row)", RD, [OWN],

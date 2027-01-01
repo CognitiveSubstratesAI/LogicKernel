@@ -200,7 +200,8 @@ check(clause_again) :-
           "a b.\n% c\nfoo."-[term_position(_)], "a b.\n% c\nfoo."-[comments(_)] ],
         Rs),
     retractall(s13read_on),
-    s13read_is(clause_again, Rs, [foo/"% c", failed/none, failed/none, foo/none, foo/"% c", foo/none]).
+    % SYNC: 11.1.3 303707ae1: the clause after a syntax error is read also with a comment hook (11.1.0: failed/none in places 2 and 3)
+    s13read_is(clause_again, Rs, [foo/"% c", foo/"% c", foo/none, foo/none, foo/"% c", foo/none]).
 
 % the source line is forgotten when a read begins: a read that ends before its term starts leaves none (S13READ5)
 :- dynamic(s13read_line/2).

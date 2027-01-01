@@ -395,3 +395,19 @@
 100644 blob e0f17131ff700b6f230ffe2ab6fecbbdbe1df92d	library/dcg/INDEX.pl
 100644 blob d882fcb3ce5101b9bb0010bb7bf60489b51c142d	library/unicode/INDEX.pl
 100644 blob 711ef2583d0ec10ea241cc59de43d3ce3d821c7e	library/lynx/INDEX.pl
+# SYNCED — upstream's fixes after V11.1.2 adopted on this line (S13UPFIX): the pinned file with the hunks of the commits
+# named in evidence/S13UPFIX (swipl-devel 5e1598561 b7bb88742 3cb7b3a7c 3b5e0962f 2268709bf e2f43b88c e030cd99c 4c14792c8
+# cea6fac62 2b38347e4 e0fd4e4f1 049b42fce 7ae4549fe; S13UPFIX3: c7d9ef55e; before V11.1.2: f7bcefacf f034058ff, library(sandbox);
+# S13N14WFS: 74a460b04, boot/tabling.pl answer completion); this id replaces the upstream id above
+100644 blob 728c0fe8e91c8904fc7074ba1dd03bf1199817cc	boot/tabling.pl
+100644 blob b74c8c914e1da952517de2d05f41ba537b3e1cee	boot/autoload.pl
+100644 blob 77f8484069513522b68001a1f17759af457b217f	boot/dwim.pl
+100644 blob 775be07d1f785ae96e18f41a3ff59f27222794d8	library/clp/clpfd.pl
+100644 blob f6e5685069b0131772ce2c05ca0fa4d1bf020da8	library/persistency.pl
+100644 blob b502905ef39cb892dde1d4e5b9174f2c788ad124	library/prolog_colour.pl
+100644 blob 7a9c14bca2dddfb0f557363945cc041210604a00	library/prolog_source.pl
+100644 blob a19a6c0587885ae38ec70a65c1b764c9883bb842	library/prolog_xref.pl
+100644 blob 667afc95fe647c7febfe563a763e474530021d39	library/rwlocks.pl
+100644 blob 160b372174aff17a9a7a0bae98f5d3357097ed65	library/sandbox.pl
+100644 blob e2ff78901be660f7060cb791a93b29a925ee893a	library/strings.pl
+100644 blob 8bbbd9c105486ea82982c5b672d4beaf961a135d	tests/unprotected/test_sandbox.pl

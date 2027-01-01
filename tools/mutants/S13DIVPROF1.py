@@ -46,7 +46,7 @@ MUTANTS = [
     m('DF-11 the units of the whole profile are signed (KILL the clock differences)', F,
       '    raw = (p.clock.last - p.clock.start) % UInt64\n', '    raw = p.clock.last - p.clock.start\n'),
     m('DF-12 a freed node is taken for an ancestor (KILL the freed choice point node)', F,
-      '        n === nothing && return false\n        node = n.parent\n', '        n === nothing && return true\n        node = n.parent\n'),
+      '        ancestor == current && break\n', '        (a === nothing || ancestor == current) && break\n'),
     m('DF-13 a freed node becomes the current one (KILL the freed choice point node, g_freed_node)', F,
       '    ld.profile.current = prof_node_at(ld, cp_node) === nothing ? 0 : cp_node\n', '    ld.profile.current = cp_node\n'),
     m('DF-14 autoImport drops the definition without L_THREAD (KILL autoImport takes L_THREAD)', Q,

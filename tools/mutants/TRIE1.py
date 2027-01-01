@@ -176,7 +176,7 @@ MUTANTS = [
       "        is_single_child(c) || return 0\n", "        nothing\n", hang=True,
       site='trie_single_value_node at'),
     m("TR1-W1 map_trie_node: the stop value is ignored (KILL TW:714)",
-      "        rc === nothing || return rc\n        children == 0 && return nothing\n", "        children == 0 && return nothing\n"),
+      "        rc === nothing || return rc\n        if children != 0\n", "        if children != 0\n"),
     m("TR1-W2 is_ground_trie_node: an attvar key is ground (KILL TW:726, !is_ground(t1))",
       "        (tx == TAGEX_VAR || tx == TAGEX_TRIE_ATTVAR) && return false\n", "        tx == TAGEX_VAR && return false\n"),
     m("TR1-T1 stat_node: a chunked node counted at 40 as well (KILL TW:752, 760)",

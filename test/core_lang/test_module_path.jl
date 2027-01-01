@@ -86,6 +86,11 @@ end
     # nothing to import: trapUndefined keeps the definition and installs S_UNDEF
     u = LK.lookupProcedure(_mps(:nowhere), 0, user)
     @test u.definition.codes[1] == LK.S_VIRGIN
+    # this database has no boot: the autoloader raises, and the definition stays as it is (SYNC: 11.1.3 72d3b05e8)
+    @test LK.trapUndefined(gd, ld, u.definition) === u.definition
+    @test ld.exception_term != 0 && u.definition.codes[1] == LK.S_VIRGIN
+    LK.PL_clear_exception(ld)
+    LK.setAutoload(ld, LK.mk_sym(_MP, Symbol("false")))              # without the autoloader it is undefined for good
     @test LK.trapUndefined(gd, ld, u.definition) === u.definition
     @test u.definition.codes[1] == LK.S_UNDEF
     @test LK.getProcDefinedDefinition(gd, ld, u.definition) === u.definition

@@ -91,3 +91,11 @@ MUTANTS = [
         new='rec !== nothing ',
     ),
 ]
+
+# S13SURV2: the row's label names r08 of the thread-10 file, which runs first: a row that waits for ever ends that file
+# (test/file_deadline.jl) inside the job's limit.
+_T10 = 'test/core_lang/test_thr_t10_class_a_swipl.jl'
+for _m in MUTANTS:
+    if _m['id'].split()[0] == 'T10-M2':
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = [_T10, *[x for x in _t if x != _T10]]

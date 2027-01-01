@@ -2128,7 +2128,7 @@ end
 
 # ORIGINAL: the payload of a queue blob (upstream: the 8 bytes of an `mqref`, the queue pointer), as `_recref_bytes`.
 "The 8 bytes of a queue blob: the queue's number in `gd.thread.queue_refs`, little-endian."
-_mqref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+_mqref_bytes(serial::Int)::Vector{UInt8} = _serial_bytes(serial)
 
 # ORIGINAL: upstream's `PL_get_blob(t, &data, NULL, &type) && type == &message_queue_blob` and `((mqref*)data)->queue`.
 "The queue the message-queue blob `a` names, or `nothing` when `a` is no queue blob (or its queue was freed)."
@@ -2138,7 +2138,7 @@ function queue_of_blob(
     is_blob(a) || return nothing
     at = atomValue(gd.atoms, blob_handle(a))
     at.type === message_queue_blob || return nothing
-    serial = reinterpret(Int64, at.name[1:8])[1]
+    serial = _blob_serial(at.name)
     return gd.thread.queue_refs[Int(serial)]::Union{Nothing, message_queue{T}}
 end
 
@@ -3548,8 +3548,9 @@ end
 function thread_class_property(
     ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
 )::Bool where {T}
-    if info.class !== nothing
-        return PL_unify_atom(ld, prop, info.class::T)
+    class = info.class                                  # read once: the thread may end meanwhile, which clears it
+    if class !== nothing
+        return PL_unify_atom(ld, prop, class::T)
     end
     return false
 end
@@ -3933,8 +3934,9 @@ function pl_debug_thread_class4_va(
 
         for i in 1:ts.highest_id
             info = ts.infos[i]
+            of = info === nothing ? nothing : info.class        # read once: the thread may end meanwhile, which clears it
             if info !== nothing &&
-                info.class !== nothing && sym_key(info.class::T) == sym_key(class) &&      # info->class == class
+                of !== nothing && sym_key(of::T) == sym_key(class) &&      # info->class == class
                 _thread_ld(ld, info) !== nothing &&         # info->thread_data
                 (info.status == PL_THREAD_RUNNING || info.in_exit_hooks)
                 matching += 1
@@ -4346,7 +4348,7 @@ function _mqref_serial(gd::PL_global_data{T}, a::T)::Int where {T}
     is_blob(a) || return 0
     at = atomValue(gd.atoms, blob_handle(a))
     at.type === message_queue_blob || return 0
-    return Int(reinterpret(Int64, at.name[1:8])[1])
+    return Int(_blob_serial(at.name))
 end
 
 # ORIGINAL: upstream's `msgp->message->size`, the byte size of the record (its header and its code); the record of this port keeps its
@@ -5442,7 +5444,7 @@ end
 # ORIGINAL: the payload of a thread blob (upstream: the 8 bytes of a `thread_handle *`), as `_mqref_bytes`.
 "The 8 bytes of a thread blob: the handle's number in `gd.thread.handles`, little-endian."
 _thread_handle_bytes(serial::Int)::Vector{UInt8} =
-    collect(reinterpret(UInt8, Int64[serial]))
+    _serial_bytes(serial)
 
 # PORT: pl-thread.c symbol_thread_handle
 # DIVERGES: the database is an argument; the handle is found by the number in the blob's payload; a handle that was freed reads as NULL.
@@ -5461,7 +5463,7 @@ function symbol_thread_handle(
     w == 0 && return nothing                        # a && ...: NULL_ATOM
     at = fetchAtomArray(gd.atoms, indexAtom(w))
     (at.type === thread_blob && length(at.name) >= 8) || return nothing     # type == &thread_blob
-    serial = Int(reinterpret(Int64, at.name[1:8])[1])
+    serial = Int(_blob_serial(at.name))
     (1 <= serial <= length(gd.thread.handles)) || return nothing
     return gd.thread.handles[serial]::Union{Nothing, thread_handle{T}}
 end
@@ -7008,20 +7010,15 @@ function set_thread_completion(
         if rc
             info.status = PL_THREAD_SUCCEEDED
         elseif ex != 0
-            if info.detached
-                info.return_value = nothing
-                info.status = PL_THREAD_EXCEPTION
+            inner = PL_new_term_ref(ld)                 # SYNC: 11.1.3 c6ac05cc7: also a detached thread's exception
+            if classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&
+                _PL_get_arg(ld, 1, ex, inner) &&        # get rid of unwind()
+                _PL_get_arg(ld, 1, inner, inner)        # get rid of thread_exit()
+                info.return_value = PL_record(ld, inner)
+                info.status = PL_THREAD_EXITED
             else
-                inner = PL_new_term_ref(ld)
-                if classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&
-                    _PL_get_arg(ld, 1, ex, inner) &&        # get rid of unwind()
-                    _PL_get_arg(ld, 1, inner, inner)        # get rid of thread_exit()
-                    info.return_value = PL_record(ld, inner)
-                    info.status = PL_THREAD_EXITED
-                else
-                    info.return_value = PL_record(ld, ex)
-                    info.status = PL_THREAD_EXCEPTION
-                end
+                info.return_value = PL_record(ld, ex)
+                info.status = PL_THREAD_EXCEPTION
             end
         else
             info.status = PL_THREAD_FAILED

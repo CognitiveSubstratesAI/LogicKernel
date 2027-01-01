@@ -6377,8 +6377,7 @@ function pl_with_tty_raw1_va(
     if stream === nothing
         return symbol_no_stream(ld, mk_sym(T, :user_input)) ? FTRUE : FFALSE
     end
-    sin = process_stream(ld, SNO_USER_INPUT)            # Sinput
-    save = sin !== nothing && (sin.flags & SIO_ISATTY) != 0
+    save = (stream.flags & SIO_ISATTY) != 0             # SYNC: 11.1.3 0a2437583: the thread's user_input
 
     Sflush(stream)
     gd = _query_gd(ld)

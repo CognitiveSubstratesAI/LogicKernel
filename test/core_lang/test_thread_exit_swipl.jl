@@ -15,6 +15,8 @@
 using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — the ball is built from term references on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "..", "file_deadline.jl"))
+lk_file_deadline(@__FILE__)          # a row that waits for another thread ends the file when run by itself
 const LK = LogicKernel
 include(joinpath(@__DIR__, "rules_common.jl"))
 

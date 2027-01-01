@@ -123,7 +123,7 @@ MUTANTS = [
          new="                info.thread_data !== nothing &&\n"),
     dict(id="TR1-M21 \\$debug_thread_class/4: the class of the thread is not compared (KILL r05: main of another class would count)",
          file=PT, targets=T1,
-         old="                info.class !== nothing && sym_key(info.class::T) == sym_key(class) &&      # info->class == class\n",
+         old="                of !== nothing && sym_key(of::T) == sym_key(class) &&      # info->class == class\n",
          new=""),
     dict(id="TR1-M22 forThreadLocalDataUnsuspended: a running thread that is not in its exit hooks is not visited (KILL r12; THR-A15 r04 too; with the next line, not the one in $debug_thread_class)",
          file=PT, targets=T1,

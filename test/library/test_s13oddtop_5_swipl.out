@@ -53,7 +53,7 @@ halt-52	0	\n	ERROR: Arguments are not sufficiently instantiated\nERROR: In:\nERR
 halt-53	0	\n	ERROR: Cannot represent 2147483648 as `int'\nERROR: In:\nERROR:   [12] halt(2147483648)\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
 halt-54	0	a\nafter\ntrue.\n\n\n	ERROR: Domain error: `signal' expected, found `a'\nERROR: In:\nERROR:   [13] halt(a)\nERROR:   [12] '<meta-call>'(user:user: ...) <foreign>\nERROR:   [11] toplevel_call(user:user: ...) at <home>/boot/toplevel.pl:1707\n
 halt-55	0	X = 1 X = 2.\n\n	
-halt-56	0	\n	ERROR: Unknown procedure: (:-)/1\nERROR:   Directives must be loaded from a file\nERROR:   See FAQ at https://www.swi-prolog.org/FAQ/ToplevelMode.html\nERROR: In:\nERROR:   [11] throw(error(existence_error(procedure,...),_N))\nERROR:    [8] correct_goal((:-halt(4)),user,[],_N) at <home>/boot/dwim.pl:92\nERROR: \nERROR: Note: some frames are missing due to last-call optimization.\nERROR: Re-run your program in debug mode (:- debug.) to get more detail.\n
+halt-56	0	\n	ERROR: Unknown procedure: (:-)/1\nERROR:   Directives must be loaded from a file\nERROR:   See FAQ at https://www.swi-prolog.org/FAQ/ToplevelMode.html\nERROR: In:\nERROR:   [11] throw(error(existence_error(procedure,...),_N))\nERROR:    [8] correct_goal((:-halt(4)),user,[],_N) at <home>/boot/dwim.pl:93\nERROR: \nERROR: Note: some frames are missing due to last-call optimization.\nERROR: Re-run your program in debug mode (:- debug.) to get more detail.\n
 halt-57	5		
 halt-58	6	in\ntrue.\n\n	
 halt-59	0	in\ntrue.\n\n\n\ntrue.\n\nout\ntrue.\n\n\n	

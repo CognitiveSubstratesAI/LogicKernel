@@ -814,7 +814,7 @@ fixed it or a public issue exists.
 | `src/pl-vmi.jl` | the VM instructions clauses compile to — head, body, calls, the LCO block — with upstream's flags (`VIF_*`) and operand kinds (`CA1_*`), in pl-vmi.c's order (declarations only) | `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-codetable.c` |
 | `src/pl-proc.jl` | the clause database: predicates (`lookupProcedure` in the user module's procedure table, `isCurrentProcedure`, `isDefinedProcedure`, `setDynamicDefinition!`; since V9c `assert_term`'s checks `get_head_functor`, `checkModifySystemProc`, `isStaticSystemProcedure`, and `assertProcedure!`); since V5c `autoImport` and `trapUndefined` (a call from `user` reaches a `system` built-in), assert with generations, retract (the logical update view), clause garbage collection, `retract/1`, `retractall/1`; since R1f `overruleImportedProcedure`, `redefineProcedure` (the `discontiguous` and `redefined_procedure` warnings), `lookupProcedureToDefine`, `get_procedure` (`GP_DEFINE`), `'$set_predicate_attribute'/3` with `attribute_mask` and `setAttrDefinition`, registered as `PL_predicates_from_proc`; the text of a predicate in a message, `predicateName` (pl-util.c:137, with `isUserSystemPredicate` inlined) as `_autoload_predicate_name` | `src/pl-proc.c`, `src/pl-proc.h`, `src/pl-util.c`, `src/pl-index.c`, `src/pl-tabling.c`, `src/pl-incl.h` |
 | `src/pl-srcfile.jl` | source files (R1f): the record of each consulted file (`lookupSourceFile`, numbered as upstream), the procedures it defines (`addProcedureSourceFile`), a clause added on its behalf (`assertProcedureSource`), `startConsult`/`endConsult`, `setAttrProcedureSource`; since the S09 stack (PROC-SRCFILE) a second consult starts a reload: `startConsult` calls `startReconsultFile`, `endConsult` calls `endReconsult`, and `unloadFile`, `registerReloadModule`, `delete_old_predicates` and `fix_module` carry it out | `src/pl-srcfile.c` |
-| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/pl-qlf.c`, `src/os/pl-os.c`, `src/os/pl-os.h`, `src/pl-term.c`, `src/pl-load.c`, `src/pl-fli.c`, `src/pl-trace.c`, `src/pl-tabling.c`, `src/pl-comp.c` |
+| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases); since S13HOT2 one state of each walk of a record (`compile_info`, `copy_info`) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/pl-rec.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/pl-qlf.c`, `src/os/pl-os.c`, `src/os/pl-os.h`, `src/pl-term.c`, `src/pl-load.c`, `src/pl-fli.c`, `src/pl-trace.c`, `src/pl-tabling.c`, `src/pl-comp.c` |
 | `src/pl-inline.jl` | clause visibility, the database generation, key cleaning; the binding primitives `deRef`, `linkValI`, `Trail!`, `Mark`, `DiscardMark`, `NoMark`, `Undo!` (kept at or above the frozen ball's cells: `freezeGlobal!`, L1e e5a); `hasLocalSpace` | `src/pl-inline.h`, `src/pl-incl.h`, `src/pl-data.h`, `src/pl-gvar.c`, `src/pl-wam.c`, `src/pl-vmi.c` |
 | `src/pl-thread.jl`, `src/pl-gc.jl` | the predicate references an enumeration registers, so clause GC keeps what it can still see; since THR-QTS the timespec helpers of the queue code (a timespec is a Float64 of seconds) and the queue message (`thread_message`, `create_thread_message`, `free_thread_message!`); the message queue as upstream has it (`message_queue`: a linked list of `thread_message`s, `head` to `tail`, with `size`, `max_size`, `sequence_next`, the waiting counts, a `ReentrantLock` and two `Threads.Condition`s; `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!` — it unlinks the matching node wherever it is —, `destroy_message_queue!`, `free_queue_symbol`, and over the conditions `cv_timedwait` with a `Timer`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`; `is_signalled_unblocked` and the alert record are stubs until the thread core); growing the local stack (`growLocalSpace`, `growStacks`, `ensureLocalSpace` — the only allocating path; since V5d with the spare on top, and the limit stretched by 1 MiB while an exception is processed) | `src/pl-thread.c`, `src/pl-thread.h`, `src/pl-gc.c`, `src/pl-gc.h`, `src/pl-proc.c`, `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-builtin.h` , `src/pl-mutex.h`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
 | `src/pl-gcmark.jl` | G1 (the stack garbage collector, in pieces): the MARK phase's cell-bit helpers, `mark_variable` (pointer reversal), the term-reference roots and the per-frame marking helpers; cells are addressed by an Int (global position, or a negated local slot index); it moves and frees nothing | `src/pl-gc.c`, `src/pl-data.h`, `src/pl-incl.h`, `src/pl-fli.c` |
@@ -1364,6 +1364,7 @@ graph LR
     precompile_workload["precompile_workload.jl"]
     term_interface --> default_term
     term_interface --> pl_incl
+    term_interface --> pl_comp
     term_interface --> pl_tabling
     term_interface --> pl_trie
     term_interface --> pl_dde
@@ -1382,6 +1383,7 @@ graph LR
     default_term --> pl_global
     default_term --> pl_prims
     default_term --> pl_ressymbol
+    default_term --> pl_comp
     default_term --> pl_idgset
     default_term --> pl_gmp
     default_term --> os_pl_table
@@ -1606,6 +1608,7 @@ graph LR
     pl_atom --> pl_setup
     pl_atom --> pl_init
     pl_atom --> pl_tabling
+    pl_atom --> pl_trie
     pl_atom --> ___packages_clib_uri
     pl_atom --> ___packages_sgml_prolog
     pl_atom --> ___packages_redis_redis4pl
@@ -1715,6 +1718,7 @@ graph LR
     pl_global --> pl_inline
     pl_global --> pl_comp
     pl_global --> pl_copyterm
+    pl_global --> pl_rec
     pl_global --> pl_thread
     pl_global --> pl_gcwalk
     pl_global --> pl_fli
@@ -1792,6 +1796,7 @@ graph LR
     pl_inline --> pl_funct
     pl_inline --> pl_global
     pl_inline --> pl_ressymbol
+    pl_inline --> pl_comp
     pl_inline --> pl_thread
     pl_inline --> pl_alloc
     pl_inline --> pl_wam
@@ -1866,6 +1871,7 @@ graph LR
     pl_ressymbol --> pl_global
     pl_ressymbol --> pl_inline
     pl_ressymbol --> pl_prims
+    pl_ressymbol --> pl_comp
     pl_ressymbol --> pl_termhash
     pl_ressymbol --> os_pl_text
     pl_ressymbol --> pl_tabling
@@ -1895,7 +1901,6 @@ graph LR
     pl_comp --> pl_inline
     pl_comp --> pl_prims
     pl_comp --> pl_ressymbol
-    pl_comp --> pl_variant
     pl_comp --> pl_thread
     pl_comp --> pl_gc
     pl_comp --> pl_alloc
@@ -2058,6 +2063,7 @@ graph LR
     pl_bisim --> pl_global
     pl_bisim --> pl_inline
     pl_bisim --> pl_prims
+    pl_bisim --> pl_comp
     pl_bisim --> pl_gc
     pl_bisim --> pl_alloc
     pl_bisim --> pl_fli
@@ -2157,6 +2163,7 @@ graph LR
     pl_thread --> pl_fli
     pl_thread --> pl_error
     pl_thread --> pl_allocpool
+    pl_thread --> pl_dbref
     pl_thread --> pl_arith
     pl_thread --> os_pl_option
     pl_thread --> os_pl_prologflag
@@ -2668,6 +2675,7 @@ graph LR
     pl_gmp --> pl_global
     pl_gmp --> pl_inline
     pl_gmp --> pl_prims
+    pl_gmp --> pl_comp
     pl_gmp --> pl_alloc
     pl_gmp --> pl_fli
     pl_gmp --> pl_attvar
@@ -2700,6 +2708,7 @@ graph LR
     pl_arith --> pl_modul
     pl_arith --> pl_inline
     pl_arith --> pl_prims
+    pl_arith --> pl_comp
     pl_arith --> pl_cont
     pl_arith --> pl_alloc
     pl_arith --> pl_wam
@@ -2729,6 +2738,7 @@ graph LR
     os_pl_codelist --> pl_global
     os_pl_codelist --> pl_inline
     os_pl_codelist --> pl_prims
+    os_pl_codelist --> pl_comp
     os_pl_codelist --> pl_alloc
     os_pl_codelist --> pl_fli
     os_pl_codelist --> ___packages_nlp_porter_stem
@@ -3567,6 +3577,7 @@ graph LR
     pl_list --> pl_global
     pl_list --> pl_inline
     pl_list --> pl_prims
+    pl_list --> pl_comp
     pl_list --> pl_gc
     pl_list --> pl_alloc
     pl_list --> pl_wam
@@ -4160,6 +4171,7 @@ graph LR
     os_pl_ctype_pred --> SWI_Prolog
     os_pl_ctype_pred --> pl_atom
     os_pl_ctype_pred --> pl_global
+    os_pl_ctype_pred --> pl_comp
     os_pl_ctype_pred --> pl_thread
     os_pl_ctype_pred --> pl_wam
     os_pl_ctype_pred --> pl_fli
@@ -4452,6 +4464,7 @@ graph LR
     ___packages_clib_files --> pl_incl
     ___packages_clib_files --> SWI_Prolog
     ___packages_clib_files --> pl_global
+    ___packages_clib_files --> pl_comp
     ___packages_clib_files --> pl_fli
     ___packages_clib_files --> pl_error
     ___packages_clib_files --> os_pl_os
@@ -4758,6 +4771,7 @@ graph LR
     ___packages_clib_uid --> pl_incl
     ___packages_clib_uid --> SWI_Prolog
     ___packages_clib_uid --> pl_global
+    ___packages_clib_uid --> pl_comp
     ___packages_clib_uid --> pl_fli
     ___packages_clib_uid --> pl_error
     ___packages_clib_uid --> os_pl_os
@@ -5240,6 +5254,7 @@ graph LR
     ___packages_sgml_catalog --> term_interface
     ___packages_sgml_catalog --> default_term
     ___packages_sgml_catalog --> pl_incl
+    ___packages_sgml_catalog --> pl_comp
     ___packages_sgml_catalog --> pl_arith
     ___packages_sgml_catalog --> os_pl_text
     ___packages_sgml_catalog --> pl_tabling
@@ -5291,6 +5306,7 @@ graph LR
     ___packages_sgml_xsd --> pl_incl
     ___packages_sgml_xsd --> SWI_Prolog
     ___packages_sgml_xsd --> pl_global
+    ___packages_sgml_xsd --> pl_comp
     ___packages_sgml_xsd --> pl_fli
     ___packages_sgml_xsd --> pl_error
     ___packages_sgml_xsd --> pl_arith
@@ -5720,6 +5736,7 @@ graph LR
     ___packages_swipy_janus_from_prolog --> pl_incl
     ___packages_swipy_janus_from_prolog --> SWI_Prolog
     ___packages_swipy_janus_from_prolog --> pl_global
+    ___packages_swipy_janus_from_prolog --> pl_comp
     ___packages_swipy_janus_from_prolog --> pl_fli
     ___packages_swipy_janus_from_prolog --> pl_error
     ___packages_swipy_janus_from_prolog --> pl_arith
@@ -7060,6 +7077,7 @@ graph LR
     ___packages_zlib_zlib4pl --> pl_incl
     ___packages_zlib_zlib4pl --> SWI_Prolog
     ___packages_zlib_zlib4pl --> pl_global
+    ___packages_zlib_zlib4pl --> pl_comp
     ___packages_zlib_zlib4pl --> pl_fli
     ___packages_zlib_zlib4pl --> pl_error
     ___packages_zlib_zlib4pl --> os_pl_option
@@ -7527,6 +7545,7 @@ graph LR
     ___packages_utf8proc_unicode4pl --> pl_atom
     ___packages_utf8proc_unicode4pl --> os_pl_buffer
     ___packages_utf8proc_unicode4pl --> pl_global
+    ___packages_utf8proc_unicode4pl --> pl_comp
     ___packages_utf8proc_unicode4pl --> pl_fli
     ___packages_utf8proc_unicode4pl --> pl_error
     ___packages_utf8proc_unicode4pl --> os_pl_option
@@ -7548,6 +7567,7 @@ graph LR
     ___packages_utf8proc_uniname --> default_term
     ___packages_utf8proc_uniname --> pl_incl
     ___packages_utf8proc_uniname --> ___packages_utf8proc_uniname_types
+    ___packages_utf8proc_uniname --> pl_comp
     ___packages_utf8proc_uniname --> pl_cont
     ___packages_utf8proc_uniname --> pl_arith
     ___packages_utf8proc_uniname --> os_pl_text
@@ -7578,6 +7598,7 @@ graph LR
     ___packages_utf8proc_unicode_security4pl --> pl_incl
     ___packages_utf8proc_unicode_security4pl --> SWI_Prolog
     ___packages_utf8proc_unicode_security4pl --> pl_global
+    ___packages_utf8proc_unicode_security4pl --> pl_comp
     ___packages_utf8proc_unicode_security4pl --> pl_fli
     ___packages_utf8proc_unicode_security4pl --> pl_error
     ___packages_utf8proc_unicode_security4pl --> pl_arith
@@ -8696,6 +8717,7 @@ graph LR
     gd_template --> pl_atom
     gd_template --> pl_funct
     gd_template --> pl_global
+    gd_template --> pl_comp
     gd_template --> pl_thread
     gd_template --> pl_idgset
     gd_template --> pl_arith
@@ -8721,6 +8743,7 @@ graph LR
     boot_image --> pl_incl
     boot_image --> pl_atom
     boot_image --> pl_global
+    boot_image --> pl_comp
     boot_image --> pl_proc
     boot_image --> pl_srcfile
     boot_image --> ___packages_sgml_prolog
@@ -8773,11 +8796,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 427 | 0 | 0 | 0 | 0 |
+| predicates (C-defined, reached by the boot) | 425 | 0 | 0 | 0 | 0 |
 | refusal sites | 0 | 6 | 0 | 0 | 5 |
 | Prolog flags | 75 | 0 | 14 | 0 | 14 |
 | VM instructions | 239 | 0 | 0 | 0 | 0 |
-| **total** | 741 | 6 | 14 | 0 | 19 |
+| **total** | 739 | 6 | 14 | 0 | 19 |
 
 #### The boot and library files
 
@@ -8807,7 +8830,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/packs.pl` | loaded | 23 | 0 | 0 |
 | `boot/dicts.pl` | loaded | 22 | 0 | 0 |
 | `boot/engines.pl` | loaded | 10 | 0 | 0 |
-| `boot/tabling.pl` | loaded | 139 | 0 | 0 |
+| `boot/tabling.pl` | loaded | 137 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
 | `boot/threads.pl` | loaded | 0 | 0 | 0 |
 | `library/debug.pl` | loaded | 25 | 0 | 0 |

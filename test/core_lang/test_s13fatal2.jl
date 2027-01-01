@@ -160,6 +160,7 @@ end
     ld = fatal_engine()
     def = LK.PL_predicate(ld, "s2_f", LK.MAX_FLI_ARGS + 1, "user").definition
     def.flags |= LK.P_FOREIGN
+    def.impl_foreign_function = 1                       # as PL_register_foreign stores it before the call
     ok = Ref(true)
     many = "system error: Too many arguments to foreign function s2_f/11 (>10)"
     @test system_text(() -> (ok[] = LK.createForeignSupervisor!(def, 1, ld)), ld) == many

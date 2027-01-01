@@ -383,6 +383,32 @@ end
     LK.PL_close_foreign_frame(ld, fid)
 end
 
+# boot_global_data: what still names a destroyed queue must not keep it (kernel only: a saved state holds no engine)
+@testset "drop_boot_queues! releases a destroyed queue the last unregistered atom or an erased clause names" begin
+    gd = LK.PL_global_data{_QL}()
+    ld = LK.PL_local_data{_QL}(gd)
+    # the engine's last unregistered atom is the queue's
+    fid = LK.PL_open_foreign_frame(ld)
+    t = LK.PL_new_term_ref(ld)
+    q = LK.unlocked_message_queue_create(ld, t, 0)
+    w = LK._atom_word!(ld, q.id::_QL)
+    ctx = LK.control_t{_QL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    @test LK.pl_message_queue_destroy1_va(ld, t, 1, ctx) == LK.FTRUE
+    LK.PL_close_foreign_frame(ld, fid)
+    @atomic ld.atoms_unregistering = w
+    @test LK.drop_boot_queues!(gd, ld) == 1 && isempty(gd.thread.queue_refs)
+    # an erased clause holds the queue's atom
+    gd = LK.PL_global_data{_QL}()
+    ld = LK.PL_local_data{_QL}(gd)
+    fid = LK.PL_open_foreign_frame(ld)
+    g = LK.PL_new_term_ref(ld)
+    text = "message_queue_create(Q), assertz(qlf_q(Q)), retract(qlf_q(_)), message_queue_destroy(Q)"
+    @test LK.PL_chars_to_term(ld, Vector{UInt8}(codeunits(text)), g)
+    @test LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_NORMAL)
+    LK.PL_discard_foreign_frame(ld, fid)
+    @test LK.drop_boot_queues!(gd, ld) == 1 && isempty(gd.thread.queue_refs)
+end
+
 @testset "the template keeps no autoImport link of the boot session (R-A; pl-qlf.c saveXRProc, XR_PRED)" begin
     # a started swipl loads the saved state, and autoImport links made while compiling the boot files are run-time
     # resolution, not saved state (cbf4e189 src/pl-qlf.c:2646-2648 writes a reference by its definition's module,
@@ -595,6 +621,10 @@ end
         k2, m2 = ld.messages[i + 1]
         @test k2 === :error && kind(m2) !== SYM && sym_text(child(m2, 1)) == "atom_length"
     end
+    # the exception of the clause is pending still, as in C (`addClauseWic` leaves it); with it a call of an undefined procedure is
+    # not looked up (SYNC: 11.1.3 72d3b05e8, `trapUndefined`), and the query below needs findall/3
+    @test ld.exception_term != 0
+    LK.PL_clear_exception(ld)
     @test _ql_list_atoms(_ql_query_lines(gd, ld, ["t_q01"])[1]) == ["after"]
 end
 

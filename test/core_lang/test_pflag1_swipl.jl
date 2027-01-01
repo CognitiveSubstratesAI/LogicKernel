@@ -136,6 +136,7 @@ end
     LK.set_libswipl(gd)
     @test length(tbl.entries) == 4
     @test [sym_text(x) for x in tbl.names] == ["arch", "timezone", "tmp_dir", "libswipl"]
+    @test (_pf_rec(gd, "tmp_dir").flags & LK.FF_READONLY) == 0         # made here by setTmpDirPrologFlag: FT_ATOM only
     @test _pf_val(gd, "arch") == LK.PLARCH &&
         _pf_val(gd, "timezone") == string(LK._timezone_seconds())
     # setVersionPrologFlag: version_data (a term of integers, so for a term type that holds them), version_git and cmake_build_type, in that order

@@ -2072,3 +2072,15 @@ end
     slow(ld) = (ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_TRUE)
     @test kernel_lines(f, names; loaded=slow) == ["ok", _wk_line(names[1], _ea("ran"))]
 end
+
+# AV3-W2: B_UNIFY_VV (`X = Y`, both seen before) has its own CHECK_WAKEUP: the hook runs before the inline `==` after it
+# (swipl 11.1.0's vm_list shows b_unify_vv then b_eq_vc; its answer is `done`).
+const _WK_VV = [(
+    "vv1",
+    "put_attr(X, avm, W), p2(Y), X = Y, ( W == woken -> R = done ; R = late )",
+    _ea("done")
+)]
+
+@testset "B_UNIFY_VV wakes an attributed variable before the next instruction (AV3-W2)" begin
+    _wk_check_rows(_WK_VV, "B_UNIFY_VV"; extra="avm:attr_unify_hook(W, _) :- W = woken.\n")
+end
