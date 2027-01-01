@@ -1,0 +1,18 @@
+TEST random:state#1 passed -
+TEST random:random_subseq#2[1] passed -
+TEST random:random_subseq#2[2] passed -
+TEST random:random_subseq#2[3] passed -
+TEST random:random_subseq#2[4] passed -
+TEST random:random_subseq#2[5] passed -
+TEST random:random_subseq#2[6] passed -
+TEST random:random_subseq#2[7] passed -
+TEST random:random_numlist#3[1] passed -
+TEST random:random_numlist#3[2] passed -
+TEST random:random_numlist#3[3] passed -
+TEST random:random_numlist#3[4] passed -
+TEST random:random_numlist#3[5] passed -
+TEST random:random_numlist#3[6] passed -
+TEST random:random_numlist#3[7] passed -
+SUMMARY passed 15 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=15 passed=15 failed=0 timeout=0 blocked=0 fixme=0 skipped=0
