@@ -228,7 +228,6 @@ the step that removes it and the test that pins the kernel's answer.
 | Blobs that are no text (`_agc_may_free`) | freed when nothing refers to them; the type's `release` is called first and may refuse | the same for every kernel type | B1 | `test/core_lang/test_s13b1d_wb.jl`, `test/core_lang/test_s13b1a_wb.jl` |
 | Other threads (`markAtomsCreatedThreads`) | their stacks are marked while they run; a thread that is created and not running is passed over | the same, and more is kept: the queue of a created thread is marked, and a message queued while a collection runs | S13GCLIFT2 | `test/core_lang/test_s13t1_wb.jl`, `test/core_lang/test_s13g1a_wb.jl`, `test/core_lang/test_s13b1a_wb.jl` |
 | A second local data the host made with `PL_local_data{T}(gd)` (`markAtomsHostEngines`) | none: a thread has one local data, `PL_create_engine` makes a record for another | it shares the main thread's record; every such engine that still exists is marked (`gd.thread.host_engines`, held weakly; its standard streams keep a constructor-made engine alive). While two of them run with one record, the sweep frees no slot: the atoms stay in `invalid_atoms` for a later collection | none (forced by the constructor) | `test/core_lang/test_s13gclift3_wb.jl`, `test/core_lang/test_s13g1a_wb.jl` |
-| The default margin (`do_init_atoms!`) | 10000: a collection starts by itself | 0: only `garbage_collect_atoms/0` collects | S13G1B | `test/core_lang/test_s13g1a_wb.jl` |
 
 ## References of a clause index (audit D-1707 item 1, 2026-12-25)
 

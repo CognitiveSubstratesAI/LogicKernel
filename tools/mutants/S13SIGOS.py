@@ -12,7 +12,7 @@ MUTANTS = [
          old="            _os_sigmask(1, sig) && (os.unblocked |= bit)\n", new="            nothing\n"),
     dict(id="SO-2 the callback notes the next signal", file=S, targets=T,
          old="::os_signals_t\n    @atomic os.arrived |= UInt64(1) << (sig - 1)\n", new="::os_signals_t\n    @atomic os.arrived |= UInt64(1) << sig\n"),
-    dict(id="SO-3 a running engine takes no turn of the event loop", file="src/pl-wam.jl", targets=T,
+    dict(id="SO-3 a running engine takes no turn of the event loop (KILL t12)", file="src/pl-wam.jl", targets=T,
          old="    os_signals_due(ld) && os_signals_turn!(ld, false) ", new="    false && os_signals_turn!(ld, false) "),
     dict(id="SO-4 kill/2 to the own process takes no turn", file="packages/clib/unix.jl", targets=T,
          old="    pid == Libc.getpid() && os_signals_turn!(ld, true)\n", new=""),

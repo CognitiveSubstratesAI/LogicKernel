@@ -2,8 +2,7 @@
 #   * an atom nothing holds goes, and the same atom held by one holder stays: the stacks, a findall bag, the thread's queue, a queue of the
 #     table, a trie, a record, an engine at rest, the atom being unregistered; every case also drops an atom, so none passes when nothing runs;
 #   * the hook, the flags `gc_active`, the counters and the statistics keys, the messages of `trace_gc`;
-#   * the known differences: a blob that is no text stays (step B1), the default
-#     margin is 0. A second local data of one record is marked (S13GCLIFT3);
+#   * the known difference: a blob that is no text stays (step B1). A second local data of one record is marked (S13GCLIFT3);
 #   * programs that collect and go on using their atoms, in the check mode (`atoms.check_freed`). Every goal of `_G1_PROGRAM` is true in swipl
 #     (10.1.20, `swipl -g` on the same text).
 # The rest is not visible from Prolog, so the expected values are read from the C code.
@@ -306,9 +305,10 @@ end
     @test !_g1_alive(ld, w, "s13g1a_second")
 end
 
-@testset "KNOWN DIFFERENCE: the default margin is 0 (swipl 10000), so no collection is wanted by itself" begin
+@testset "the default margin is swipl's 10000; with the margin 0 no collection is wanted" begin
     gd, _ = _g1_new()
-    @test gd.atoms.margin == 0                                      # 10000 in swipl
+    @test gd.atoms.margin == 10000                                  # do_init_atoms (pl-atom.c)
+    gd.atoms.margin = 0
     @atomic gd.atoms.unregistered = 1_000_000
     @test !LK.AGC_wanted(gd.atoms) && !LK.considerAGC(gd.atoms)
 end
@@ -329,14 +329,18 @@ same(N, A) :- atom_concat(s13g1a_tmp_, N, B), A == B.
 % since 11.1.0 (67b81104a) an atom that only its thread knows is not the collector's: a clause makes it shared, clause GC lets it go
 mk_shared(N) :- mk(N, A), assertz(s13g1a_shared(A)), retract(s13g1a_shared(A)).
 
+% how many atoms this goal's collection gains depends on no other collection running first: with a margin of 500 one starts by
+% itself among the 500 atoms, and swipl 11.1.0 then gains 0 here too (in some runs). So the goal sets a margin of its own.
 g_dropped :-
+    current_prolog_flag(agc_margin, M0), set_prolog_flag(agc_margin, 1000000),
     forall(between(1, 500, N), mk_shared(N)), garbage_collect_clauses,
     statistics(agc_gained, G0), statistics(agc, C0),
     garbage_collect_atoms,
     statistics(agc_gained, G1), statistics(agc, C1),
     G1-G0 >= 400, C1 > C0,
     statistics(agc_time, T), float(T), T >= 0.0,
-    statistics(atom_garbage_collection, [C2|_]), C2 == C1.
+    statistics(atom_garbage_collection, [C2|_]), C2 == C1,
+    set_prolog_flag(agc_margin, M0).
 g_stack :- mk(a1, A), garbage_collect_atoms, same(a1, A).
 g_term :- mk(a2, A), X = f(A, [A, g(A)]), garbage_collect_atoms, X = f(B, [B, g(B)]), same(a2, B).
 g_name :- mk(a3, A), functor(X, A, 3), garbage_collect_atoms, functor(X, B, 3), same(a3, B).

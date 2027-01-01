@@ -37,7 +37,7 @@ MUTANTS = [
     dict(id="SSU1-N1 `=>` read as `?=>` (KILL c15, c16, c17, v01)", file=C, targets=TA,
          old="        return (true, SSU_COMMIT_CLAUSE)\n",
          new="        return (true, SSU_CHOICE_CLAUSE)\n"),
-    dict(id="SSU1-N2 `?=>` read as `:-` (KILL c18, c23, v03)", file=C, targets=TA,
+    dict(id="SSU1-N2 `?=>` read as `:-` (KILL c18, c23, v03)", file=C, targets=["test/core_lang/test_boot_child.jl"] + TA,
          old="        return (true, SSU_CHOICE_CLAUSE)\n",
          new="        return (true, UInt32(0))\n"),
     dict(id="SSU1-N3 assert_term! drops the clause flags: an SSU clause compiles as `:-` (KILL a02, a03, a13r, c15)", file=C, targets=TA + TB,

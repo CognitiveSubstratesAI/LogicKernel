@@ -86,7 +86,10 @@ MUTANTS = [
          new='                (c.flags & CHUNK_REGISTERED) != 0 && release_key(gd.atoms, n.key)\n'),
     dict(id='S13TRIEAG-21 free_trie_node: sweep_node_chunks without ld',
          file=F, targets=TARGETS, old='            sweep_node_chunks(tr, gd, ld)\n',
-         new='            sweep_node_chunks(tr, gd)\n'),
+         new='            sweep_node_chunks(tr, gd)\n',
+         equivalent="sweep_node_chunks hands ld to free_chunk_list only for chunks with live == 0. free_trie_node "
+                    "(src/pl-trie.jl), the one place that lowers live, sets that node's c.keys entry to 0 first, and "
+                    "release_key of 0 does nothing: release_chunk_keys releases no atom there, so ld is not read."),
     dict(id='S13TRIEAG-22 free_chunk_list: release_chunk_keys without ld',
          file=F, targets=TARGETS, old='            (c.flags & CHUNK_REGISTERED) != 0 && release_chunk_keys(gd.atoms, c, ld)\n',
          new='            (c.flags & CHUNK_REGISTERED) != 0 && release_chunk_keys(gd.atoms, c)\n'),
@@ -95,7 +98,9 @@ MUTANTS = [
          new='    free_chunk_list(tr, all, gd)\n'),
     dict(id='S13TRIEAG-24 sweep_node_chunks: free_chunk_list without ld',
          file=F, targets=TARGETS, old='    empty === nothing || free_chunk_list(tr, empty, gd, ld)         # free_chunk_list(empty)\n',
-         new='    empty === nothing || free_chunk_list(tr, empty, gd)         # free_chunk_list(empty)\n'),
+         new='    empty === nothing || free_chunk_list(tr, empty, gd)         # free_chunk_list(empty)\n',
+         equivalent="free_chunk_list reads ld only to release the keys of registered chunks, and sweep_node_chunks hands it "
+                    "only chunks with live == 0, whose c.keys free_trie_node has set to 0 (as S13TRIEAG-21)."),
     dict(id='S13TRIEAG-25 clear_node: release_node without ld',
          file=F, targets=TARGETS, old='            end\n        else\n            release_node(gd, tr, nid, ld)\n',
          new='            end\n        else\n            release_node(gd, tr, nid)\n'),

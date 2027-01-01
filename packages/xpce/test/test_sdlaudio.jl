@@ -13,6 +13,7 @@ fakeable(
     :SDL_PutAudioStreamData, :SDL_RemoveTimer, :SDL_ResumeAudioStreamDevice, :SDL_SeekIO,
     :SDL_SetAudioStreamFormat, :SDL_SetAudioStreamGain,
     :SDL_SetError, :SDL_WasInit, :SDL_WriteIO, :SDL_free, :Sound_AvailableDecoders,
+    :charArrayToFN,
     :Sound_Decode, :Sound_DecodeAll,
     :Sound_FreeSample, :Sound_GetError, :Sound_Init, :Sound_NewSample, :forwardReceiverCode,
     :hasSendMethodObject, :pceMTLock, :pceMTRelock, :pceMTUnlock, :pceMTUnlockAll, :sendPCE
@@ -232,6 +233,20 @@ end
     opens = FAKES[:SDL_IOFromFile]
     fake(:SDL_IOFromFile, (fn, mode) -> NO_FILE)
     @test X.decode_file("a.ogg") == REASON
+
+    # i18n.c charArrayToFN() is NULL for a name the locale cannot write: SDL_IOFromFile() gets the NULL and answers
+    # NULL (sdlaudio.c:261,364,609)
+    names = FAKES[:charArrayToFN]
+    fake(:charArrayToFN, ca -> nothing)
+    got = Any[]
+    fake(:SDL_IOFromFile, (fn, mode) -> (push!(got, fn); NO_FILE))
+    @test X.decode_file(nothing) == REASON
+    @test !X.ws_save_sound(a_sound(Spec(U8, 1, 8000), 1:5), a_file()) &&
+        first.(errors()) == [X.NAME_cannotSave]
+    @test X.open_record_file(a_recorder(), a_file()) == NO_FILE &&
+        first.(errors()) == [X.NAME_cannotRecord]
+    @test got == fill(Cstring(C_NULL), 3)
+    fake(:charArrayToFN, names)
     fake(:SDL_IOFromFile, opens)
     fake(:Sound_Init, () -> false)
     S.decoders_done = false

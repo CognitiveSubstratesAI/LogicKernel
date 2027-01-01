@@ -290,14 +290,21 @@ end
 
 # PORT: sdlaudio.c decode_file
 "C fills in `spec`, `data` and `len`; here they are the answer, or the text of the error."
-function decode_file(fn::String)::Union{String, Tuple{SDL_AudioSpec, Vector{UInt8}}}
+function decode_file(
+    fn::Union{Nothing, String}
+)::Union{String, Tuple{SDL_AudioSpec, Vector{UInt8}}}
     init_sound_decoders() || return sound_error()
 
-    io = SDL_IOFromFile(fn, "rb")
+    # nameToFN() is NULL for a name the locale cannot write: SDL_IOFromFile() answers NULL and sets the error
+    io = SDL_IOFromFile(c_text(fn), "rb")
     io == C_NULL && return unsafe_string(SDL_GetError())
 
-    dot = findlast('.', fn)
-    smp = new_sample(io, dot !== nothing ? fn[nextind(fn, dot):end] : nothing, 65536)
+    ext = nothing
+    if fn !== nothing
+        dot = findlast('.', fn)
+        dot !== nothing && (ext = fn[nextind(fn, dot):end])
+    end
+    smp = new_sample(io, ext, 65536)
     smp == C_NULL && return sound_error()
 
     n = Sound_DecodeAll(smp)
@@ -333,7 +340,7 @@ end
         rspec = Ref(SDL_AudioSpec(0, 0, 0))
         rdata = Ref{Ptr{UInt8}}(C_NULL)
         rlen = Ref{UInt32}(0)
-        SDL_LoadWAV(fn, rspec, rdata, rlen) ||
+        SDL_LoadWAV(c_text(fn), rspec, rdata, rlen) ||
             return errorPce(s, NAME_cannotLoad, file, sdl_error_name())
         spec, data = rspec[], taken_bytes(rdata[], rlen[])
     end
@@ -394,7 +401,7 @@ end
     (wss === nothing || wss.spec.freq == 0) && return errorPce(s, NAME_noData)
 
     fn = charArrayToFN(getOsNameFile(file))
-    out = SDL_IOFromFile(fn, "wb")
+    out = SDL_IOFromFile(c_text(fn), "wb")
     out == C_NULL && return errorPce(s, NAME_cannotSave, file, sdl_error_name())
 
     hdr = zeros(UInt8, WAV_HEADER_SIZE)
@@ -621,7 +628,7 @@ ws_recording_channels()::Int = Int(record_spec.channels)
 "Open the file of a recorder that records to a file and write the header.  ws_stop_recording() fills in the sizes."
 @pce function open_record_file(r::AudioRecorder, file::FileObj)::Ptr{SDL_IOStream}
     fn = charArrayToFN(getOsNameFile(file))
-    out = SDL_IOFromFile(fn, "wb")
+    out = SDL_IOFromFile(c_text(fn), "wb")
     hdr = zeros(UInt8, WAV_HEADER_SIZE)
 
     if out == C_NULL

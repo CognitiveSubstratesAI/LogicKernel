@@ -4,9 +4,15 @@ using Test
 using LogicKernel
 const LK = LogicKernel
 
-const HOT2 = LK.PL_initialise!(
-    LK.DefaultTerm, ["swipl", "-f", "none", "--no-packs", "-q"]
-)
+# started inside a test set: a fault of the kept buffers shows while the boot writes its records, and is a failed test then
+const HOT2_START = Ref{Any}(nothing)
+@testset "the engine starts (S13HOT2)" begin
+    HOT2_START[] = LK.PL_initialise!(
+        LK.DefaultTerm, ["swipl", "-f", "none", "--no-packs", "-q"]
+    )
+    @test HOT2_START[] !== nothing
+end
+const HOT2 = HOT2_START[]
 
 "The record of the term `text` reads as."
 function hot2_record(ld, text::String)
@@ -62,6 +68,12 @@ hot2_same(a, b) =
     @test large.gsize > 4096
     @test ld.rec_buffers === nothing                        # given back to Julia, as `discardBuffer`
     @test hot2_same(hot2_record(ld, text), a)
+    # large by the variables alone: the code of each cell is a byte or more, so a large size is a long code as well
+    hot2_record(ld, "g(1, Z)")
+    @test ld.rec_buffers !== nothing
+    many = hot2_record(ld, "v(" * join(("V$i" for i in 1:600), ",") * ")")
+    @test length(many.code) <= 4096 && many.nvars > 512
+    @test ld.rec_buffers === nothing
 end
 
 @testset "a one-byte text of ASCII is copied once (S13HOT2)" begin

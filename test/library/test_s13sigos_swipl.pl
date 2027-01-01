@@ -31,6 +31,9 @@ t(t09, A) :- on_signal(term, _, note), later('TERM'), sleep(2), true, gots(A).
 t(t10, A) :- on_signal(usr1, _, default), on_signal(usr1, A, A).
 % `debug` gives SIGINT the handler PL_interrupt; a predicate set after that takes the signal (SO-10)
 t(t11, A) :- on_signal(int, _, debug), on_signal(int, _, note), self(int), true, gots(A).
+% t08 without the collector's thread: an engine alone gives its Julia thread to no other task, so only its own turn of the event loop
+% shows it the signal (SO-3)
+t(t12, A) :- set_prolog_gc_thread(false), retractall(got(_)), on_signal(usr1, _, note), later('USR1'), get_time(T0), T is T0 + 20, spin(T, R), gots(L), A = R-L.
 
 go :- forall(clause(t(N, _), _), ( catch(t(N, A), E, A = ex(E)) -> format("~w ~q~n", [N, A]) ; format("~w no~n", [N]) )).
 

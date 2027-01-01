@@ -68,7 +68,7 @@ TAT = "test/core_lang/test_autoload_trap.jl"
 TA3 = [TAT] + TA1 + [TAF, TQLF]      # A3: every file that reaches an undefined predicate (D-0238)
 TAS = "test/core_lang/test_autoload_swipl.jl"
 TW = [TAT, TAS]      # W: every file that reaches `warning`
-TARGETS = TA3 + TA4 + [TAS, "test/test_type_discipline.jl"]  # the baseline's targets (mutate_ci.py plan reads TARGETS)
+TARGETS = TA3 + TA4 + [TAS, "test/test_type_discipline.jl", "test/core_lang/test_boot_child.jl"]  # the baseline's targets (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 P = "src/os/pl-prologflag.jl"
 Q = "src/pl-qlf.jl"
@@ -111,7 +111,7 @@ MUTANTS = [
          new="            setAutoload(ld, a)\n"),
     # ── pl-prologflag.c propagateAutoload, set_prolog_flag_ptr (A4) ──
     dict(id="AUTOLOAD1-A4e propagateAutoload runs inside the boot session (KILL the LK-ONLY testset of test_autoload_flag_swipl.jl: with the boot session on, set_prolog_flag(autoload, X) with X unbound answers instantiation_error; under A4e `$autoload:set_autoload/1` binds X and the call succeeds)",
-         file=P, targets=TA4,
+         file=P, targets=["test/core_lang/test_boot_child.jl"] + TA4,
          old="    gd.bootsession && return true\n",
          new="    false && return true\n"),
     dict(id="AUTOLOAD1-A4f set_prolog_flag_ptr does not propagate the autoload flag (KILL af08: the unbound value is never bound to the current one, and af26: `$autoload:set_autoload(false)` prints no message, so the program's user:message_hook records none)",

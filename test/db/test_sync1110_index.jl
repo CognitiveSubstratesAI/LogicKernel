@@ -492,3 +492,37 @@ end
     @test count() == 0 && def.last_erased == LK.global_generation(gd)
     @test (@atomic def.filling) == 0
 end
+
+# S13N14FIN-I2 (SYNC: 11.1.3 cbac036f6): a clause without a key stands in the list of every cell, so its retract is passed on to the deep
+# indexes of each. No program was found in which a list index has such a clause and keeps its deep indexes (swipl 11.1.3 asked as well),
+# so the bucket of a real deep index is given the retract directly.
+@testset "a retract without a key reaches the deep indexes of every cell (deleteActiveClauseFromBucket)" begin
+    p = ix_pred(_SYX, :syx_deep, 2; dynamic=true)
+    for i in 1:100, f in (:a, :b)
+        ix_assertz!(p, _syxe(:syx_deep, _syxe(f, _syxs("k$i")), _syxs("v$i")))
+    end
+    gen = LK.global_generation(p.db.gd)
+    for f in (:a, :b)
+        @test length(
+            _syx_search(p, _syxe(:syx_deep, _syxe(f, _syxs("k50")), _syxv(1)), gen)
+        ) == 1
+    end
+    lists = [ci for ci in _syx_indexes(p) if ci.is_list]
+    @test length(lists) == 1
+    ndeep = 0
+    for cb in lists[1].entries
+        cells, c = Any[], cb.head
+        while c !== nothing
+            push!(cells, c.clauses)
+            c = c.next
+        end
+        deep = [cl for cl in cells if cl.clause_indexes !== nothing]
+        isempty(deep) && continue
+        ndeep += length(deep)
+        before = [cl.number_of_clauses for cl in cells]
+        agenda = LK.deleteActiveClauseFromBucket!(cb, LK.word(0))
+        @test agenda !== nothing && Set(objectid.(agenda)) == Set(objectid.(deep))
+        @test [cl.number_of_clauses for cl in cells] == before .- 1
+    end
+    @test ndeep >= 1                                        # premise: the searches above built a deep index
+end

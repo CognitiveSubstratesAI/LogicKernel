@@ -162,7 +162,10 @@ def workload_of(m):
     forced = os.environ.get("MUTATE_WORKLOAD", "")
     if forced not in ("", "on", "off"):
         sys.exit("mutate: MUTATE_WORKLOAD=%r: expected on or off" % forced)
-    return forced or ("on" if os.path.normpath(m["file"]) == WORKLOAD_FILE else "off")
+    own = m.get("workload", "")                         # a row whose tests start the kernel in child processes: without the
+    if own not in ("", "on", "off"):                    # workload each child compiles what it runs, past every limit
+        sys.exit("mutate: workload=%r of %s: expected on or off" % (own, m.get("id", "?")))
+    return forced or own or ("on" if os.path.normpath(m["file"]) == WORKLOAD_FILE else "off")
 
 
 def workloads(mutants):

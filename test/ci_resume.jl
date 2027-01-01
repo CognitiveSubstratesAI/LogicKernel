@@ -19,7 +19,10 @@
 function lk_progress(path::AbstractString)::Tuple{Set{String}, Vector{String}}
     finished, open_units = Set{String}(), String[]
     isfile(path) || return (finished, open_units)
-    for l in eachline(path)
+    text = read(path, String)                               # the child may be writing: a last line without its end is not read yet
+    for l in eachsplit(
+        SubString(text, 1, something(findlast('\n', text), 0)), '\n'; keepempty=false
+    )
         what, label = split(l, '\t'; limit=2)
         if what == "handover"                               # (its text is a size, no unit)
             continue

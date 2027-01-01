@@ -84,11 +84,12 @@ end
     @test ld.comp_buffers === b
     taken = LK._take_comp_buffers!(ld, LK.comp_cell{_BW})
     @test taken === b
+    taken.ex.done[1] = mk_expr(_BW, _BW[lk_sym(_BW, :f), lk_sym(_BW, :a)])   # a compound the export built: none for the next clause
     nested = LK._take_comp_buffers!(ld, LK.comp_cell{_BW})
     @test nested !== b
     LK._give_comp_buffers!(ld, nested)
     LK._give_comp_buffers!(ld, taken)
-    @test ld.comp_buffers === b
+    @test ld.comp_buffers === b && isempty(b.ex.done)
     # a large compilation's record is dropped, as upstream frees what overflowed its buffers
     big = LK._take_comp_buffers!(ld, LK.comp_cell{_BW})
     append!(big.codes, zeros(eltype(big.codes), 5000))

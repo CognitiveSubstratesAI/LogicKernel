@@ -272,3 +272,67 @@ MUTANTS = [
       "    ld.global_size = GLOBAL_INITIAL                         # iglobal",
       "    ld.global_size = 2 * GLOBAL_INITIAL                     # iglobal"),
 ]
+
+# The file that caught each row (GitHub run 53037696737, 31 December 2026; its starting run was cut at the job's limit, with every file of
+# the list to run): a row runs that file alone. The rows of _NOT_REACHED were cut before a verdict; they run the files named there.
+_CAUGHT_BY = {
+    'test/core_lang/test_boot_child.jl': (
+        'G1D-grow-global-size-kept',
+    ),
+    'test/core_lang/test_g1d_swipl.jl': (
+        'G1D-slack-no-header', 'G1D-usedP-local-max', 'G1D-above-1-shift', 'G1D-next-no-minfree', 'G1D-new-size-trim-ignored',
+        'G1D-growStacks-reenable-inverted', 'G1D-globalMax-one-word', 'G1D-trailMax-two-words', 'G1D4-noshift-strict',
+        'G1D4-dict-overflow-forced-only', 'G1D4-emergency-against-limit', 'G1D4-makemore-no-global-growth', 'G1D4-copy-exception-no-retry',
+        'G1D4-unify-trie-term-no-retry', 'G1D4-trie-gen-no-retry', 'G1D-size-stack-global-vector', 'G1D-size-stack-trail-vector',
+    ),
+    'test/core_lang/test_gc_driver.jl': (
+        'G1D-new-size-unrequested-updates',
+    ),
+    'test/core_lang/test_local_stack.jl': (
+        'G1D-min-free-half', 'G1D-reserve-local-no-margin', 'G1D-reserve-global-no-min-free', 'G1D-next-no-reserve', 'G1D-grow-f-one',
+        'G1D-grow-local-no-round', 'G1D-growStacks-no-spare-request',
+    ),
+    'test/core_lang/test_stack_limit.jl': (
+        'G1D-trail-ratio-3', 'G1D-need-no-reserve', 'G1D-request-bytes-words', 'G1D-grow-limit-no-local', 'G1D-grow-ulocal-no-request',
+        'G1D-grow-uglobal-no-request', 'G1D-grow-emergency-none', 'G1D-grow-emergency-keeps-minav', 'G1D-trim-global-always-trim',
+        'G1D-hasStackSpace-vector-only', 'G1D-initial-global-double',
+    ),
+}
+# The rows that lived (GitHub run 53147595508, 1 January 2027, tree 6f3e65977) run the white-box rows on the sizes alone.
+_WB = 'test/core_lang/test_s13g1dt_wb.jl'
+_NOT_REACHED = [
+    ([
+        _WB,
+    ], (
+        'G1D-sizeP-global-no-slack', 'G1D-sizeP-trail-no-slack', 'G1D-usedP-global-no-marker', 'G1D-above-smallstack-half',
+        'G1D-next-trim-no-reserve', 'G1D-next-trim-no-clamp', 'G1D-next-over-subtracted', 'G1D-grow-minav-eighth', 'G1D-grow-no-trail-share',
+        'G1D-grow-space-test-no-minav', 'G1D-grow-global-no-round', 'G1D-trim-global-spare-kept', 'G1D-ensure-no-spare-in-exception',
+        'G1D5-ensure-zero-request', 'G1D-ensure-never-raises',
+    )),
+    ([
+        'test/core_lang/test_boot_child.jl',         # the boot grows the stacks: a fault that ends the process while a database boots
+        _WB,
+    ], (
+        'G1D-ensure-no-growth',
+    )),
+    ([
+        'test/core_lang/test_gc_driver.jl',          # "gc_force at the audited safe points of a small program" caught it in that run
+    ], (
+        'G1D-ensure-forced-gc-skipped',
+    )),
+    ([
+        'test/core_lang/test_g1gc_safe_points.jl',   # "every SAFE site is reached by its row" caught it in that run
+    ], (
+        'G1D4-attvar-room-inverted',
+    )),
+]
+_FILES = {i: [t] for t, v in _CAUGHT_BY.items() for i in v} | {i: t for t, v in _NOT_REACHED for i in v}
+MUTANTS = [dict(r, targets=_FILES.get(str(r["id"]).split()[0], r.get("targets") or TARGETS)) for r in MUTANTS]
+assert set(_FILES) <= {str(r["id"]).split()[0] for r in MUTANTS}
+_EQUIVALENT = {
+    # src/pl-gc.jl growStacks `g == 0 && _roomStackP(ld, :global) < 0` asks for the same one position: `!_hasGlobalSpace(ld, 0)` is
+    # that same room test (src/pl-alloc.jl `_hasGlobalSpace`), so `max(gcells, 1)` and `gcells` reach `grow_stacks!` alike
+    'G1D5-ensure-zero-request': "src/pl-gc.jl growStacks asks for 1 itself when the global stack's room is below 0",
+}
+MUTANTS = [dict(r, equivalent=_EQUIVALENT[str(r["id"]).split()[0]]) if str(r["id"]).split()[0] in _EQUIVALENT else r for r in MUTANTS]
+TARGETS = list(dict.fromkeys(t for r in MUTANTS for t in r["targets"]))

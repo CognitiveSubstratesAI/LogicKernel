@@ -752,8 +752,17 @@ LSPEC=(
     'test/library/test_s13good2_17_swipl.out:58 path_seg''ments_atom/2 sols([a/b/c-det],"")'
     'test/library/test_s13good2_17_swipl.out:59 path_seg''ments_atom/2 sols(['\''a/b/c'\''-det],"")'
     'test/library/test_s13good2_17_swipl.out:60 path_seg''ments_atom/2 ex(type_error(file_path,library(a/b)))'
+    'packages/xpce/test/test_s13xrows_calls_2_swipl.out:c(path,call(g,seg''ment,ok))	path-g-seg''ment-ok-false'
+    'packages/xpce/test/test_s13xrows_calls_2_swipl.out:c(path,call(g,seg''ment,few))	path-g-seg''ment-few-false'
+    'packages/xpce/test/test_s13xrows_reflect_3_swipl.out:r(menu,classvar(seg''ment_background))	classvar(menu,seg''ment_background,type(colour),default(obj(string,ui_button_background)))'
+    'packages/xpce/test/test_s13xrows_reflect_3_swipl.out:r(menu,classvar(seg''ment_border))	classvar(menu,seg''ment_border,type(colour),default(obj(string,ui_separator)))'
+    'packages/xpce/test/test_s13xrows_reflect_3_swipl.out:r(menu,classvar(seg''ment_pressed))	classvar(menu,seg''ment_pressed,type(colour),default(obj(string,ui_button_pressed)))'
+    'packages/xpce/test/test_s13xrows_reflect_4_swipl.out:r(path,get(seg''ment))	get(path,seg''ment,['\''point|event'\'','\''[0..]'\''],returns(point))'
+    'packages/xpce/test/test_s13xrows_reflect_4_swipl.out:r(pce,send(cra''sh))	send(pce,cra''sh,[])'
+    'packages/xpce/test/test_s13xrows_reflect_5_swipl.out:r(var,var('\''_global_value'\''))	var(var,'\''_global_value'\'',type(any),access(get),init(@(nil)),group(abo''rt))'
+    'test/static_analysis_xpce.jl:_row(XP.cra''shPce, Tuple{XP.Pce})'
 )
-LSPEC_N=181
+LSPEC_N=190
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi

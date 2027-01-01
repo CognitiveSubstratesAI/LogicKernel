@@ -12,10 +12,7 @@ include("up_tests_runner.jl")
 const _UPT = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 @testset "upstream tests/core_lang and tests/attvar [$(nameof(_UPT))]" begin
-    up_run_test_file(
-        _UPT, "core_lang", "test_agc_margin.pl";
-        also=[joinpath(@__DIR__, "up_agc_margin.pl")]
-    )
+    up_run_test_file(_UPT, "core_lang", "test_agc_margin.pl")
     up_run_test_file(_UPT, "core_lang", "test_branch_vars.pl")
     up_run_test_file(_UPT, "core_lang", "test_c_conversion.pl")
     up_run_test_file(_UPT, "core_lang", "test_limit.pl")

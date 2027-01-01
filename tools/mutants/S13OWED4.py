@@ -27,3 +27,7 @@ MUTANTS = [
       "    PL_unregister_atom(gd.atoms, symbol, ld)" + SYM,
       "    PL_unregister_atom(gd.atoms, symbol)" + SYM),
 ]
+# S13OWED4-5: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("S13OWED4-5 "))["equivalent"] = (
+    "unify_trie, the line before, has written the same atom into ld.atoms_unregistering already: PL_unify_atomic takes the blob's word through "
+    "_atom_word!(ld, v), which publishes it (src/pl-inline.jl, pushVolatileAtom), whether the unification succeeds or not")

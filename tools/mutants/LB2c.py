@@ -27,7 +27,8 @@ NS = N + S                                                  # the get_procedure 
 OWN = ["test/core_lang/test_export_import_swipl.jl"]           # LB2-75, LB2-75b (S13R1110R)
 SF = "src/pl-srcfile.jl"
 PR = "src/pl-proc.jl"
-TARGETS = NS + OWN                                                # the baseline job's list: the union of every mutant's targets
+XR = ["test/core_lang/test_comp3_swipl.jl"]                        # '$xr_member'/2 is the one caller of get_procedure_findhere
+TARGETS = NS + OWN + XR                                           # the baseline job's list: the union of every mutant's targets
 MUTANTS = [
     # ---- '$source_file'/2 and '$source_file_predicates'/2
     dict(id="LB2-1 $source_file_predicates walks the oldest predicate first", file=SF, targets=S,
@@ -38,7 +39,7 @@ MUTANTS = [
     dict(id="LB2-2 $source_file looks an unqualified head up in user", file=SF, targets=S,
          old='''get_procedure(gd, ld, descr, GP_FINDHERE)''',
          new='''get_procedure_findhere(gd, ld, descr, MODULE_user(gd))'''),
-    dict(id="LB2-3 a qualifier naming no module fails the lookup path (nothing) instead of user", file="src/pl-proc.jl", targets=S,
+    dict(id="LB2-3 a qualifier naming no module fails the lookup path (nothing) instead of user", file="src/pl-proc.jl", targets=S + XR,
          old='''        m === nothing && (m = MODULE_user(gd))''',
          new='''        m === nothing && return nothing'''),
     dict(id="LB2-4 $source_file_predicates answers for a file nothing has started", file=SF, targets=S,

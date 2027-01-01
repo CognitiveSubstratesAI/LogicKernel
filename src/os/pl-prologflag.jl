@@ -3053,7 +3053,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "trace_gc", FT_BOOL, false, PLFLAG_TRACE_GC)
     setPrologFlag(gd, "gc_generational", FT_BOOL, true, PLFLAG_GC_GENERATIONAL)
     setPrologFlag(gd, "gc_code", FT_ATOM, "clause")         # see gc_code_level
-    setPrologFlag(gd, "agc_margin", FT_INTEGER, gd.atoms.margin)   # pl-prologflag.c:2612 `(intptr_t)GD->atoms.margin` (INIT2; initAtoms ran first: 0 here, `do_init_atoms!`)
+    setPrologFlag(gd, "agc_margin", FT_INTEGER, gd.atoms.margin)   # pl-prologflag.c:2612 `(intptr_t)GD->atoms.margin` (INIT2; `do_init_atoms!` ran first: 10000)
     setPrologFlag(gd, "agc_close_streams", FT_BOOL, false, PLFLAG_AGC_CLOSE_STREAMS)
     setPrologFlag(gd, "table_space", FT_INTEGER, 1 << 30)
     setPrologFlag(gd, "table_compile_threshold", FT_INTEGER, TABLE_COMPILE_THRESHOLD)

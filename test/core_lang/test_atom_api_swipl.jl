@@ -332,8 +332,7 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         # considerAGCType: margin of the table not 0, type margin not 0, unregistered >= non_garbage + gc_margin
         t = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
         t.non_garbage = 2
-        @test atoms.margin == 0                                     # KNOWN DIFFERENCE: 10000 in swipl (step S13G1B)
-        atoms.margin = 10000
+        @test atoms.margin == 10000                                 # do_init_atoms (pl-atom.c)
         @atomic t.unregistered = 100
         @test !LK.considerAGCType(atoms, t)                         # the type has no gc_margin
         t.gc_margin = 5

@@ -370,3 +370,11 @@ MUTANTS = [
         targets=T,
     ),
 ]
+# S13JSON-S7: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("S13JSON-S7 "))["equivalent"] = (
+    "PL_get_char raises the error itself (src/pl-string.jl), and the second raise of PL_get_char_ex does not overrule a pending one "
+    "(src/pl-error.jl): the same codes, the same end-of-file cases and the same error term (swipl 11.1.0: character_code for -2, character for ab)")
+# S13JSON-X4: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("S13JSON-X4 "))["equivalent"] = (
+    "an integer then goes to the second branch, PL_get_wchars, whose flags hold CVT_INTEGER too (packages/json/json.jl, json_write_string): "
+    "its text is digits and a sign, written the same by both branches")

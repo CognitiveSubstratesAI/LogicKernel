@@ -153,6 +153,21 @@ end
     @test LKResume.lk_any_ended(p)
 end
 
+@testset "a progress file read while its last line is being written: the finished lines count" begin
+    p = joinpath(mktempdir(), "p.tsv")
+    for (text, want) in (
+        ("", (Set{String}(), String[])),
+        ("sta", (Set{String}(), String[])),
+        ("start\ta.jl\ndo", (Set{String}(), ["a.jl"])),
+        ("start\ta.jl\ndone\ta.jl", (Set{String}(), ["a.jl"])),
+        ("start\ta.jl\ndone\ta.jl\nhand", (Set(["a.jl"]), String[])),
+        ("start\ta.jl\ndone\ta.jl\nstart\tb.jl [alt]\n", (Set(["a.jl"]), ["b.jl [alt]"]))
+    )
+        write(p, text)
+        @test LKResume.lk_progress(p) == want
+    end
+end
+
 @testset "the exit status of a real process, a signal as 128 + its number" begin
     @test _cr_watched("exit 0")[1] == 0
     @test _cr_watched("exit 3")[1] == 3

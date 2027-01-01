@@ -61,10 +61,6 @@ const _GS_KERNEL_ZERO = String["gs1([0,0,0,0]) det", "end", "gs2([0,0,0]) det", 
 @testset "G1-1: statistics, flags and \$gc_statistics/5 have swipl's shape" begin
     kl = _rlines(_rdb(_GS_CLAUSES), _GS_GOALS)
     @test length(kl) == length(_GS_SHAPE) == 26
-    # KNOWN DIFFERENCE (gs12, step S13G1B removes it): agc_margin is 0 here and 10000 in swipl; the row answers the number then
-    @test kl[23] == "gs12(0) det"
-    @test _GS_SHAPE[23] == "gs12(margin_ok) det"
-    kl[23] = "gs12(margin_ok) det"
     @test _gs_norm.(kl) == _GS_SHAPE
     @test kl[1:18] == _GS_KERNEL_ZERO
     if !_R_SWIPL

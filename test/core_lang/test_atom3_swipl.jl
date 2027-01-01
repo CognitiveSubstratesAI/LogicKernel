@@ -370,7 +370,7 @@ _a3_consider(atoms, ng::Int) = (atoms.non_garbage=ng; LK.considerAGC(atoms))
 @testset "AGC_wanted and considerAGC: the global budget (pl-atom.c)" begin
     atoms = _a3_table()
     @test atoms.non_garbage == 0                                    # a fresh table: no collection has run
-    @test atoms.margin == 0                                         # KNOWN DIFFERENCE: 10000 in swipl (`do_init_atoms!`; step S13G1B)
+    @test atoms.margin == 10000                                     # do_init_atoms (pl-atom.c)
     atoms.margin = 10
     @atomic atoms.unregistered = 9
     @test !_a3_wanted(atoms, 0) && !_a3_consider(atoms, 0)
@@ -393,11 +393,8 @@ _a3_consider(atoms, ng::Int) = (atoms.non_garbage=ng; LK.considerAGC(atoms))
     @test !_a3_wanted(atoms, 0) && !_a3_consider(atoms, 0)
     @atomic atoms.unregistered = 0
     @test !_a3_wanted(atoms, 0) && !_a3_consider(atoms, 0)     # `0 >= 0 + 0` would say yes
-    # the default margin of a fresh table is 0 (KNOWN DIFFERENCE, S13G1B): nothing is wanted; then swipl's 10000
+    # the default margin of a fresh table is 10000: wanted from that many on
     atoms = _a3_table()
-    @atomic atoms.unregistered = 10000
-    @test !_a3_wanted(atoms, 0) && !_a3_consider(atoms, 0)
-    atoms.margin = 10000
     @atomic atoms.unregistered = 9999
     @test !_a3_wanted(atoms, 0) && !_a3_consider(atoms, 0)
     @atomic atoms.unregistered = 10000

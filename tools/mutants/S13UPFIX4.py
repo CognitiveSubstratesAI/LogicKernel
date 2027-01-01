@@ -21,7 +21,7 @@ MUTANTS = [
          file="src/pl-tabling.jl", targets=[UF],
          old="                        delay_is_decided(gd, d) &&              # SYNC: 11.1.3 65cb6c403\n",
          new="                        false && delay_is_decided(gd, d) &&\n"),
-    dict(id="S13UPFIX4-M5 a promoted atom is not counted, its slot is never shed (KILL: promoted_reused)",
+    dict(id="S13UPFIX4-M5 a promoted atom is not counted, its slot is never shed (KILL: promoted_reused_thread)",
          file="src/pl-atom.jl", targets=[UF],
          old="        ld.atoms_local.promoted += 1                    # see shedPromotedAtoms (SYNC: 11.1.3 47959a7dc)\n",
          new="        nothing\n"),

@@ -29,7 +29,7 @@
 # `destroyAtom`, `invalidateAtom`, `checkAtoms_src`, `resetListAtoms`; ATOM3: `considerAGC`, `AGC_wanted`, `cleanupAtoms`;
 # ATOMGAP1: `unregister_atom`, `PL_unregister_blob_type`; ATOM3: the dead blobs);
 # the collection itself is `pl_garbage_collect_atoms` (src/pl-fli.jl, S13G1A: it reads the local data), which
-# `garbage_collect_atoms/0` calls. No collection starts by itself (`do_init_atoms!`, the margin 0). `PL_unify_blob` is in src/pl-fli.jl. `track_atom/2`
+# `garbage_collect_atoms/0` calls; one also starts by itself when the margin (`do_init_atoms!`, 10000) is spent. `PL_unify_blob` is in src/pl-fli.jl. `track_atom/2`
 # (O_DEBUG_ATOMGC) is `pl_track_atom2_va` in src/pl-fli.jl; `tracking` is ATOM3's, and no log line is written. (CLAATOM: `atom_space` and
 # `is_volatile_atom` are below; `pl_atom_hashstat` and `$atom_references/2` are in src/pl-fli.jl with the other
 # atom predicates, `is_identifier_text` in src/os/pl-text.jl with `PL_chars_t`.)
@@ -3829,9 +3829,9 @@ Base.@assume_effects :foldable function builtin_atom(id::AbstractString)::UInt64
     return (UInt64(i) << LMASK_BITS) | TAG_ATOM
 end
 
-# ORIGINAL: the value of `GD->atoms.margin` a new atom table starts with (see DIVERGES in `do_init_atoms!`).
-"The default of the flag `agc_margin`: 0, no atom collection starts by itself."
-const _AGC_MARGIN = 0
+# ORIGINAL: the value of `GD->atoms.margin` a new atom table starts with (pl-atom.c:3373 at af9e2e7e, `do_init_atoms`).
+"The default of the flag `agc_margin`: an atom collection is wanted when this many atoms beyond the survivors of the last one are unreferenced."
+const _AGC_MARGIN = 10000
 
 # ORIGINAL: the margin and the check mode (`atoms.check_freed`) of a new atom table. It is a function, not two constants, so that the
 # check-mode run of the test files can define it anew (`(10000, true)`) before the first database is made, without another build and
@@ -3851,11 +3851,6 @@ function do_init_atoms!(atoms::atoms_t, traditional::Bool=false)::atoms_t
         @atomic atoms.highest = 1
         atoms.no_hole_before = 1
         registerBuiltinAtoms(atoms, traditional)
-        # DIVERGES: upstream sets `GD->atoms.margin = 10000` (pl-atom.c:2083 at the pin 18168e629eab, O_ATOMGC). 0 means that no
-        # collection ever starts by itself: `considerAGC`, `considerAGCType` and `AGC_wanted` test `margin != 0` first and answer false
-        # (upstream's own reading of 0: pl-atom.c:1496, 1517, 1535), until `set_prolog_flag(agc_margin, N)` sets a margin;
-        # `garbage_collect_atoms/0` collects all the same. `_AGC_MARGIN` becomes 10000 after one clean run of the test files in the check
-        # mode (`_atom_gc_settings`). The 0 is pinned by test/core_lang/test_s13g1b_swipl.jl and test_s13agc_wb.jl.
         atoms.margin, atoms.check_freed = _atom_gc_settings()
         lockAtoms(atoms)
         PL_register_blob_type(atoms, text_atom, builtin_atom("text"))

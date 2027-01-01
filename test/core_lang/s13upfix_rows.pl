@@ -173,6 +173,21 @@ row(trace_fact_exit) :-
         forall(between(1, 5, N), upfix_trace_fact(N)),
         erase(Ref)).
 
+% upstream's own row (tests/GC/test_gc_trace_fact.pl exit): the collection that the tracer's call starts when the stack is full, for
+% a range of free cells; the row above calls the collector itself and holds in 11.1.0 too
+upfix_fact2(have, aux+have).
+upfix_fill_global(Free, Term) :-
+    garbage_collect, trim_stacks, statistics(global, Size), statistics(globalused, Used),
+    Arity is (Size-Used)//8 - Free,
+    ( Arity > 0 -> functor(Term, f, Arity) ; Term = f(_) ).
+upfix_trace_fact2(Free) :-
+    setup_call_cleanup(trace, ( upfix_fill_global(Free, Term), upfix_fact2(have, _), arg(1, Term, _) ), nodebug).
+row(trace_fact_exit_free) :-
+    setup_call_cleanup(
+        asserta((user:prolog_trace_interception(_,_,_,continue)), Ref),
+        forall(between(1, 200, Free), upfix_trace_fact2(Free)),
+        erase(Ref)).
+
 % SYNC: 11.1.3 694a2f834 (tests/db/test_jit.pl mode_change, mode_change_list): mode/1 declared after the clauses
 upfix_mc(200, ok).
 upfix_mc(404, not_found).
@@ -240,6 +255,17 @@ row(wfs_moded) :-
     sort(Xs0, Xs),
     Xs =@= [1-false,f(_)-false].
 
+% the residual programs of such answers name the answer with its moded argument (S13UPFIX2-M5; answers of swipl 11.1.3)
+upfix_residuals(Goal, Expected) :-
+    findall(P, call_residual_program(Goal, P), Ps),
+    length(Expected, N), length(Ps, N),
+    forall(member(E, Expected), ( member(P, Ps), P =@= E )).
+row(wfs_moded_residual) :-
+    abolish_all_tables,
+    upfix_residuals(upfix_mq(_),
+        [ [(upfix_mq(1):-upfix_mm(1,3)), (upfix_mm(1,3):-upfix_ma(1,3)), (upfix_ma(1,3):-undefined)],
+          [(upfix_mq(f(A)):-upfix_mm(f(A),4)), (upfix_mm(f(A),4):-upfix_ma(f(A),4)), (upfix_ma(f(A),4):-undefined)]
+        ]).
 % SYNC: 11.1.3 419e3c077 (tests/tabling/test_wfs.pl wfs_discard): the condition of an undefined answer
 :- table upfix_dp/1, upfix_dq/1, upfix_dz/0, upfix_dr/0, upfix_ds/0.
 upfix_dr :- tnot(upfix_ds).
@@ -258,6 +284,30 @@ row(wfs_discard) :-
     abolish_all_tables,
     Pairs == [1-upfix_dr,2-upfix_dr,3-upfix_dr].
 
+% a condition of which a non-ground part turned out to be true: the other non-ground part, which stands before or after it, keeps its
+% variables (S13UPFIX2-M6; the answers of swipl 11.1.0 and 11.1.3: 11.1.0 looks at the answer itself, which may be gone by then).
+% upfix_nf/1 and upfix_of/1 call the open table itself: the part is decided only when the component completes.
+:- table upfix_na/1, upfix_nc/0, upfix_nd/0, upfix_nf/1, upfix_nv/2, upfix_nw/1, upfix_oa/1, upfix_of/1, upfix_ov/2.
+upfix_nc :- tnot(upfix_nd).
+upfix_nd :- tnot(upfix_nc).
+upfix_na(X) :- member(X, [h(_),k(_)]), tnot(upfix_nf(X)).
+upfix_nf(_) :- upfix_nv(_,_), fail.
+upfix_nv(X,Y) :- upfix_nw(Y), upfix_na(X), upfix_nc.
+upfix_oa(X) :- member(X, [h(_),k(_)]), tnot(upfix_of(X)).
+upfix_of(_) :- upfix_ov(_,_), fail.
+upfix_ov(X,Y) :- upfix_oa(X), upfix_nw(Y), upfix_nc.
+upfix_nw(l(_)) :- upfix_nc.
+row(wfs_deleted_nonground) :-
+    abolish_all_tables,
+    upfix_residuals(upfix_nv(_,_),
+        [ [(upfix_nv(h(_),l(A)):-upfix_nc,upfix_nw(l(A))), (upfix_nc:-tnot(upfix_nd)), (upfix_nd:-tnot(upfix_nc)), (upfix_nw(l(A)):-upfix_nc)],
+          [(upfix_nv(k(_),l(B)):-upfix_nc,upfix_nw(l(B))), (upfix_nc:-tnot(upfix_nd)), (upfix_nd:-tnot(upfix_nc)), (upfix_nw(l(B)):-upfix_nc)]
+        ]),
+    upfix_residuals(upfix_ov(_,_),
+        [ [(upfix_ov(h(_),l(A)):-upfix_nc,upfix_nw(l(A))), (upfix_nc:-tnot(upfix_nd)), (upfix_nd:-tnot(upfix_nc)), (upfix_nw(l(A)):-upfix_nc)],
+          [(upfix_ov(k(_),l(B)):-upfix_nc,upfix_nw(l(B))), (upfix_nc:-tnot(upfix_nd)), (upfix_nd:-tnot(upfix_nc)), (upfix_nw(l(B)):-upfix_nc)]
+        ]),
+    abolish_all_tables.
 % SYNC: 11.1.3 c6ac05cc7 (tests/thread): at_exit goals of a detached thread see its exception
 upfix_detached_status(Goal, Status) :-
     thread_self(Me),
@@ -422,6 +472,31 @@ upfix_batches(N) :- forall(between(1, N, _), upfix_batch).
 row(promoted_reused) :-
     set_prolog_gc_thread(false), upfix_batches(10), '$local_atoms'(highest, H0), upfix_batches(40),
     '$local_atoms'(highest, H1), '$local_atoms'(chunks, C), C < 100, H1-H0 < 10000.
+% the same with the thread, as upstream has it: the thread that makes the blobs collects nothing itself, so only the count of its promoted
+% atoms makes it drop their slots (S13UPFIX4-M5; above, the sweep of the engine's own collection drops them).
+upfix_get_batches(Id, N) :-
+    forall(between(1, N, _),
+           ( thread_send_message(Id, batch),
+             thread_get_message(batch(_)),
+             garbage_collect_atoms
+           )).
+upfix_produce_batches(To) :-
+    thread_get_message(Request),
+    (   Request == stop
+    ->  '$local_atoms'(chunks, Chunks),
+        thread_send_message(To, chunks(Chunks))
+    ;   length(L, 1_000),
+        maplist('$local_test_blob', L),
+        thread_send_message(To, batch(L)),
+        upfix_produce_batches(To)
+    ).
+row(promoted_reused_thread) :-
+    set_prolog_gc_thread(false), thread_self(Me),
+    thread_create(upfix_produce_batches(Me), Id),
+    upfix_get_batches(Id, 10), '$local_atoms'(highest, H0),
+    upfix_get_batches(Id, 40), '$local_atoms'(highest, H1),
+    thread_send_message(Id, stop), thread_get_message(chunks(Chunks)), thread_join(Id),
+    Grown is H1-H0, Chunks < 100, Grown < 10_000.
 % SYNC: 11.1.1 e7f9759b3 (tests/tabling/test_wfs_model.pl): an answer removed by simplification is neither pruned nor
 % propagated as false while its component is evaluated.  w(X): X has a move to a position that loses.
 :- dynamic upfix_e/2 as incremental.
@@ -461,6 +536,39 @@ row(negation_of_true) :-
     upfix_edges([n3-n8, n8-n3, n3-n6, n3-n4, n4-n4]),
     upfix_model(upfix_d(X, [Y]), X-Y, Ds),
     Ds == [(n3-n4)-u, (n3-n6)-t, (n3-n8)-t, (n4-n4)-u].
+% four small programs of the same kind, found 1 January 2027 among random graphs: swipl 11.1.0, without the repair, leaves an answer
+% undefined that is true; the answers are those of the well-founded model by the alternating fixpoint, and of swipl 11.1.3.
+upfix_true_later([n3-n4, n2-n4, n4-n3, n4-n0, n4-n1, n1-n1, n2-n1],
+    [(n1-n1)-u, (n2-n1)-u, (n4-n0)-t, (n4-n1)-u, (n4-n3)-t]).
+upfix_true_later([n2-n3, n5-n1, n5-n3, n4-n5, n0-n2, n5-n4, n0-n0, n5-n0],
+    [(n0-n0)-u, (n2-n3)-t, (n5-n0)-u, (n5-n1)-t, (n5-n3)-t, (n5-n4)-t]).
+upfix_true_later([n0-n4, n3-n0, n1-n3, n5-n2, n6-n6, n0-n1, n0-n2, n2-n5, n1-n4],
+    [(n0-n2)-u, (n0-n4)-t, (n1-n3)-t, (n1-n4)-t, (n2-n5)-u, (n5-n2)-u, (n6-n6)-u]).
+upfix_true_later([n5-n3, n0-n5, n3-n3, n1-n1, n3-n0, n4-n5, n5-n5, n5-n2, n0-n4, n5-n1],
+    [(n0-n4)-t, (n1-n1)-u, (n3-n3)-u, (n5-n1)-u, (n5-n2)-t, (n5-n3)-u]).
+row(true_later) :-
+    forall(upfix_true_later(Es, D0),
+           ( upfix_edges(Es), upfix_model(upfix_d(X, [Y]), X-Y, D), D == D0 )).
+% a negated goal with two answers, of which one step makes one true and removes the other (S13N14WFS-1): the removal must see that the
+% goal has an answer. swipl 11.1.0 says that upfix_hlead is true, 11.1.3 that it is false, as the well-founded model has it.
+:- table upfix_hlead/0, upfix_hd/0, upfix_hc/0, upfix_ha/0, upfix_hp/1, upfix_hr/1, upfix_hz1/0, upfix_hz2/0.
+upfix_hlead :- upfix_hz1.
+upfix_hlead :- upfix_hz2.
+upfix_hd :- upfix_hlead, fail.
+upfix_hc :- tnot(upfix_hd).
+upfix_ha :- tnot(upfix_hc).
+upfix_hp(1) :- tnot(upfix_ha).
+upfix_hp(2) :- upfix_ha.
+upfix_hr(1) :- upfix_ha.
+upfix_hr(2) :- tnot(upfix_ha).
+upfix_hz1 :- tnot(upfix_hp(_)).
+upfix_hz2 :- tnot(upfix_hr(_)).
+row(true_beside_removed) :-
+    abolish_all_tables,
+    upfix_eval(upfix_hlead),
+    findall(G-T, ( member(G, [upfix_hlead, upfix_hz1, upfix_hz2, upfix_ha, upfix_hc, upfix_hd, upfix_hp(_), upfix_hr(_)]),
+                   call_delays(G, D), ( D == true -> T = t ; T = u ) ), Ts),
+    Ts == [upfix_hc-t, upfix_hp(1)-t, upfix_hr(2)-t].
 row(residual_instance) :-
     upfix_edges([n1-n8, n8-n1]),
     upfix_eval(upfix_r(_)),
@@ -504,8 +612,7 @@ row(tbl_answer_ac_literals) :-
     findall(Cond, '$tbl_answer_ac'(T, _, Cond), L),
     L == [('$tbl_tnot'(C),'$tbl_dl'(B, ret(x)))].
 % The carried library hunks (S13UPFIX).  Not here: 2b38347e4 (library(rwlocks)) and 395b8e509 (shared tables) need
-% threads; 5e1598561 (xref_public_list/3 of a module that reexports) needs `reexport:true` in library/INDEX.pl, which
-% the 11.1.0 index generator does not write.
+% threads.
 % SYNC: 11.1.3 e2f43b88c (tests/library/test_persistency.pl persistency_reload)
 :- use_module(library(persistency)).
 :- persistent upfix_fact(name:atom, value:integer).
@@ -542,3 +649,28 @@ row(xref_chr_propagation) :-
     close(S), xref_source(File),
     findall(G, ( xref_called(File, G, _), functor(G, upfix_c, 1) ), Gs),
     delete_file(File), Gs \== [].
+% SYNC: 11.1.3 5e1598561 (boot/autoload.pl index_term/5, library/prolog_xref.pl; library/INDEX.pl has its reexport:true line)
+row(xref_public_list_reexport) :-
+    use_module(library(prolog_xref)),
+    xref_public_list(library(pio), _, [exports(E)]),
+    memberchk(phrase_from_file/2, E), memberchk(stream_to_lazy_list/2, E).
+% SYNC: upstream 4dec0b97f, after 11.1.3 (tests/library/test_listing.pl listing_source)
+:- use_module(library(listing)).
+:- dynamic upfix_lfact/1.
+:- table upfix_moded(_,min).
+upfix_moded(1, 2).
+upfix_listed(Spec, Options, Lines) :-
+    with_output_to(string(String), listing(Spec, Options)),
+    split_string(String, "\n", " ", Lines0),
+    exclude(==(""), Lines0, Lines).
+row(listing_decompiled_clause) :-
+    retractall(upfix_lfact(_)), assertz(upfix_lfact(1), Ref),
+    upfix_listed(Ref, [source(true)], L), retractall(upfix_lfact(_)),
+    L == ["% From database (decompiled)", "upfix_lfact(1)."].
+row(listing_decompiled_once) :-
+    retractall(upfix_lfact(_)), assertz(upfix_lfact(1)), assertz(upfix_lfact(2)),
+    upfix_listed(upfix_lfact/1, [source(true)], L), retractall(upfix_lfact(_)),
+    L == [":- dynamic upfix_lfact/1.", "% From database (decompiled)", "upfix_lfact(1).", "upfix_lfact(2)."].
+row(listing_answer_subsumption) :-
+    upfix_listed(upfix_moded/2, [], L),
+    L == ["% tabled using answer subsumption", "upfix_moded(1, 2)."].

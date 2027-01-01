@@ -23,6 +23,10 @@ const _IDX_HELP = [
         "apropos/1", "apropos/2", "help/0", "help/1", "help_apropos/4", "help_text/2"
     )
 ]
+# Lines upstream's index got after 11.1.0 with changes this tree holds (swipl 11.1.3 has them), each with its commit.
+const _IDX_LATER = [
+    "INDEX.pl\t(:)/2 pio pio"                   # swipl-devel 5e1598561: a library that re-exports says so
+]
 const _IDX_GPL = "ext/http/http/INDEX.pl\tserver_health/1 http_server_health http_server_health"
 
 # The packages the reference installation was built without (their C libraries): it has no index of them to compare with. Theirs
@@ -95,7 +99,7 @@ end
             append!(got, rel * "\t" .* _idx_answers(ld, _IDX, goal, 3))
         end
         # sorted, not as sets: an index may hold a line twice
-        expected = sort!(filter(!=(_IDX_GPL), vcat(lines, _IDX_HELP)))
+        expected = sort!(filter(!=(_IDX_GPL), vcat(lines, _IDX_HELP, _IDX_LATER)))
         sort!(got)
         for line in setdiff(got, expected)
             println(stderr, "  only here:  ", line)

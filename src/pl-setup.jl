@@ -536,7 +536,7 @@ localSweepWanted(ld::PL_local_data)::Bool =
 # SYNC: 10.1.21
 # DIVERGES: `AGC_wanted()` is an argument (the answer of pl-atom.c `AGC_wanted`, whose budget is the atom table's: this file has no
 # atom table) and the handler answers whether `pl_garbage_collect_atoms` was called (upstream: void). `considerAGC` and
-# `considerAGCType` (src/pl-atom.jl) raise the signal; while the margin is 0 (`do_init_atoms!`) they do not.
+# `considerAGCType` (src/pl-atom.jl) raise the signal; while the margin is 0 they do not.
 "The handler of `SIG_ATOM_GC`: collect atoms when one is wanted and the collector is not blocked (pl-setup.c `agc_handler`)."
 function agc_handler(ld::PL_local_data{T}, sig::Int, agc_wanted::Bool)::Bool where {T}
     if agc_wanted && !gcByGCThread(ld) && ld.gc.status.blocked == 0     # if ( AGC_wanted() && !gcByGCThread() )

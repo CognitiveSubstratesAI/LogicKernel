@@ -390,7 +390,7 @@
 100644 blob 70e647fe22f6ed9cb7c7946a1a6c457a685ac8d2	tests/unprotected/test_reload.pl
 100644 blob 6c5e91f6621d5bfcc6425d4855b6a54943f285ef	tests/unprotected/test_sandbox.pl
 # GENERATED — not in upstream's tree: the five INDEX.pl files (tools/gen_library_index.sh)
-100644 blob 45b2f03988e35f67b60e4d3ae636028e827be717	library/INDEX.pl
+100644 blob 6a9440277e308971a56f1eebc304b3c60aca2433	library/INDEX.pl
 100644 blob 6fc175f6bdcb3d8136a5cc379f1af4b01859d221	library/clp/INDEX.pl
 100644 blob e0f17131ff700b6f230ffe2ab6fecbbdbe1df92d	library/dcg/INDEX.pl
 100644 blob d882fcb3ce5101b9bb0010bb7bf60489b51c142d	library/unicode/INDEX.pl
@@ -398,12 +398,13 @@
 # SYNCED — upstream's fixes after V11.1.2 adopted on this line (S13UPFIX): the pinned file with the hunks of the commits
 # named in evidence/S13UPFIX (swipl-devel 5e1598561 b7bb88742 3cb7b3a7c 3b5e0962f 2268709bf e2f43b88c e030cd99c 4c14792c8
 # cea6fac62 2b38347e4 e0fd4e4f1 049b42fce 7ae4549fe; S13UPFIX3: c7d9ef55e; before V11.1.2: f7bcefacf f034058ff, library(sandbox);
-# S13N14WFS: 74a460b04, boot/tabling.pl answer completion); this id replaces the upstream id above
+# S13N14WFS: 74a460b04, boot/tabling.pl answer completion; S13UPFIX5: 4dec0b97f, library/listing.pl); this id replaces the upstream id above
 100644 blob 728c0fe8e91c8904fc7074ba1dd03bf1199817cc	boot/tabling.pl
 100644 blob b74c8c914e1da952517de2d05f41ba537b3e1cee	boot/autoload.pl
 100644 blob 77f8484069513522b68001a1f17759af457b217f	boot/dwim.pl
 100644 blob 775be07d1f785ae96e18f41a3ff59f27222794d8	library/clp/clpfd.pl
 100644 blob f6e5685069b0131772ce2c05ca0fa4d1bf020da8	library/persistency.pl
+100644 blob 5721129bb3d010300f1a0e98713ba73c87ba239f	library/listing.pl
 100644 blob b502905ef39cb892dde1d4e5b9174f2c788ad124	library/prolog_colour.pl
 100644 blob 7a9c14bca2dddfb0f557363945cc041210604a00	library/prolog_source.pl
 100644 blob a19a6c0587885ae38ec70a65c1b764c9883bb842	library/prolog_xref.pl
