@@ -390,3 +390,62 @@ MUTANTS = [
 
 MUTANTS = MUTANTS + _AL["MUTANTS"]                  # the AUTOLOAD1 regression set, each on its own targets
 TARGETS = list(dict.fromkeys([*TARGETS, 'test/core_lang/test_boot_child.jl']))
+
+# The file that caught each row (GitHub run 53042751012, 31 December 2026; its starting run was cut at the job's limit, with every file of
+# the list to run): a row runs that file alone. The rows of _NOT_REACHED were cut before a verdict; they run the files named there.
+_CAUGHT_BY = {
+    'test/compile/test_body_code_swipl.jl': (
+        'LB4B2-K6', 'LB4B2-K7', 'LB4B2-K8',
+    ),
+    'test/compile/test_compiler_warnings_swipl.jl': (
+        'LB4B2-C1',
+    ),
+    'test/core_lang/test_autoload_flag_swipl.jl': (
+        'AUTOLOAD1-A4a', 'AUTOLOAD1-A4b', 'AUTOLOAD1-A4c', 'AUTOLOAD1-A4d', 'AUTOLOAD1-A4f', 'AUTOLOAD1-A4g',
+    ),
+    'test/core_lang/test_autoload_trap.jl': (
+        'AUTOLOAD1-A1b', 'AUTOLOAD1-A1c', 'AUTOLOAD1-A1e', 'AUTOLOAD1-A3b', 'AUTOLOAD1-A3c', 'AUTOLOAD1-A3d', 'AUTOLOAD1-A3e', 'AUTOLOAD1-A3f',
+        'AUTOLOAD1-A3g', 'AUTOLOAD1-A3h', 'AUTOLOAD1-A3i', 'AUTOLOAD1-A3j', 'AUTOLOAD1-A3k', 'AUTOLOAD1-A3l', 'AUTOLOAD1-A3m', 'AUTOLOAD1-A3n',
+        'AUTOLOAD1-A3o', 'AUTOLOAD1-A3p', 'AUTOLOAD1-A3q', 'AUTOLOAD1-A3r', 'AUTOLOAD1-Q3a', 'AUTOLOAD1-W1', 'AUTOLOAD1-W2', 'AUTOLOAD1-W3',
+        'AUTOLOAD1-W4', 'AUTOLOAD1-W5', 'AUTOLOAD1-W6', 'AUTOLOAD1-W7', 'AUTOLOAD1-W8', 'AUTOLOAD1-W9',
+    ),
+    'test/core_lang/test_catch_swipl.jl': (
+        'LB4B2-B1', 'LB4B2-B2', 'LB4B2-B3', 'LB4B2-B4',
+    ),
+    'test/core_lang/test_cont_boot_swipl.jl': (
+        'LB4B2-K1', 'LB4B2-K2', 'LB4B2-K3', 'LB4B2-K4', 'LB4B2-K5', 'LB4B2-K9', 'LB4B2-K10', 'LB4B2-K11', 'LB4B2-K12', 'LB4B2-K13', 'LB4B2-K16',
+        'LB4B2-O1',
+    ),
+    'test/core_lang/test_context_module_swipl.jl': (
+        'AUTOLOAD1-A1d',
+    ),
+    'test/core_lang/test_export_import_swipl.jl': (
+        'AUTOLOAD1-A1a',
+    ),
+    'test/db/test_boot_image_swipl.jl': (
+        'LB4B2-Q1', 'LB4B2-G1', 'LB4B2-G2',
+    ),
+    'test/db/test_gd_template.jl': (
+        'LB4B2-CWD1', 'LB4B2-CWD2',
+    ),
+    'test/files/test_load_swipl.jl': (
+        'LB4B2-E1', 'LB4B2-E2', 'LB4B2-E3', 'LB4B2-E4', 'LB4B2-L1', 'LB4B2-L2', 'LB4B2-L3',
+    ),
+    'test/files/test_qlf_swipl.jl': (
+        'LB4B2-W1', 'LB4B2-W2', 'LB4B2-H11a', 'LB4B2-H11b', 'LB4B2-H11c', 'LB4B2-S1', 'LB4B2-S2', 'LB4B2-S3', 'AUTOLOAD1-A4h',
+    ),
+    'test/foreign/test_exceptions_swipl.jl': (
+        'LB4B2-E5',
+    ),
+}
+_NOT_REACHED = [
+    ([
+        'test/core_lang/test_cont_boot_swipl.jl',
+    ], (
+        'LB4B2-K14',
+    )),
+]
+_FILES = {i: [t] for t, v in _CAUGHT_BY.items() for i in v} | {i: t for t, v in _NOT_REACHED for i in v}
+MUTANTS = [dict(r, targets=_FILES.get(str(r["id"]).split()[0], r.get("targets") or TARGETS)) for r in MUTANTS]
+assert set(_FILES) <= {str(r["id"]).split()[0] for r in MUTANTS}
+TARGETS = list(dict.fromkeys(t for r in MUTANTS for t in r["targets"]))

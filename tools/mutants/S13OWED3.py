@@ -38,3 +38,38 @@ MUTANTS = (
     + _rows("THR-T11")
 )
 TARGETS = sorted({t for r in MUTANTS for t in r["targets"]})
+
+# The file that caught each row (GitHub run 53087199194, 31 December 2026; its starting run was cut at the job's limit, with every file of
+# the list to run): a row runs that file alone. The rows of _NOT_REACHED were cut before a verdict; they run the files named there.
+_CAUGHT_BY = {
+    'test/core_lang/test_framewatch_swipl.jl': (
+        'FW-D3', 'FW-D5', 'FW-D6', 'FW-L4', 'FW-T4',
+    ),
+    'test/core_lang/test_q10b_swipl.jl': (
+        'Q10B-B9', 'Q10B-B10', 'Q10B-G2', 'Q10B-A10',
+    ),
+    'test/core_lang/test_thr_b1_swipl.jl': (
+        'T11-M2',
+    ),
+    'test/core_lang/test_thr_t11_class_a_swipl.jl': (
+        'T11-M1', 'T11-M5',
+    ),
+    'test/files/test_reload_swipl.jl': (
+        'RELOAD-15',
+    ),
+    'test/library/test_s13sigos_swipl.jl': (
+        'S13SPAN-B3',
+    ),
+}
+_NOT_REACHED = [
+    ([
+        'test/core_lang/test_thr_t11_class_a_swipl.jl',
+        'test/core_lang/test_thr_b1_swipl.jl',
+    ], (
+        'T11-M3', 'T11-M4',
+    )),
+]
+_FILES = {i: [t] for t, v in _CAUGHT_BY.items() for i in v} | {i: t for t, v in _NOT_REACHED for i in v}
+MUTANTS = [dict(r, targets=_FILES.get(str(r["id"]).split()[0], r.get("targets") or TARGETS)) for r in MUTANTS]
+assert set(_FILES) <= {str(r["id"]).split()[0] for r in MUTANTS}
+TARGETS = list(dict.fromkeys(t for r in MUTANTS for t in r["targets"]))

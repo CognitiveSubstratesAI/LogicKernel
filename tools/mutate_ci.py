@@ -27,7 +27,7 @@
 #                                                 without a token, its job summary and logs are not
 #
 # A TARGET is a test file, run in a FRESH process on the reference term type
-# (`julia --project=. <file>`, LOGICKERNEL_TERM=reference) — or `sh:<command>`.
+# (`julia --project=. <file>`, LOGICKERNEL_TERM=reference; a packages/xpce/test/test_X.jl by its driver on_package.jl) — or `sh:<command>`.
 # THE VERDICT, from exit codes first: a target exits 1 = caught; every target exits 0 = SURVIVED; a
 # target cut (time limit or memory cap, below) = TIMEOUT, in the table `TIMEOUT (time)` / `TIMEOUT (memory)`
 # (never "caught", unless the mutant expects a hang, below); another code = INVALID. An exit 1 is caught only when a test failed — mutate_drive.py's `judge`, the one
@@ -192,6 +192,11 @@ def kill_group(pgid):
         pass
 
 
+# a test file of packages/xpce does not load the package itself: it is run by its driver, as test/xpce_units.jl runs it
+XPCE_TEST = re.compile(r"packages/xpce/test/test_(\w+)\.jl")
+XPCE_DRIVER = "packages/xpce/test/on_package.jl"
+
+
 def run_target(target, limit):
     """(exit code or "hang", output) of one target in a fresh process GROUP: past the limit, or past
     MUTATE_CI_MEM_MB of resident memory in the group, the whole group is killed — a test's own children
@@ -204,6 +209,9 @@ def run_target(target, limit):
     cmd = ["julia", "--project=.", "--startup-file=no", target]
     if target.startswith("sh:"):
         cmd = ["bash", "-c", target[3:]]
+    xpce = XPCE_TEST.fullmatch(target)
+    if xpce:
+        cmd[-1], env["LOGICKERNEL_XPCE_TEST"] = XPCE_DRIVER, xpce[1]
     if not os.path.isdir("/proc/self"):
         sys.stderr.write("mutate_ci: no /proc: the memory cap is inactive\n")
     with tempfile.TemporaryFile() as out:

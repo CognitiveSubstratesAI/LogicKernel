@@ -212,6 +212,15 @@ end
     @test ld.gen_bar == ld.gTop == m.globaltop > 0
 end
 
+@testset "gen_remember: many stores into two old cells leave two entries, the array does not grow" begin
+    ld = _ge_engine()
+    r = ld.gc.remembered
+    foreach(i -> LK.gen_remember(ld, isodd(i) ? 7 : 5), 1:10_000)
+    @test length(r.addrs) == 256 && !r.overflow
+    LK.gen_compact_remembered(ld)
+    @test r.count == 2 && r.addrs[1:2] == [5, 7]
+end
+
 @testset "gen_minor_gc: when a collection is a major one" begin
     ld = _ge_engine()
     full = Int(LK.GC_GLOBAL_OVERFLOW)

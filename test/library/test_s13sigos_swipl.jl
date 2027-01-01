@@ -43,7 +43,7 @@ end
 
 @testset "S13SIGOS: a real signal reaches the kernel as it reaches swipl (the .out)" begin
     want = readlines(_SO_OUT)
-    @test length(want) == 11
+    @test length(want) == 12
     p, got = _so_child(["-g", "go,halt", _SO_PL])
     for i in 1:max(length(got), length(want))
         g, w = get(got, i, "(none)"), get(want, i, "(none)")

@@ -28,4 +28,7 @@ check(after_large) :-
     term_to_atom(q(U, V, U1), 'q(U, V, U)'), U == U1, U \== V.
 check(after_error) :-
     catch(term_to_atom(_, 'f(X, Y, )'), error(syntax_error(_), _), true),
-    term_to_atom(T, 'f(Y, X, Y)'), T = f(P, Q, P1), P == P1, P \== Q.
+    term_to_atom(T, 'f(Y, X, Y)'), T = f(P, Q, P1), P == P1, P \== Q,
+    % read/2 raises whenever its read data holds an error, without a look at the read's result (pl-read.c pl_read2)
+    catch(term_to_atom(_, 'f(X, Y, )'), error(syntax_error(_), _), true),
+    setup_call_cleanup(open_string("g(Z, Z). ", In), read(In, T2), close(In)), T2 = g(Z1, Z2), Z1 == Z2, var(Z1).

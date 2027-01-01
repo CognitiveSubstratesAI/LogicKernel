@@ -124,6 +124,16 @@ end
     @test LK.kind(goal) === LK.EXPR
     @test LK.nchildren(goal) == 0
     @test LK._node_word(goal) == LK.makeRefG(1)
+    # so `X = b` stays a call when X has attributes, and is nothing when X is a plain variable met once (S13CELLCOMP-M5; swipl 11.1.0: the
+    # first clause names (=)/2, the second does not)
+    gd, ld = _cc_engine()
+    user = LK.MODULE_user(gd).index
+    for (attr, neg) in (("put_attr(X, avm, 1), ", ""), ("", "\\+ "))
+        goal =
+            attr * "assertz((av4(a) :- X = b, av1(c))), clause(av4(a), _, R), " *
+            neg * "'\$xr_member'(R, system:(_=_)), retract((av4(a) :- _))"
+        @test LK.callProlog(gd, ld, user, _cc_read(ld, goal), LK.PL_Q_NORMAL)
+    end
 end
 
 @testset "S13CELLCOMP r04: a cyclic clause or goal ends in cyclic_term" begin

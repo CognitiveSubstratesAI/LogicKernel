@@ -118,7 +118,7 @@ MUTANTS = [
       "argn < 1 && return PL_error", "argn < 0 && return PL_error", file=T, targets=TARGETS_ATTR),
     e("FW-A7 prolog_frame_attribute: parent_goal accepts a frame whose arguments did not all unify (KILL fw37: k18(other, _) against the frame k18(arg_one, g(x)))",
       "if i == garity ", "if true ", file=T, targets=TARGETS_ATTR),
-    e("FW-A8 prolog_frame_attribute: the parent key does not clear the frame's variables (KILL by fw37 or SURVIVES: the writer expects a survivor only if no row reads a parent's void variables)",
+    e("FW-A8 prolog_frame_attribute: the parent key does not clear the frame's variables (KILL fw42)",
       "        clear_frame_vars(ld, parent)\n        PL_put_frame(ld, result, parent)\n",
       "        PL_put_frame(ld, result, parent)\n", file=T, targets=TARGETS_ATTR),    e("FW-A9 prolog_frame_attribute: the `clause` key also hands out the clause of a goal-clause frame (KILL fw40: the frame of a meta-called control goal answers `noclause` in swipl; here instance/2 on that reference answers `inst_failed`)",
       "def !== gd.procedures_dc_call_prolog0.definition &&\n            def !== gd.procedures_dcall1.definition\n",

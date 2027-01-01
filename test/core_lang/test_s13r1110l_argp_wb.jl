@@ -102,3 +102,21 @@ end
     @test on == want
     @test hits >= 2 && minor >= 2                    # the row is empty without them
 end
+
+# The exit of a fact saves the registers before the debugger runs (pl-vmi.c I_EXITFACT; upstream 3e986a9f3). The head's last argument is a
+# compound, which leaves ARGP inside the global stack, just behind that term: a collection would take the saved pointer as a root.
+@testset "the argument pointer saved at the exit of a fact is the top of the local stack" begin
+    db = _rdb(
+        Tuple{_R, Union{Nothing, _R}}[(
+            _rf("ef", _rg(1), _rf("g", _rg(2), _rg(3))), nothing
+        )]
+    )
+    ld = db.ld
+    @test LK.debugmode(ld, true, nothing, UInt32(0))
+    forms = []
+    at(qid, _) = push!(forms, ld.queries[LK.QueryFromQid(ld, qid)].registers_argp.form)
+    out = _rcall(db, _rf("ef", _rg(1), _rv(90)); at=at)
+    LK.debugmode(ld, false, nothing, UInt32(0))
+    @test first.(out) == [_rcanonical(_rf("ef", _rg(1), _rf("g", _rg(2), _rg(3))))]
+    @test forms == [LK.ARGP_SLOT]
+end
