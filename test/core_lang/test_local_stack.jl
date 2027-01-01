@@ -222,31 +222,33 @@ end
         ld.exception_bin, ld.exception_printed, ld.exception_tmp, ld.exception_pending
     ) ==
         (perm, perm + 1, perm + 2, perm + 3)
+    # then `trim.dummy` (pl-setup.c:1639; all that follows moved by one: `tmp_h` was perm + 9, the frame's size 9 + TMP_PTR_SIZE)
+    @test ld.trim_dummy == perm + 4
     # then the wakeup list's head and tail (AV1, pl-setup.c:1552-1553; D-0083: they move what follows by
     # two — `tmp_h` was perm + 4, the frame's size 4 + TMP_PTR_SIZE, lTop perm + 4 + TMP_PTR_SIZE)
-    @test (ld.attvar_head, ld.attvar_tail) == (perm + 4, perm + 5)
+    @test (ld.attvar_head, ld.attvar_tail) == (perm + 5, perm + 6)
     # then upstream's TMP_PTR_SIZE temporary handles (pl-setup.c:1565, f3b-4; was size 4, lTop perm+4)
     # then `tabling.delay_list` and the reference of its `[]` argument (TAB1 TB4, pl-setup.c:1558; D-0083: two more, so `tmp_h`
     # was perm + 6, the frame's size 6 + TMP_PTR_SIZE, lTop perm + 6 + TMP_PTR_SIZE)
-    @test ld.tabling.delay_list == perm + 6
+    @test ld.tabling.delay_list == perm + 7
     # then `tabling.idg_current` (TAB1 TB6, pl-setup.c:1559; D-0083: one more, so `tmp_h` was perm + 8, the frame's size 8 + TMP_PTR_SIZE)
-    @test ld.tabling.idg_current == perm + 8
-    @test ld.tmp_h == perm + 9 && ld.tmp_top == 0
-    @test ld.fliframes[1].size == 9 + LK.TMP_PTR_SIZE &&
-        ld.lTop == perm + 9 + LK.TMP_PTR_SIZE && ld.exception_term == 0
+    @test ld.tabling.idg_current == perm + 9
+    @test ld.tmp_h == perm + 10 && ld.tmp_top == 0
+    @test ld.fliframes[1].size == 10 + LK.TMP_PTR_SIZE &&
+        ld.lTop == perm + 10 + LK.TMP_PTR_SIZE && ld.exception_term == 0
     @test ld.nframes == 0 && ld.nchoices == 0 && ld.BFR == 0 && ld.environment_frame == 0
     # the pools of a new engine hold their least number of records (S13POOL; until then as many as fit in the stack)
     @test length(ld.frames) == LK._pool_least(ld.frames) == 64
     @test length(ld.choices) == LK._pool_least(ld.choices) == 64
     @test length(ld.fliframes) == LK._pool_least(ld.fliframes) == 32
     r = LK.PL_new_term_ref(ld)
-    @test r == perm + 9 + LK.TMP_PTR_SIZE           # (was perm + 4 before f3b-4; + 4 + TMP before AV1; + 6 + TMP before TB4; + 8 + TMP before TB6)
+    @test r == perm + 10 + LK.TMP_PTR_SIZE           # (was perm + 4 before f3b-4; + 4 + TMP before AV1; + 6 + TMP before TB4; + 8 + TMP before TB6)
     LK._bind_const!(ld, LK._slot_new_var!(ld, r + 1), LK._atom_word!(ld, _ls("a")))   # its cell bound
     LK.pushFrame!(ld, ld.lTop)
     ld.lTop += 20
     LK.newChoice(ld, LK.CHP_JUMP, 1)
     LK.emptyStacks!(ld)
-    @test ld.lTop == perm + 9 + LK.TMP_PTR_SIZE && ld.nfliframes == 1 && ld.nframes == 0 &&
+    @test ld.lTop == perm + 10 + LK.TMP_PTR_SIZE && ld.nfliframes == 1 && ld.nframes == 0 &&
         ld.nchoices == 0
     @test ld.BFR == 0 && isempty(ld.trail) && lk_no_bindings(ld)
 end

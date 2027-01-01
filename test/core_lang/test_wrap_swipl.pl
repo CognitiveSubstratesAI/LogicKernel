@@ -293,3 +293,13 @@ t22(R) :-
     p22(X),
     findall(S, seen22(S), Ss),
     R = N-X-Ss.
+
+% t23: the frame S_CALLWRAPPER runs the wrapper's clause in reports the WRAPPER's predicate (pl-vmi.c S_CALLWRAPPER, `DEF = cref->value.clause->predicate`)
+p23(1).
+t23(R) :-
+    logs(_),
+    wrap_predicate(p23(_), w, W,
+                   ( prolog_current_frame(F), prolog_frame_attribute(F, predicate_indicator, PI), lg(PI), W )),
+    findall(X, p23(X), Xs),
+    logs(Ls),
+    R = Xs-Ls.

@@ -1773,7 +1773,8 @@ function gcClauseBucket!(
     gd, def::Definition{T}, ch::ClauseBucket{T},
     dirty::UInt32, is_list::Bool,
     ddi::dirty_def_info{T}, start::gen_t,
-    tr_starts::Union{Nothing, Vector{gen_t}}=nothing, ld=nothing, deep::Bool=false
+    tr_starts::Union{Nothing, Vector{gen_t}}=nothing, ld=nothing, deep::Bool=false,
+    agenda::Union{Nothing, Vector{ClauseList{T}}}=nothing
 )::Int where {T}
     cref = ch.head
     prev::Union{Nothing, ClauseRef{T}} = nothing
@@ -1789,6 +1790,8 @@ function gcClauseBucket!(
                 end
                 if cl.first_clause === nothing
                     delete = true                   # goto delete
+                elseif cl.clause_indexes !== nothing && agenda !== nothing
+                    push!(agenda, cl)               # SYNC: 11.1.3 cbac036f6: deep indexes
                 end
             end
         else
@@ -1835,7 +1838,8 @@ function cleanClauseIndex!(
     gd, def::Definition{T}, cl::ClauseList{T},
     ci::ClauseIndex{T},
     ddi::dirty_def_info{T}, start::gen_t,
-    tr_starts::Union{Nothing, Vector{gen_t}}=nothing, ld=nothing
+    tr_starts::Union{Nothing, Vector{gen_t}}=nothing, ld=nothing,
+    agenda::Union{Nothing, Vector{ClauseList{T}}}=nothing
 )::Nothing where {T}
     if cl.number_of_clauses < ci.resize_below ||
         (
@@ -1851,7 +1855,8 @@ function cleanClauseIndex!(
             for ch in entries
                 if ch.dirty != 0
                     ci.size -= gcClauseBucket!(
-                        gd, def, ch, ch.dirty, ci.is_list, ddi, start, tr_starts, ld, deep
+                        gd, def, ch, ch.dirty, ci.is_list, ddi, start, tr_starts, ld, deep,
+                        agenda
                     )
                     if ch.dirty == 0 && (ci.dirty -= 0x00000001) == 0
                         break
@@ -1864,7 +1869,10 @@ function cleanClauseIndex!(
 end
 
 # PORT: pl-index.c cleanClauseIndexes
-"Clean every index of `cl` after clause GC removed clauses from it (pl-index.c)."
+"""
+Clean every index of `cl` after clause GC removed clauses from it, and the indexes of the clause lists of its list
+indexes (deep indexing), from an agenda (pl-index.c).
+"""
 function cleanClauseIndexes!(
     gd, def::Definition{T}, cl::ClauseList{T},
     ddi::dirty_def_info{T},
@@ -1874,14 +1882,19 @@ function cleanClauseIndexes!(
     if cl === def.impl_clauses                          # old goals counted the removed clauses
         clear_erased_assessments!(def)
     end
-    cip = cl.clause_indexes
-    if cip !== nothing
-        for ci in cip
-            if ISDEADCI(ci) || UNUSABLECI(ci)
-                continue
+    agenda = ClauseList{T}[]                        # SYNC: 11.1.3 cbac036f6
+    while true
+        cip = cl.clause_indexes
+        if cip !== nothing
+            for ci in cip
+                if ISDEADCI(ci) || UNUSABLECI(ci)
+                    continue
+                end
+                cleanClauseIndex!(gd, def, cl, ci, ddi, start, tr_starts, ld, agenda)
             end
-            cleanClauseIndex!(gd, def, cl, ci, ddi, start, tr_starts, ld)
         end
+        isempty(agenda) && break
+        cl = pop!(agenda)
     end
     return nothing
 end
@@ -2046,12 +2059,25 @@ function delClauseFromIndex!(gd, def::Definition{T}, cl::Clause{T})::Nothing whe
     return nothing
 end
 
+# ORIGINAL: upstream's `addBuffer(agenda, cl, ClauseList)`; the vector is made by the first list with deep indexes,
+# so that a retract without one allocates nothing.
+"Put `cl` on the agenda of clause lists whose indexes are still to be updated."
+function _agenda_push(
+    agenda::Union{Nothing, Vector{ClauseList{T}}}, cl::ClauseList{T}
+)::Vector{ClauseList{T}} where {T}
+    agenda === nothing && return ClauseList{T}[cl]
+    push!(agenda, cl)
+    return agenda
+end
+
 # PORT: pl-index.c deleteActiveClauseFromBucket
 """
 Count a retracted clause in the clause lists of a list-index bucket — every list for a clause
 without a key, the list of its key otherwise (pl-index.c).
 """
-function deleteActiveClauseFromBucket!(cb::ClauseBucket{T}, key::word)::Nothing where {T}
+function deleteActiveClauseFromBucket!(
+    cb::ClauseBucket{T}, key::word, agenda::Union{Nothing, Vector{ClauseList{T}}}=nothing
+)::Union{Nothing, Vector{ClauseList{T}}} where {T}
     if key == 0
         cref = cb.head
         while cref !== nothing
@@ -2061,6 +2087,9 @@ function deleteActiveClauseFromBucket!(cb::ClauseBucket{T}, key::word)::Nothing 
             end
             MEMORY_RELEASE()                            # see no_visible_clause
             cl.number_of_clauses -= 0x00000001
+            if cl.clause_indexes !== nothing        # SYNC: 11.1.3 cbac036f6: deep indexes
+                agenda = _agenda_push(agenda, cl)
+            end
             cref = cref.next
         end
     else
@@ -2073,20 +2102,24 @@ function deleteActiveClauseFromBucket!(cb::ClauseBucket{T}, key::word)::Nothing 
                 end
                 MEMORY_RELEASE()                        # see no_visible_clause
                 cl.number_of_clauses -= 0x00000001
-                return nothing
+                if cl.clause_indexes !== nothing    # SYNC: 11.1.3 cbac036f6
+                    agenda = _agenda_push(agenda, cl)
+                end
+                return agenda
             end
             cref = cref.next
         end
         @assert false "deleteActiveClauseFromBucket!: key not in bucket"
     end
-    return nothing
+    return agenda
 end
 
 # PORT: pl-index.c deleteActiveClauseFromIndex
 "Mark the buckets that hold a retracted clause dirty, for clause GC (pl-index.c)."
 function deleteActiveClauseFromIndex!(
-    gd, ci::ClauseIndex{T}, cl::Clause{T}
-)::Nothing where {T}
+    gd, ci::ClauseIndex{T}, cl::Clause{T},
+    agenda::Union{Nothing, Vector{ClauseList{T}}}=nothing
+)::Union{Nothing, Vector{ClauseList{T}}} where {T}
     key, _ = indexKeyFromClause(gd, ci, cl)
     entries = ci.entries::Vector{ClauseBucket{T}}
     if key == 0                                     # not indexed
@@ -2095,7 +2128,7 @@ function deleteActiveClauseFromIndex!(
                 ci.dirty += 0x00000001
             end
             if ci.is_list
-                deleteActiveClauseFromBucket!(cb, key)
+                agenda = deleteActiveClauseFromBucket!(cb, key, agenda)
             else
                 cb.dirty += 0x00000001
             end
@@ -2108,25 +2141,23 @@ function deleteActiveClauseFromIndex!(
             ci.dirty += 0x00000001
         end
         if ci.is_list
-            deleteActiveClauseFromBucket!(cb, key)
+            agenda = deleteActiveClauseFromBucket!(cb, key, agenda)
         else
             cb.dirty += 0x00000001
         end
         @assert cb.dirty > 0
     end
-    return nothing
+    return agenda
 end
 
-# PORT: pl-index.c deleteActiveClauseFromIndexes
-"""
-A clause of `def` was retracted: drop an index the predicate has shrunk below (any index of a
-static predicate), or mark the clause dirty in it (pl-index.c).
-"""
-function deleteActiveClauseFromIndexes!(
-    gd, def::Definition{T}, cl::Clause{T}
-)::Nothing where {T}
-    shrunkpow2!(def)
-    cip = def.impl_clauses.clause_indexes
+# ORIGINAL: upstream's own function of this name in pl-index.c after our target (11.1.3, cbac036f6), taken with the repair it belongs to.
+# SYNC: 11.1.3 cbac036f6
+"Update the indexes of the clause list `clist` for the retract of `cl`; returns the agenda (pl-index.c)."
+function deleteActiveClauseFromListIndexes!(
+    gd, def::Definition{T}, clist::ClauseList{T}, cl::Clause{T},
+    agenda::Union{Nothing, Vector{ClauseList{T}}}
+)::Union{Nothing, Vector{ClauseList{T}}} where {T}
+    cip = clist.clause_indexes
     if cip !== nothing
         for i in eachindex(cip)
             ci = cip[i]
@@ -2134,21 +2165,41 @@ function deleteActiveClauseFromIndexes!(
                 continue
             end
             while ci.incomplete
-                wait_for_index!(gd, ci, def.impl_clauses, nothing)
+                wait_for_index!(gd, ci, clist, nothing)
             end
             if ci.invalid
                 continue
             end
             if (def.flags & P_DYNAMIC) != 0
-                if def.impl_clauses.number_of_clauses < ci.resize_below
-                    deleteIndexP!(def, def.impl_clauses, cip, i, gd)
+                if clist.number_of_clauses < ci.resize_below
+                    deleteIndexP!(def, clist, cip, i, gd)
                 else
-                    deleteActiveClauseFromIndex!(gd, ci, cl)
+                    agenda = deleteActiveClauseFromIndex!(gd, ci, cl, agenda)
                 end
             else
-                deleteIndexP!(def, def.impl_clauses, cip, i, gd)
+                deleteIndexP!(def, clist, cip, i, gd)
             end
         end
+    end
+    return agenda
+end
+
+# PORT: pl-index.c deleteActiveClauseFromIndexes
+"""
+A clause of `def` was retracted: drop an index the predicate has shrunk below (any index of a
+static predicate), or mark the clause dirty in it; also in the indexes of the clause lists of its
+list indexes, from an agenda (pl-index.c).
+"""
+function deleteActiveClauseFromIndexes!(
+    gd, def::Definition{T}, cl::Clause{T}
+)::Nothing where {T}
+    shrunkpow2!(def)
+    clist = def.impl_clauses
+    agenda::Union{Nothing, Vector{ClauseList{T}}} = nothing
+    while true
+        agenda = deleteActiveClauseFromListIndexes!(gd, def, clist, cl, agenda)
+        (agenda === nothing || isempty(agenda)) && break
+        clist = pop!(agenda)                        # SYNC: 11.1.3 cbac036f6
     end
     return nothing
 end
@@ -3197,8 +3248,8 @@ function assess_remove_duplicates!(
             keys[o] = ks
         else
             ko = keys[o]
-            keys[o] = key_asm(ko.key, ko.count + ks.count, ko.nvcomp)
-            keys[s] = key_asm(ks.key, ks.count, ks.nvcomp + ks.nvcomp)  # verbatim: `s->nvcomp += s->nvcomp`
+            # SYNC: 11.1.3 a4af178d8: the indexable compounds of equal keys are summed
+            keys[o] = key_asm(ko.key, ko.count + ks.count, ko.nvcomp + ks.nvcomp)
         end
     end
     if i > 0 && clause_count != 0

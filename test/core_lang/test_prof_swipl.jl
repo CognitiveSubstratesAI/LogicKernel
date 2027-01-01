@@ -500,12 +500,10 @@ end
     @test (@atomic m.gc_references) == r0 + 1
 end
 
-@testset "PROF: lookback walks the parent chain; profSetHandle" begin
+@testset "PROF: profFailToCP fails up to the common ancestor; profSetHandle" begin
     gd, ld, pf, pg = _pf_env(_TL, LK.PROFC_TRUE)
     @test LK.profCall(ld, pf) == 1 && LK.profCall(ld, pg) == 2 && LK.profCall(ld, pf) == 3
-    @test LK.lookback(ld, 3, 1) && LK.lookback(ld, 3, 3) && LK.lookback(ld, 2, 1)
-    @test !LK.lookback(ld, 1, 3) && !LK.lookback(ld, 1, 2) && !LK.lookback(ld, 0, 1) &&
-        !LK.lookback(ld, 3, 0)
+    @test [LK.prof_node_at(ld, i).depth for i in 1:3] == [0, 1, 2]
     LK.profFailToCP(ld, 3, 1)                                                    # 3 and 2 failed, 1 is the common ancestor
     @test _nc(ld, 3)[3] == 1 && _nc(ld, 2)[3] == 1 && _nc(ld, 1)[3] == 0
     LK.profFailToCP(ld, 1, 1)                                                    # already there: nothing fails

@@ -93,7 +93,7 @@ end
     @test (@atomic r.references) == before
 end
 
-@testset "unregister at 0 references: the warning, and the count field below 0 as in the C (pl-atom.c:1724)" begin
+@testset "unregister at 0 references: the warning, and the count stays 0 (pl-atom.c ATOM_REFS_FIXED, a55632700)" begin
     ld = _g1_ld()
     a = _g1_sym("agc1_below")
     rec = _g1_rec(ld, a)
@@ -107,8 +107,7 @@ end
     LK.Sflush(err)
     @test String(bufp[][1:len[]]) ==
         "OOPS: PL_unregister_atom('agc1_below'): -1 references\n"
-    @test (@atomic rec.references) == _G1V - UInt32(1)                        # the borrow takes the VALID bit, as `oldref - 1` does
-    @test LK.ATOM_REF_COUNT(@atomic rec.references) == LK.ATOM_REF_COUNT_MASK
+    @test (@atomic rec.references) == _G1V                                    # nothing is borrowed from the state bits
 end
 
 @testset "unregister_atom while a collection runs: the last reference marks the atom (pl-atom.c:1684)" begin

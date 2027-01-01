@@ -92,15 +92,16 @@ end
 @testset "emptyStacks: the wakeup list's head and tail, PERMANENT unbound cells after the exception's" begin
     ld = LK.PL_local_data{_R}(LK.PL_global_data{_R}())
     perm = LK.SIZEOF_FLIFRAME
-    @test (ld.attvar_head, ld.attvar_tail) == (perm + 4, perm + 5)
+    # after the exception's four and `trim.dummy` (pl-setup.c:1639), a slot without a permanent cell (was perm + 4, perm + 5)
+    @test (ld.attvar_head, ld.attvar_tail) == (perm + 5, perm + 6)
     h = ld.slots[ld.attvar_head + 1]
     t = ld.slots[ld.attvar_tail + 1]
     @test LK.isRef(h) && LK.isRef(t)
     @test LK.unRef(h) == ld.exception_cells + 4 && LK.unRef(t) == ld.exception_cells + 5
     @test ld.gstack[LK.unRef(h)] == 0 && ld.gstack[LK.unRef(t)] == 0      # the list is empty
     @test ld.attvar_attvars == 0                                          # no attributed variable
-    # TAB1 TB4 (D-0083): `tabling.delay_list` and its argument's reference lie between (was perm + 6); TAB1 TB6 (D-0083): and `tabling.idg_current`'s (was perm + 8)
-    @test ld.tmp_h == perm + 9
+    # TAB1 TB4 (D-0083): `tabling.delay_list` and its argument's reference lie between (was perm + 6); TAB1 TB6 (D-0083): and `tabling.idg_current`'s (was perm + 8); `trim.dummy`'s (was perm + 9)
+    @test ld.tmp_h == perm + 10
 end
 
 @testset "deRef: an attributed variable is DU_ATTVAR / DREF_ATTVAR with its cell; an unknown word raises" begin

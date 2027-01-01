@@ -11,15 +11,11 @@
 #   * Groups S4A, S4B (TB4-S4: simplify_component stops after one pass): the model of a component with two worklists decided by propagation and
 #     an answer that turns true (se). Ground answers give pass 1 nothing to do (every removal of a conditional answer pushes its own propagation,
 #     pl-tabling.c:1846-1866), so these rows PIN the model (a regression guard of the simplification chain) and do NOT kill TB4-S4.
-#   * Group S4C (KILLS TB4-S4, STEP S3z-2): the second scan block of simplify_component (pl-tabling.c:2149-2168) walks `wl->pos_undefined`, the
-#     positive delay elements on NON-GROUND answers (add_to_wl_pos_undefined, :1425-1479). `sa(_)` is called with its variable open, `sa(a)` is the
-#     answer; `sb(_) :- tnot(sb(a)), sa(_)` and `sa(a) :- sb(X), X = a` close a positive loop through the table of `sb(_)`, and `sc :- tnot(sa(a)), sd`
-#     / `se :- tnot(sc)` hang a negative chain onto it. In pass 0 the scan of the worklist holding the loop finds three `pos_undefined` entries
-#     still conditional (kept), and a worklist scanned LATER removes or resolves their answers; pass 1's scan is the first to find them no longer
-#     conditional and to push their propagation (`push_propagate(wl, r, value != 0)`: count 3, pos_undefined emptied, answer and delay-set state
-#     changed). With the break after pass 0 (TB4-S4) that propagation never runs and the table of `sa(_)` ends without its answer: s406 reads the
-#     one delay `sa(a)` on swipl (pinned, swipl 10.1.20), the mutant none; s407 reads `[a]` against `[]`, s408 `undefined` for `sa(_)` and `sa(a)`
-#     against `false`.
+#   * Group S4C (STEP S3z-2; written to kill TB4-S4): `sa(_)` is called with its variable open, `sa(a)` is the answer; `sb(_) :- tnot(sb(a)),
+#     sa(_)` and `sa(a) :- sb(X), X = a` close a positive loop through the table of `sb(_)`, and `sc :- tnot(sa(a)), sd` / `se :- tnot(sc)` hang a
+#     negative chain onto it. SYNC: 11.1.1 e7f9759b3: the pins are swipl 11.1.3's (no answer and no delay for `sa(_)`, `sa(a)` undefined); the
+#     earlier answers came from removing a conditional answer and propagating it as false while its component was still evaluated. Whether these
+#     rows still differ under TB4-S4 (simplify_component stops after one pass) is NOT RUN.
 #   * Group L2 (TB5-L2: delayed_destroy_table sets TRIE_ABOLISH_ON_COMPLETE; pl-tabling.c:4495 delayed_destroy_table, :6477 the completion that
 #     deletes the table): a tabled goal calls `abolish_all_tables` inside its own evaluation (boot/tabling.pl abolish_all_tables:
 #     '$tbl_abolish_local_tables' fails while an evaluation runs, so each table goes through '$tbl_destroy_table', pl-tabling.c abolish_table,
@@ -331,6 +327,8 @@ const _T5_GROUPS = [
         key="S4C",
         label="S4: pass 1 propagates the pos_undefined entries of non-ground answers (kills TB4-S4)",
         program=_T5_PROG_S4C,
+        # SYNC: 11.1.1 e7f9759b3 -- the pins are swipl 11.1.3's: an answer removed by simplification during evaluation is no
+        # longer pruned or propagated as false (the pin 10.1.20 answered [sa(a)], [a] and `undefined` for sa(_)).
         cases=[
             ("s406", raw"findall(D, call_delays(sa(_), D), L), R = L"),
             ("s407", raw"findall(X, sa(X), L), R = L"),
@@ -341,9 +339,9 @@ const _T5_GROUPS = [
         ],
         pins=[
             "ok",
-            "t_s406 c[116,95,115,52,48,54]/1(c[91,124,93]/2(c[115,97]/1(a[97]),nil))",
-            "t_s407 c[116,95,115,52,48,55]/1(c[91,124,93]/2(a[97],nil))",
-            "t_s408 c[116,95,115,52,48,56]/1(c[91,124,93]/2(c[61]/2(c[115,97]/1(a[97]),a[117,110,100,101,102,105,110,101,100]),c[91,124,93]/2(c[61]/2(c[115,97]/1(a[97]),a[117,110,100,101,102,105,110,101,100]),c[91,124,93]/2(c[61]/2(c[115,98]/1(V0),a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(c[115,98]/1(a[97]),a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(a[115,99],a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(a[115,100],a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(a[115,101],a[116,114,117,101]),nil))))))))"
+            "t_s406 c[116,95,115,52,48,54]/1(nil)",
+            "t_s407 c[116,95,115,52,48,55]/1(nil)",
+            "t_s408 c[116,95,115,52,48,56]/1(c[91,124,93]/2(c[61]/2(c[115,97]/1(V0),a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(c[115,97]/1(a[97]),a[117,110,100,101,102,105,110,101,100]),c[91,124,93]/2(c[61]/2(c[115,98]/1(V1),a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(c[115,98]/1(a[97]),a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(a[115,99],a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(a[115,100],a[102,97,108,115,101]),c[91,124,93]/2(c[61]/2(a[115,101],a[116,114,117,101]),nil))))))))"
         ]
     ),
     (
@@ -412,7 +410,7 @@ const _T5_GROUPS_RUN = vcat(_T5_GROUPS, _T5_GROUPS_ENG1)
 const _T5_GROUPS_LIVE = vcat(_T5_GROUPS, _T5_GROUPS_ENG1)
 
 # kills TB4-A3 (A3N: the answer completion counter is 0, the mutant calls it); A3P and A3Q pin the controls; S4A/S4B are the S4 regression pins,
-# S4C kills TB4-S4 (s406: swipl reads the delay `sa(a)`, the break after pass 0 leaves none);
+# S4C pins swipl 11.1.3 (SYNC: 11.1.1 e7f9759b3; whether it still differs under TB4-S4 is not run);
 # L2 kills TB5-L2 (l202: no table is left, l203: evaluated twice)
 @testset "TB5-ROWS simplification, answer completion and abolish as swipl's: $(g.label)" for g in
                                                                                              _T5_GROUPS_RUN
@@ -469,13 +467,12 @@ end
         _T5_ans("S4B", "s404")[(findfirst('(', _T5_ans("S4B", "s404"))):end]
     @test _T5_atoms(_T5_ans("S4A", "s403")) == ["true"]
     @test !occursin("a[", split(_T5_group("S4A").pins[2], " ")[end])          # `sp` fails: the bare line
-    # S4C: sa(_) keeps ONE conditional answer sa(a) (undefined), sb false, se true; the delay of s406 is `sa(a)` itself
-    @test _T5_atoms(_T5_ans("S4C", "s406")) == ["a"]
-    @test _T5_atoms(_T5_ans("S4C", "s407")) == ["a"]
+    # S4C: sa(_) has no answer, sa(a) is undefined, sb false, se true
+    @test isempty(_T5_atoms(_T5_ans("S4C", "s406")))
+    @test isempty(_T5_atoms(_T5_ans("S4C", "s407")))
     @test _T5_atoms(_T5_ans("S4C", "s408")) ==
         [
-        "a",
-        "undefined",
+        "false",
         "a",
         "undefined",
         "false",
@@ -488,7 +485,7 @@ end
         "se",
         "true"
     ]
-    @test !endswith(_T5_ans("S4C", "s406"), "(nil)")           # not the empty delay list of the mutant
+    @test endswith(_T5_ans("S4C", "s406"), "(nil)")            # SYNC: 11.1.1 e7f9759b3 (no delay list is left)
     # L2: the abolished incomplete table is gone and evaluated twice; the control keeps its table and is evaluated once
     @test _T5_atoms(_T5_ans("L2", "l202")) == ["absent"]
     @test _T5_atoms(_T5_ans("L2", "l204")) == ["present"]
@@ -519,6 +516,7 @@ end
         end
     else
         for g in _T5_GROUPS_LIVE
+            g.key == "S4C" && continue          # SYNC: 11.1.1 e7f9759b3: 11.1.3's answers, not the pin's swipl
             f = joinpath(mktempdir(), "tb5rows_swipl.pl")
             write(f, _T5_text(g.program, g.cases))
             @test _T5_swipl_lines(f, ["t_$id" for (id, _) in g.cases]) == g.pins

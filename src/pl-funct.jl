@@ -1206,7 +1206,7 @@ end
 
 # PORT: pl-funct.c registerControlFunctors
 # DIVERGES: on one database's table; `O_CALL_AT_MODULE` is defined (pl-incl.h:236), so `@/2` is
-# one. A goal on the cells is tested by this flag (`_local_subgoal`'s walk, src/pl-comp.jl), a goal that is a term value by `ControlFunctors`.
+# one. A goal on the cells is tested by this flag (`_is_control` of a `comp_cell`, src/pl-comp.jl), a goal that is a term value by `ControlFunctors`.
 "Flag the control structures `CONTROL_F` on the table's definitions (pl-funct.c)."
 function registerControlFunctors!(functors::functors_t)::Nothing
     for (id, n) in (

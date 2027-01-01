@@ -535,3 +535,34 @@ end
     @test _fw_ask(gd, ld, "gd3") ==
         "gd3 $(_fw_enc(mk_expr(_FW, _FW[_fws("gd3"), _fws("ok")])))"
 end
+
+# S13OWED8, FW-H4 (white-box; pl-vmi.c tcall_watched at af9e2e7e: `if ( ison(DEF, HIDE_CHILDS) ) setLocal(FR, FR_HIDE_CHILDS)`). No Prolog
+# predicate reads the flag there, so the row reads it on the frame, which the choice point of fwh_two keeps: the clause `fwh(1, F)` marks its own frame
+# watched (prolog_frame_attribute/3), turns hide_childs on for fwh/2 and makes its last call (I_TCALL); `fwh(0, F)` runs in the same frame and names it.
+# The call of fwh_two is followed by `true`: as a last call it would reuse the frame for fwh_two, whose flags the row would then read.
+@testset "tcall_watched sets FR_HIDE_CHILDS for a hide_childs predicate (S13OWED8 FW-H4)" begin
+    f = joinpath(mktempdir(), "fwh.pl")
+    write(
+        f,
+        raw"""
+        fwh(1, F) :- prolog_current_frame(F0), prolog_frame_attribute(F0, level, _),
+            '$set_predicate_attribute'(fwh(_, _), hide_childs, true), fwh(0, F).
+        fwh(0, F) :- prolog_current_frame(F), fwh_two, true.
+        fwh_two.
+        fwh_two.
+        fwh_run(F) :- '$set_predicate_attribute'(fwh(_, _), hide_childs, false), fwh(1, F).
+        """
+    )
+    gd, ld, st = _fw_load(f)
+    @test st == "ok"
+    proc = LK.isCurrentProcedure(sym_key(_fws("fwh_run")), 1, LK.MODULE_user(gd))
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 1)
+    qid = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION, proc, a)
+    @test LK.PL_next_solution(gd, ld, qid) == LK.PL_S_TRUE
+    ok, fr = LK.PL_get_frame(ld, a)
+    @test ok && fr > 0
+    @test (ld.frames[fr].flags & LK.FR_HIDE_CHILDS) != 0
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+end

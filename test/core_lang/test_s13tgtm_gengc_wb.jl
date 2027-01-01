@@ -198,8 +198,9 @@ end
     @test r.addrs[1:257] == 5:261
     resize!(r.addrs, LK.GEN_REMEMBERED_MAX)
     r.count = LK.GEN_REMEMBERED_MAX
-    r.addrs[end] = 1
-    LK.gen_remember(ld, 2)
+    # distinct positions: since upstream 44fbc2f64 a full set is compacted first, and only one with no repeats overflows
+    r.addrs .= 1:LK.GEN_REMEMBERED_MAX
+    LK.gen_remember(ld, LK.GEN_REMEMBERED_MAX + 1)
     @test r.overflow && r.count == length(r.addrs) == LK.GEN_REMEMBERED_MAX
     LK.gen_forget(ld)
     @test r.count == 0 && !r.overflow

@@ -15,6 +15,8 @@ MUTANTS = [
     # KY table undef, row t_last_call: I_LCALL traps before it looks at the supervisor
     m("LCALL-no-trap", "src/pl-wam.jl",
       "    if !_impl_any_defined(DEF) && (DEF.flags & PROC_DEFINED) == 0\n        @SAVE_REGISTERS(QID)\n"
-      "        DEF = getProcDefinedDefinition(gd, ld, DEF)\n        @LOAD_REGISTERS(QID)\n    end\n    if (DEF.flags & P_TRANSPARENT) != 0",
+      "        DEF = getProcDefinedDefinition(gd, ld, DEF)\n        @LOAD_REGISTERS(QID)\n"
+      "        ld.exception_term != 0 && @goto b_throw         # SYNC: 11.1.3 72d3b05e8: the autoloader raised\n"
+      "    end\n    if (DEF.flags & P_TRANSPARENT) != 0",
       "    if (DEF.flags & P_TRANSPARENT) != 0", [KY]),
 ]

@@ -267,10 +267,10 @@ end
     @test !t.has_scheduling_component && !t.in_answer_completion &&
         t.in_assert_propagation == 0
     # `delay_list`: the term reference `emptyStacks!` makes for it (`init_delay_list`, TB4; pl-setup.c:1558), the first after the
-    # attvar pair (perm + 6), holding the compound `-([])`; it was 0 before TB4 (D-0083). `idg_current` is made by `emptyStacks!` since
-    # TB6 (pl-setup.c:1559), the reference after the delay list's argument (perm + 8); it was 0 before (D-0083).
-    @test t.flags == 0 && t.idg_current == LK.SIZEOF_FLIFRAME + 8
-    @test t.delay_list == LK.SIZEOF_FLIFRAME + 6 &&
+    # attvar pair (perm + 7; `trim.dummy`, pl-setup.c:1639, stands before the pair), holding the compound `-([])`; it was 0 before TB4 (D-0083). `idg_current` is made by `emptyStacks!` since
+    # TB6 (pl-setup.c:1559), the reference after the delay list's argument (perm + 9); it was 0 before (D-0083).
+    @test t.flags == 0 && t.idg_current == LK.SIZEOF_FLIFRAME + 9
+    @test t.delay_list == LK.SIZEOF_FLIFRAME + 7 &&
         LK._is_gcompound(ld.slots[t.delay_list + 1])
     @test ld.table_flags_compile_threshold == LK.TABLE_COMPILE_THRESHOLD == 32     # pl-prologflag.c:2587
     @test ld.table_flags_drop_intermediate == 0                                    # :2589

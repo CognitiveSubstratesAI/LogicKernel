@@ -269,6 +269,11 @@ const _VK_UP = get(
     joinpath(homedir(), "dev-zone", "swipl-devel")
 )
 const _VK_CI = get(ENV, "CI", "") == "true"
+# files with a later repair of upstream, path => blob id of the repaired file (tools/vendor_packages.sh has the same rows):
+# doc_library.pl: swipl-devel 730dceb9e = packages-pldoc 3abaaf9c6 (V11.1.3), the file of that commit byte for byte
+const _VK_SYNCED = Dict(
+    "packages/pldoc/doc_library.pl" => "2545ff40587177fc7caa83ba2ed7f3258e61eddf"
+)
 if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
     @testset "tools/package_blobs.txt is upstream's tree at the package commits the pin records" begin
         have_up = isdir(joinpath(_VK_UP, ".git"))
@@ -299,8 +304,16 @@ if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
             end
             @test length(tree) > length(rows)
             for (mode, blob, up, _) in rows
-                @test "$mode blob $blob\t$up" in tree
+                # an adopted repair of upstream: the row names the repaired blob, the pinned tree another one at that path
+                if haskey(_VK_SYNCED, up)
+                    @test blob == _VK_SYNCED[up]
+                    @test !("$mode blob $blob\t$up" in tree)
+                    @test any(endswith("\t$up"), tree)
+                else
+                    @test "$mode blob $blob\t$up" in tree
+                end
             end
+            @test issubset(keys(_VK_SYNCED), Set(r[3] for r in rows))
             for (up, blob) in _VK_NOROW
                 @test any(m -> "$m blob $blob\t$up" in tree, ("100644", "100755"))
             end

@@ -1271,6 +1271,7 @@ end
 # ---- CLEARING AND PRUNING (clear_node, destroy_node, prune_node, prune_trie) ----
 
 # PORT: pl-trie.c clear_node
+# SYNC: 11.1.3 6611f99f2
 # DIVERGES: `vt` is a function of the value (upstream: a `value_taker`); the node is an id; an iteration where upstream uses
 # `goto next`.
 "Clear node `nid` and its descendants; with CN_ALL the whole trie is cleared (pl-trie.c)."
@@ -1278,7 +1279,8 @@ function clear_node(
     gd::PL_global_data{T}, tr::trie{T}, nid::Int, flags::Int, vt::Union{Nothing, Function},
     ld::Union{Nothing, PL_local_data{T}}=nothing
 )::Nothing where {T}
-    while true
+    stack = nothing                             # clear_state: (children block we are clearing, next entry to handle)
+    while true                                  # next:
         n = tr.nodes[nid]
         children = n.children
         if vt !== nothing
@@ -1300,19 +1302,30 @@ function clear_node(
             n.children = 0
             clear(n, TN_PRIMARY | TN_SECONDARY)
         end
-        children == 0 && return nothing
-        if is_single_child(children)
-            nid = single_child(children)
-            flags |= CN_DEALLOC
-        else
-            bid = children_block_id(children)
-            b = block_at(tr, bid)
-            for i in 1:b.count
-                child = b.entries[i].child
-                child != 0 && clear_node(gd, tr, child, flags | CN_DEALLOC, vt, ld)
+        flags |= CN_DEALLOC                     # always free the children
+        if children != 0
+            if is_single_child(children)
+                nid = single_child(children)
+                continue                        # goto next
             end
-            free_block(tr, bid)
-            return nothing
+            stack === nothing && (stack = Tuple{Int, Int}[])
+            push!(stack, (children_block_id(children), 1))
+        end
+        nid = 0
+        while nid == 0                          # while( !isEmptyBuffer(&stack) )
+            (stack === nothing || isempty(stack)) && return nothing
+            bid, i = stack[end]
+            b = block_at(tr, bid)
+            while i <= b.count && nid == 0
+                nid = b.entries[i].child
+                i += 1
+            end
+            if nid == 0
+                pop!(stack)
+                free_block(tr, bid)
+            else
+                stack[end] = (bid, i)
+            end
         end
     end
 end
@@ -1964,27 +1977,31 @@ function is_ground_trie_node(tr::trie{T}, nid::Int)::Bool where {T}
 end
 
 # PORT: pl-trie.c map_trie_node
+# SYNC: 11.1.3 6611f99f2
 # DIVERGES: `map(tr, id, ctx)` returns `nothing` to go on, any other value stops and is returned (upstream: `map(node, ctx)` returning NULL
 # or a pointer); nodes are ids. A caller inside the engine's recursive group (docs/architecture.md, "The recursive group") passes a named
 # function and a `ctx` whose type is in its own signature: a closure's type is new at each call site, and inference widens a new type
 # in a recursive call, which loses the term type of everything below it (JET; see `update_subsuming_answers`).
 "Call `map(tr, id, ctx)` for node `nid` and its descendants, until it returns a value other than `nothing`, which is returned (pl-trie.c)."
 function map_trie_node(tr::trie{T}, nid::Int, map::F, ctx::C) where {T, F <: Function, C}
-    while true
+    stack = nothing                             # child_iter of the open nodes
+    while true                                  # next:
         children = load_children(tr, nid)
         rc = map(tr, nid, ctx)
         rc === nothing || return rc
-        children == 0 && return nothing
-        if is_single_child(children)
-            nid = single_child(children)
-        else
-            it = init_child_iter(nid)
-            while true
-                n2, _ = next_child!(tr, it)
-                n2 == 0 && return nothing
-                rc = map_trie_node(tr, n2, map, ctx)
-                rc === nothing || return rc
+        if children != 0
+            if is_single_child(children)
+                nid = single_child(children)
+                continue                        # goto next
             end
+            stack === nothing && (stack = child_iter[])
+            push!(stack, init_child_iter(nid))
+        end
+        nid = 0
+        while nid == 0                          # while( !isEmptyBuffer(&stack) )
+            (stack === nothing || isempty(stack)) && return nothing
+            nid, _ = next_child!(tr, stack[end])
+            nid == 0 && pop!(stack)
         end
     end
 end
@@ -3638,8 +3655,12 @@ end
 function trie_gen_unify_data(
     ld::PL_local_data{T}, tr::trie{T}, nid::Int, skel::term_t, Data::term_t, data_kind::Int
 )::Bool where {T}
-    data_kind == TRIE_GEN_DELAY_INFO && return unify_delay_info(ld, Data, tr, nid, skel)
-    data_kind == TRIE_GEN_UPDATE_DL && return answer_update_delay_list(ld, Data, tr, nid)
+    data_kind == TRIE_GEN_DELAY_INFO &&
+        return unify_delay_info(ld, Data, tr, nid, skel, false)
+    data_kind == TRIE_GEN_DELAY_INFO_TRIES &&
+        return unify_delay_info(ld, Data, tr, nid, skel, true)
+    data_kind == TRIE_GEN_UPDATE_DL &&                  # `skel == Data`: '$tbl_answer_update_dl'/2, no skeleton
+        return answer_update_delay_list(ld, Data, tr, nid, skel == Data ? 0 : skel)
     data_kind == TRIE_GEN_DELAY_INFO_DL && return unify_delay_info_dl(ld, Data, tr, nid)
     return unify_node_id(ld, Data, tr, nid, nothing)
 end
@@ -4260,6 +4281,7 @@ function compile_trie_value(
 end
 
 # PORT: pl-trie.c compile_trie_node
+# SYNC: 11.1.3 6611f99f2
 # DIVERGES: the node is its id `n` in `st.tr` (the root is 1) and `goto next` is the `while` loop; an indirect key's value is
 # `extern_indirect` of the trie's table, the operand its literal index (upstream inlines the header and data, :4925-4955; the keys
 # TAGEX_INDIRECT_INT and _MPQ share its `case TAG_INTEGER`: T_MPZ, af9e2e7e:5033-5043); a
@@ -4270,6 +4292,7 @@ function compile_trie_node(
     ld::PL_local_data{T}, n::Int, st::trie_compile_state{T}
 )::Bool where {T}
     tr = st.tr
+    stack = nothing                                             # compile_choice: (children after `next`, child to compile next)
     while true                                                  # next:
         node = tr.nodes[n]
         children = node.children
@@ -4368,20 +4391,18 @@ function compile_trie_node(
                 continue                                        # goto next
             end
             it = init_child_iter(n)
-            nxt, _ = next_child!(tr, it)
-            nxt == 0 && return true                             # empty path
-            while true
-                n = nxt
+            child, _ = next_child!(tr, it)
+            if child != 0                                       # else empty path: goto done
+                n = child
                 nxt, _ = next_child!(tr, it)
                 st.try_ = nxt != 0
-                st.try_ || break                                # goto next
-                compile_trie_node(ld, n, st) || return false
-                fixup_else!(st)
+                if st.try_
+                    stack === nothing && (stack = Tuple{child_iter, Int}[])
+                    push!(stack, (it, nxt))
+                end
+                continue                                        # goto next
             end
-            continue
-        end
-
-        if node.value != 0                                      # what if we have none?
+        elseif node.value != 0                                  # what if we have none?
             if (node.flags & TN_DELAYINFO) != 0 &&
                 answer_is_conditional(_query_gd(ld), tr, n)   # answer_is_conditional(n)
                 trie_serial!(_query_gd(ld), tr)                 # the handle names the trie by its number in gd.tries (a table's is set)
@@ -4410,7 +4431,18 @@ function compile_trie_node(
             add_vmi!(st, I_FAIL)
             st.last_is_fail = true
         end
-        return true
+
+        # done: resume the last open choice
+        (stack === nothing || isempty(stack)) && return true
+        choice, n = stack[end]
+        fixup_else!(st)
+        nxt, _ = next_child!(tr, choice)
+        st.try_ = nxt != 0
+        if st.try_
+            stack[end] = (choice, nxt)
+        else
+            pop!(stack)
+        end
     end
 end
 

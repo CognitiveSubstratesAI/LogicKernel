@@ -108,9 +108,7 @@ MUTANTS = [
     dict(id='S13TRIEAG-28 clear_node: free_trie_node without ld',
          file=F, targets=TARGETS, old='                free_trie_node(tr, nid, gd, ld)\n',
          new='                free_trie_node(tr, nid, gd)\n'),
-    dict(id='S13TRIEAG-29 clear_node: clear_node without ld',
-         file=F, targets=TARGETS, old='                child != 0 && clear_node(gd, tr, child, flags | CN_DEALLOC, vt, ld)\n',
-         new='                child != 0 && clear_node(gd, tr, child, flags | CN_DEALLOC, vt)\n'),
+    # S13TRIEAG-29 is gone: since S13UPFIX4 (11.1.3 6611f99f2) clear_node walks with a stack and has no call of itself.
     dict(id='S13TRIEAG-30 destroy_node: clear_node without ld',
          file=F, targets=TARGETS, old='    clear_node(gd, tr, nid, CN_DEALLOC, nothing, ld)\n',
          new='    clear_node(gd, tr, nid, CN_DEALLOC, nothing)\n'),

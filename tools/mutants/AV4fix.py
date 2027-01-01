@@ -7,13 +7,10 @@ TARGETS = ["test/core_lang/test_attvar_wakeup.jl"]
 T = TARGETS
 C = "src/pl-comp.jl"
 MUTANTS = [
-    dict(id="AV4fix-M1 _local_subgoal has no attributed-variable branch (a compound argvar read from it)", file=C, targets=T,
-         old="        elseif k == DU_ATTVAR                       # an attributed variable: an argvar (c:1116)\n",
-         new="        elseif false\n"),
-    dict(id="AV4fix-M2 the attvar argument's cell takes the copied word, not a reference to it", file=C, targets=T,
-         old="            push!(lw, a => makeRefG(p))             # *k = makeRefG(arg) (c:3178-3179)\n",
-         new="            push!(lw, a => w)\n"),
-    dict(id="AV4fix-M3 localGoal has no attributed-variable branch at goal position", file=C, targets=T,
-         old="        elseif k == DU_ATTVAR               # an attributed variable: not a variable under islocal\n",
-         new="        elseif false\n"),
+    dict(id="AV4fix-M1 an attributed variable of a goal is a variable (a compound to the walk before)", file=C, targets=T,
+         old="    return t.kind == DU_ATTVAR | CT_LOCAL ? EXPR : VAR\n",
+         new="    return VAR\n"),
+    dict(id="AV4fix-M2 the attvar argument's cell takes the word of its value, not a reference to it", file=C, targets=T,
+         old="    (k == DU_CELL || k == DU_ATTVAR) || return t.w\n",
+         new="    k == DU_CELL || return t.w\n"),
 ]

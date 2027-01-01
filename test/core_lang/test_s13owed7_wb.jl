@@ -235,3 +235,27 @@ end
     @test _o7_gen(f, _TT, key; k=k, ctl=LK.FRG_CUTTED) == LK.FTRUE
     _o7_noted(f)
 end
+
+# S13TRIEAG-57 (S13OWED8): the resource-error road of trie_gen_raw (pl-trie.c trie_gen_raw: `makeMoreStackSpace()` refuses, clear_trie_state(state)).
+# A doomed compiled trie whose second key is a list: its answer needs the global stack, which is full and may not grow. The enumeration then holds the
+# last reference, so clearing it empties the trie and notes the clause symbol in LD (white-box).
+@testset "trie_gen_raw: no stack space clears the enumeration state with LD (S13OWED8)" begin
+    f = _o7_compiled(_TT, "s13owed8_full")
+    t = LK.PL_new_term_ref(f.ld)
+    LK.PL_put_nil(f.ld, t)
+    h = LK.PL_new_term_ref(f.ld)
+    LK.PL_put_integer(f.ld, h, 1)
+    LK.PL_cons_list(f.ld, t, h, t)
+    _, n = LK.trie_lookup(f.ld, f.tr, 0, -(t + 1), true, nothing)
+    _o7_value!(f.tr, n)
+    f.tr.magic = LK.TRIE_CMAGIC
+    f.tr.nodes[f.nodes[1]].flags &= ~LK.TN_PRIMARY
+    key = LK.PL_new_term_ref(f.ld)
+    size, limit = f.ld.global_size, f.ld.stacks_limit
+    f.ld.global_size = f.ld.gTop
+    f.ld.stacks_limit = 1
+    @atomic f.ld.atoms_unregistering = LK.word(0)
+    @test _o7_gen(f, _TT, key) == LK.FFALSE
+    @test (@atomic f.ld.atoms_unregistering) == f.dbref
+    f.ld.global_size, f.ld.stacks_limit = size, limit
+end

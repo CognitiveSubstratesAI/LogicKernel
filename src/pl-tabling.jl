@@ -77,6 +77,11 @@ const WLFS_DISCARD_INCOMPLETE = Int(0x0004)
 # 1, 2, ... and NULL is 0: no table trie ever carries -1. The owners (TB4) read the field through this constant.
 "The `delay.variant` of a deleted delay, a sentinel (pl-tabling.c `DV_DELETED`)."
 const DV_DELETED = -1
+
+# ORIGINAL: upstream's own constant of this name in pl-tabling.c after our target (11.1.3, 419e3c077), taken with the repair it belongs to.
+# SYNC: 11.1.3 419e3c077
+"The `delay.answer` of a deleted delay whose answer had variables (pl-tabling.c `DA_NONGROUND`)."
+const DA_NONGROUND = -1
 # PORT: pl-tabling.c DL_UNDEFINED
 "The delay list of an answer that is undefined, a sentinel (pl-tabling.c `DL_UNDEFINED`)."
 const DL_UNDEFINED = 1
@@ -501,6 +506,8 @@ function free_component(
             del_child_component(cparent, c)
         end
         flags |= FC_CHILD                           # only for the first
+        # SYNC: 11.1.3 c7d9ef55e
+        c === ld.tabling.fresh_component && (ld.tabling.fresh_component = nothing)
         sym = c.drop_symbol
         sym !== nothing && PL_unregister_atom(ld.atoms, blob_handle(sym), ld)    # `droppable_table`'s
 
@@ -591,6 +598,17 @@ function merge_component(ld::PL_local_data{T}, c::tbl_component{T})::Nothing whe
     return nothing
 end
 
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.3, 65cb6c403), taken with the repair it belongs to.
+# SYNC: 11.1.3 65cb6c403
+"Make sure `c` is simplified on completion (pl-tabling.c `need_simplify_component`)."
+function need_simplify_component(c::tbl_component)::Nothing
+    if c.neg_status == SCC_NEG_NONE || c.neg_status == SCC_NEG_SIMPLIFY
+        c.neg_status = SCC_NEG_DELAY
+    end
+
+    return nothing
+end
+
 # PORT: pl-tabling.c wl_set_component
 # (pl-tabling.c:639-654 at the pin)
 "Make `c` the component of `wl`; schedule it when it has work; a negative node makes `c` delay (pl-tabling.c `wl_set_component`)."
@@ -603,11 +621,9 @@ function wl_set_component(
         add_global_worklist(ld, wl)
     end
     if wl.negative
-        if c.neg_status == SCC_NEG_NONE
-            c.neg_status = SCC_NEG_DELAY
-        elseif c.neg_status == SCC_NEG_SIMPLIFY
-            c.neg_status = SCC_NEG_DELAY
-        end
+        need_simplify_component(c)
+    elseif !isempty(wl.late_delays)                 # SYNC: 11.1.3 65cb6c403
+        need_simplify_component(c)
     end
 
     return nothing
@@ -653,18 +669,32 @@ function merge_component_sets(
 end
 
 # PORT: pl-tabling.c merge_children
-# (pl-tabling.c:698-711 at the pin)
-"Merge the children of `m`, recursively, into `c` (pl-tabling.c `merge_children`)."
+# SYNC: 11.1.3 6611f99f2
+"Merge all active components below `m` into `c`, children first, with a stack of its own (pl-tabling.c `merge_children`)."
 function merge_children(
     ld::PL_local_data{T}, c::tbl_component{T}, m::tbl_component{T}
 )::Nothing where {T}
-    cs = m.children
-    if cs !== nothing
-        for child in cs.members
-            merge_one_component(ld, c, child)
+    stack = Tuple{tbl_component{T}, Int}[]          # merge_state: (component we are merging, next child to handle)
+    here, next = m, 1
+    while true
+        cs = here.children
+        if cs !== nothing && next <= length(cs.members)
+            child = cs.members[next]
+            next += 1
+            # assert(child->magic == COMPONENT_MAGIC)
+            if child.status == SCC_ACTIVE
+                push!(stack, (here, next))
+                here, next = child, 1
+            end
+        else
+            if cs !== nothing
+                here.merged = merge_component_sets(ld, here.merged, here.children)  # merge_component_sets(&here.m->merged, &here.m->children)
+                here.children = nothing
+            end
+            isempty(stack) && break
+            merge_one_component(ld, c, here)
+            here, next = pop!(stack)
         end
-        m.merged = merge_component_sets(ld, m.merged, m.children)  # merge_component_sets(&m->merged, &m->children)
-        m.children = nothing
     end
 
     return nothing
@@ -690,15 +720,11 @@ function merge_worklists(
 end
 
 # PORT: pl-tabling.c merge_one_component
-# (pl-tabling.c:733-753 at the pin)
-"Merge the active component `m` and its children into `c`; `m` becomes `SCC_MERGED` (pl-tabling.c `merge_one_component`)."
+# SYNC: 11.1.3 6611f99f2
+"Merge the worklists of `m`, whose children have been merged, into `c`; `m` becomes `SCC_MERGED` (pl-tabling.c `merge_one_component`)."
 function merge_one_component(
     ld::PL_local_data{T}, c::tbl_component{T}, m::tbl_component{T}
 )::Nothing where {T}
-    # assert(m->magic == COMPONENT_MAGIC)
-    m.status != SCC_ACTIVE && return nothing
-
-    merge_children(ld, c, m)
     c.worklist = merge_worklists(ld, c.worklist, m.worklist)
     m.worklist = nothing
     c.created_worklists = merge_worklists(ld, c.created_worklists, m.created_worklists)
@@ -1468,7 +1494,7 @@ function _zero_worklist!(wl::tbl_worklist{T})::tbl_worklist{T} where {T}
     wl.table = 0
     wl.predicate = nothing
     empty!(wl.delays)                               # initBuffer(&wl->delays)
-    empty!(wl.pos_undefined)                        # initBuffer(&wl->pos_undefined)
+    empty!(wl.late_delays)                          # initBuffer(&wl->late_delays)
     wl.ptr = 0
     wl.owner = nothing
 
@@ -1527,7 +1553,7 @@ function free_worklist(ld::PL_local_data{T}, wl::tbl_worklist{T})::Nothing where
         c = next
     end
     empty!(wl.delays)                               # discardBuffer(&wl->delays)
-    empty!(wl.pos_undefined)                        # discardBuffer(&wl->pos_undefined)
+    empty!(wl.late_delays)                          # discardBuffer(&wl->late_delays)
 
     tbl_pointer_release!(ld, wl)
     tbl_free(ld, Val(TBL_FREE_WORKLIST), wl)
@@ -1899,6 +1925,7 @@ function _unify_fresh_create(
     tripwire_incomplete_subgoals(ld, def) || return false
 
     scc = tbl_create_subcomponent(ld, atrie)
+    ld.tabling.fresh_component = scc    # see tbl_discard_fresh_component (SYNC: 11.1.3 c7d9ef55e)
     wl = tbl_add_worklist(ld, atrie, scc)
 
     fname = (atrie.flags & TRIE_ISSHARED) != 0 ? :fresh_shared : :fresh
@@ -2635,6 +2662,23 @@ function unify_leader_clause(
     return PL_unify_atomic(ld, cl, _atom_value(ld, clref)), is_trie
 end
 
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.3, ceff4cd8c), taken with the repair it belongs to.
+# SYNC: 11.1.3 ceff4cd8c
+# The arguments are read through a term reference (`PL_get_arg` answers false past the last one and for a skeleton that
+# is no compound), where upstream reads the functor's cells.
+# (*) If the call has attributed variables a single answer is returned as `trie`. Otherwise the wakeup would run inside
+# '$tbl_leader'/5, i.e., before its cleanup destroys the component.
+"True if one of the arguments of the answer skeleton `skel` is an attributed variable (pl-tabling.c)."
+function skeleton_has_attvar(ld::PL_local_data{T}, skel::term_t)::Bool where {T}
+    a = PL_new_term_ref(ld)
+    i = 1
+    while PL_get_arg(ld, i, skel, a)
+        PL_is_attvar(ld, a) && return true
+        i += 1
+    end
+    return false
+end
+
 # PORT: pl-tabling.c table_complete_all
 # (pl-tabling.c:6440-6533 at the pin; the DEBUG print is left out)
 # DIVERGES: `skel` 0 is upstream's NULL (not for a leader); the leader is the trie numbered `c.leader` in `gd.tries`; a
@@ -2707,7 +2751,7 @@ function table_complete_all(
                 leader.value_count == 0 &&
                     return PL_unify_atom(ld, status, mk_sym(T, Symbol("false")))
                 answer = trie_single_value_node(leader)
-                if answer != 0
+                if answer != 0 && !skeleton_has_attvar(ld, skel)    # (*) SYNC: 11.1.3 ceff4cd8c
                     ok, _ = unify_trie_term(ld, leader, answer, skel)
                     return ok && PL_unify_atom(ld, status, mk_sym(T, Symbol("true")))
                 end
@@ -2795,6 +2839,19 @@ function pl_tbl_table_discard_all1_va(
     c !== nothing && table_discard_all(ld, c)
 
     return FTRUE
+end
+
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.3, c7d9ef55e), taken with the repair it belongs to.
+# SYNC: 11.1.3 c7d9ef55e
+# `ld.tabling.fresh_component` is the component that is created but whose `'\$tbl_leader'/5` has not yet reached its cleanup.
+# `I_CALLCLEANUP` of that predicate clears it; `b_throw` calls this function while it is set, so that an exception raised in
+# between (a signal) discards the tables of the component. Signal handlers and break levels hide it.
+"Discard the tables of the fresh component, if it is the active one (pl-tabling.c `tbl_discard_fresh_component`)."
+function tbl_discard_fresh_component(ld::PL_local_data{T})::Nothing where {T}
+    c = ld.tabling.fresh_component
+    ld.tabling.fresh_component = nothing
+    c !== nothing && c === ld.tabling.component && table_discard_all(ld, c)
+    return nothing
 end
 
 # PORT: pl-tabling.c tbl_leader_finished
@@ -5409,17 +5466,18 @@ const FUNCTOR_comma2 = builtin_functor("comma", 2)
 const FUNCTOR_semicolon2 = builtin_functor("semicolon", 2)
 
 # PORT: pl-tabling.c put_delay_set
-# (pl-tabling.c:6952-7062 at the pin; the pin's `answer_ctx` is its one field, the skeleton `skel`.)
+# (pl-tabling.c:6952-7062 at the pin; `answer_ctx`'s fields are the arguments `skel` and `tries`.)
+# SYNC: 11.1.1 74a460b04
 # DIVERGES: the trie `tr` of the answer is an argument (upstream reads it from the nodes; it holds the variable-sharing records,
 # `record_of_value`); `top` is a 1-based index into the set's delays (`get_delay_set`), a delay's trie is `gd.tries[d.variant]`
 # and its call variant the node `at.variant` of the variant table (`top->variant->data.variant`); a DELETED delay keeps the
 # answer as `answer_ref(serial, nid)` (`propagate_to_answer` writes it: the trie is gone with
 # `variant`), decoded here for `is_ground_trie_node`; `PL_get_arg(1, ans, tmp)` is `_PL_get_arg` (the term is the `Ret/ModeArgs`
 # compound `tbl_unify_answer` made).
-"Build the condition of the delay set `set` of `di` (answer of `tr`) in `cond`: the conjunction of its delays; `skel` is the answer's skeleton (pl-tabling.c)."
+"Build the condition of the delay set `set` of `di` (answer of `tr`) in `cond`: the conjunction of its delays; `skel` is the answer's skeleton; with `tries` the literals refer to the answer tables (pl-tabling.c)."
 function put_delay_set(
     ld::PL_local_data{T}, cond::term_t, tr::trie{T}, di::delay_info, set::delay_set,
-    skel::term_t
+    skel::term_t, tries::Bool
 )::Bool where {T}
     gd = _query_gd(ld)
     av = PL_new_term_refs(ld, 6)
@@ -5454,10 +5512,7 @@ function put_delay_set(
         c1 = count == 0 ? cond : av + 0
 
         if d.variant == DV_DELETED
-            if d.answer != 0
-                at = gd.tries[answer_ref_trie(d.answer)]
-                is_ground_trie_node(at, answer_ref_node(d.answer)) || (arity -= 1)
-            end
+            d.answer == DA_NONGROUND && (arity -= 1)    # SYNC: 11.1.3 419e3c077
             continue
         end
         if d.answer != 0                                # positive delay
@@ -5482,7 +5537,7 @@ function put_delay_set(
                 _PL_get_arg(ld, 1, ans, tmp)
                 PL_unify(ld, tmp, ret) || return false
                 _PL_get_arg(ld, 2, ans, tmp)
-                PL_cons_functor(ld, c1, FUNCTOR_divide2, c1, tmp) || return false
+                (tries || PL_cons_functor(ld, c1, FUNCTOR_divide2, c1, tmp)) || return false
                 uans = ans
             else
                 unify_trie_term(ld, at, d.answer, ret)[1] || return false
@@ -5495,7 +5550,28 @@ function put_delay_set(
                 PL_unify(ld, gskel, uans) || return false       # "skeleton does not unify"
                 arity -= 1
             end
-        else                                            # negative delay
+
+            if tries
+                PL_put_atom(
+                    ld,
+                    tmp,
+                    _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, at, ld))
+                )
+                dtbl_dl2 = lookupFunctorDef(
+                    ld.functors, _atom_word!(ld, mk_sym(T, Symbol("\$tbl_dl"))), 2
+                )
+                PL_cons_functor(ld, c1, dtbl_dl2, tmp, ret) || return false
+            end
+        elseif tries                                    # negative delay
+            at = gd.tries[d.variant]
+            PL_put_atom(
+                ld, c1, _blob_term!(gd.atoms, gd.atom_symbols, T, trie_symbol(gd, at, ld))
+            )
+            dtbl_tnot1 = lookupFunctorDef(
+                ld.functors, _atom_word!(ld, mk_sym(T, Symbol("\$tbl_tnot"))), 1
+            )
+            PL_cons_functor(ld, c1, dtbl_tnot1, c1) || return false
+        else
             at = gd.tries[d.variant]
             PL_put_variable(ld, c1)
             at.variant == 0 && return false
@@ -5518,13 +5594,14 @@ end
 
 # PORT: pl-tabling.c unify_delay_info
 # (pl-tabling.c:7061-7097 at the pin.)
-# DIVERGES: the trie is an argument (nodes are ids); the context `answer_ctx` is its one field, the skeleton `skel`. An answer is
+# SYNC: 11.1.1 74a460b04
+# DIVERGES: the trie is an argument (nodes are ids); the context `answer_ctx`'s fields are the arguments `skel` and `tries`. An answer is
 # named as TB4 names it, `answer_ref(serial, nid)` = `serial << 32 | nid` (dispatcher decision; upstream: the `trie_node *`):
 # `answer_delay_info(NULL, answer, false)` is TB4's `node_delayinfo(gd, tr, nid)`, keyed by it, read only when the node has
 # `TN_DELAYINFO` (only TB4 sets it). A delay list is `put_delay_set`'s (above), one conjunction at a time, joined by `;`.
 "Unify `t` with the condition of the answer node `nid` of `tr`: `true` for an unconditional answer (pl-tabling.c)."
 function unify_delay_info(
-    ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int, skel::term_t
+    ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int, skel::term_t, tries::Bool
 )::Bool where {T}
     di = if (tr.nodes[nid].flags & TN_DELAYINFO) != 0
         node_delayinfo(_query_gd(ld), tr, nid)
@@ -5539,7 +5616,7 @@ function unify_delay_info(
             for set in delay_sets(di)                   # delay_sets(di, &base, &top); for(; base < top; base++)
                 c1 = count == 0 ? cond : av + 0
                 isempty(di.delay_sets) && continue      # isEmptyBuffer(&di->delay_sets)
-                put_delay_set(ld, c1, tr, di, set, skel) || return false
+                put_delay_set(ld, c1, tr, di, set, skel, tries) || return false
                 if count > 0                            # count++ > 0
                     PL_cons_functor_v(ld, cond, FUNCTOR_semicolon2, av) || return false
                 end
@@ -5565,16 +5642,21 @@ function put_delay_info(
 )::Bool where {T}
     skel = PL_new_term_ref(ld)
 
-    return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel)
+    return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel, false)
 end
 
 # ORIGINAL (TAB1 TB3): the `data_kind` of TR2's `trie_gen` / `trie_gen_raw` that selects `unify_delay_info` (upstream passes the
 # function pointer `unify_delay_info` as `unify_data`; TR2 has kind 0, no data, and 1, `unify_node_id`'s handle, whose
 # encoding `trie_node_handle` = `serial << 32 | nid` is TB4's `answer_ref`: an answer handed to Prolog is that integer).
 # STACK EDIT (TR2, done): trie_gen_raw's data step is `trie_gen_unify_data` (src/pl-trie.jl), whose DELAY_INFO arm calls
-# `unify_delay_info(ld, Data, trs, nid, skel)`.
+# `unify_delay_info(ld, Data, trs, nid, skel, false)`.
 "`trie_gen` data kind: unify `Data` with the condition of the answer (pl-tabling.c `unify_delay_info` as `unify_data`)."
 const TRIE_GEN_DELAY_INFO = 2
+
+# ORIGINAL: the `data_kind` of `trie_gen` that selects `unify_delay_info` with upstream's `answer_ctx.tries` set
+# (11.1.1, 74a460b04); 3 and 4 are the kinds of `$tbl_answer_dl` and `$tbl_answer_update_dl`.
+"`trie_gen` data kind: as `TRIE_GEN_DELAY_INFO`, the condition's literals referring to the answer tables (pl-tabling.c)."
+const TRIE_GEN_DELAY_INFO_TRIES = 5
 
 # PORT: pl-tabling.c $tbl_answer as pl_tbl_answer3_va
 # (PRED_IMPL("$tbl_answer", 3, tbl_answer, PL_FA_NONDETERMINISTIC), pl-tabling.c:7114-7123 at the pin.)
@@ -5588,6 +5670,25 @@ function pl_tbl_answer3_va(
     A3 = PL__t0 + 2
 
     return trie_gen(_query_gd(ld), ld, A1, 0, A2, 0, A3, TRIE_GEN_DELAY_INFO, PL__ctx)
+end
+
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.1, 74a460b04), taken with the repair it belongs to.
+# (PRED_IMPL("$tbl_answer_ac", 3, tbl_answer_ac, PL_FA_NONDETERMINISTIC).)
+# SYNC: 11.1.1 74a460b04
+"""
+`'\$tbl_answer_ac'(+Trie, ?Skeleton, -Condition)`: as `'\$tbl_answer'/3`, but a positive literal of `Condition` is
+`'\$tbl_dl'(AnswerTrie, Return)` and a negative one `'\$tbl_tnot'(AnswerTrie)`, where `AnswerTrie` is the table of the
+delay. Used by answer completion, which must evaluate the literal in this table and not in another one that unifies with
+the goal (pl-tabling.c).
+"""
+function pl_tbl_answer_ac3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    A3 = PL__t0 + 2
+
+    return trie_gen(_query_gd(ld), ld, A1, 0, A2, 0, A3, TRIE_GEN_DELAY_INFO_TRIES, PL__ctx)
 end
 
 # PORT: pl-tabling.c $tbl_answer_c as pl_tbl_answer_c4_va
@@ -5952,7 +6053,7 @@ end
 # TAB1 TB4: WFS and delays (pl-tabling.c :290-330 and :960-2560 at swipl-devel 18168e629eab)
 # REPRESENTATION (DIVERGES, representation-only; docs/architecture.md "TAB1 TB4"):
 # - an answer is named by its trie and its node id. The key of `gd.tabling_answer_delay_infos` and an entry of
-#   `worklist.pos_undefined` are `answer_ref(serial, nid)` = `serial << 32 | nid` (upstream: the `trie_node *`, unique).
+#   `propagate.answer` are `answer_ref(serial, nid)` = `serial << 32 | nid` (upstream: the `trie_node *`, unique).
 # - `delay.variant` and `delay_info.variant` are the ANSWER TRIE's serial in `gd.tries` (upstream: the answer trie, resp. the
 #   variant-table node whose value is that trie); `worklist.delays` holds `delay(serial, nid)` of the conditional answers
 #   that depend on the worklist's table (upstream: their `trie_node *`).
@@ -6149,6 +6250,12 @@ function destroy_depending_worklists(
         wl = pop!(wlset)
         delete_depending_answers(gd, wl, wlset)
         atrie = gd.tries[wl.table]
+        if (atrie.flags & TRIE_ISSHARED) != 0               # SYNC: 11.1.3 395b8e509
+            # DIVERGES: upstream takes the lock only when `wl0`'s table is not shared (its lock is not recursive, ours is:
+            # `abolish_shared_table` takes it)
+            abolish_shared_table(ld, atrie)
+            continue
+        end
         delayed_destroy_table(atrie) || destroy_answer_trie(ld, atrie)  # (*)
     end
     return nothing
@@ -6211,14 +6318,28 @@ function add_to_wl_delays(
     return true
 end
 
-# PORT: pl-tabling.c add_to_wl_pos_undefined
-# (pl-tabling.c:1259 at the pin)
-"Record the positive undefined answer `an` of `at` with `wl` (pl-tabling.c)."
-function add_to_wl_pos_undefined(
-    wl::tbl_worklist{T}, at::trie{T}, an::Int
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.3, 65cb6c403), taken with the repair it belongs to.
+# SYNC: 11.1.3 65cb6c403
+"Have `simplify_component` propagate the truth of node `an` of `variant` (0: `variant` is ground and true) when the component of `wl` completes; with `instance`, a missing answer does not make it false (pl-tabling.c)."
+function add_to_wl_late_delays(
+    wl::tbl_worklist{T}, variant::trie{T}, an::Int, instance::Bool
 )::Nothing where {T}
-    push!(wl.pos_undefined, answer_ref(at.serial, an))
+    push!(wl.late_delays, late_delay(variant.serial, an, instance))
+    need_simplify_component(wl.component::tbl_component{T})
     return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.3, 65cb6c403), taken with the repair it belongs to.
+# SYNC: 11.1.3 65cb6c403
+"Whether a delay that is being added to an answer is already decided: its goal became true after a suspension delayed on it (pl-tabling.c `delay_is_decided`)."
+function delay_is_decided(gd::PL_global_data{T}, d::delay)::Bool where {T}
+    at = gd.tries[d.variant]
+    if d.answer != 0
+        return !IS_REC_DELAY(d.answer) && at.nodes[d.answer].value != 0 &&
+               !answer_is_conditional(gd, at, d.answer)
+    end
+    wl = at.worklist
+    return wl isa tbl_worklist{T} && wl.has_answers           # WL_IS_WORKLIST(wl)
 end
 
 # PORT: pl-tabling.c equal_delay
@@ -6275,6 +6396,7 @@ end
 
 # PORT: pl-tabling.c update_delay_list_any
 # (pl-tabling.c:1342 at the pin)
+# SYNC: 11.1.1 15ac02539
 # DIVERGES: see the REPRESENTATION note above (FLI walk, no retry); `answer` is a node id of `wl`'s table.
 "Store the delay list (`delays` + the global one) of the new answer `answer` of `wl`'s table (pl-tabling.c); a `UDL_*`."
 function update_delay_list_any(
@@ -6291,12 +6413,13 @@ function update_delay_list_any(
             destroy_delay_info(gd, atrie, answer, true)
             set_node_delayinfo(gd, atrie, answer, nothing)
             wl.undefined -= 1
-            simplify_answer(ld, wl, answer, true)
+            wl.has_answers = true
+            simplify_answer(ld, wl, answer, true, true)
         end
         # Incremental tabling
         if (idg = atrie.IDG) !== nothing && idg.reevaluating
             if (atrie.nodes[answer].flags & TN_IDG_UNCONDITIONAL) == 0
-                simplify_answer(ld, wl, answer, true)
+                simplify_answer(ld, wl, answer, true, true)
             end
         end
         wl.ground && return UDL_COMPLETE                        # early completion
@@ -6364,7 +6487,7 @@ function update_delay_list_any(
                                 )
                             end
                             if rc == 1
-                                add_to_wl_pos_undefined(wl, at, an)
+                                add_to_wl_late_delays(wl, at, an, true)
                             else
                                 return if trie_trie_error(gd, ld, rc, at)
                                     UDL_TRUE
@@ -6402,6 +6525,8 @@ function update_delay_list_any(
                     if d.variant != 0
                         add_to_wl_delays(gd.tries[d.variant], atrie.serial, answer, wl) ||
                             return UDL_FALSE
+                        delay_is_decided(gd, d) &&              # SYNC: 11.1.3 65cb6c403
+                            add_to_wl_late_delays(wl, gd.tries[d.variant], d.answer, false)
                     end
                 end
             end
@@ -6653,16 +6778,19 @@ end
 
 # PORT: pl-tabling.c spf_agenda
 # (pl-tabling.c:1777 at the pin)
+# SYNC: 11.1.1 e7f9759b3
 "The simplification agenda (pl-tabling.c `spf_agenda`): the answers changed and the steps to do."
 mutable struct spf_agenda{T}
     done::Int
+    defer_false::Bool                                   # see remove_conditional_answer()
     buffer::Vector{propagate{T}}
 end
 
 # PORT: pl-tabling.c init_spf_agenda
 # (pl-tabling.c:1783 at the pin)
+# SYNC: 11.1.1 e7f9759b3
 "A new, empty agenda (pl-tabling.c)."
-init_spf_agenda(::Type{T}) where {T} = spf_agenda{T}(0, propagate{T}[])
+init_spf_agenda(::Type{T}) where {T} = spf_agenda{T}(0, false, propagate{T}[])
 
 # PORT: pl-tabling.c exit_spf_agenda
 # (pl-tabling.c:1789 at the pin)
@@ -6692,6 +6820,7 @@ end
 
 # PORT: pl-tabling.c make_answer_unconditional
 # (pl-tabling.c:1820 at the pin)
+# SYNC: 11.1.1 15ac02539
 # DIVERGES: the answer is `nid` of `atrie` (its delay info names the same trie).
 "Make answer `nid` of `atrie` unconditional and schedule its propagation (pl-tabling.c)."
 function make_answer_unconditional(
@@ -6704,6 +6833,7 @@ function make_answer_unconditional(
         destroy_delay_info(gd, at, nid, true)
         agenda.done += 1
         wl.undefined -= 1
+        wl.has_answers = true
         isempty(wl.delays) || push_propagate(agenda, wl, answer_ref(at.serial, nid), true)
     end                                                         # else: upstream asserts
     return true
@@ -6711,7 +6841,17 @@ end
 
 # PORT: pl-tabling.c remove_conditional_answer
 # (pl-tabling.c:1846 at the pin)
-"Remove the conditional answer `nid` of `atrie` and schedule its propagation (pl-tabling.c)."
+# SYNC: 11.1.1 e7f9759b3
+# SYNC: 11.1.1 1db5fecf5 (as 65cb6c403 has it: `add_to_wl_late_delays` calls `need_simplify_component`)
+"""
+Remove a conditional answer whose last delay set was removed (pl-tabling.c).
+
+The node is not pruned: the delay sets of other answers and the delays buffer of our worklist may still point at it.
+
+If the answer is removed while its component is being evaluated, it is not (yet) false: it may be derived again by a
+clause that has not yet been evaluated. In that case `agenda.defer_false` is set and we do not propagate, but leave it to
+`simplify_component` (a late delay), which propagates it at completion: false if the node still has no value.
+"""
 function remove_conditional_answer(
     gd::PL_global_data{T},
     agenda::spf_agenda{T},
@@ -6724,10 +6864,16 @@ function remove_conditional_answer(
         at = gd.tries[di.variant]
         wl = at.worklist::tbl_worklist{T}
         destroy_delay_info(gd, at, nid, true)
-        trie_delete(gd, at, nid, true, ld)                              # cannot prune as may be
-        agenda.done += 1                                        # in worklist delay lists
+        trie_delete(gd, at, nid, false, ld)
+        agenda.done += 1
         wl.undefined -= 1
-        isempty(wl.delays) || push_propagate(agenda, wl, answer_ref(at.serial, nid), false)
+        if !isempty(wl.delays)
+            if agenda.defer_false && wl.component !== nothing
+                add_to_wl_late_delays(wl, at, nid, false)
+            else
+                push_propagate(agenda, wl, answer_ref(at.serial, nid), false)
+            end
+        end
     end
     return true
 end
@@ -6736,6 +6882,21 @@ end
 # (pl-tabling.c:1873 at the pin)
 "The delay sets of `di` (pl-tabling.c; upstream: base and top pointers)."
 answer_delay_sets(di::delay_info)::Vector{delay_set} = di.delay_sets
+
+# ORIGINAL: upstream's own function of this name in pl-tabling.c after our target (11.1.3, 419e3c077), taken with the repair it belongs to.
+# SYNC: 11.1.3 419e3c077
+# A `delay` is immutable: the deleted record is returned, for the caller to store.
+"""
+Delete a member of a conjunction. The table of the answer may discard its nodes, so the answer is not used afterwards:
+`put_delay_set` needs to know only whether it had variables (pl-tabling.c).
+"""
+function delete_delay(gd::PL_global_data{T}, d::delay)::delay where {T}
+    answer = d.answer
+    if answer != 0
+        answer = is_ground_trie_node(gd.tries[d.variant], answer) ? 0 : DA_NONGROUND
+    end
+    return delay(DV_DELETED, answer)
+end
 
 # PORT: pl-tabling.c propagate_to_answer
 # (pl-tabling.c:1900 at the pin)
@@ -6773,10 +6934,7 @@ function propagate_to_answer(
                         c = wl.component
                         c === nothing || (c.simplifications += 1)  # (*)
                         if res                                  # remove member from conjunction
-                            db[o + 1] = delay(
-                                DV_DELETED,
-                                d.answer == 0 ? 0 : answer_ref(d.variant, d.answer)
-                            )   # the answer's trie goes with `variant`: `put_delay_set` reads it back
+                            db[o + 1] = delete_delay(gd, d)
                             ds.active -= UInt32(1)
                             if ds.active == 0
                                 make_answer_unconditional(gd, agenda, atrie, nid)
@@ -6858,12 +7016,14 @@ end
 # PORT: pl-tabling.c simplify_answer
 # (pl-tabling.c:2053 at the pin)
 # DIVERGES: `answer` is a node id of `wl`'s table (its `answer_ref` is propagated).
+# SYNC: 11.1.1 e7f9759b3
 "Propagate the truth `truth` of answer `answer` of `wl`'s table (pl-tabling.c)."
 function simplify_answer(
-    ld::PL_local_data{T}, wl::tbl_worklist{T}, answer::Int, truth::Bool
+    ld::PL_local_data{T}, wl::tbl_worklist{T}, answer::Int, truth::Bool, evaluating::Bool
 )::Bool where {T}
     gd = _query_gd(ld)
     agenda = init_spf_agenda(T)
+    agenda.defer_false = evaluating
     push_propagate(agenda, wl, answer_ref(wl.table, answer), truth)
     _run_agenda(gd, agenda, ld)
     exit_spf_agenda(agenda)
@@ -6893,7 +7053,7 @@ end
 # PORT: pl-tabling.c simplify_component
 # (pl-tabling.c:2099 at the pin)
 # O_AC_EAGER is defined (pl-tabling.c:71): the parts under `#ifndef O_AC_EAGER` are not compiled in the C either.
-# DIVERGES: `pos_undefined` holds `answer_ref`s.
+# DIVERGES: a `late_delay` names its trie by serial; the agenda takes `answer_ref`s.
 # NOTE: `clean_worklist(ld, wl)` (pl-tabling.c :3932-3953, TB2) takes the engine, as the freeing of its clusters needs it (gate 13 class L).
 "Simplify the conditional answers of the component `scc`; answer completion if undefined answers remain (pl-tabling.c)."
 function simplify_component(ld::PL_local_data{T}, scc::tbl_component{T})::Bool where {T}
@@ -6913,22 +7073,28 @@ function simplify_component(ld::PL_local_data{T}, scc::tbl_component{T})::Bool w
                 push_propagate(agenda, wl, 0, false)
                 _run_agenda(gd, agenda, ld)
             end
-            if !isempty(wl.pos_undefined)
+            if !isempty(wl.late_delays)                     # SYNC: 11.1.3 65cb6c403
                 on = 0
-                for bn in 1:length(wl.pos_undefined)
-                    r = wl.pos_undefined[bn]
-                    at = gd.tries[answer_ref_trie(r)]
-                    an = answer_ref_node(r)
-                    if !answer_is_conditional(gd, at, an)
+                for bn in 1:length(wl.late_delays)
+                    dl = wl.late_delays[bn]
+                    at = gd.tries[dl.variant]
+                    an = dl.answer
+                    if dl.instance && at.nodes[an].value == 0
+                        on += 1
+                        wl.late_delays[on] = dl
+                    elseif an == 0 || !answer_is_conditional(gd, at, an)
+                        dwl = at.worklist
+                        dwl isa tbl_worklist{T} || continue    # WL_IS_WORKLIST(dwl)
                         count += 1
-                        push_propagate(agenda, wl, r, at.nodes[an].value != 0)
+                        r = an == 0 ? 0 : answer_ref(at.serial, an)
+                        push_propagate(agenda, dwl, r, an == 0 || at.nodes[an].value != 0)
                         _run_agenda(gd, agenda, ld)
                     else
                         on += 1
-                        wl.pos_undefined[on] = r
+                        wl.late_delays[on] = dl
                     end
                 end
-                resize!(wl.pos_undefined, on)
+                resize!(wl.late_delays, on)
             end
             wl.undefined != 0 && (undefined += 1)
         end
@@ -6960,7 +7126,7 @@ function call_answer_completion(ld::PL_local_data{T}, atrie::trie{T})::Bool wher
     av = PL_new_term_refs(ld, 2)
     scc_old = ld.tabling.component
     hsc = ld.tabling.has_scheduling_component
-    saved = tbl_status{T}(scc_old, ld.tabling.saved_status, false, false, Int32(0))  # for '$tbl_sdg'/3
+    saved = tbl_status{T}(scc_old, ld.tabling.saved_status, false, false, Int32(0), nothing)  # for '$tbl_sdg'/3
     pred = lookupProcedure(
         mk_sym(T, :answer_completion), 2, lookupModule(gd, mk_sym(T, Symbol("\$tabling")))
     )
@@ -7283,13 +7449,21 @@ const TRIE_GEN_UPDATE_DL = 4
 # DIVERGES: the answer is its trie `tr` and node id (upstream: the `trie_node *`); the answer trie's symbol is
 # `trie_symbol(gd, tr)` of the trie `trie_gen` enumerates, which is the atom of `ctx->atrie` (A1 of both callers: `trie_gen`
 # reads its trie from A1), so the context `update_dl_ctx` is not kept.
-"If answer `nid` of `tr` is conditional, push its delay `ATrie+Data` on the global delay list; true (pl-tabling.c)."
+"""
+If answer `nid` of `tr` is conditional, push its delay `ATrie+Data` on the global delay list; true (pl-tabling.c). For a
+moded table (`skeleton` not 0) the delay of a non-ground answer is `Skeleton/ModeArgs`.
+"""
 function answer_update_delay_list(
-    ld::PL_local_data{T}, wrapper::term_t, tr::trie{T}, nid::Int
+    ld::PL_local_data{T}, wrapper::term_t, tr::trie{T}, nid::Int, skeleton::term_t
 )::Bool where {T}
     gd = _query_gd(ld)
     if answer_is_conditional(gd, tr, nid)
         ensureStackSpace_ex(ld, 10, 2, ALLOW_GC, :answer_update_delay_list) || return false   # G1-GC safe point: answer_update_delay_list
+        if skeleton != 0 && !is_ground_trie_node(tr, nid)  # SYNC: 11.1.3 52ebb1ec2
+            tmp = PL_new_term_ref(ld)
+            PL_cons_functor(ld, tmp, FUNCTOR_divide2, skeleton, wrapper) || return false
+            wrapper = tmp
+        end
         tbl_push_delay(ld, trie_symbol(gd, tr, ld), tr, wrapper, nid)
     end
 
@@ -7322,14 +7496,14 @@ function pl_tbl_answer_update_dl3_va(
     A3 = PL__t0 + 2
 
     if PL_foreign_control(PL__ctx) != FRG_FIRST_CALL   # FRG_CUTTED: clear_trie_gen_state(CTX_PTR); FRG_REDO
-        return trie_gen_raw(ld, nothing, 0, A3, 0, A3, TRIE_GEN_UPDATE_DL, PL__ctx)
+        return trie_gen_raw(ld, nothing, 0, A3, 0, A3, TRIE_GEN_UPDATE_DL, PL__ctx, A2)
     end
 
     tr = get_trie_nodes(_query_gd(ld), ld, A1)
     if tr !== nothing
         rc, root = trie_lookup(ld, tr, 0, -(A2 + 1), false, nothing)
         if rc == 1
-            return trie_gen_raw(ld, tr, root, A3, 0, A3, TRIE_GEN_UPDATE_DL, PL__ctx)
+            return trie_gen_raw(ld, tr, root, A3, 0, A3, TRIE_GEN_UPDATE_DL, PL__ctx, A2)
         else
             return trie_error(ld, rc, A1) ? FTRUE : FFALSE
         end
@@ -9448,7 +9622,7 @@ function reeval_complete_node(
         clear(n, TN_IDG_DELETED)                  # not used by trie admin
         trie_delete(gd, atrie, nid, false, ld)          # pruned by reeval_complete()
         if (n.flags & TN_IDG_UNCONDITIONAL) == 0
-            simplify_answer(ld, atrie.worklist::tbl_worklist{T}, nid, false)
+            simplify_answer(ld, atrie.worklist::tbl_worklist{T}, nid, false, false)
         end
     elseif (n.flags & TN_IDG_UNCONDITIONAL) != 0 && answer_is_conditional(gd, atrie, nid)
         (atrie.IDG::idg_node{T}).new_answer = true  # Got conditional
@@ -11295,6 +11469,7 @@ function save_tabling_status(ld::PL_local_data{T}, state::tbl_status{T})::Nothin
     state.hsc = tb.has_scheduling_component
     state.iac = tb.in_answer_completion
     state.iap = tb.in_assert_propagation
+    state.fresh = tb.fresh_component                    # SYNC: 11.1.3 c7d9ef55e
     state.prev = tb.saved_status
 
     tb.saved_status = state
@@ -11302,6 +11477,7 @@ function save_tabling_status(ld::PL_local_data{T}, state::tbl_status{T})::Nothin
     tb.has_scheduling_component = false
     tb.in_answer_completion = false
     tb.in_assert_propagation = Int32(0)
+    tb.fresh_component = nothing                        # SYNC: 11.1.3 c7d9ef55e
 
     return nothing
 end
@@ -11317,6 +11493,7 @@ function restore_tabling_status(
     tb.has_scheduling_component = state.hsc
     tb.in_answer_completion = state.iac
     tb.in_assert_propagation = state.iap
+    tb.fresh_component = state.fresh                    # SYNC: 11.1.3 c7d9ef55e
     tb.saved_status = state.prev
 
     return nothing
@@ -12368,6 +12545,9 @@ const PL_predicates_from_tabling = (
     PL_extension("\$tbl_is_trienode", 1, pl_tbl_is_trienode1_va, PL_FA_VARARGS),
     PL_extension(
         "\$tbl_answer", 3, pl_tbl_answer3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(
+        "\$tbl_answer_ac", 3, pl_tbl_answer_ac3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
     PL_extension(
         "\$tbl_answer_c", 4, pl_tbl_answer_c4_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS

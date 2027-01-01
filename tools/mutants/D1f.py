@@ -91,8 +91,8 @@ MUTANTS = [
          new='''    w, _ = lookupBlob(gd.atoms, bytes, length(bytes), clause_blob, clause, ld)\n'''
              '''    acquire_clause_blob(clause, w)\n'''),
     dict(id="D1-10 the payload is not the table's number", file=B, targets=T,
-         old='''_clref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))''',
-         new='''_clref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial + 1]))'''),
+         old='''_clref_bytes(serial::Int)::Vector{UInt8} = _serial_bytes(serial)''',
+         new='''_clref_bytes(serial::Int)::Vector{UInt8} = _serial_bytes(serial + 1)'''),
     dict(id="D1-11 a clause's number is not remembered", file=B, targets=T,
          old='''        gd.clause_serials[clause] = serial''',
          new='''        nothing'''),

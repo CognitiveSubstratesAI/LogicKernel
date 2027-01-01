@@ -636,3 +636,12 @@ end
         ["d=false", "compiled3=true", "compiled2=true", "e=false", "restored=false"]
     )
 end
+
+# S13OWED8, TX1-N19 (pl-undo.c free_undo_data at af9e2e7e: discardBuffer() of the scheduled undo blobs; white-box, run at the end of a thread).
+@testset "free_undo_data forgets the scheduled undo goals (S13OWED8 TX1-N19)" begin
+    _, ld = _tw_wb()
+    push!(ld.undo_scheduled, UInt64(1))
+    @test length(ld.undo_scheduled) == 1
+    @test LK.free_undo_data(ld) === nothing
+    @test isempty(ld.undo_scheduled)
+end

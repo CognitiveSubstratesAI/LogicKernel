@@ -2348,7 +2348,8 @@ public_decls(A) -->
 %!  public_list_from_index(+Path, -Module, -Meta, -Exports, -Public) is semidet.
 %
 %   Read the exports for  Path  from  the   INDEX.pl  file  in  the same
-%   directory.
+%   directory.  Fails if the index marks the module as reexporting:
+%   reexported predicates are not in the index.
 
 public_list_from_index(Path, Module, Meta, Export, Public) :-
     file_name_extension(BasePath, _Ext, Path),
@@ -2369,6 +2370,9 @@ index_public_list(In, Base, Module, Meta, Export, Public) :-
     index_public_list(Term, In, Base, Module, Meta, Export, Public).
 
 index_public_list(end_of_file, _In, _Base, _Module, [], [], []).
+index_public_list(index(reexport:true, Module, Base), _In, Base, Module, _, _, _) :-
+    !,
+    fail.                               % the index lacks the reexports
 index_public_list(index(op:Op, Module, Base), In, Base, Module, Meta, [Op|Export], Public) :-
     !,
     read_term(In, Term, []),
@@ -2523,7 +2527,7 @@ process_chr(<=>(Head, Body), Src) :-
     chr_body(Body, H, Src).
 process_chr(==>(Head, Body), Src) :-
     mode(chr, Src),
-    chr_head(Head, H, Src),
+    chr_head(Head, Src, H),
     chr_body(Body, H, Src).
 process_chr((:- chr_constraint(Decls)), Src) :-
     (   mode(chr, Src)

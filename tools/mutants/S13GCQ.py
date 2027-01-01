@@ -11,7 +11,7 @@ MUTANTS = [
          old='_atom_word!(ci.ld::PL_local_data{T}, v)',
          new='_uncounted_atom_word!(atoms, syms, v)'),
     dict(id='S13GCQ-M3 the name of a compound argument names no engine', file=CO,
-         old='ci.gd.atoms, ci.gd.atom_symbols, child(arg, 1), ci.ld\n', new='ci.gd.atoms, ci.gd.atom_symbols, child(arg, 1)\n'),
+         old='ci.gd.atoms, ci.gd.atom_symbols, child(arg, 1), ci.ld)', new='ci.gd.atoms, ci.gd.atom_symbols, child(arg, 1))'),
     dict(id='S13GCQ-M4 the functor operand of the assembler names no engine', file=CO,
          old='_uncounted_atom_word!(gd.atoms, gd.atom_symbols, fname, ld)', new='_uncounted_atom_word!(gd.atoms, gd.atom_symbols, fname)'),
     dict(id='S13GCQ-M5 a literal read by forAtomsInCodes names no engine', file=CO,

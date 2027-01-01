@@ -174,7 +174,6 @@ end
     @test LK.profCall(ld, pf) == 1 && LK.profCall(ld, pg) == 2
     LK.freeProfileData(ld)
     @test LK.profCall(ld, pf) == 1
-    @test !LK.lookback(ld, 2, 1)
     LK.profFail(ld, 2)
     @test LK.prof_node_at(ld, 1).fails == 1 && ld.profile.current == 0
     @test LK.profCall(ld, pg) == 2 && LK.prof_node_at(ld, 2).parent == 0

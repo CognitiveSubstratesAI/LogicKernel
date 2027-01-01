@@ -359,10 +359,15 @@ _COPIES_OK && @testset "WRAP1 kill rows: each row's answer, by name" begin
         "t22",
         _ec("-", _ec("-", _ei(2000), _ei(1)), _el([_ea("wrapper22_own_atom")]))
     )
-    # NO ROW YET (DEFERRED, owner WRAP1-test, blocked on DBG1): the frame S_CALLWRAPPER runs the wrapper clause in must report the WRAPPER's
-    # predicate. swipl 10.1.20 answers `wrap_predicate(p(_), w, W, (prolog_current_frame(F), prolog_frame_attribute(F, predicate_indicator, PI),
-    # lg(PI), W)), p(_)` with PI = '$wrap$p'/1 (user module: unqualified), but the kernel has no prolog_frame_attribute/3
-    # (docs/r2_owners.tsv:121, owner DBG1): the row is written when DBG1 lands.
+    # S_CALLWRAPPER runs the wrapper's clause in a frame of the WRAPPER's predicate (WRAP1-M7). Pin: swipl 11.1.0 (af9e2e7e)
+    @test row("t23") == _er(
+        "t23",
+        _ec(
+            "-",
+            _el([_ei(1)]),
+            _el([_ec(":", _ea("user"), _ec("/", _ea("\$wrap\$p23"), _ei(1)))])
+        )
+    )
     # the printed form of a closure
     @test occursin(_codes("call(<closure>(p15/1)(7))"), row("t15"))
     @test occursin(_codes("call(<closure>(m15:p15m/1)(8))"), row("t15"))

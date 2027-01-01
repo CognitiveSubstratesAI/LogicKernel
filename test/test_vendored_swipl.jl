@@ -27,24 +27,36 @@ function _vs_key(path::String, key::String)::String
 end
 _vs_pin(key::String)::String = _vs_key(joinpath(_VS_ROOT, "tools", "SWIPL_VERSION"), key)
 
-"tools/swipl_vendor_blobs.txt: the commit its header names, upstream's `path => blob id`, and the generated ones."
-function _vs_manifest()::Tuple{String, Dict{String, String}, Dict{String, String}}
+"tools/swipl_vendor_blobs.txt: the commit its header names, upstream's `path => blob id`, the generated ones, and the synced ones."
+function _vs_manifest()::Tuple{
+    String, Dict{String, String}, Dict{String, String}, Dict{String, String}
+}
     commit = ""
     upstream = Dict{String, String}()
     generated = Dict{String, String}()
-    in_generated = false
+    synced = Dict{String, String}()
+    in_generated = in_synced = false
     for l in eachline(joinpath(_VS_ROOT, "tools", "swipl_vendor_blobs.txt"))
         if startswith(l, "#")
             m = match(r"swipl-devel ([0-9a-f]{40})", l)
             m === nothing || (commit = m[1])
             startswith(l, "# GENERATED") && (in_generated = true)
+            startswith(l, "# SYNCED") && (in_synced = true)
             continue
         end
         m = match(r"^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$", l)
         m === nothing && error("tools/swipl_vendor_blobs.txt: an unexpected line: $l")
-        (in_generated ? generated : upstream)[m[2]] = m[1]
+        (
+            if in_synced
+                synced
+            elseif in_generated
+                generated
+            else
+                upstream
+            end
+        )[m[2]] = m[1]
     end
-    return (commit, upstream, generated)
+    return (commit, upstream, generated, synced)
 end
 
 "Git's blob id of each of `paths` (SHA-1 of `blob <size>\\0<content>`, as `git hash-object` gives it), `\"\"` for a file that is not there."
@@ -76,7 +88,7 @@ function _vs_present()::Vector{String}
 end
 
 @testset "vendor/swipl-devel is swipl-devel's app/, boot/, customize/, demo/, library/, libtai vectors, upload-pack and chosen tests/ at the pinned commit, unchanged" begin
-    commit, upstream, generated = _vs_manifest()
+    commit, upstream, generated, synced = _vs_manifest()
     @test occursin(r"^[0-9a-f]{40}$", _vs_pin("commit"))
     @test commit == _vs_pin("commit")
     # NON-VACUITY: both sides of every comparison below are the real thing — app is 6 files, boot is 26, library is 210, the LICENSE is kept
@@ -98,7 +110,10 @@ end
     @test haskey(upstream, "tests/thread/test_shared_dynamic.pl")
     @test sort!(collect(keys(generated))) == sort!([d * "/INDEX.pl" for d in _VS_INDEXED])
     @test isempty(intersect(keys(upstream), keys(generated)))
-    all_blobs = merge(upstream, generated)
+    # synced: upstream files that carry the hunks of later upstream fixes (S13UPFIX); each must differ from the pinned id
+    @test !isempty(synced) && issubset(keys(synced), keys(upstream))
+    @test all(synced[p] != upstream[p] for p in keys(synced))
+    all_blobs = merge(upstream, generated, synced)
     paths = sort!(collect(keys(all_blobs)))
     got = _vs_blobs(String[joinpath(_VS_DIR, p) for p in paths])
     for (p, g) in zip(paths, got)
@@ -111,7 +126,7 @@ end
 end
 
 @testset "each INDEX.pl entry names a vendored file (no stale entry)" begin
-    _, _, generated = _vs_manifest()
+    _, _, generated, _ = _vs_manifest()
     @test !isempty(generated)
     for d in _VS_INDEXED
         index = joinpath(_VS_DIR, d, "INDEX.pl")
@@ -147,7 +162,7 @@ if _VS_CI || isdir(joinpath(_VS_UP, ".git"))
         if have_up
             pin = _vs_pin("commit")
             @test success(`git -C $_VS_UP cat-file -e $pin^\{commit\}`)
-            _, upstream, generated = _vs_manifest()
+            _, upstream, generated, _ = _vs_manifest()
             chosen = sort!(filter(startswith("tests/"), collect(keys(upstream))))
             listed = readlines(
                 `git -C $_VS_UP ls-tree -r $pin app boot customize demo library LICENSE $_VS_SINGLE $chosen`

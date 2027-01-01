@@ -31,7 +31,7 @@ MUTANTS = [
          old="        if _loc_before(v, vp)                               # if ( val < vp )\n",
          new="        if v < vp                                           # if ( val < vp )\n"),
     dict(id="S13LV3-P2 unify_vp leaves the local variable unbound", file=PR, targets=T,
-         old="            _loc_store!(ld, v, makeRefG(vp))                # *val = makeRefG(vp)\n", new=""),
+         old="            _bind_const!(ld, v, makeRefG(vp))               # Trail(val, makeRefG(vp))\n", new=""),
     dict(id="S13LV3-P3 unifiable globalises the variable apart from its cell", file=PR, targets=T,
          old="    _cell_link_lower!(ld, p + 4, t1 + 1) ", new="    _cell_link!(ld, p + 4, t1 + 1) "),
     dict(id="S13LV3-P4 unifiable's restore clears an address entry's global cell", file=PR, targets=T,

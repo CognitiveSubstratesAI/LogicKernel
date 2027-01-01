@@ -178,9 +178,9 @@ MUTANTS = [
       "# node_variant(m) = j\n        vt_push_args!(a, lm, ln + 1, arityFunctor(ld.functors, dm))", CELLS),
     m("TAB8-vc-first", VA, "        dm, lm = univ(ld, mnode.orig)           # univ(node_orig(m), &dm, &lm)", "        dm, lm = univ(ld, ld.vt_nodes[j].orig)  # univ(node_orig(m), &dm, &lm)", CELLS),
     # ---- pl-tabling.c: put_delay_info
-    m("TAB8-pd-var", TB, "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel)", "return unify_delay_info(ld, t, tr, nid, skel)", PDI),
-    m("TAB8-pd-or", TB, "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel)", "return PL_put_variable(ld, t) || unify_delay_info(ld, t, tr, nid, skel)", PDI),
-    m("TAB8-pd-node", TB, "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel)", "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, 1, skel)", PDI),
+    m("TAB8-pd-var", TB, "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel, false)", "return unify_delay_info(ld, t, tr, nid, skel, false)", PDI),
+    m("TAB8-pd-or", TB, "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel, false)", "return PL_put_variable(ld, t) || unify_delay_info(ld, t, tr, nid, skel, false)", PDI),
+    m("TAB8-pd-node", TB, "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel, false)", "return PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, 1, skel, false)", PDI),
     # ---- pl-tabling.c: _tbl_debug_term_text
     m("TAB8-tt-flags", TB, "PL_write_term(_query_gd(ld), ld, s, t, 999, flags)", "PL_write_term(_query_gd(ld), ld, s, t, 999, 0)", S22),
     m("TAB8-tt-close", TB, "    PL_write_term(_query_gd(ld), ld, s, t, 999, flags)\n    Sclose(s, ld)\n", "    PL_write_term(_query_gd(ld), ld, s, t, 999, flags)\n", S22),

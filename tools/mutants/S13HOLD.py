@@ -28,6 +28,8 @@ def m(i, file, old, new, targets):
     return dict(id="S13HOLD-" + i, file=file, targets=targets, old=old, new=new)
 
 
+# The h13 kill claims of the deep-index rows ended with cbac036f6 (a retract updates the deep indexes: h13 d_* read 0, as
+# swipl 11.1.3); the rows on that code are tools/mutants/S13N14FIN.py.
 MUTANTS = [
     m("erased-not-counted-down (KILL h03, h04)", P,
       "        ATOMIC_SUB(gd, Val(:clauses_erased), 1)         # ATOMIC_DEC(&GD->clauses.erased)\n", "", GC),
@@ -68,16 +70,16 @@ MUTANTS = [
     m("list-reference-not-counted (KILL h11, h02: the counts)", P,
       "    acquire_clause(clause)\n    return ClauseRef{T}(nothing, key, clause, nothing)\n",
       "    return ClauseRef{T}(nothing, key, clause, nothing)\n", GC + INDEX),
-    m("deep-reference-not-counted (KILL h13 d_list: 1; h11 hj: _ho_count(c7) == 1 + n7[2])", P,
+    m("deep-reference-not-counted (KILL h11 hj: _ho_count(c7) == 1 + n7[2])", P,
       "    deep ? newClauseRef(clause, key) : ClauseRef{T}(nothing, key, clause, nothing)\n",
       "    ClauseRef{T}(nothing, key, clause, nothing)\n", GC + INDEX),
-    m("every-reference-counted (KILL h13 d_hash: 0; h11 hi)", P,
+    m("every-reference-counted (KILL h11 hi)", P,
       "    deep ? newClauseRef(clause, key) : ClauseRef{T}(nothing, key, clause, nothing)\n",
       "    newClauseRef(clause, key)\n", GC + INDEX),
-    m("no-index-is-deep (KILL h13 d_list: 1; h14)", I,
+    m("no-index-is-deep (KILL h14)", I,
       "_is_deep_index(ci::clause_index)::Bool = ci.position[1] != END_INDEX_POS\n",
       "_is_deep_index(ci::clause_index)::Bool = false\n", GC + INDEX),
-    m("freed-deep-index-keeps (KILL h13 d_one, d_next; h12 hj)", I,
+    m("freed-deep-index-keeps (KILL h12 hj)", I,
       "                elseif deep                         # DIVERGES (IR4", "                elseif false                        # DIVERGES (IR4", GC + INDEX),
     m("own-index-cell-gives-back (KILL h11 hi, h12 hi)", I,
       "                elseif deep                         # DIVERGES (IR4", "                else                                # DIVERGES (IR4", GC + INDEX),
@@ -91,7 +93,7 @@ MUTANTS = [
       "            elseif deep                             # DIVERGES (IR7", "            elseif false                            # DIVERGES (IR7", [H] + INDEX),
     m("cleaned-own-cell-gives-back (KILL h11 hi: given back once)", I,
       "            elseif deep                             # DIVERGES (IR7", "            else                                    # DIVERGES (IR7", GC + INDEX),
-    m("lingering-list-index-is-a-number (KILL h13 d_one: -1; h11 hj)", "src/pl-alloc.jl",
+    m("lingering-list-index-is-a-number (KILL h11 hj)", "src/pl-alloc.jl",
       "        if object.is_list || _is_deep_index(object)\n", "        if false\n", GC + INDEX),
     m("released-clause-held-again (KILL h15: count 0)", I,
       "        deep && !_acquire_held_clause(cl) && return nothing     # (***)\n",

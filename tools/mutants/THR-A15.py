@@ -102,7 +102,7 @@ MUTANTS = [
          old="    finally\n        unlock(queue.gc_mutex)\n    end\n    return size", new="    finally\n        nothing\n    end\n    return size"),
     # ---- _mqref_serial, write_message_queue_ref (r07) ----
     dict(id="A15-M31 the queue number is read one too high (KILL r07)", file=TH, targets=TARGETS,
-         old="return Int(reinterpret(Int64, at.name[1:8])[1])", new="return Int(reinterpret(Int64, at.name[1:8])[1]) + 1"),
+         old="return Int(_blob_serial(at.name))", new="return Int(_blob_serial(at.name)) + 1"),
     dict(id="A15-M32 a text atom is taken for a queue blob (KILL r07)", file=TH, targets=TARGETS,
          old="    is_blob(a) || return 0\n", new="    nothing\n"),
     dict(id="A15-M33 the text of a queue ref has no 0x (KILL r07)", file=TH, targets=TARGETS,

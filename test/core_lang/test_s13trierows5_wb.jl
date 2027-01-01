@@ -313,11 +313,11 @@ end
     wla = LK.new_worklist(ld, a)
     a.worklist = wla
     b, bnid, bw, _ = _t5_conditional(gd, ld, "t5_pos_false", LK.delay(a.serial, an))
-    push!(wla.pos_undefined, LK.answer_ref(a.serial, an))
+    push!(wla.late_delays, LK.late_delay(a.serial, an, false))
     push!(wla.delays, LK.delay(b.serial, bnid))
     @atomic ld.atoms_unregistering = LK.word(0)
     @test LK.simplify_component(ld, _t5_component(wla))
-    @test isempty(wla.pos_undefined)
+    @test isempty(wla.late_delays)
     @test _t5_refs(ld, bw) == 0
     @test (@atomic ld.atoms_unregistering) == bw
 end

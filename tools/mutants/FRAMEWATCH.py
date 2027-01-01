@@ -9,8 +9,8 @@
 # Julia); RE-FIT any `old` that `tools/warm.sh fmt` rewrapped.
 # The rows by watched path: I_LCALL = fw01-fw03, fw13 (p1, p3, p16: the watched frame ends in a call), I_DEPART = fw04-fw05 (p2, s_depart: the call has
 # arguments built in the clause), I_TCALL = fw07-fw08 (p4, the recursion), exit_watched = fw19-fw25, the top frame = fw32-fw33, `hide_childs` = fw35-fw36.
-# FW-H4: fw41 runs the line (a watched frame whose last call goes, through I_TCALL, to a predicate that carries hide_childs by then); no answer reads
-# the flag at af9e2e7e (pl-trace.c:285 asks it only together with is_meta_call, which wants the level after the parent's): a white-box row is owed.
+# FW-H4: no answer reads the flag at af9e2e7e (pl-trace.c:285 asks it only together with is_meta_call, which wants the level after the parent's),
+# so the S13OWED8 white-box row of the framewatch file reads FR_HIDE_CHILDS on the frame a choice point keeps.
 # NOT LISTED: the kernel's own `get_vmi_state` use of next_environment (G1GC2B.py P6/P7 and test_gc_vmi_state.jl d2/d3 own it).
 # TARGETS (audit D-0238): the engine mutants list every test file that runs the mutated instructions and can see a missed or a misplaced frame event:
 # the new file, test_cleanup_swipl.jl (cleanup frames end in exit_watched / FR_CLEANUP), test_event_swipl.jl (frameFinished and the hook),
@@ -94,10 +94,9 @@ MUTANTS = [
     e("FW-T4 I_TCALL: the HIDE_CHILDS line is dropped (KILL fw36: s_tcall's recursion through I_TCALL, y17 reads its parent's hidden)",
       "        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c tcall_watched",
       "        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c tcall_watched"),
-    e("FW-H4 tcall_watched: the HIDE_CHILDS line is dropped (EQUIVALENT for every program; fw41 runs it)",
+    e("FW-H4 tcall_watched: the HIDE_CHILDS line is dropped (KILL S13OWED8: framewatch_swipl, the white-box row on the frame's flag)",
       "        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET",
-      "        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET",
-      eq="no program can read FR_HIDE_CHILDS at af9e2e7e (pl-trace.c:285 and :203); a white-box row is owed"),
+      "        nothing                                     #   setLocal(FR, FR_HIDE_CHILDS);\n    end\n    @goto depart_or_retry_continue\n\n    # PORT: pl-vmi.c I_DET"),
     # ---- exit_watched (pl-vmi.c:3023) and the assert of 0c5db819
     e("FW-X1 exit_watched: the assert is again `FR_CAUGHT` for every frame, a watched catch/3 frame (no FR_CLEANUP) trips it (KILL fw19, fw20, fw21)",
       "@assert (ew_f.flags & FR_CLEANUP) == 0 ||\n        (ew_f.flags & FR_CAUGHT) != 0 \"exit_watched:",

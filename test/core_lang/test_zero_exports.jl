@@ -426,7 +426,9 @@ end
 # TO BE MEASURED AGAIN (T1): both counts were taken on the payload Int64, Float64, String. They stand here unchanged until a
 # run on the five types gives their own; a difference then is that run's finding, not a regression by itself.
 "The allocations of a warm call of each bag program, pinned on the reference type (above)."
-const _ZT_BAG_PIN = Dict(:fatop => 8887, :botop => 11031)
+# S13N14RED (31 Dec 2026): 2011 and 2028 on the joint batch of the 11.1.0 line (the clause compiler reading the cells, S13CELLCOMP, and the S13HOT2 steps),
+# measured by this file's run of that tree; far below the counts above.
+const _ZT_BAG_PIN = Dict(:fatop => 2011, :botop => 2028)
 
 @testset "a warm call of findall/3 and bagof/3 allocates exactly its pin (@allocations)" begin
     gd = LK.PL_global_data{_ZT}()

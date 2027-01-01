@@ -82,15 +82,15 @@ end
     @test length(b.an_nodes) == 1 && b.an_nodes[1].parent == -1 && b.an_nodes[1].size == 0
     @test _bw_call(gd, ld, :loop_fact, 1)
     @test ld.comp_buffers === b
-    taken = LK._take_comp_buffers!(ld)
+    taken = LK._take_comp_buffers!(ld, LK.comp_cell{_BW})
     @test taken === b
-    nested = LK._take_comp_buffers!(ld)
+    nested = LK._take_comp_buffers!(ld, LK.comp_cell{_BW})
     @test nested !== b
     LK._give_comp_buffers!(ld, nested)
     LK._give_comp_buffers!(ld, taken)
     @test ld.comp_buffers === b
     # a large compilation's record is dropped, as upstream frees what overflowed its buffers
-    big = LK._take_comp_buffers!(ld)
+    big = LK._take_comp_buffers!(ld, LK.comp_cell{_BW})
     append!(big.codes, zeros(eltype(big.codes), 5000))
     LK._give_comp_buffers!(ld, big)
     @test ld.comp_buffers === nothing

@@ -400,7 +400,7 @@ const RD_MAGIC = 0xefebe128
 # table is the database's vector, character `c` in slot `c + 2` (`initCharConversion`). `locked` is the atom `need_unlock` records (no code sets it to an atom yet: the
 # scanner takes no reference for the caller, so there is none to give back).
 "Everything a read of one term needs (pl-read.c `read_data`)."
-mutable struct read_data{T}
+mutable struct read_data{T} <: AbstractReadData{T}
     here::Int                       # current character
     base::Int                       # base of clause
     end_::Int                       # end of the clause
@@ -441,6 +441,7 @@ mutable struct read_data{T}
     gd::PL_global_data{T}
     ld::PL_local_data{T}
     qq_id::Int                      # the handle of this read data in '\$quasi_quotation'/3 (0: none)
+    fast::Vector{UInt8}             # the read buffer of a kept read data (pl-read.c `rb.fast`: a buffer that is not freed)
 end
 
 
@@ -2363,9 +2364,15 @@ function _atom_from_text(::Type{T}, str::String)::T where {T}
     return mk_sym(T, _sym_of_text(str))
 end
 
-# The atom whose text is the `len` UTF-8 bytes at index `s` of `b` (upstream's `textToAtom`).
-_text_atom(::Type{T}, b::AbstractVector{UInt8}, s::Int, len::Int) where {T} =
-    _atom_from_text(T, String(b[s:(s + len - 1)]))
+# The atom whose text is the `len` UTF-8 bytes at index `s` of `b` (upstream's `textToAtom`), for a letter or symbol token. It is interned
+# from the buffer itself, so an atom that exists costs no allocation, as upstream's `lookupAtom` of the token. Such a token holds no
+# character 0 (the buffer's 0 ends it), so `_sym_of_text`'s escape has nothing to do (`jl_symbol_n` throws on a 0).
+function _text_atom(::Type{T}, b::Vector{UInt8}, s::Int, len::Int)::T where {T}
+    checkbounds(b, s:(s + len - 1))
+    GC.@preserve b return mk_sym(
+        T, ccall(:jl_symbol_n, Ref{Symbol}, (Ptr{UInt8}, Int), pointer(b, s), len)
+    )
+end
 
 # The text `bytes` (UTF-8) as the term `PL_unify_text` makes of it for `type`: a string, an atom,
 # a list of codes or a list of one-character atoms.
@@ -2768,6 +2775,9 @@ function init_read_data(
     gd::PL_global_data{T}, ld::PL_local_data{T}, inp::IOSTREAM
 )::read_data{T} where {T}
     m = gd.modules[MODULE_parse(ld)]                # MODULE_parse
+    spare = ld.spare_reads
+    isempty(spare) ||
+        return _reuse_read_data!(pop!(spare)::read_data{T}, gd, ld, inp, m)
     rd = read_data{T}(
         0, 0, 0, 0, token{T}(), false, RD_MAGIC,
         source_location{T}(nothing, IOPOS()), 0, 0,
@@ -2780,20 +2790,79 @@ function init_read_data(
         nothing,                                    # locked
         :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start
         read_buffer(0, UInt8[], 0, 0, inp), var_table(), term_stack(), op_queues{T}(),
-        gd, ld, 0
+        gd, ld, 0, UInt8[]
     )
     init_term_stack(rd)
     return rd
 end
 
+# ORIGINAL: `init_read_data` for a read data the engine kept (`free_read_data`): every field gets the value the constructor gives it, and the
+# token, its number, the read buffer, the variable table, the term stack and the two queues are the ones of the read before. Upstream's
+# read data is a struct on the C stack with inline buffers, so a read allocates none of them there.
+function _reuse_read_data!(
+    rd::read_data{T}, gd::PL_global_data{T}, ld::PL_local_data{T}, inp::IOSTREAM,
+    m::module_t{T}
+)::read_data{T} where {T}
+    rd.here = rd.base = rd.end_ = rd.token_start = 0
+    tok = rd.token
+    tok.type = TK_NAME
+    tok.start = tok.end_ = 0
+    tok.number.type = V_INTEGER
+    tok.number.i = 0
+    tok.number.f = 0.0
+    tok.character = 0
+    rd._unget = false
+    rd.magic = RD_MAGIC
+    rd.start_of_term = source_location{T}(nothing, IOPOS())
+    rd.posp = rd.posi = 0
+    rd.module_ = m.index
+    rd.flags = m.flags
+    rd.var_prefix = m.var_prefix
+    rd.styleCheck = ld.debugstatus_styleCheck
+    rd.char_conversion_table =
+        truePrologFlag(ld, PLFLAG_CHARCONVERSION) ? gd.char_conversion_table : nothing
+    rd.on_error = :error
+    rd.has_exception = false
+    rd.exception = PL_new_term_ref(ld)
+    rd.variables = rd.varnames = rd.singles = rd.subtpos = rd.comments = 0
+    rd.quasi_quotations = rd.qq = rd.qq_tail = 0
+    rd.cycles = rd.dotlists = false
+    rd.unicode_atoms = inp.unicode_atoms
+    rd.strictness = 0
+    rd.locked = nothing
+    rd.blobs = :error
+    rd.blob_start = 0
+    rd._rb.base = rd.fast
+    rd._rb.size = length(rd.fast)
+    rd._rb.here = rd._rb.end_ = 0
+    rd._rb.stream = inp
+    rd.gd = gd
+    rd.qq_id = 0
+    init_term_stack(rd)
+    return rd
+end
+
+# A read data whose buffer grew past this many bytes is not kept: the term was large, and its buffers go back to the collector, as
+# upstream frees what left the `fast` array. No vector of a read data holds more entries than the buffer holds bytes.
+const MAX_SPARE_BUFFER = 4096
+# At most this many read data an engine keeps: reads nest (term_expansion, a quasi quotation, a read inside portray).
+const MAX_SPARE_READS = 4
+
 # PORT: pl-read.c free_read_data
-# DIVERGES: nothing is freed (Julia's garbage collector); the buffers
-# are put back to the state `init_read_data` gives them, so a second use starts clean: the read buffer is empty and its size 0
+# DIVERGES: nothing is freed (Julia's garbage collector); a read data of a small term is kept for the engine's next read
+# (`ld.spare_reads`, `_reuse_read_data!`), and the buffers
+# are put back to the state a second use starts from. One that is not kept has an empty read buffer of size 0
 # (upstream frees `rdbase` unless it is the `fast` array), the variable table (`var_buffer`, `var_name_buffer`, the hash and its
 # buckets), the two operator queues, and the term stack (upstream's `clear_term_stack`, here `init_term_stack`).
 "Release the buffers of the read data `rd` once the read is done (pl-read.c)."
 function free_read_data(rd::read_data)::Nothing
     rb = rd._rb
+    spare = rd.ld.spare_reads
+    # `magic` is 0 in a kept one, so a second free of the same read data does not keep it twice
+    keep =
+        rd.magic == RD_MAGIC && rb.size <= MAX_SPARE_BUFFER &&
+        length(spare) < MAX_SPARE_READS
+    keep && (rd.fast = rb.base)                     # a kept read data holds on to its buffer (`rb.fast`)
     rb.base = UInt8[]                               # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)
     rb.size = 0
     rb.here = 0
@@ -2809,6 +2878,12 @@ function free_read_data(rd::read_data)::Nothing
     empty!(vt.var_buckets)
     empty!(rd.op.out_queue)                         # discardBuffer(&_PL_rd->op.out_queue)
     empty!(rd.op.side_queue)                        # discardBuffer(&_PL_rd->op.side_queue)
+    if keep
+        rd.magic = 0
+        rd.token.atom = rd.token.term_value = nothing
+        rd.token.variable = nothing
+        push!(spare, rd)
+    end
     init_term_stack(rd)                             # clear_term_stack(_PL_rd)
     _qq_unregister!(rd)                             # the read data is gone: so is its handle (`_QQ_LIVE`)
     return nothing
@@ -4702,7 +4777,7 @@ function get_quasi_quotation(t::term_t, rd::read_data{T})::Bool where {T}
     start = rd.here
     ein = rd.end_
     i = start + 1                                   # SYNC: 10.1.21: the `|` before `start` opens the text
-    while i <= ein
+    while i < ein                                   # SYNC: 11.1.3 1f6b38377: the `}` is in the clause
         if _byte(b, i) == Int('}') && _byte(b, i - 1) == Int('|')
             rd.here = i + 1                         # after }
             bar = i - 1                             # before |
@@ -5540,7 +5615,9 @@ function read_clause(
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
 
-    while true                                      # retry: (the variables above keep their values, as in C)
+    while true                                      # retry:
+        # SYNC: 11.1.3 303707ae1 (the rewind invalidates them)
+        tpos = comments = opt_comments = varprefix = 0
         rd = init_read_data(gd, ld, s)
 
         if options != 0

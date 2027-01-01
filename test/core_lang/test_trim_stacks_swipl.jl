@@ -91,6 +91,9 @@ ts_deep(0).
 ts_deep(N) :- N > 0, M is N - 1, ts_deep(M), true.
 ts_wb_deep(R) :- ts_deep(5000), R = ok.
 ts_wb_trim(R) :- trim_stacks, R = ok.
+% X is a slot of the frame already, unbound, when `X = a` binds it under a choice point: the binding goes on the trail; the cut leaves no frame behind
+ts_bound(0) :- !.
+ts_bound(N) :- ( N < 0, X = z ; true ), ( true ; fail ), X = a, !, M is N - 1, ts_bound(M), atom(X).
 """
 
 const _TS_CASES = [
@@ -107,7 +110,11 @@ const _TS_CASES = [
     ("ts11", raw"( trim_stacks, fail ; R = alt )"),   # fails nowhere: the failure after it is the body's
     ("ts12", raw"findall(X, ( p(X), trim_stacks ), R)"),   # backtracks through it: the choice point of p/1 survives
     ("ts13", raw"p(X), X >= 2, trim_stacks, R = X"),   # two answers, the second after a backtrack over it
-    ("ts14", raw"once(trim_stacks), R = ok")   # under once/1
+    ("ts14", raw"once(trim_stacks), R = ok"),   # under once/1
+    # local variables of frames that are gone stay on the trail above a choice point; trim_stacks cuts the local stack below
+    # them and the backtrack undoes them (pl-gc.c growStacks points such entries at LD->trim.dummy)
+    ("ts15", raw"( ts_bound(5000), trim_stacks, fail ; R = alt )"),
+    ("ts16", raw"p(X), ts_bound(5000), trim_stacks, X >= 3, R = X")
 ]
 
 # swipl 10.1.20's answers to the program and cases above (the driver's lines; the same on two runs)
@@ -126,7 +133,9 @@ const _TS_PINNED = [
     "t_ts11 c[116,95,116,115,49,49]/1(a[97,108,116])",
     "t_ts12 c[116,95,116,115,49,50]/1(c[91,124,93]/2(i1,c[91,124,93]/2(i2,c[91,124,93]/2(i3,nil))))",
     "t_ts13 c[116,95,116,115,49,51]/1(i2) c[116,95,116,115,49,51]/1(i3)",
-    "t_ts14 c[116,95,116,115,49,52]/1(a[111,107])"
+    "t_ts14 c[116,95,116,115,49,52]/1(a[111,107])",
+    "t_ts15 c[116,95,116,115,49,53]/1(a[97,108,116])",   # ts15, ts16: swipl 11.1.3
+    "t_ts16 c[116,95,116,115,49,54]/1(i3)"
 ]
 
 function _ts_file()::Tuple{String, Vector{String}}
@@ -184,7 +193,7 @@ function _ts_kernel(path::String, names::Vector{String})::Vector{String}
     return [head; [_ts_run!(gd, ld, n) for n in names]]
 end
 
-@testset "trim_stacks/0 as swipl's (ts01-ts14)" begin
+@testset "trim_stacks/0 as swipl's (ts01-ts16)" begin
     f, names = _ts_file()
     kl = _ts_kernel(f, names)
     @test length(kl) == length(_TS_PINNED)

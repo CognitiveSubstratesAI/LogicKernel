@@ -512,3 +512,24 @@ dk5_del(R) :- trie_new(T), trie_insert(T, f(a), v), trie_delete(T, f(a), V), R =
     @test del.value_count == 0
     @test del.node_count == 1 == LK.trie_create(_TP).node_count
 end
+
+# S13OWED8, TR2-S2 (pl-trie.c save_trie at af9e2e7e: `PL_warning("Cannot save reference to <trie>(%p)", t)`; white-box, the save hook is run at a
+# state save). The warning reaches user:message_hook/3 as message_lines/1; `%p` is our trie number (write_trie_ref).
+@testset "save_trie warns with its text (S13OWED8 TR2-S2)" begin
+    f = joinpath(mktempdir(), "trsave.pl")
+    write(
+        f,
+        ":- dynamic trsave_seen/1.\n" *
+        "user:message_hook(message_lines(L), error, _) :- assertz(trsave_seen(L)).\n" *
+        "t1(R) :- findall(L, trsave_seen(L), R).\n"
+    )
+    gd, ld, st = _tp_load(_TP, f)
+    @test st == "ok"
+    tr = LK.trie_create(_TP)
+    w = LK.trie_symbol(gd, tr)
+    # vwarning ends with `pl_trace()` under debug_on_error (pl-init.c), which reads the process's standard input
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_ERROR)
+    @test LK.save_trie(gd, ld, w) === false
+    text = "Cannot save reference to " * LK.write_trie_ref(gd, w)
+    @test _tp_row(gd, ld, "t1") == _er("t1", _el([_el(["s" * _codes(text)])]))
+end

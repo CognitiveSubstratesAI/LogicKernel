@@ -368,3 +368,14 @@ Rows 52 and 70 of `test/library/test_s13good2_13_swipl.jl`, which pins both answ
 | --- | --- | --- |
 | 70: `{X >= 0, X =< 10, X*X - 2*X = 0}, solve` | no solution | both roots, `i(0.0,5.0e-324)` and `i(2.0,2.000000000000001)`: each bound is computed in the rounding mode of its statement in `inclpr.c` (`ia_sum`, `ia_difference`), where the reference build computes both bounds rounded up (`packages/inclpr/inclpr.jl`, DIVERGES (2)). The same C built with its rounding modes honoured answers as the kernel does |
 | 52: `X + Y = 4, X - Y = 2` over `0..10` | `i(2.0,4.0)-i(0.0,2.0)` | the same. Not a rounding difference: the sign of a tie of `-0.0` and `0.0` in `fmin`, `fmax`, which C leaves open; ours takes the operand order of the reference build (`ia_union`, `ia_intersection`) |
+
+## Vendored files with later commits of upstream (2026-12-31)
+
+The pin is SWI-Prolog 11.1.0 (swipl-devel af9e2e7e). Some vendored files hold later commits of upstream on top of the pin's text; the
+commits and the blob ids are the `# SYNCED` list of `tools/swipl_vendor_blobs.txt`, and for `packages/` the row of
+`packages/pldoc/doc_library.pl` (730dceb9e) in `tools/vendor_packages.sh`. A test file of the pin that names the older behaviour takes
+upstream's own later text (`tests/unprotected/test_sandbox.pl`).
+
+One such commit is adopted in the code and stays without effect: 5e1598561 (11.1.3, `xref_public_list/3` of a module that reexports). It
+needs `index((reexport,true), ...)` lines in `library/INDEX.pl`, and that file is the one swipl 11.1.0 writes, which has none. Known
+difference of the 11.1.0 line; it ends when the pin moves to 11.1.3.

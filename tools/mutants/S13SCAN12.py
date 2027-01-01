@@ -20,7 +20,7 @@ assert len(ENTRIES) == 155 and len(set(ENTRIES)) == 155, len(ENTRIES)
 LOOK = '((at substr($0, 2)) in whole)'
 RULE = 'hunk && /^\\+/ && !listed && at != "" && ' + LOOK + ' { lines++; next }'
 AT = 'at = (substr($0, 1, 6) == "+++ b/") ? substr($0, 7) ":" : ""'
-BLOB = "    'd7265664492e6898b11a97b6da3f81fc9f887552 vendor/swipl-devel/library/sandbox.pl'\n"
+BLOB = "    '160b372174aff17a9a7a0bae98f5d3357097ed65 vendor/swipl-devel/library/sandbox.pl'\n"
 PIN = 'D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"\n[ -e "$D0164_PIN" ] || D0164_PIN="${D0164_LIST%/*}/SWIPL_VERSION"\n'
 
 

@@ -493,7 +493,7 @@ D0164_PATH_LINES=(
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".
 D0164_BLOBS=(
     # swipl-devel af9e2e7e library/sandbox.pl (its lines 1255 and 1256)
-    'd7265664492e6898b11a97b6da3f81fc9f887552 vendor/swipl-devel/library/sandbox.pl'
+    '160b372174aff17a9a7a0bae98f5d3357097ed65 vendor/swipl-devel/library/sandbox.pl'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent
@@ -571,7 +571,7 @@ D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 # tree is nothing in a tree of the other pin. Each was written by tools/vendor_packages.sh: upstream's blobs, nothing else.
 #   10.1.20 (920 files, with websocket.pl and tipc_broadcast.pl 922); 11.1.0: the same 922 paths; 11.1.0 with packages/xpce: 1815 files
 D0164_LIST_SHA256='18168e629eab641c3ff5ff6359db5855a0128c96 8a3ff55ef4e2881227e2389eed131f859a05f2af5cce3248adcab56b746ce1a7
-af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 3ba72d5d171c3f400bcc892f4f2b3c4d81ec187e9cd2db640f7c0f625b943ee5
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 37f1840fbbd7372d4e07f8d43b0597c989ebc215b6d78946c42a1e7d1e8a077d
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7'
 D0164_TESTS_LIST="${D0164_LIST%/*}/swipl_test_blobs.txt"
 D0164_TESTS_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
