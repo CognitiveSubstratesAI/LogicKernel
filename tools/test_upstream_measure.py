@@ -226,14 +226,25 @@ class Scripts(unittest.TestCase):
         self.assertEqual(r["k_passed"], "0")
         self.assertIn("TIMEOUT-300s", r["note"])
 
+    def test_the_unicode_file_is_compared_test_by_test(self):
+        f = um.MORE_HERE[0]
+
+        def text(*rows):
+            return "".join("TEST u:%s#1 %s -\n" % r for r in rows) + (
+                "LK-RESULT summary total=%d passed=%d failed=%d timeout=0 blocked=0 fixme=0 skipped=0\n"
+                % (len(rows), sum(s == "passed" for _, s in rows), sum(s == "failed" for _, s in rows)))
+
+        ref, p = text(("a", "passed"), ("b", "passed")), "passed"
+        r = um.make_row(f, ref, text(("a", p), ("b", p), ("c", p)))
+        self.assertTrue(um.k_all(r))
+        self.assertEqual((r["k_total"], r["note"]), ("2", "1 more here, passed: u:c#1"))
+        self.assertFalse(um.k_all(um.make_row("tests/a/other.pl", ref, text(("a", p), ("b", p), ("c", p)))))      # no other file
+        for bad in ([("a", p), ("b", p), ("c", "failed")], [("a", p), ("b", "failed"), ("c", p)], [("a", p), ("c", p)],
+                    [("a", p), ("c", p), ("d", p)]):
+            self.assertFalse(um.k_all(um.make_row(f, ref, text(*bad))), bad)
+        self.assertEqual(um.make_row(f, ref, ref)["note"], "-")
+
     def test_a_file_swipl_does_not_pass_is_never_counted(self):
-        # a file whose units the reference does not have (a package it is built without): the kernel's own units count, all or none
-        for passed, want in ((1, "1"), (0, "0")):
-            text = ("LK-RESULT script passed\nLK-RESULT summary total=1 passed=%d failed=%d timeout=0 blocked=0 fixme=0 skipped=0\n"
-                    % (passed, 1 - passed))
-            r = um.make_row("tests/a/s.pl", self.OK, text)
-            self.assertEqual((r["class"], r["k_passed"]), ("script", want))
-            self.assertEqual("none in the reference" in r["note"], passed == 1)
         r = um.make_row("tests/a/s.pl", "LK-RESULT script failed\n", self.OK)
         self.assertEqual(r["sw_passed"], "0")
         self.assertFalse(um.sw_all(r))
