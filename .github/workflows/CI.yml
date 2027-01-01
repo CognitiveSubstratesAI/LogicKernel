@@ -97,6 +97,10 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: .upstream/swipl-devel
           submodules: true
+      # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
+      # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
+      - name: xpce's commit of the blob list
+        run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687  # v3.0.3
         with:
           version: ${{ matrix.version }}
@@ -300,11 +304,20 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: .upstream/swipl-devel
           submodules: true
+      # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
+      # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
+      - name: xpce's commit of the blob list
+        run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       # The oracle: restored from the cache or built at the pin, put on PATH, and checked to BE
       # that build — one recipe for this job, evidence.yml and mutation.yml (.github/actions/oracle).
       - uses: ./.github/actions/oracle
       - uses: ./.github/actions/julia-pin
         id: julia_pin
+      # library(graphviz)'s tests compare their rows only with this library (packages/graphviz takes 2.42.2, whose gvcVersion() is 2.43.0)
+      - name: Graphviz, from Ubuntu's own repositories
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libgvc6
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687  # v3.0.3
         with:
           version: ${{ steps.julia_pin.outputs.version }}
@@ -414,7 +427,9 @@ jobs:
         run: julia tools/build_home.jl
       - run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
       - name: Run this shard of the static analysis
-        run: julia --project=. test/runtests.jl
+        run: |
+          julia --project=. test/runtests.jl
+          julia --project=. test/static_analysis_xpce.jl
       # ... and again at the job's end, BEFORE the cache action's post step saves the depot: it never enters the key
       - name: No compiled LogicKernel in the shared cache
         if: ${{ always() }}
@@ -574,6 +589,10 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: .upstream/swipl-devel
           submodules: true
+      # packages/xpce's commit of the blob list, as in the jobs above: port_check, test_vendored_packages.jl and vendor_packages.sh read it
+      - name: xpce's commit of the blob list
+        if: steps.changed.outputs.run == 'true'
+        run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       - uses: ./.github/actions/oracle
         if: steps.changed.outputs.run == 'true'
       - uses: ./.github/actions/julia-pin

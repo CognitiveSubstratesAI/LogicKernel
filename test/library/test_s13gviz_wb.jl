@@ -234,6 +234,8 @@ end
 
 # Where there is no Graphviz: the call ends at the first function of the library, with what came before done.
 @testset "S13GVIZ: graphviz_layout_dot/4 up to the first call into Graphviz" begin
+    s = "old\n\0"                                             # Graphviz's message of an earlier call
+    GC.@preserve s @test LK.gv_collect_message(pointer(s)) == 0
     if LK.PL_dlopen(LK.libcgraph, LK.RTLD_NOW) != C_NULL
         @info "S13GVIZ: Graphviz is here; test_s13gviz_swipl.jl asks the same of the whole call"
     else
@@ -242,8 +244,6 @@ end
         @test LK.PL_put_chars(ld, args, Int(LK.PL_ATOM), -1, b"dot\0")
         # the text of the graph as a code list (CVT_LIST)
         @test LK.PL_put_chars(ld, args + 1, Int(LK.PL_CODE_LIST), -1, b"digraph{}\0")
-        s = "old\n\0"
-        GC.@preserve s @test LK.gv_collect_message(pointer(s)) == 0
         ctx = LK.control_t{_GVW}(LK.FRG_FIRST_CALL, UInt(0), nothing)
         @test_throws ErrorException LK.pl_graphviz_layout_dot4_va(ld, args, 4, ctx)
         @test isempty(LK.gv_messages())                         # an earlier call's messages are gone

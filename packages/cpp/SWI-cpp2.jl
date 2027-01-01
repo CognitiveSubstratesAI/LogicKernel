@@ -1059,7 +1059,7 @@ end
 
 # ── blobs ────────────────────────────────────────
 
-# PORT: SWI-cpp2.h PlBlob as PlBlob_blob_t
+# PORT: SWI-cpp2.h PlBlob
 # DIVERGES: a class derived from it is a mutable struct with the fields `this::Int64`, the number that stands for the
 # object's address (0 until it is in the table), and `symbol_::word`, its atom (0 = null); `blob_t_` is the function
 # `PlBlob_blob_t`. The virtual members are the functions below, with a method for each class that overrides one.

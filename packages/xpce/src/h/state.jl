@@ -1,0 +1,381 @@
+# ORIGINAL: the variables the headers of src/h declare GLOBAL, as fields of the one object `GD`. A field without a value here is C's
+# NULL until the boot sets it: ask with `isdefined(GD, :ClassArea)`.
+
+mutable struct PceState
+    XPCE_initialised::Bool
+    changedLevel::Int
+    XPCE_mt::Bool
+    ARG::Vector{Var}
+    CheckTypeError::Int
+    restoreVersion::Int
+    SaveMagic::Union{Nothing, String}
+    inBoot::Bool
+    PCEdebugging::Bool
+    PCEdebugBoot::Bool
+    symbolFile::Union{Nothing, String}
+    PCEargc::Int
+    qsortReverse::Int
+    HandleToITFTables::Vector{HashTable}
+    deferredUnalloced::Int
+    PCEargv::Vector{String}
+    DispatchEvents::Union{Nothing, Function}
+    syntax::syntax_t
+    TheCallbackFunctions::pce_callback_functions
+    PceProfile::pce_profile_hooks
+    TypeAlien::PceType
+    TypeAny::PceType
+    TypeArg::PceType
+    TypeAtomic::PceType
+    TypeMonoFont::PceType
+    TypeBool::PceType
+    TypeChar::PceType
+    TypeChain::PceType
+    TypeCharArray::PceType
+    TypeClass::PceType
+    TypeCode::PceType
+    TypeConstant::PceType
+    TypeColour::PceType
+    TypeDefault::PceType
+    TypeEventId::PceType
+    TypeExpression::PceType
+    TypeEquation::PceType
+    TypeFunction::PceType
+    TypeGetMethod::PceType
+    TypeGraphical::PceType
+    TypeInt::PceType
+    TypeNum::PceType
+    TypeImage::PceType
+    TypeName::PceType
+    TypeNil::PceType
+    TypeObject::PceType
+    TypeReal::PceType
+    TypeSendMethod::PceType
+    TypeType::PceType
+    TypeUnchecked::PceType
+    TypeVar::PceType
+    TypeVariable::PceType
+    TypeVector::PceType
+    ClassAnd::Class
+    ClassApplication::Class
+    ClassArc::Class
+    ClassArea::Class
+    ClassArrow::Class
+    ClassRelationTable::Class
+    ClassAttribute::Class
+    ClassBehaviour::Class
+    ClassBinaryCondition::Class
+    ClassBinaryExpression::Class
+    ClassAssign::Class
+    ClassAssoc::Class
+    ClassBezier::Class
+    ClassBinding::Class
+    ClassBitmap::Class
+    ClassBlock::Class
+    ClassBox::Class
+    ClassBool::Class
+    ClassBrowser::Class
+    ClassBrowserSelectGesture::Class
+    ClassButton::Class
+    ClassChain::Class
+    ClassChainTable::Class
+    ClassCharArray::Class
+    ClassCircle::Class
+    ClassClass::Class
+    ClassClassStub::Class
+    ClassClassVariable::Class
+    ClassClickGesture::Class
+    ClassCode::Class
+    ClassCodeVector::Class
+    ClassColour::Class
+    ClassThemeColour::Class
+    ClassConnectGesture::Class
+    ClassConnection::Class
+    ClassConstant::Class
+    ClassConstraint::Class
+    ClassCreate::Class
+    ClassCursor::Class
+    ClassDate::Class
+    ClassDelegateVariable::Class
+    ClassDevice::Class
+    ClassDialog::Class
+    ClassDialogItem::Class
+    ClassDialogGroup::Class
+    ClassDict::Class
+    ClassDictItem::Class
+    ClassDirectory::Class
+    ClassDisplay::Class
+    ClassDisplayManager::Class
+    ClassEditTextGesture::Class
+    ClassEditor::Class
+    ClassElevation::Class
+    ClassShadow::Class
+    ClassEllipse::Class
+    ClassEqual::Class
+    ClassEquation::Class
+    ClassError::Class
+    ClassEvent::Class
+    ClassInputDevice::Class
+    ClassEventDetail::Class
+    ClassDropData::Class
+    ClassWheelData::Class
+    ClassKeyData::Class
+    ClassPenState::Class
+    ClassTouchPoint::Class
+    ClassPinchData::Class
+    ClassGamepad::Class
+    ClassKeyboard::Class
+    ClassSound::Class
+    ClassAudioRecorder::Class
+    ClassAudioStream::Class
+    ClassAnimation::Class
+    ClassCamera::Class
+    ClassTrayIcon::Class
+    ClassSdlTexture::Class
+    ClassSdlLayer::Class
+    ClassSdlMesh::Class
+    ClassSdlCanvas::Class
+    ClassSdlWindow::Class
+    ClassVideo::Class
+    ClassVideoWriter::Class
+    ClassGamepadInput::Class
+    ClassEventNode::Class
+    ClassEventTree::Class
+    ClassFigure::Class
+    ClassFile::Class
+    ClassFunction::Class
+    ClassFont::Class
+    ClassThemeFont::Class
+    ClassFormat::Class
+    ClassFragment::Class
+    ClassFrame::Class
+    ClassGesture::Class
+    ClassGetMethod::Class
+    ClassGraphical::Class
+    ClassGradient::Class
+    ClassStrokeStyle::Class
+    ClassMarkup::Class
+    ClassMarkupText::Class
+    ClassCanvas::Class
+    ClassCurvePoint::Class
+    ClassArcPoint::Class
+    ClassMovePoint::Class
+    ClassHandle::Class
+    ClassHandler::Class
+    ClassHandlerGroup::Class
+    ClassHashTable::Class
+    ClassHost::Class
+    ClassHostData::Class
+    ClassHostMethod::Class
+    ClassHyper::Class
+    ClassChainHyper::Class
+    ClassIdentity::Class
+    ClassIf::Class
+    ClassImage::Class
+    ClassKeyBinding::Class
+    ClassJoint::Class
+    ClassLabel::Class
+    ClassLabelBox::Class
+    ClassLine::Class
+    ClassLink::Class
+    ClassListBrowser::Class
+    ClassMenu::Class
+    ClassMenuBar::Class
+    ClassMenuItem::Class
+    ClassMessage::Class
+    ClassMethod::Class
+    ClassModifier::Class
+    ClassMoveGesture::Class
+    ClassMoveOutlineGesture::Class
+    ClassName::Class
+    ClassNode::Class
+    ClassNonEqual::Class
+    ClassNot::Class
+    ClassNumber::Class
+    ClassObject::Class
+    ClassObtain::Class
+    ClassOr::Class
+    ClassPath::Class
+    ClassPce::Class
+    ClassPicture::Class
+    ClassPixmap::Class
+    ClassPoint::Class
+    ClassPen::Class
+    ClassProgn::Class
+    ClassPopup::Class
+    ClassProcess::Class
+    ClassQuoteFunction::Class
+    ClassSocket::Class
+    ClassPopupGesture::Class
+    ClassRC::Class
+    ClassReal::Class
+    ClassRecogniser::Class
+    ClassRegex::Class
+    ClassRegion::Class
+    ClassRelation::Class
+    ClassResizeGesture::Class
+    ClassResizeOutlineGesture::Class
+    ClassResizeTableSliceGesture::Class
+    ClassScrollBar::Class
+    ClassSendMethod::Class
+    ClassSheet::Class
+    ClassSize::Class
+    ClassSlider::Class
+    ClassBoolItem::Class
+    ClassSourceLocation::Class
+    ClassSourceSink::Class
+    ClassSpatial::Class
+    ClassStream::Class
+    ClassString::Class
+    ClassStyle::Class
+    ClassSyntaxTable::Class
+    ClassTab::Class
+    ClassTabStack::Class
+    ClassText::Class
+    ClassTextBuffer::Class
+    ClassTextChange::Class
+    ClassTextCursor::Class
+    ClassTextImage::Class
+    ClassTextItem::Class
+    ClassTextMargin::Class
+    ClassTerminalImage::Class
+    ClassTerminalBlock::Class
+    ClassTile::Class
+    ClassTimer::Class
+    ClassTransform::Class
+    ClassTuple::Class
+    ClassType::Class
+    ClassTree::Class
+    ClassVar::Class
+    ClassObjOfVariable::Class
+    ClassVector::Class
+    ClassView::Class
+    ClassVisual::Class
+    ClassWhen::Class
+    ClassWhile::Class
+    ClassWindow::Class
+    ClassDivide::Class
+    ClassIntDivide::Class
+    ClassIntItem::Class            # extern in ker/declarations.c
+    ClassUnaryExpression::Class
+    ClassRound::Class
+    ClassFloor::Class
+    ClassProgramObject::Class
+    ClassPlus::Class
+    ClassMinus::Class
+    ClassTimes::Class
+    ClassWindowDecorator::Class
+    ClassLess::Class
+    ClassLessEqual::Class
+    ClassGreater::Class
+    ClassGreaterEqual::Class
+    PCE::Pce
+    HOST::Host
+    ErrorTable::HashTable
+    RECEIVER::Var
+    RECEIVER_CLASS::Var
+    EVENT::Var
+    SELECTOR::Var
+    REPORTEE::Var
+    VarX::Var
+    VarY::Var
+    VarW::Var
+    VarH::Var
+    VarW2::Var
+    VarH2::Var
+    VarXref::Var
+    VarYref::Var
+    classTable::HashTable
+    TypeTable::HashTable
+    LoadFile::Union{Nothing, SourceSink}   # set back to NULL after a load
+    PCEdebugSubjects::Chain
+    ObjectConstraintTable::HashTable
+    ObjectAttributeTable::HashTable
+    ObjectSendMethodTable::HashTable
+    ObjectGetMethodTable::HashTable
+    ObjectRecogniserTable::HashTable
+    ObjectHyperTable::HashTable
+    name_procent_s::Name
+    name_cxx::Name
+    name_nil::Name
+    name_space::Name
+    qsortCompareCode::Code
+    WHITE_COLOUR::Colour
+    GREY25_COLOUR::Colour
+    GREY50_COLOUR::Colour
+    BLACK_COLOUR::Colour
+    BLUE_COLOUR::Colour
+    MARK_HANDLE_IMAGE::Image
+    NULL_IMAGE::Image
+    SCROLL_UP_IMAGE::Image
+    SCROLL_DOWN_IMAGE::Image
+    SCROLL_LEFT_IMAGE::Image
+    SCROLL_RIGHT_IMAGE::Image
+    EXCLAMATION_IMAGE::Image
+    MODIFIER_shift::Modifier
+    MODIFIER_control::Modifier
+    MODIFIER_allup::Modifier
+    DEVICE_mouse::InputDevice
+    DEVICE_keyboard::InputDevice
+    GESTURE_popup::PopupGesture
+    GESTURE_button::ClickGesture
+    GESTURE_wheelMouse::Recogniser
+    ChangedWindows::Chain
+    ChangedFrames::Chain
+    ColourTable::HashTable
+    RevColourTable::HashTable
+    CursorTable::HashTable
+    FontTable::HashTable
+    FontAliasTable::HashTable
+    FontFamilyTable::HashTable
+    ImageTable::HashTable
+    WindowTable::HashTable
+    EventTree::EventTreeObj
+    grabbedWindows::Chain
+    ClassLayoutManager::Class
+    ClassLayoutInterface::Class
+    ClassTable::Class
+    ClassTableSlice::Class
+    ClassTableRow::Class
+    ClassTableColumn::Class
+    ClassTableCell::Class
+    ClassHBox::Class                # box/boxes.h, from here to ClassLBox
+    ClassRubber::Class
+    ClassTBox::Class
+    ClassGrBox::Class
+    ClassParBox::Class
+    ClassLBox::Class
+    ClassTokeniser::Class
+    ClassParser::Class
+    ClassOperator::Class
+    EndOfFile::Constant
+    DefaultSyntaxTable::SyntaxTable
+    ObjectToITFTable::HashTable
+    NameToITFTable::HashTable
+    function PceState()
+        s = new()
+        s.XPCE_initialised = false
+        s.changedLevel = 0
+        s.XPCE_mt = false
+        s.ARG = Var[]
+        s.CheckTypeError = 0
+        s.restoreVersion = 0
+        s.SaveMagic = nothing
+        s.inBoot = false
+        s.PCEdebugging = false
+        s.PCEdebugBoot = false
+        s.symbolFile = nothing
+        s.PCEargc = 0
+        s.qsortReverse = 0
+        s.HandleToITFTables = HashTable[]
+        s.deferredUnalloced = 0
+        s.PCEargv = String[]
+        s.DispatchEvents = nothing
+        s.LoadFile = nothing
+        s.syntax = syntax_t(false, Int('_'))
+        s.TheCallbackFunctions = pce_callback_functions()
+        s.PceProfile = pce_profile_hooks()
+        return s
+    end
+end
+"xpce's global variables."
+const GD = PceState()

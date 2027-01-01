@@ -80,4 +80,18 @@ for row in "${rows[@]}"; do
     cp "$scratch/$d/INDEX.pl" "$root/packages/$d/INDEX.pl"
     printf '100644 blob %s\tpackages/%s/INDEX.pl\n' "$(git hash-object --no-filters "$root/packages/$d/INDEX.pl")" "$d" >> "$tmp"
 done
+# xpce's library (packages/xpce/CMakeLists.txt: xpce-predicate-index, xpce-class-index): INDEX.pl, without which chain_list/2 and
+# the other predicates of that directory are not autoloaded, and CLASSINDEX.pl, which only a swipl with xpce can write.
+x=packages/xpce/prolog/lib
+mkdir -p "$scratch/xpce"
+cp -r "$root/$x/." "$scratch/xpce/"
+"$swipl" -f none -g "make_library_index('$scratch/xpce')" -t halt
+cp "$scratch/xpce/INDEX.pl" "$root/$x/INDEX.pl"
+if "$swipl" -f none -g "exists_source(library(pce))" -t halt; then
+    "$swipl" -f none -g "use_module(library(pce)), pce_make_library_index('$scratch/xpce')" -t halt
+    cp "$scratch/xpce/CLASSINDEX.pl" "$root/$x/CLASSINDEX.pl"
+fi
+for f in CLASSINDEX.pl INDEX.pl; do
+    printf '100644 blob %s\t%s/%s\n' "$(git hash-object --no-filters "$root/$x/$f")" "$x" "$f" >> "$tmp"
+done
 cp "$tmp" "$manifest"

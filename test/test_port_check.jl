@@ -1044,6 +1044,26 @@ end
         end
     end
 
+    @testset "a definition in a branch of `@static if` is a definition" begin
+        src = """
+        @static if Sys.iswindows()
+            # PORT: a.c f
+            f() = 1
+        elseif Sys.isapple()
+            "doc"
+            @pce function g()
+            end
+        else
+            const H = 1
+        end
+        """
+        @test last.(definitions(src, "f.jl")) == ["f", "g", "H"]
+        @test last.(definitions("if x\n@static if y\nh() = 1\nend\nend\n", "f.jl")) == ["h"]
+        @test last.(
+            definitions("abstract type A end\n\"d\"\nabstract type B <: A end\n", "f.jl")
+        ) == ["A", "B"]
+    end
+
     @testset "a `@label` inside a function is a definition; outside one it is not" begin
         src = """
         function run(x)
@@ -1064,6 +1084,17 @@ end
         @test definitions("x = 1\n", "f.jl") == Tuple{Int, String}[]
         # a label in a `begin` block at top level is no definition (it is in no function)
         @test definitions("begin\n    @label L\nend\n", "f.jl") == Tuple{Int, String}[]
+    end
+
+    @testset "a package that stands ahead of its recorded commit is read there" begin
+        pin, ahead = PACKAGE_AHEAD["xpce"]
+        u = UpstreamRef("swipl-devel", "packages/xpce/src/x.c", pin[1:12])
+        at(pins) = upstream_location(Dict("swipl-devel" => "d"), pins, u)[2]
+        @test at(Dict("xpce" => pin)) == ahead
+        @test at(Dict("xpce" => "a"^40)) == "a"^40     # the pin has moved: the difference is over
+        other = UpstreamRef("swipl-devel", "packages/clib/x.c", pin[1:12])
+        @test upstream_location(Dict("swipl-devel" => "d"), Dict("clib" => pin), other)[2] ==
+            pin
     end
 
     @testset "expected_path mirrors the upstream path" begin

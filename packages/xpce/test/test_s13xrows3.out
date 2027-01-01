@@ -1,0 +1,16 @@
+g(save_chain)	ok(obj(chain,[a,1,2.5,obj(string,text)]))
+g(save_point)	ok(obj(point,p(3,4)))
+g(save_sheet)	ok(1)
+g(save_nested)	ok(obj(chain,[obj(chain,[x]),obj(vector,[y,z]),obj(area,a(1,2,3,4))]))
+g(save_shared)	ok(shared)
+g(save_device)	ok(a(0,0,10,20))
+g(number_divide_zero)	error(signal(fpe,8))
+g(list_bad_element)	error(existence_error(pce(object),@(s13xrows_no_such_object)))
+c(chain,call(s,after,few))	chain-s-after-few-error(pce(unknown_error,[no_member,1]))
+c(colour,call(s,equal,ok))	colour-s-equal-ok-false
+c(colour,call(g,hex,ok))	colour-g-hex-ok-ok('#7f7f7f')
+o(audio_stream,ask(contents))	audio_stream-get(contents,false)
+o(video,ask(contents))	video-get(contents,false)
+c(graphical,call(s,generate_event,ok))	graphical-s-generate_event-ok-false
+g(colour_distance)	ok([31.19482616861,86.60823745353736,23.40424433972811])
+c(colour,call(g,distance,ok))	colour-g-distance-ok-ok(39.54600761616622)

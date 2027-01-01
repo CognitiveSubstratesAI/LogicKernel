@@ -62,6 +62,11 @@
 #     home/library/ext/ltx2htm   -> packages/ltx2htm
 #     home/app/latex2html.pl     -> packages/ltx2htm/app.pl (packages/ltx2htm/CMakeLists.txt installs it under that name)
 #     home/library/ext/sweep     -> packages/sweep
+#     home/xpce/prolog/<d>      -> packages/xpce/prolog/<d>              (boot, lib, contrib, demo: upstream installs xpce beside library/, S13XRUN6),
+#     home/xpce/prolog/swipl-rc -> packages/xpce/swipl/swipl-rc         (what defines library(pce); upstream installs it as home/swipl.rc too, which
+#                                  comes with the foreign half in src/LogicKernel.jl: the toplevel loads that file)
+#     home/xpce/bitmaps         -> packages/xpce/bitmaps                (upstream installs appl-help and man/refmanual/md there too: xpce's help
+#                                  and manual pages, which are manual text and not in this repository; opening one finds no page)
 #     home/library/ext/jpl      -> packages/jpl                           (library(jpl); its foreign half is the Julia port in
 #                                  packages/jpl/*.jl, its Java classes are compiled by the test)
 #     home/doc                   -> build/doc                              (the HTML manual and its index for library(help),
@@ -126,6 +131,13 @@ const _BH_PDT = joinpath(_BH_ROOT, "packages", "PDT")
 const _BH_WINDOWS = joinpath(_BH_ROOT, "packages", "windows")
 const _BH_JPL = joinpath(_BH_ROOT, "packages", "jpl")
 const _BH_DOC = joinpath(_BH_ROOT, "build", "doc")
+const _BH_XPCE = joinpath(_BH_ROOT, "packages", "xpce")
+# the directories of packages/xpce/prolog that upstream installs (packages/xpce/cmake/XPCESources.cmake XPCE_DATA_DIRS)
+const _BH_XPCE_DIRS = ("boot", "contrib", "demo", "lib")
+# the data folders of packages/xpce that upstream installs into home/xpce (CMakeLists.txt:242-249 over XPCE_DATA_DIRS). A folder is
+# one link, so bitmaps upstream's lists leave out show too. DIVERGES: upstream also installs appl-help and man/refmanual/md, its help
+# and manual pages: no source of a manual is in this repository (test/test_home_tree.jl pins that neither is linked).
+const _BH_XPCE_DATA = ("bitmaps",)
 const _BH_GPL_LIST = joinpath(_BH_ROOT, "tools", "package_blobs_pending.txt")
 # the line swipl's index of library/ext/http/http has for the one file of packages/http among them, and the line it follows
 const _BH_HEALTH_INDEX = "index(server_health(?), http_server_health, http_server_health).\n"
@@ -284,6 +296,7 @@ function home_links(
     pdt::String=_BH_PDT,
     jpl::String=_BH_JPL,
     doc::String=_BH_DOC,
+    xpce::String=_BH_XPCE,
     gpl::Dict{String, String}=Dict{String, String}(),
     windows::Bool=Sys.iswindows()
 )::Dict{String, String}
@@ -392,6 +405,19 @@ function home_links(
         homedoc = joinpath(home, "doc")
         want[homedoc] = relpath(doc, dirname(homedoc))
     end
+    xpceprolog = joinpath(home, "xpce", "prolog")
+    for d in _BH_XPCE_DIRS
+        want[joinpath(xpceprolog, d)] = relpath(joinpath(xpce, "prolog", d), xpceprolog)
+    end
+    xpcerc = joinpath(xpceprolog, "swipl-rc")
+    want[xpcerc] = relpath(joinpath(xpce, "swipl", "swipl-rc"), xpceprolog)
+    for d in _BH_XPCE_DATA
+        link = joinpath(home, "xpce", d)
+        want[link] = relpath(joinpath(xpce, d), dirname(link))
+    end
+    # upstream installs this one file beside the folders (CMakeLists.txt:258-260); xpce's test_xpce.pl asks for it
+    defaults = joinpath(home, "xpce", "Defaults.user")
+    want[defaults] = relpath(joinpath(xpce, "Defaults.user"), dirname(defaults))
     _bh_open_package!(want, extclpqr, clpqr, "clpqr", gpl)
     _bh_open_package!(want, exthttp, http, "http", gpl)
     # its index is written (home_texts): swipl's has a line for server_health/1
@@ -496,6 +522,7 @@ function build_home(
     pdt::String=_BH_PDT,
     jpl::String=_BH_JPL,
     doc::String=_BH_DOC,
+    xpce::String=_BH_XPCE,
     gpl_from::String="",
     windows::Bool=Sys.iswindows()
 )::String
@@ -541,6 +568,8 @@ function build_home(
     isdir(sweep) || error("build_home: no $sweep (the vendored sweep is not there)")
     isdir(pdt) || error("build_home: no $pdt (the vendored pdt is not there)")
     isdir(jpl) || error("build_home: no $jpl (the vendored jpl is not there)")
+    isdir(joinpath(xpce, "prolog")) ||
+        error("build_home: no $xpce/prolog (the vendored xpce is not there)")
     home = String(rstrip(abspath(home), '/'))
     gpl = home_gpl(home, gpl_from)                          # before anything is changed
     want = home_links(
@@ -583,6 +612,7 @@ function build_home(
         pdt,
         jpl,
         doc,
+        xpce,
         gpl,
         windows
     )

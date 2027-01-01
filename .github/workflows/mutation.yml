@@ -129,6 +129,10 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: .upstream/swipl-devel
           submodules: true
+      # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
+      # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
+      - name: xpce's commit of the blob list
+        run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       # PINNED to commit SHAs (D-0562 item 4), no longer rev="master": the same three commits as CI.yml and evidence.yml
       # (JET 6f20b0f0, LoweredCodeUtils 6f5c109b, Aqua 84f9eb4f). Move the three TOGETHER, in every workflow that installs them, with the reason.
       - name: Install the analysis tools (the targets name test/test_static_analysis.jl, one part of it or the whole suite)
@@ -145,7 +149,10 @@ jobs:
       # tree first"). tools/build_home.jl links the tracked vendor/ and packages/plunit: no network, no packages, about a second.
       - name: The home tree (tools/build_home.jl)
         run: julia tools/build_home.jl
+      # AUTO=0: installs only. The package is compiled once, by the next step, from the tree it tests (audit D-1717 item 4)
       - run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
+        env:
+          JULIA_PKG_PRECOMPILE_AUTO: '0'
       - name: Run the targets
         run: python3 tools/mutate_ci.py baseline "$LIMIT_S" $TARGETS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -206,6 +213,10 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: .upstream/swipl-devel
           submodules: true
+      # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
+      # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
+      - name: xpce's commit of the blob list
+        run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       # PINNED to commit SHAs (D-0562 item 4), no longer rev="master": the same three commits as CI.yml and evidence.yml
       # (JET 6f20b0f0, LoweredCodeUtils 6f5c109b, Aqua 84f9eb4f). Move the three TOGETHER, in every workflow that installs them, with the reason.
       - name: Install the analysis tools (the targets name test/test_static_analysis.jl, one part of it or the whole suite)
@@ -222,7 +233,10 @@ jobs:
       # tree first"). tools/build_home.jl links the tracked vendor/ and packages/plunit: no network, no packages, about a second.
       - name: The home tree (tools/build_home.jl)
         run: julia tools/build_home.jl
+      # AUTO=0: installs only. The package is compiled once, by the next step, from the tree it tests (audit D-1717 item 4)
       - run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
+        env:
+          JULIA_PKG_PRECOMPILE_AUTO: '0'
       # Applies the mutant (its text must occur exactly once: else BADMATCH), runs the targets in
       # fresh processes, writes mutation-out/<name>.json and the log. Exits 0 whatever the verdict:
       # the verdict is DATA here, judged in one place (`verdicts`).

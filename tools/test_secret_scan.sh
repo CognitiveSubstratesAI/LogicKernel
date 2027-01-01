@@ -130,7 +130,7 @@ known() {
     ok "$1: exit $2" "$2" "$rc"
 }
 kn=0
-for place in packages/http/websocket.pl:339 test/library/test_s13clibc_swipl.jl:12 test/test_vendored_packages.jl:67; do
+for place in packages/http/websocket.pl:339 test/library/test_s13clibc_swipl.jl:12 test/test_vendored_packages.jl:99; do
     f="${place%:*}" l="${place##*:}" kn=$((kn + 1))
     text="$(sed -n "${l}p" "$ROOT/$f")"
     P="$W/k$kn"

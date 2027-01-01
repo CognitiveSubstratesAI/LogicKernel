@@ -414,6 +414,7 @@ function _defname(ex)::Union{String, Nothing}
     ex.head === :(=) && _is_def_lhs(ex.args[1]) && return _callname(ex.args[1])
     # a ported struct or constant (`clause_index`, `MIN_SPEEDUP`) is a definition too
     ex.head === :struct && return _typename(ex.args[2])
+    ex.head === :abstract && return _typename(ex.args[1])   # an opaque C struct (`struct pointer_state *`)
     ex.head === :const && return _typename(ex.args[1])
     if ex.head === :macrocall && ex.args[1] === Symbol("@enum")    # a ported C enum (`hash_algo`)
         i = findfirst(a -> !(a isa LineNumberNode), ex.args[2:end])
@@ -459,12 +460,19 @@ function _collect_defs!(out::Vector{Tuple{Int, String}}, ex, line::Int)
     elseif ex.head === :module
         return _collect_defs!(out, ex.args[3], line)
     end
+    # `@static if` is transparent: what a branch defines is defined in the file (one branch per platform)
+    if ex.head === :macrocall && ex.args[1] === Symbol("@static")
+        for a in ex.args
+            _collect_defs!(out, a, line)
+        end
+        return out
+    end
     n = _defname(ex)
     n === nothing || push!(out, (line, n))
     # the labels of a function's body (through a docstring or `@inline`; a test unit's nested
     # functions are reached through its own recursion below)
     n === nothing || _is_testset(ex) || _collect_labels!(out, ex, line)
-    if _is_testset(ex) || (ex.head in (:for, :let, :if) || ex.head === :do)   # units nest
+    if _is_testset(ex) || ex.head in (:for, :let, :if, :elseif, :do)   # units nest
         for a in ex.args
             _collect_defs!(out, a, line)
         end
@@ -755,6 +763,16 @@ _rx_escape(s) = replace(s, r"[\\^$.|?*+()\[\]{}]" => s"\\\0")
 _word_in(name, text) =
     occursin(Regex("(?<![A-Za-z0-9_\$])" * _rx_escape(name) * "(?![A-Za-z0-9_])"), text)
 
+# A package whose files stand AHEAD of its recorded commit (tools/SWIPL_VERSION, NOTICE): (the pin's gitlink, the commit the
+# files stand at), as test/test_vendored_packages.jl's `_VK_AHEAD`. Headers cite the pin; files and names are read at the
+# second. It holds only while the recorded commit is the first.
+const PACKAGE_AHEAD = Dict(
+    "xpce" => (
+        "5d3ebfc0075c15a9e2c99d131ec15b1c169c2ab8",
+        "9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c"
+    )
+)
+
 """
 Where the upstream file of `u` is read, as `(dir, commit, path)`. A path `packages/<p>/…` of swipl-devel is a file of the
 SUBMODULE packages/<p>, read at that package's own pin (`pins`, `read_package_pins`): what the header cites is held to the
@@ -767,7 +785,10 @@ function upstream_location(
     m = match(RX_PACKAGE_PATH, u.path)
     (u.repo == first(PORT_REPOS) && m !== nothing) || return (dir, u.commit, u.path)
     p = String(m[1])
-    return (joinpath(dir, "packages", p), get(pins, p, u.commit), String(m[2]))
+    at = get(pins, p, u.commit)
+    ahead = get(PACKAGE_AHEAD, p, nothing)
+    ahead !== nothing && at == ahead[1] && (at = ahead[2])
+    return (joinpath(dir, "packages", p), at, String(m[2]))
 end
 
 # ── the inventory table ──────────────────────────────────────────────────────────────────────────
