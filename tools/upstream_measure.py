@@ -185,9 +185,12 @@ def make_row(f, sw_text, k_text, k_note="", sw_note="", k_s=None, sw_s=None):
             cls = "runner" if f == RUNNER else "script"
             s = [1, sw]
             ko = script_outcome(k_text, k_note)
-            k_pass = 1 if ko == 1 and k is None else 0
+            # the reference may be built without a package whose presence the file asks for (exists_source/1): it has no unit there,
+            # and the kernel, which has the package, runs them. All of them passed is the script's pass, and the note says so.
+            units = k is not None and k[0] > 0 and k[1] == k[0]
+            k_pass = 1 if ko == 1 and (k is None or units) else 0
             why = k_note or (result_note(k_text) if not k_pass else "-")
-            note = "-" if k_pass else "script: " + why
+            note = ("units here: %d of %d passed, none in the reference" % (k[1], k[0]) if units else "-") if k_pass else "script: " + why
             if not sw:
                 note = "swipl: " + (sw_note or result_note(sw_text)) + "; " + note
             return row(f, s, [1, k_pass], note, k_s, sw_s, cls)

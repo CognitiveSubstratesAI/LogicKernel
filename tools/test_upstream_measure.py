@@ -227,6 +227,13 @@ class Scripts(unittest.TestCase):
         self.assertIn("TIMEOUT-300s", r["note"])
 
     def test_a_file_swipl_does_not_pass_is_never_counted(self):
+        # a file whose units the reference does not have (a package it is built without): the kernel's own units count, all or none
+        for passed, want in ((1, "1"), (0, "0")):
+            text = ("LK-RESULT script passed\nLK-RESULT summary total=1 passed=%d failed=%d timeout=0 blocked=0 fixme=0 skipped=0\n"
+                    % (passed, 1 - passed))
+            r = um.make_row("tests/a/s.pl", self.OK, text)
+            self.assertEqual((r["class"], r["k_passed"]), ("script", want))
+            self.assertEqual("none in the reference" in r["note"], passed == 1)
         r = um.make_row("tests/a/s.pl", "LK-RESULT script failed\n", self.OK)
         self.assertEqual(r["sw_passed"], "0")
         self.assertFalse(um.sw_all(r))
