@@ -133,6 +133,11 @@ if not fields:
 # and `next` the receivers are also what `fetchAtomArray`, `atomValue`, `reserveAtom` and a one-line helper
 # over them return. Another route to the holder is NOT seen: that is the limit of a check without types.
 SHARED = {
+    'supers':       ('a type of xpce has a plain `supers`', r'(^|\.)(m|module|here)$', ['module_t']),
+    'state':        ('automata, parsers, sockets and many more have a plain `state`', r'(^|\.)watch$', ['FDWatch']),
+    'done':         ('contexts, agendas and iterators have a plain `done`', r'(^|\.)job$', ['message_box_job']),
+    'height':       ('boxes, images and areas of xpce have a plain `height`', r'(^|\.)sl$', ['skiplist']),
+    'copied':       ('some xpce records have a plain `copied`', r'(^|\.)kvs$', ['KVS']),
     'references': ('streams, tries, source files, records and locales have a plain `references`', None, ['atom']),
     'magic':      ('streams, tries, source files, locales, queries and others have a plain `magic`', r'(^|\.)(ld\w*|LD|thread_data)$', ['PL_local_data', 'LD']),
     'next':       ('every linked list has a plain `next`', None, ['atom']),
@@ -242,7 +247,7 @@ names = '|'.join(sorted(map(re.escape, fields), key=len, reverse=True))
 ACCESS = re.compile(r'(?<=[\w!)\]}\u0080-\U0010ffff])\.(' + names + r')(?![\w!])')
 BYNAME = re.compile(r'\b(getfield|setfield!|getproperty|setproperty!|swapfield!|modifyfield!)\(')
 DESTR = re.compile(r'\(\s*;([^()=]*)\)\s*=(?!=)')
-MODULES = {'Base', 'Core', 'Threads', 'LogicKernel', 'LK', 'Libc', 'Sys', 'Iterators', 'Meta', 'Math', 'Main'}
+MODULES = {'Base', 'Core', 'Threads', 'LogicKernel', 'LK', 'Libc', 'Sys', 'Iterators', 'Meta', 'Math', 'Main', 'rgx'}
 MACRO = re.compile(r'@atomic(?:swap|replace|once)?(?![\w])')
 hits = []
 for f in files:

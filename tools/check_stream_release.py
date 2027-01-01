@@ -74,6 +74,8 @@ EXCEPTIONS = {
     ("packages/semweb/ntriples.jl", "read_ntuple"): (1, "ntriples.c:824 returns"),
     ("packages/semweb/rdf_db_save.jl", "rdf_save_db"): (5, "rdf_db.c:5534-5546 has no release"),
     ("packages/sgml/sgml2pl.jl", "pl_sgml_parse2_va"): (1, "sgml2pl.c:2254 a second source(S) takes the place of the first"),
+    ("packages/xpce/swipl/interface.jl", "XPCE_OUTPUT"): (1, "interface.c:3468 the stream is the result, the callers release it"),
+    ("packages/xpce/swipl/interface.jl", "pl_pce_dispatch_event"): (1, "interface.c:3381-3385 has no release"),
     ("packages/yaml/yaml4pl.jl", "pl_yaml_parse_stream2_va"): (1, "yaml4pl.c:732 `rc && PL_release_stream`"),
     ("packages/zlib/zlib4pl.jl", "pl_zopen3_va"): (1, "zlib4pl.c:467 returns"),
 }
@@ -136,7 +138,7 @@ def statements(src):
                 buf += " " if ch == "\n" else ch
 
 
-OPENERS = re.compile(r"^(?:(?:Base\.)?@lock\s+[\w.\[\]]+\s+|(?:Base\.)?@[\w.]+\s+(?::\w+\s+)?)*(function|macro|if|for|while|try|let|begin|quote|struct|mutable struct|module)\b")
+OPENERS = re.compile(r"^(?:(?:Base\.)?@lock\s+[\w.\[\]]+\s+|(?:\w+\.)?@[\w.]+\s+(?::?\w+\s+)?)*(function|macro|if|for|while|try|let|begin|quote|struct|mutable struct|module)\b")
 
 
 def parse(stmts):
@@ -148,7 +150,7 @@ def parse(stmts):
         m = OPENERS.match(t)
         t = re.sub(r"^return\s+(?=(?:@[\w.]+\s+)?(?:if|let|try|function)\b)", "v = ", t)
         assigned = None if m else re.match(
-            r"^(?:|.*?[^=<>!]=\s*|.*?(?:&&|\|\|)\s*)(?:return\s+|(?<==)\s*)?(?:@[\w.]+\s+)?(?<![\w.:])(if|let|try|function(?=\s*\())\b(?!.*\bend$)(.*)$",
+            r"^(?:|.*?[^=<>!]=\s*|.*?(?:&&|\|\||->)\s*)(?:return\s+|(?<==)\s*)?(?:(?:\w+\.)?@[\w.]+\s+(?:\w+\s+)*?)?(?<![\w.:])(if|let|try|function(?=\s*\())\b(?!.*\bend$)(.*)$",
             t, re.S)
         blocked = re.search(r"(?<![\w.:])(begin|quote)$", t)
         if t == "end":
@@ -166,6 +168,10 @@ def parse(stmts):
             short = None if m else SHORT.match(t)
             body.append(("function", no, [[short.group(1), [node]]]) if short else node)
             stack.append(node)
+            if blocked and k not in ("begin", "quote"):   # `if c && begin`: the block in the head ends first
+                inner = ("begin", no, [["", []]])
+                node[2][-1][1].append(inner)
+                stack.append(inner)
         elif re.search(r"(?<![\w.])do(\s+[\w, ()]*)?$", t):
             body.append(("s", no, t))
             node = ("do", no, [["", []]])
@@ -471,6 +477,13 @@ PAIRED = (
     "    in_ === nothing && return true\n    r === nothing || releaseStream(r)\n    return true\nend\n"
     "function k(ld, a)\n    r = get_cgi_stream(ld, a)\n    r === nothing && return false\n    s, c = r\n"
     "    releaseStream(s)\n    return c\nend\n"
+    "function m(ld, a)\n    s = getStream(a)\n    @DEBUG NAME_x if a\n        a = false\n    end\n"
+    "    releaseStream(s)\n    return a\nend\n"
+    "function n(ld, a)\n    s = getStream(a)\n    if a && begin\n        a\n    end\n        a = false\n    end\n"
+    "    releaseStream(s)\n    return a\nend\n"
+    "function o(ld, a)\n    s = getStream(a)\n    f = x -> if x\n        a\n    end\n"
+    "    v = GC.@preserve a x try\n        a\n    finally\n        a = false\n    end\n"
+    "    Base.@inbounds for i in a\n        a = i\n    end\n    releaseStream(s)\n    return a\nend\n"
 )
 
 

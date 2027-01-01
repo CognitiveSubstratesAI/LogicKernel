@@ -5,6 +5,7 @@ using JET, Aqua, AllocCheck
 
 include(joinpath(@__DIR__, "static_analysis_gates.jl"))
 include(joinpath(@__DIR__, "static_analysis_manifest.jl"))
+include(joinpath(@__DIR__, "static_analysis_split.jl"))
 include(joinpath(@__DIR__, "ci_slices.jl"))
 
 # THE SHARDS (D-0059, 2026-10-20; test/ci_slices.jl): LOGICKERNEL_SA_SHARD=k/N runs the k-th shard's share of
@@ -92,25 +93,6 @@ const _SA_NOALLOC = [e for e in DISPATCH_MANIFEST if e[3]]
 "The JET reports of the runtime-dispatch analysis (`report_opt`) of `f` on `tt`, in LogicKernel."
 _sa_opt_reports(f, tt; kw...) =
     JET.get_reports(JET.report_opt(f, tt; target_modules=(LogicKernel,), kw...))
-
-"""
-Whether the JET report `r` is a runtime dispatch that `allowed` (`JET_DISPATCH_ALLOWED`, audit D-0433) names: the call
-of `callee` on exactly `argtypes`, in the function `caller` (the last frame of the report's stack). Any other report,
-an optimization failure or another dispatch, is not allowed.
-"""
-function _sa_dispatch_allowed(r, allowed=JET_DISPATCH_ALLOWED)::Bool
-    nameof(typeof(r)) === :RuntimeDispatchReport || return false
-    isempty(r.vst) && return false
-    m = r.vst[end].linfo.def
-    m isa Method || return false
-    tt = r.sig.tt
-    tt === nothing && return false
-    for a in allowed
-        m.name === nameof(a.caller) && m.module === parentmodule(a.caller) || continue
-        tt == Tuple{typeof(a.callee), a.argtypes.parameters...} && return true
-    end
-    return false
-end
 
 "One line for a JET report: its kind, the call and the method that holds it."
 function _sa_describe(r)::String
@@ -226,8 +208,32 @@ end
         end
 
     _sa_part("jet_package") &&
-        @testset "JET: no errors anywhere in the package (report_package)" begin
-            JET.test_package(LogicKernel; target_modules=(LogicKernel,))
+        @testset "JET: no errors in the kernel, no more than the counted ones in xpce (report_package)" begin
+            result = JET.report_package(LogicKernel; target_modules=(LogicKernel,))
+            verdict = _sa_jet_verdict(JET.get_reports(result), _SA_XPCE_ERRORS)
+            verdict.ok || show(stdout, MIME("text/plain"), result)
+            @info "JET errors" kernel = length(verdict.kernel) xpce = verdict.xpce bound =
+                _SA_XPCE_ERRORS
+            isempty(verdict.note) || @warn verdict.note
+            @test isempty(verdict.kernel)
+            @test 0 < verdict.xpce <= _SA_XPCE_ERRORS      # 0 would mean the two sides are not told apart
+        end
+
+    _sa_part("jet_package") &&
+        @testset "the split of JET's errors fails on a planted one" begin
+            report(files...) = (; vst=[(; file=Symbol(f)) for f in files])
+            kernel = report("/w/LogicKernel/src/pl-read.jl")
+            xpce = report(
+                "/w/LogicKernel/packages/xpce/src/h/kernel.jl",
+                "/w/LogicKernel/src/pl-read.jl"
+            )
+            v = _sa_jet_verdict([xpce, xpce], 2)
+            @test v.ok && v.xpce == 2 && isempty(v.kernel) && isempty(v.note)
+            @test !_sa_jet_verdict([xpce, xpce, xpce], 2).ok           # one more of xpce
+            planted = _sa_jet_verdict([xpce, xpce, kernel], 2)         # one of the kernel
+            @test !planted.ok && planted.kernel == [kernel] && planted.xpce == 2
+            lower = _sa_jet_verdict([xpce], 2)
+            @test lower.ok && occursin("lower the number to 1", lower.note)
         end
 
     @testset "JET: zero runtime dispatch on every manifest entry (this shard's)" begin

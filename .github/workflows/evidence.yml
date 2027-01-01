@@ -76,7 +76,16 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: .upstream/swipl-devel
           submodules: true
+      # packages/xpce stands at the 11.0.4 tag's xpce commit, later than the pin's (a named difference, NOTICE);
+      # test/test_vendored_packages.jl (_VK_AHEAD) compares our files with that commit, which the checkout does not hold
+      - name: xpce's commit of the blob list
+        run: git -C .upstream/swipl-devel/packages/xpce fetch --depth 1 origin 9f4ccff04eb5a47fb0b7d97cf5b2b4b5ab0e4d1c
       - uses: ./.github/actions/oracle
+      # library(graphviz)'s tests compare their rows only with this library (packages/graphviz takes 2.42.2, whose gvcVersion() is 2.43.0)
+      - name: Graphviz, from Ubuntu's own repositories
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libgvc6
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687  # v3.0.3
         with:
           version: '1.13'
@@ -214,6 +223,7 @@ jobs:
           mkdir -p evidence-out
           start=$(date +%s)
           julia --project=. test/runtests.jl
+          julia --project=. test/static_analysis_xpce.jl
           echo "| $JOB | passed | $(( $(date +%s) - start )) s |" >> "evidence-out/row_$JOB.md"
       - name: Record a failed run
         if: ${{ failure() }}

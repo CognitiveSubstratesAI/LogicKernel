@@ -3775,13 +3775,13 @@ MUTANTS = [
             builds += count("julia tools/build_home.jl", text)
         end
         @test isempty(found)
-        # twelve Julia jobs, counted by python3 -I over the same files with the same rule (CI.yml: test, analysis_swipl,
+        # thirteen Julia jobs, counted by python3 -I over the same files with the same rule (CI.yml: test, analysis_swipl,
         # analysis_sa (GATESPEED: the old `analysis` job split in two; `analysis` itself is now a gather without Julia),
         # format, tooling; evidence.yml: evidence, static_analysis; mutation.yml: baseline, mutant; fuzz.yml:
-        # fuzz; ci-compile.yml: compile (CIREF1), static (CIREF2)); a new Julia job moves this number and has to be added here on purpose
-        @test examined == 12
+        # fuzz; ci-compile.yml: compile (CIREF1), static (CIREF2); xpce.yml: xpce (S13CIXP)); a new Julia job moves this number and has to be added here on purpose
+        @test examined == 13
         # one build step in every job but the exempt ones: the job count and the step count tell each other
-        @test builds == examined - length(_GS_HOME_EXEMPT) == 11
+        @test builds == examined - length(_GS_HOME_EXEMPT) == 12
         # every exemption names a Julia job that exists (a stale one would hide a job added under its name)
         @test all(in(seen), keys(_GS_HOME_EXEMPT))
         @test all(!isempty, values(_GS_HOME_EXEMPT))

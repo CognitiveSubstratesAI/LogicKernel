@@ -1,0 +1,270 @@
+! Skeleton user preferences file for XPCE.  This file provides some
+! commonly used preferences as comments.
+!
+! Format:
+!
+!	* Comment
+!	Line-comment is started by the ! (exclamation mark)
+!
+!	* Default
+!	<class>.<class-variable>: <value>
+!
+!	* Values
+!	Values are in standard term-representation.  Chains may be written
+!	as a Prolog list.  Values spanning multiple lines use \<NL> to continue
+!	on the next line
+
+! SWI-Prolog  theme.  The  default is  derived from  the SDL  function
+! SDL_GetSystemTheme().  This  causes use_module(library(theme/Theme))
+! to be loaded.  Set to `default` to stop loading a theme file.
+
+! display.theme:	dark
+
+! Panes: the layout of a window of the IDE.
+!
+! The IDE tools are organized as _panes_.  A toplevel window holds a
+! _menu bar_, a set of _tabs_ and each tab holds a tiled hierarchy of
+! panes that hold the actual tools.  A pane has a little _grip_ at its
+! top-right corner that can be clicked to _drag_ the pane and reorganize
+! the pane layout of this window or move it to another window.  The grip
+! also has a menu, providing several operations to modify the window
+! layout.  For details, see
+!
+!  - https://eu.swi-prolog.org/download/xpce/doc/prolog/userguide.pdf
+
+! Default placement.  Initial value for the __Settings/New tools and sources
+! open__ menu. Values are `as_arranged`, `tab`, `split` or `frame`.
+!prolog_ide.tool_placement:	as_arranged
+
+! Which side of what is already there a tool is added on when it is split
+! in.  Each tool has a default of its own: the navigator goes down the
+! left, everything else along the bottom.  The `*' form says it for every
+! tool at once and, being in this file, wins over the ones above it.
+!prolog_navigator.pane_side:		left
+!prolog_thread_monitor.pane_side:	below
+!prolog_debug_monitor.pane_side:	below
+!prolog_debugger.pane_side:		below
+!xref_tool.pane_side:			below
+!*.pane_side:				right
+
+! Give a pane the keyboard focus as soon as the pointer enters it rather
+! than when it is clicked.
+
+!pane_frame.focus_on_enter:	@on
+
+! Fade the panes that have not got the keyboard focus, so it is clear
+! which one the keyboard talks to.  1.0 (the default) fades nothing.
+
+!pane_frame.inactive_opacity:	0.8
+
+! Order of the pulldown menus.  The bar is assembled from two sides --
+! the menus every pane of the window shares and the menus of the pane in
+! view -- and this says where each of them lands.  A menu whose name is
+! not in the list takes the place of `*'.
+
+!pane_menu_bar.menu_order:	[ file, settings, tools, debug, 'GUI',	   \
+!				  edit, browse, compile, '*', help	   \
+!				]
+
+! Splitting and resizing.  A line is drawn in every gap that can be
+! dragged; @nil draws it in the foreground colour.  The gap colour is
+! the colour between and around the panes.  These apply to the tiles
+! of frames and tab frames.  The border is the margin around the
+! whole tiling (0: out to the edges of the tab).  The
+! split bias weights the top and bottom zones when a pane is dropped on
+! another: above 1 the left and right zones grow, and those are the
+! commoner split.
+
+!tile.separator_colour:		grey60
+!tile.separator_pen:		1
+!tile.gap_colour:		grey90
+!tab_frame.tile_border_root:	4
+!tab_frame.split_bias:		2
+
+! The grip in the corner of a pane, and the picture on it.
+
+!pane_handle.handle_size:	size(16,16)
+!split_handle.grip_image:	'tool/drag-pane.svg'
+
+! While a pane is dragged the cursor is a picture of the pane itself.
+! The size below is the largest that picture is drawn; the border is the
+! line around it (@default: the foreground colour, @nil: none).  Naming a
+! cursor does away with the picture altogether.
+
+!split_handle_gesture.cursor_size:	size(96,96)
+!split_handle_gesture.cursor_border:	@nil
+!split_handle_gesture.cursor:		move
+
+! Epilog Prolog console settings
+!terminal_image.save_lines:      10000
+!terminal_image.background:      white
+!terminal_image.color:           black
+!terminal_image.selection_style: style(background := yellow)
+!terminal_image.ansi_colours:	vector(colour(black),colour(red3),colour(green3),colour(yellow3),   \
+!				       colour(blue2),colour(magenta3),colour(cyan3),colour(gray90), \
+!				       colour(gray50),colour(red),colour(green),colour(yellow),     \
+!				       colour(blue),colour(magenta),colour(cyan),colour(white))
+!prolog_terminal.fold_previous: @on
+
+! The bar that shows short messages (e.g., the incremental search) is
+! drawn over a line of the terminal.  By default (`smart') it takes the
+! last line unless the caret or the selection is there, in which case it
+! takes the first.  Pin it to `bottom' or `top', or take it away with
+! `none', in which case the messages go to the normal XPCE reporting.
+
+!epilog_report.placement:	bottom
+!epilog_report.placement:	top
+!epilog_report.placement:	none
+
+! Basic style for keyboard accelerators.  On Windows the default is `cua'.
+! (Common User Access), on Unix the default is `emacs'.  You can overrule
+! the default here.
+
+!key_binding.style:	cua
+!key_binding.style:	emacs
+!key_binding.style:	apple
+
+! Style for text entry in dialogs: text_item and class text.  It
+! overlays the Emacs bindings with the native keys of the platform:
+! `apple' on MacOS and `cua' elsewhere, where Control-A selects all.
+! Use `emacs' for Emacs keys only.  PceEmacs follows key_binding.style.
+
+!key_binding.dialog_style:	cua
+!key_binding.dialog_style:	emacs
+!key_binding.dialog_style:	apple
+
+! Keys bound by the user, on top of the style, per key_binding table.
+! The function `none` unbinds the key.  Settings/Key bindings in the IDE
+! maintains these settings.  Keys use a single backslash: text between
+! quotes is read as is.  A `$` in the name of a table, as in
+! `emacs$prolog`, is written as `_`.
+
+!key_binding.epilog:	[ '\C-jq' := paste, \
+!	  '<f6>' := none \
+!	]
+
+! Creating a selection using  the  mouse   puts  the  selection into the
+! copy/paste ! buffer by default.  This behaviour can be disabled with the
+! preference below.
+
+!editor.auto_copy:	@off
+
+! By default, the editors are case-insensitive in search and replace.  Set to
+! @on to use case-sensitive search and replace
+
+!editor.exact_case:	@on
+
+! How PceEmacs deals with DOS (\r\n) and POSIX (\n) newline separators.
+! Default for existing files is to detect and safe in the old format.
+! Default for new files depends on the platform, but can be overruled
+! by this declaration.  Setting the new file is particulary interesting
+! when sharing files between Windows and Unix, such as through a shared
+! filesystem, zip-exchange or exchange through a version control system
+
+!emacs_buffer.newline_existing_file: detect
+!emacs_buffer.newline_new_file: posix
+
+! Backup encoding for PceEmacs if the default encoding cannot save the
+! text.  Default is UTF-16 little endian on Windows and UTF-8 on non-Windows
+! system.
+
+!emacs_buffer.unicode_encoding: utf8
+
+!Canonicalization done before saving the file.  ensure_newline ensures the
+!last line terminates in a newline.  ensure_no_whitespace_errors removes
+!GIT white space errors: spaces followed by tabs, spaces before a newline
+!and empty newlines before the end of the file.
+
+!emacs_buffer.ensure_newline: @on
+!emacs_buffer.ensure_no_whitespace_errors: @on
+
+! When to highlight syntax errors in PceEmacs Prolog mode.  One of
+! typing (always), pause (on whole-buffer scan) or never.  Default
+! is typing
+
+!emacs_prolog_mode.show_syntax_errors: typing
+
+! Specify the distance between tab-stops in spaces.  This can be refined
+! for other modes.
+
+!emacs_fundamental_mode.tab_width: 8
+
+! Indentation parameters for Prolog mode.  body_indentation is the
+! indentation of goals in the body.  cond_indentation is the extra
+! indentation for (if->then;else), (a;b), etc.  indent_tabs defines
+! whether tabs or spaces are used for (re-)indentation.  Default is
+! to use tabs (@on).  PceEmacs detects body_indentation and
+! indent_tabs from the first clause when editing an existing file.
+
+!emacs_prolog_mode.body_indentation:     4
+!emacs_prolog_mode.cond_indentation:     4
+!emacs_prolog_mode.indent_tabs:	         @off
+!emacs_fundamental_mode.tab_width:       8
+
+! How to add a new set of dependencies for ->update_dependencies
+! (^c^d).  Possible values are autoload/1, autoload/2, use_module/1
+! and use_module/2.  Note that the value must be quoted to avoid
+! parsing as a `/` object.
+
+!emacs_prolog_mode.dependency_directive: "autoload/2"
+
+! Comment column for M-; This may be refined by mode (e.g. emacs_prolog_mode,
+! etc.)
+
+!emacs_language_mode.comment_column: 48
+
+! Get grep to work on Windows (using the grep that ships with MSysGit)
+! Alternative is to make sure there is a compatible grep in %PATH%
+
+! emacs_fundamental_mode.grep_command: 'C:/Program Files (x86)/Git/bin/grep.exe -n %s NUL'
+
+! Spelling program options for the ispell demo and checker for PceEmacs.
+! Ispell is available on most Unix installations.
+
+!ispell.spell_program:	'ispell -d british -t -l'
+
+! Binding for the logical font-names.  You can bind any name to any
+! font here.  Aliases you leave out keep their built-in value, so the
+! list below only needs to mention the ones you want to change.
+
+! font.system_fonts:	[ normal    := font(sans, normal, 12), \
+!			  bold      := font(sans, bold,   12), \
+!			  italic    := font(sans, italic, 12), \
+!			  label     := font(sans, bold,   12), \
+!			  small     := font(sans, normal, 10), \
+!			  large     := font(sans, normal, 14), \
+!			  boldlarge := font(sans, bold,   14), \
+!			  huge      := font(sans, normal, 18), \
+!			  boldhuge  := font(sans, bold,   18), \
+!			  tt        := font(mono, normal, 14), \
+!			  boldtt    := font(mono, bold,   14), \
+!			  itt       := font(mono, italic, 14), \
+!			  bitt      := font(mono, italic, 14, bold)  \
+!			]
+
+! XPCE uses `sans`, `serif` and `mono` for all its named fonts
+! using the table above.   Before these are passed to Pango, the
+! table @font_families is consulted that is initialized from the
+! resource below.  The system default table depends on the OS.
+! You can use XPCE's font viewer to find a pleasant font and
+! modify this table.  The value is a ,-separated list of Pango
+! font families that are tried in order. "Noto" is the default
+! on Linux.  As with the fonts above, families you leave out keep
+! their built-in value.
+
+! font.pango_families:	[ sans  := "Noto Sans,sans", \
+!			  serif := "Noto Serif,serif", \
+!			  mono  := "Noto Sans Mono,monospace" \
+!			]
+
+! Scale all fonts with a constant factor.  The value is a float
+
+!font.scale: 1.2
+
+! Highlight Unicode combining marks.  These can result from lacking NFC
+! normalization or from Unicode characters that can only be created using
+! combining marks.  Mixing NFC and NFD text can lead to unexpected equality
+! (unification) failures.
+
+!editor.nfd_style: style(background := '#fff0a0')
+!terminal_image.nfd_style: style(background := '#fff0a0')

@@ -176,7 +176,8 @@ const _FCL_NDET = Set([
     ("rdf_graph_", 2), ("rdf_has", 3), ("rdf_has", 4), ("rdf_predicate_property_", 2),
     ("rdf_reachable", 3), ("rdf_reachable", 5), ("rdf_resource", 1),
     ("rdf_statistics_", 1), ("re_config_choice", 1), ("table_start_of_record", 4),
-    ("unicode_name", 2)
+    ("unicode_name", 2),
+    ("\$member_chain", 2)                                        # xpce: swipl/interface.c:483-484
 ])
 
 @testset "S13FCLASS: the non-deterministic predicates of the packages are the C's" begin
