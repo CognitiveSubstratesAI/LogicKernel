@@ -47,10 +47,10 @@ if [ "${1:-}" != "--key" ] && [ -z "${ORACLE_CAPPED:-}" ] && command -v systemd-
         -p MemoryMax="${ORACLE_MEM_MAX:-6G}" -p MemorySwapMax=0 \
         -p TasksMax="${ORACLE_TASKS_MAX:-512}" "$0" "$@"
 fi
-FLAGS=(-DCMAKE_BUILD_TYPE=Release -DSWIPL_PACKAGES=OFF "-DSWIPL_PACKAGE_LIST=sgml;clib;plunit;json;http"
+FLAGS=(-DCMAKE_BUILD_TYPE=Release -DSWIPL_PACKAGES=OFF "-DSWIPL_PACKAGE_LIST=sgml;clib;plunit;json;zlib;ssl;http"
     -DINSTALL_DOCUMENTATION=OFF -DBUILD_TESTING=OFF -DUSE_GMP=ON -DUSE_TCMALLOC=OFF)
-# THE MEASURE'S BRANCH ALONE (audit D-1858 (ii)): http, and json it needs, for tests/thread/test_thread_exit.pl, which asks for it
-PKGS=(sgml clib plunit json http)
+# THE MEASURE'S BRANCH ALONE (audit D-1858 (ii)): http, and json, zlib and ssl it needs, for tests/thread/test_thread_exit.pl, which asks for it
+PKGS=(sgml clib plunit json zlib ssl http)
 COMMIT="$(sed -n 's/^commit:[[:space:]]*//p' "$ROOT/tools/SWIPL_VERSION" | tr -d '[:space:]')"
 if ! printf '%s' "$COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
     echo "build_oracle: tools/SWIPL_VERSION names no pinned commit (a \`commit: <40 hex>\` line)" >&2
