@@ -33,6 +33,7 @@ end
     @test X.tab(ti, 5.0f0) == 69 && X.tab(ti, 69.0f0) == 133 && X.tab(ti, 68.0f0) == 69
     @test X.tabStopsTextImage(ti, new(:ClassVector, int(30), int(50)))
     @test X.tab(ti, 5.0f0) == 35 && X.tab(ti, 35.0f0) == 55
+    @test X.tab(ti, 34.0f0) == 35                               # a stop exactly at x + 1 is taken
     @test X.tab(ti, 60.0f0) == 66                               # behind the last stop: a thin space
 end
 
@@ -119,6 +120,30 @@ end
         (ti.change_start, ti.change_end) == (0, X.INFINITE)
     X.computeTextImage(ti)
     @test row(ti, 0)[1:3] == (0, 6, 6)
+end
+
+# textimage.c InsertTextImage() moves also the entry after the last line: an unchanged last line takes the next start
+# from it
+@testset "textimage.c an insert before unchanged lines" begin
+    src = source("g\ngggg\ngggg")
+    ti = image(src, 60, 34)
+    X.computeTextImage(ti)
+    @test ti.map.length == 2 && val(ti.var"end") == 7
+    insert!(src, 1, cell())
+    @test X.InsertTextImage(ti, int(0), int(1))
+    X.computeTextImage(ti)
+    @test row(ti, 0)[1:2] == (0, 3) && row(ti, 1)[1:2] == (3, 8) && val(ti.var"end") == 8
+end
+
+# textimage.c paragraph_start() and ensure_enough_visible()
+@testset "textimage.c centring in a later paragraph, going to the end" begin
+    # a paragraph starts behind its newline
+    ti = image(source("gggggg\ngggggg"), 60, 100)
+    @test X.centerTextImage(ti, int(12), int(1)) && val(ti.start) == 7 && ti.map.skip == 1
+    # one line at the end is less than a third of the window: the start goes back
+    ti = image(source("gggggg\ngg"), 60, 100)
+    X.computeTextImage(ti)
+    @test val(X.getScrollStartTextImage(ti, X.NAME_goto, X.NAME_file, int(1000))) == 0
 end
 
 @testset "textimage.c scrolling" begin

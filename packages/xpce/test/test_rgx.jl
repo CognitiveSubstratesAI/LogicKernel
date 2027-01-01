@@ -536,6 +536,8 @@ const OLD_LOCALE = unsafe_string(
         @test wide("a\$", "a\nb") == [0, 0, 0, 1]
         @test wide("^a", "a"; eflags=REG_NOTBOL) == [0, 0, 0, 1]
         @test wide("a\$", "a"; eflags=REG_NOTEOL) == [0, 0, 0, 1]
+        # the longest match stops before a $ that does not hold at the end
+        @test wide("a(b\$)?", "ab"; eflags=REG_NOTEOL) == [0, 1, 0, 0, 0, 1, -1, -1]
         @test wide(raw"\Aa", "a"; eflags=REG_NOTBOL) == [0, 0, 128, 0, 0, 1]
         @test wide(raw"\Aa", "ba") == [0, 0, 128, 1]
         @test wide(raw"a\Z", "ba") == [0, 0, 128, 0, 1, 2]
@@ -578,6 +580,13 @@ const OLD_LOCALE = unsafe_string(
         @test wide(raw"\(a\)\1", "aa"; cflags=REG_BASIC) == [0, 1, 1, 0, 0, 2, 0, 1]
         @test wide(raw"(x)(?:a|\1)z", "xxz") == [0, 1, 129, 0, 0, 3, 0, 1]
         @test wide(raw"(a)\1{0}b", "ab") == [0, 1, 133, 0, 0, 2, 0, 1]
+        # fewer repeats than the minimum: the group of three that repeats once is not taken (xpce answers 0-6, 0-2)
+        @test wide(raw"(a+)\1{2,3}", "aaaaaa") == [0, 1, 133, 0, 0, 6, 0, 2]
+        # a back reference that fails leaves the next branch to be tried (xpce answers 0-2, 0-1)
+        @test wide(raw"^(\w)(?:\1|.)$", "ab") == [0, 1, 1153, 0, 0, 2, 0, 1]
+        # the part before a failed attempt is tried afresh at its next end (xpce answers 0-3, 0-1 and 0-7, 6-6)
+        @test wide(raw"(?:((?:[ab])+?))??\1.", "aaaaacba") == [0, 1, 8321, 0, 0, 3, 0, 1]
+        @test wide(raw"((?:.)*){1,2}(?:\1\1|\1)b", "abccccba") == [0, 1, 133, 0, 0, 7, 6, 6]
     end
 
     @testset "bracket expressions" begin
@@ -759,6 +768,9 @@ const OLD_LOCALE = unsafe_string(
     @testset "the cache of the DFA, many colors, many subexpressions" begin
         got = wide("(a|b)*c(a|b){3}\$", "abbabacabcabbabcbab"; eflags=REG_SMALL)
         @test got == [0, 2, 4, 0, 10, 19, 14, 15, 18, 19]
+        # the state set that holds the match is given away to later ones, its end is remembered (rege_dfa.c getvacant)
+        got = wide("z(?:(?:a|b)*a(?:a|b){5}c)?", "z" * "abbabbbaababab"^8; eflags=REG_SMALL)
+        @test got == [0, 0, 132, 0, 0, 1]
         got = wide("(a+b)+c", "aabab"^30 * "c"; eflags=REG_SMALL, nmatch=1)
         @test got == [0, 1, 0, 0, 0, 151]
         got = wide("(?:a|b)*a(?:a|b){5}c", "abbabbbaababab"^8 * "abbbbbc"; eflags=REG_SMALL)

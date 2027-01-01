@@ -47,6 +47,9 @@ end
     # a zero is as good as fixed; the shrink of the join is made of the stretches, and the other way round, as in C
     X.join_stretches([spring(10, 0, 100, 0, 100), spring(30, 0, 100, 0, 100)], 2, r)
     @test r.ideal == 20 && (r.shrink, r.stretch) == (0, 100)
+    # the ideal leans to the one that gives less: 10 weighs 1000/100, 30, which would shrink, 1000/1000 (tile.c join_stretches)
+    X.join_stretches([spring(10, 0, 100, 100, 100), spring(30, 0, 100, 100, 1000)], 2, r)
+    @test r.ideal == 12
 end
 
 @testset "next to one another" begin                       # tile.c leftTile, computeTile, layoutTile

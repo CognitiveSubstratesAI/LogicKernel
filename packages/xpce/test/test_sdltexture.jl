@@ -408,6 +408,9 @@ end
         [(:target, target, 3, 2), (:into, true), (:clear,), clip(3, 2)..., (:into, false)]
     ft = X.canvas_frame_texture(fr, inner)
     @test ft.premultiplied && !ft.straight && !ft.stale && ft.generation == 0
+    tex, ft.texture = ft.texture, C_NULL                    # its texture is gone
+    @test X.canvas_frame_texture(fr, inner) === nothing
+    ft.texture = tex
     @test !X.render_canvas(fr, inner, false) && isempty(seen())          # nothing changed
     @test X.render_canvas(fr, inner, true)
     inner.generation = 1
@@ -518,6 +521,12 @@ if HAVE_CAIRO
         @test drawn(mesh_layer(X.NIL, reddish; displayed=X.OFF)) == fill(none, 8)
         @test drawn(mesh_layer(X.NIL, reddish; indices=(2, 1, 0))) ==
             plain_triangle(reverse(corners)...)
+        far = canvas_mesh()                  # three vertices off the canvas, then the corners
+        for (x, y) in (((100, 100), (120, 100), (100, 120))..., corners...)
+            X.ws_sdl_mesh_append(far, x, y, 0, 0, reddish)
+        end
+        X.ws_sdl_mesh_triangle(far, 3, 4, 5)
+        @test drawn(a_layer(X.NIL; mesh=far, scale_mode=X.NAME_nearest)) == covered
         t = opaque(2, 2, [white, white, white, white])
         @test drawn(mesh_layer(t, X.DEFAULT)) == fill(white, 8)
         @test drawn(mesh_layer(t, reddish)) == fill(red, 8)                    # texture times colour

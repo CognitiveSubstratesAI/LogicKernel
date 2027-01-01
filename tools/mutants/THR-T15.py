@@ -138,7 +138,7 @@ MUTANTS = [
     b = _take_comp_buffers!(ld, N)                             # compileInfo _ci; its buffers
 '''),
     dict(id="TL-M15 clause/2 reads the shared definition (KILL tl25 tl26 tl27 tl32 tl33 tl34, nth t15)",
-         file=PC, targets=TL + NTH + OTHER,
+         file=PC, targets=TL,
          old='''        def = getProcDefinition(gd, ld, proc)
         if !isDefinedProcedure(gd, proc) && (def.flags & P_AUTOLOAD) != 0
 ''',

@@ -124,7 +124,10 @@ end
     @test X.expandCodeArgument(f) === int(7)
 end
 
-GD.XPCE_initialised || X.pceInitialise(0, nothing, nothing, 0, String[])
+# in a test set: a boot that breaks is a failed test, not a file that does not load
+@testset "the boot" begin
+    @test (GD.XPCE_initialised || X.pceInitialise(0, nothing, nothing, 0, String[]); true)
+end
 
 @testset "after the boot: forward arguments to code" begin
     seen = Vector{X.PceAny}[]

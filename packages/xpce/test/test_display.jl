@@ -176,3 +176,10 @@ end
     @test length(X.var_display) == 14 && length(X.send_display) == 19
     @test length(X.get_display) == 29 && length(X.rc_display) == 10
 end
+
+@testset "->copy is done when one of the two selections takes it (display.c:379-391)" begin
+    d = a_display(0, 0, 8, 6)
+    fakenote(:ws_selection_object_display, true)        # only the clipboard takes an image
+    drawn()
+    @test X.copyDisplay(d, image(1, 1)) && [s[3] for s in drawn()] == [X.NAME_clipboard]
+end

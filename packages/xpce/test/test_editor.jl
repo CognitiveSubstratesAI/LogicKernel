@@ -182,6 +182,11 @@ end
     # the start of the buffer is 0, not 1 (editor.c:3210 of 11.0.4, 480b20c6c)
     @test after(X.alignEditor, "  ef", int(0), int(2)) == ("ef", true)
     @test after(X.alignEditor, "a  b", int(0), int(3)) == ("a b", true)
+    # a column below 0 is column 0: nothing is inserted, and a mark after the line start stays (11.1.0: c(7,6,3,13))
+    e = editor("  ef\nabcdefgh"; caret=7)
+    f = fragment(e, 6, 3, "bold")
+    @test X.alignOneLineEditor(e, int(5), int(-5))
+    @test (content(e), X.valInt(e.caret), f.start, f.length) == ("  ef\nabcdefgh", 7, 6, 3)
     e = editor("  ef")
     e.text_buffer.indent_tabs = X.OFF
     @test X.alignOneLineEditor(e, int(0), int(10)) && content(e) == " "^10 * "ef"

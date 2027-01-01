@@ -281,6 +281,19 @@ def check_lists(directory):
     return lists, mutants, own, failures
 
 
+def nameless_targets(directory, root):
+    """(list, target) for each name in a list's TARGETS that is neither `sh:<command>` nor a file below `root`. Such a
+    run has no verdict: the baseline is red before the first mutant. A list that does not load is `check_lists`'s."""
+    out = []
+    for name in sorted(n for n in os.listdir(directory) if n.endswith(".py")):
+        try:
+            targets = mutate_ci.covered_list(os.path.join(directory, name))[1]
+        except (Exception, SystemExit):
+            continue
+        out += [(name, t) for t in targets if not t.startswith("sh:") and not os.path.isfile(os.path.join(root, t))]
+    return out
+
+
 class EveryListHoldsToTheTargetRule(unittest.TestCase):
     def hold(self, directory, least_lists, least_mutants, least_own):
         """THE ASSERTION, the same one for the repository's lists and for the planted ones."""
@@ -293,6 +306,15 @@ class EveryListHoldsToTheTargetRule(unittest.TestCase):
 
     def test_every_list_of_the_repository(self):
         self.hold(LISTS, LEAST_LISTS, LEAST_MUTANTS, LEAST_OWN)
+
+    def test_every_target_of_the_repository_names_a_file(self):
+        self.assertEqual(nameless_targets(LISTS, os.path.dirname(HERE)), [])
+
+    def test_a_planted_target_with_no_file_is_named(self):
+        text = 'TARGETS = ["a.jl", "gone.jl", "sh:true x"]\nMUTANTS = [{"id": "G1 x"}]\n'
+        d = self.plant(planted=text)
+        open(os.path.join(d, "a.jl"), "w").close()
+        self.assertEqual(nameless_targets(d, d), [("planted.py", "gone.jl")])
 
     def plant(self, **lists):
         tmp = tempfile.TemporaryDirectory()

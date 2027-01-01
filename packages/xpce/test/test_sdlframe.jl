@@ -176,6 +176,27 @@ end
     @test first.(drawn()) == [:ws_event_destroyed_target]
 end
 
+@testset "a frame that is not placed is centred (sdlframe.c:446-570)" begin
+    fr = a_frame(SCREEN, 7, 8, 90, 100)                  # the display area is 800x600 at 100,50
+    drawn()
+    @test X.ws_create_frame(fr)
+    set = Dict(s[3] => s[4] for s in drawn() if s[1] == :SDL_SetNumberProperty)
+    @test set[X.SDL_PROP_WINDOW_CREATE_X_NUMBER] == 100 + 355 &&
+        set[X.SDL_PROP_WINDOW_CREATE_Y_NUMBER] == 50 + 250
+    X.ws_uncreate_frame(fr)
+end
+
+@testset "a position that is not found is not changed (sdlframe.c:855-868)" begin
+    fr, other = a_frame(SCREEN, 0, 0, 100, 100), a_frame(SCREEN, 0, 0, 100, 100)
+    dw = a_window(5, 6, 50, 60; T=X.WindowDecorator, class=:ClassWindowDecorator,
+        frame=other)
+    pane = a_window(3, 4, 30, 40)
+    dw.window = pane
+    pane.device = dw                                     # the pane's offset is added first
+    x, y = Ref(1.0f0), Ref(2.0f0)
+    @test !X.ws_window_frame_position(pane, fr, x, y) && (x[], y[]) == (1, 2)
+end
+
 @testset "where a window is (sdlframe.c:660-750, 855-905)" begin
     fr, other = a_frame(SCREEN, 0, 0, 100, 100), a_frame(SCREEN, 0, 0, 100, 100)
     sw = a_window(10, 20, 30, 40; frame=fr)

@@ -153,7 +153,10 @@ end
     @test X.attach_class_variable(GD.ClassGraphical, n, "int", "7", "A test variable")
     @test getter_value(GD.ClassFigure) == int(7)            # caches graphical's in figure
     @test getter_value(GD.ClassDevice) == int(7)
+    @test X.getMemberHashTable(GD.ClassFigure.get_table, n) !== nothing
     @test X.classVariableValueClass(GD.ClassDevice, n, int(9))
+    # classvar.c uncacheSubClassVariable() also takes the getter out of the get_table of every subclass
+    @test X.getMemberHashTable(GD.ClassFigure.get_table, n) === nothing
     @test getter_value(GD.ClassDevice) == int(9) &&
         getter_value(GD.ClassGraphical) == int(7)
     @test X.ClassVariable(getter(GD.ClassDevice)).context == GD.ClassDevice
@@ -170,6 +173,15 @@ end
     @test X.classVariableValueClass(GD.ClassDevice, n, int(9))
     @test X.getClassVariableValueClass(GD.ClassDevice, n) == int(9)
     @test lazy.realised == X.OFF
+end
+
+# file.c expandFileName(): a name that cannot be expanded is an error; xpce answers "Cannot expand: Unknown user"
+@testset "after the boot: a file name of an unknown user" begin
+    @test GD.PCE.last_error != X.NAME_cannotExpand
+    X.catchErrorPce(GD.PCE, X.NAME_cannotExpand)
+    @test X.expandFileName(name("~nosuchuser_xyz/a")) === nothing
+    X.catchPopPce(GD.PCE)
+    @test GD.PCE.last_error == X.NAME_cannotExpand
 end
 
 @testset "after the boot: text becomes a value" begin

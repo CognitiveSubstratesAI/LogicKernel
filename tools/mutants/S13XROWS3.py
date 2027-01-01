@@ -3,7 +3,8 @@
 # the variable is saved; an alien slot (a chain's head) is no object; a division by zero in a method is the signal
 # error C's SIGFPE gives (invoke_trapping_fpe); a raise closes its foreign frame; an error's id may be any object; a colour
 # may have no name.
-TARGETS = ["packages/xpce/test/test_s13xrows3.jl"]
+# test_interface.jl has a part of each that needs neither the reference nor SDL3 (the mutation runner has no SDL3: the rows are skipped)
+TARGETS = ["packages/xpce/test/test_s13xrows3.jl", "packages/xpce/test/test_interface.jl"]
 MUTANTS = [
     {
         "id": "XROWS3-ALIEN-SLOT",

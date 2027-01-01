@@ -412,3 +412,15 @@ end
         X.event_type(pop!(seen)) == X.SDL_EVENT_PINCH_END
     X.S_versions.sdl = 0
 end
+
+@testset "grabbing the grabbed window again drops no reference (sdlevent.c:706-718)" begin
+    sw = a_window(0, 0, 10, 10)
+    @test X.instance(sw).references == 0
+    X.ev_event_grab_window(sw)
+    X.setFlag(sw, X.F_FREED)                   # freed while grabbed: only the grab keeps it
+    deferred = X.GD.deferredUnalloced
+    X.ev_event_grab_window(sw)
+    @test X.GD.deferredUnalloced == deferred   # not unallocated and taken again
+    X.clearFlag(sw, X.F_FREED)
+    X.ev_event_grab_window(X.NIL)
+end

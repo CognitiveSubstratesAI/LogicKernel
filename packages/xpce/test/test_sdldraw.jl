@@ -128,6 +128,11 @@ end
     write(1)
     @test (buf.size, buf.allocated) == (8193, 16384)
     @test buf.data[1:8193] == [bytes; bytes[1:3192]; bytes[1]]
+    # a chunk below twice the room, but what is held and the chunk together above it: the room doubles once more
+    buf = X.d_buffer()
+    write(4000)
+    write(5000)
+    @test (buf.size, buf.allocated, length(buf.data)) == (9000, 16384, 16384)
 end
 
 if HAVE_CAIRO
@@ -678,6 +683,9 @@ if HAVE_PANGO
         @test scaled != first_ && X.S_sdldraw.pango_sync.xx == 2.0
         show_("abc")
         @test serial() == scaled
+        X.cairo_scale(X.CR(), 1.5, 1.0)                   # the scale across alone counts
+        show_("abc")
+        @test serial() != scaled && X.S_sdldraw.pango_sync.xx == 3.0
         X.pango_cairo_update_context(X.CR(), X.S_sdlfont.context)   # someone else
         show_("abc")
         @test X.S_sdldraw.pango_sync.serial == serial()

@@ -278,3 +278,21 @@ end
     GD.syntax.uppercase, GD.syntax.word_separator = true, Int('-')          # what self.c:936-939 would set
     @test X.CtoKeyword("trap_errors") == X.NAME_trapErrors
 end
+
+# The test above stops at the clash of "tab" and "TAB", as C does. With no name to convert ->syntax gets to its last lines.
+@testset "syntaxPce moves the word separator (self.c:936-939)" begin
+    p = GD.PCE
+    flags = X.char_flags
+    saved = (GD.syntax.word_separator, GD.syntax.uppercase, flags[Int('_') + 1],
+        flags[Int('-') + 1], X.S_name.name_table)
+    GD.syntax.word_separator, GD.syntax.uppercase = Int('_'), false
+    flags[Int('_') + 1], flags[Int('-') + 1] = X.WS, X.PU
+    X.S_name.name_table = fill!(similar(saved[5]), nothing)
+    done = X.syntaxPce(p, X.NAME_uppercase, X.toInt(Int('-')))
+    X.S_name.name_table = saved[5]
+    @test done
+    @test flags[Int('_') + 1] == X.PU && flags[Int('-') + 1] == X.WS
+    @test GD.syntax.word_separator == Int('-') && GD.syntax.uppercase
+    GD.syntax.word_separator, GD.syntax.uppercase = saved[1], saved[2]
+    flags[Int('_') + 1], flags[Int('-') + 1] = saved[3], saved[4]
+end
