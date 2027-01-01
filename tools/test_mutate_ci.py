@@ -447,6 +447,17 @@ class TheWorkloadIsOffForAMutant(unittest.TestCase):
         self.assertNotIn("### Mutants of", r.stdout)
         self.assertEqual(self.get("LocalPreferences.toml"), self.PREFS)            # put back, byte for byte
 
+    def test_a_test_file_of_xpce_is_run_by_its_driver(self):
+        os.makedirs(os.path.join(self.d, "packages/xpce/test"))
+        self.put("packages/xpce/test/test_h2.jl", "echo Test Failed at the file itself: 1; exit 1\n")
+        self.put("packages/xpce/test/on_package.jl",
+                 "[ \"$LOGICKERNEL_XPCE_TEST\" = h2 ] && grep -q A src/a.jl || { echo Test Failed at test_h2.jl:1; exit 1; }\n")
+        self.put("m.py", self.get("m.py").replace("test/a.jl", "packages/xpce/test/test_h2.jl"))
+        t = "packages/xpce/test/test_h2.jl"
+        self.assertEqual(self.ci("baseline", "20", t, MUTANTS="m.py", IDS="A1").returncode, 0)
+        self.assertEqual(self.ci("one", "m.py", "A1", "20", t).returncode, 0)
+        self.assertEqual(self.record("A1")["verdict"], "caught")
+
     def test_a_mutant_of_the_workload_file_has_it_on_its_own_baseline_and_its_own_table(self):
         r = self.battery("A1", "W1")
         self.assertEqual(r.returncode, 0, r.stdout)

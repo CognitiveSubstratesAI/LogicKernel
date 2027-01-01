@@ -4,7 +4,7 @@ UF = "test/core_lang/test_s13upfix.jl"
 TARGETS = [UF]
 
 MUTANTS = [
-    dict(id="S13UPFIX2-M1 I_EXITFACT keeps the head's ARGP while the tracer runs (KILL: trace_fact_exit)",
+    dict(id="S13UPFIX2-M1 I_EXITFACT keeps the head's ARGP while the tracer runs (KILL: trace_fact_exit_free)",
          file="src/pl-wam.jl", targets=[UF],
          old="        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)      # ARGP = argFrameP(lTop, 0)\n        if ld.debugstatus_debugging",
          new="        if ld.debugstatus_debugging"),
@@ -20,7 +20,7 @@ MUTANTS = [
          file="src/pl-gcdriver.jl", targets=[UF],
          old="        keep && gen_forget(ld)\n",
          new=""),
-    dict(id="S13UPFIX2-M5 the delay of a non-ground moded answer has no skeleton (KILL: wfs_moded)",
+    dict(id="S13UPFIX2-M5 the delay of a non-ground moded answer has no skeleton (KILL: wfs_moded_residual)",
          file="src/pl-tabling.jl", targets=[UF],
          old="        if skeleton != 0 && !is_ground_trie_node(tr, nid)",
          new="        if skeleton == -1 && !is_ground_trie_node(tr, nid)"),

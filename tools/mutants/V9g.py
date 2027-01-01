@@ -343,3 +343,7 @@ end'''),
          new='''    @label mcall_cont
     nothing'''),
 ]
+# CT3: equivalent, with the code that makes it so
+next(x for x in MUTANTS if x["id"].startswith("CT3 "))["equivalent"] = (
+    "without the test the reference is followed to the copy p2, an unbound cell with the mark and without _CPV_BOTH (src/pl-copyterm.jl, copy_term_cells: "
+    "the isVar branch is not 'shared' there): COPY_ABSTRACT and the last case both store makeRefG(f), and f is p2 by then: the same reference")

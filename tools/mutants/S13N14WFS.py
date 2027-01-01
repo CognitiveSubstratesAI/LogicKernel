@@ -5,7 +5,7 @@
 TB = 'src/pl-tabling.jl'
 TARGETS = ['test/core_lang/test_s13upfix.jl', 'test/core_lang/test_tabling_tb5rows_swipl.jl']
 MUTANTS = [
-    dict(id='S13N14WFS-1 make_answer_unconditional does not mark the worklist as having answers', file=TB,
+    dict(id='S13N14WFS-1 make_answer_unconditional does not mark the worklist as having answers (KILL: true_later)', file=TB,
          old='wl.has_answers = true\n        isempty(wl.delays)', new='isempty(wl.delays)'),
     dict(id='S13N14WFS-2 an unconditional answer after a conditional one does not mark the worklist', file=TB,
          old='wl.has_answers = true\n            simplify_answer', new='simplify_answer'),
