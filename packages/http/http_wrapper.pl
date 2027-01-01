@@ -53,7 +53,9 @@
 :- meta_predicate
     http_wrapper(0, +, +, -, +).
 :- multifile
-    http:request_expansion/2.
+    http:request_expansion/2,
+    http:trusted_proxy/1.
+:- autoload(library(socket), [ip_class/2, ip_name/2]).
 
 /** <module> Server processing of an HTTP request
 
@@ -463,13 +465,18 @@ http_current_request(Request) :-
 %!  http_peer(+Request, -PeerIP:atom) is semidet.
 %
 %   True when PeerIP is the IP address   of  the connection peer. If the
-%   connection is established via a proxy  or   CDN  we  try to find the
-%   initiating peer.  Currently supports:
+%   connection is established via a  trusted   proxy  or  CDN, we try to
+%   find the initiating peer from the following headers:
 %
 %     - =Fastly-client-ip=
 %     - =X-real-ip=
-%     - =X-forwarded-for=
-%     - Direct connections
+%     - =X-forwarded-for= (the last address, i.e., the address added
+%       by the proxy we are connected to)
+%
+%   The direct peer is a trusted proxy if it is not a global address
+%   (see ip_class/2), i.e., it is on the  local host or local network,
+%   or if the hook http:trusted_proxy/1 succeeds.  Otherwise these
+%   headers are ignored, as any client can add them.
 %
 %   @bug The =X-forwarded-for=  header  is   problematic.  According  to
 %   [Wikipedia](https://en.wikipedia.org/wiki/X-Forwarded-For),      the
@@ -477,22 +484,52 @@ http_current_request(Request) :-
 %   [AWS](http://docs.aws.amazon.com/elasticloadbalancing/latest/classic/x-forwarded-headers.html)
 %   it is the _last_.
 
-http_peer(Request, Peer) :-
-    memberchk(fastly_client_ip(Peer), Request), !.
-http_peer(Request, Peer) :-
-    memberchk(x_real_ip(Peer), Request), !.
-http_peer(Request, IP) :-
-    memberchk(x_forwarded_for(IP0), Request),
-    !,
-    atomic_list_concat(Parts, ', ', IP0),
-    last(Parts, IP).
 http_peer(Request, IP) :-
     memberchk(peer(Peer), Request),
     !,
-    peer_to_ip(Peer, IP).
+    (   peer_ip(Peer, PeerIP)
+    ->  (   trusted_proxy(PeerIP),
+            forwarded_peer(Request, IP0)
+        ->  IP = IP0
+        ;   ip_name(PeerIP, IP)
+        )
+    ;   forwarded_peer(Request, IP)         % e.g., AF_UNIX connection
+    ).
+http_peer(Request, IP) :-
+    forwarded_peer(Request, IP).
 
-peer_to_ip(ip(A,B,C,D), IP) :-
-    atomic_list_concat([A,B,C,D], '.', IP).
+forwarded_peer(Request, Peer) :-
+    memberchk(fastly_client_ip(Peer), Request), !.
+forwarded_peer(Request, Peer) :-
+    memberchk(x_real_ip(Peer), Request), !.
+forwarded_peer(Request, IP) :-
+    memberchk(x_forwarded_for(IP0), Request),
+    !,
+    atomic_list_concat(Parts, ',', IP0),
+    last(Parts, IP1),
+    normalize_space(atom(IP), IP1).
+
+peer_ip(Peer, IP) :-
+    Peer = ip(_,_,_,_),
+    !,
+    IP = Peer.
+peer_ip(Peer, IP) :-
+    Peer = ip(_,_,_,_,_,_,_,_),
+    !,
+    IP = Peer.
+
+trusted_proxy(IP) :-
+    \+ ip_class(IP, global),
+    !.
+trusted_proxy(IP) :-
+    http:trusted_proxy(IP).
+
+%!  http:trusted_proxy(+IP) is semidet.
+%
+%   Hook that may be defined to trust   proxy  headers that identify the
+%   client if the HTTP server is  accessed   through  a  proxy or CDN at
+%   global address IP. See http_peer/2. IP  is   an  ip/4  or  ip/8 term.
+%   Proxies on the local host or network are always trusted.
 
 
 %!  http_relative_path(+AbsPath, -RelPath) is det.

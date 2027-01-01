@@ -1,0 +1,43 @@
+"""Mutants of S13PKGJ (upstream's fixes in the package files that need something newer)."""
+
+UF = "test/library/test_s13pkgj.jl"
+TARGETS = [UF]
+
+MUTANTS = [
+    dict(id="S13PKGJ-M1 the link-local range of IPv4 is not named (KILL: ip_class_classes)",
+         file="packages/clib/socket.pl", targets=[UF],
+         old="ip4_class(169, 254, _, _, C) => C = link_local.\n",
+         new="ip4_class(169, 255, _, _, C) => C = link_local.\n"),
+    dict(id="S13PKGJ-M2 tcp_connect ignores address_filter (KILL: tcp_connect_address_refused)",
+         file="packages/clib/socket.pl", targets=[UF],
+         old="allowed_address(Host, IP, Options, State) :-\n    (   option(address_filter(Filter), Options)\n",
+         new="allowed_address(Host, IP, Options, State) :-\n    (   option(address_filter_x(Filter), Options)\n"),
+    dict(id="S13PKGJ-M3 a filtered address that is not Host:Port connects (KILL: tcp_connect_filter_needs_a_host)",
+         file="packages/clib/socket.pl", targets=[UF],
+         old="    permission_error(connect, address, Address).\n",
+         new="    fail.\n"),
+    dict(id="S13PKGJ-M4 every peer's proxy headers are used (KILL: http_peer_global_peer_not_trusted)",
+         file="packages/http/http_wrapper.pl", targets=[UF],
+         old="    \\+ ip_class(IP, global),\n",
+         new="    nonvar(IP),\n"),
+    dict(id="S13PKGJ-M5 safe_goal/2 ignores the module option (KILL: safe_goal_module_given)",
+         file="vendor/swipl-devel/library/sandbox.pl", targets=[UF],
+         old="    option(module(M), Options, M0),\n",
+         new="    option(module_x(M), Options, M0),\n"),
+    dict(id="S13PKGJ-M6 dropped code is checked without naming its module (KILL: epilog_dropped_code_other_module)",
+         file="packages/xpce/prolog/lib/epilog_safe.pl", targets=[UF],
+         old="    { catch(safe_goal(M:Goal, [module(M)]), error(F,C), true) },\n",
+         new="    { catch(safe_goal(M:Goal, []), error(F,C), true) },\n"),
+    dict(id="S13PKGJ-M7 a pengine's goal is checked without naming its module (KILL: pengine_goal_sandboxed_in_its_module)",
+         file="packages/pengines/pengines.pl", targets=[UF],
+         old="safe_goal(Module:Goal, [module(Module)])",
+         new="safe_goal(Module:Goal)"),
+    dict(id="S13PKGJ-M8 el_wrap/4 passes no alert signal (KILL: editline_alert_signo_passed)",
+         file="packages/libedit/editline.pl", targets=[UF],
+         old="findall(alert_signo(SigNo), el_default(alert_signo(SigNo)), Options),",
+         new="Options = [],"),
+    dict(id="S13PKGJ-M9 the ssl option is not declared (KILL: ssl_always_check_subject_declared)",
+         file="packages/ssl/ssl.pl", targets=[UF],
+         old="always_check_subject(boolean),",
+         new="always_check_subject(atom),"),
+]

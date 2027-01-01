@@ -22,6 +22,8 @@ const SIZEOF_JOB_EXTENDED_LIMIT = 144
 const JOB_LIMIT_FLAGS_OFFSET = 16
 "`CREATE_BREAKAWAY_FROM_JOB` of <winbase.h>."
 const CREATE_BREAKAWAY_FROM_JOB = UInt32(0x01000000)
+"`ERROR_ACCESS_DENIED` of <winerror.h>, as process.c sees it."
+const PROC_ERROR_ACCESS_DENIED = UInt32(5)
 "`CREATE_UNICODE_ENVIRONMENT` of <winbase.h>."
 const CREATE_UNICODE_ENVIRONMENT = UInt32(0x00000400)
 "`_O_BINARY` of <fcntl.h>."
@@ -410,6 +412,27 @@ function _win_unify_pipes(
     return rc
 end
 
+# ORIGINAL: upstream's own function of this name in process.c after our target (11.1.3, clib 4501cd6), taken with the repair it belongs to.
+# SYNC: 11.1.3 4501cd6
+# DIVERGES: `w.create_process` is `CreateProcessW` and `w.get_last_error` is `GetLastError`.
+"`CreateProcessW`; again without `CREATE_BREAKAWAY_FROM_JOB` where the job refuses it (process.c)."
+function win_create_process(
+    w::NamedTuple, exe::Vector{UInt16}, line::Vector{UInt16}, flags::UInt32,
+    env::Union{Nothing, Vector{UInt16}}, cwd::Union{Nothing, Vector{UInt16}},
+    si::StartupInfoW
+)
+    while true
+        pi = w.create_process(exe, line, flags, env, cwd, si)
+        pi === nothing || return pi
+        if (flags & CREATE_BREAKAWAY_FROM_JOB) != 0 &&
+            w.get_last_error() == PROC_ERROR_ACCESS_DENIED
+            flags &= ~CREATE_BREAKAWAY_FROM_JOB
+            continue
+        end
+        return nothing
+    end
+end
+
 # PORT: process.c do_create_process as win_do_create_process
 # DIVERGES: `w.create_process(exe, line, flags, env, cwd, startup)` is `CreateProcessW` and answers `(process, thread, pid)` or
 # `nothing`; the three equal `switch`es are `_win_child_handle`. A pipe that cannot be
@@ -464,8 +487,8 @@ function win_do_create_process(
     end
 
     cwd = info.cwd
-    pi = w.create_process(
-        _proc_units(info.exe), info.cmdline, flags,
+    pi = win_create_process(                                # SYNC: 11.1.3 4501cd6
+        w, _proc_units(info.exe), info.cmdline, flags,
         env === nothing ? nothing : win_environment_block(env),
         cwd === nothing ? nothing : _proc_units(cwd), si
     )
@@ -649,6 +672,7 @@ if Sys.iswindows()
         create_pipe=_proc_create_pipe,
         open_nul=_proc_open_nul,
         create_process=_proc_create_process,
+        get_last_error=() -> UInt32(Libc.GetLastError()),
         open_osfhandle=(h, flags) -> Cint(Swin_open_osfhandle(h, flags)),
         swin_open_handle=Swin_open_handle,
         user_stream=(ld, n) -> (Suser_input, Suser_output, Suser_error)[n + 1](ld),

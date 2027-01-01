@@ -6,8 +6,8 @@ T3 = "test/library/test_s13edit3_wb.jl"
 TARGETS = [T1, T2, T3]
 MUTANTS = [
     dict(id='ED3-alert-signo-used', file=F, targets=[T3],
-         old='alert == 0 || (el_signals[1] = alert)',
-         new='alert == 0 || (el_signals[1] = 12)'),
+         old='el_signals[1] = alert                                   # 0',
+         new='el_signals[1] = 12                                      # 0'),
     dict(id='ED3-wordchars-succeeds', file=F, targets=[T3],
          old='# so build it again\n        end\n        return FTRUE\n    end\n    return FFALSE\n',
          new='# so build it again\n        end\n        return FTRUE\n    end\n    return FTRUE\n'),

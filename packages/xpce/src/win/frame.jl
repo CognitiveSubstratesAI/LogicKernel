@@ -120,10 +120,15 @@ end
 @pce function displayFrame(fr::FrameObj, d::DisplayObj)::status
     if fr.display != d
         odsp = fr.display
+        addCodeReference(odsp)          # we may be the last to refer to it (SYNC: packages-xpce 5fb738c6a, after 11.1.3)
         appendChain(d.frames, fr)
         @assign fr display d
         deleteChain(odsp.frames, fr)
         emptyChain(odsp.frames) && isOn(odsp.removed) && sendPCE(odsp, NAME_removed)
+        if !isFreedObj(odsp)
+            freeableObj(odsp)
+        end
+        delCodeReference(odsp)
     end
 
     return SUCCEED
@@ -251,6 +256,7 @@ end
     h = DEFAULT
 
     isDefault(pos) && isOpenFrameStatus(fr.status) && return SUCCEED
+    ensureLiveDisplayFrame(fr)                  # before computing the position (SYNC: packages-xpce 5fb738c6a, after 11.1.3)
 
     if notDefault(pos)
         @assign fr placed ON
@@ -360,14 +366,30 @@ actual mapping is done by statusFrame().
     return fr.status != NAME_unmapped
 end
 
+# ORIGINAL: upstream's own function of this name in frame.c after our target (packages-xpce 5fb738c6a, after 11.1.3), taken with the repair it belongs to.
+# SYNC: packages-xpce 5fb738c6a, after 11.1.3
+"The display of a frame that is not yet created may have been removed; see removedDisplay()."
+@pce function ensureLiveDisplayFrame(fr::FrameObj)::Nothing
+    if !createdFrame(fr) && isOn(fr.display.removed)
+        d = CurrentDisplay(NIL)
+        if d !== nothing
+            @assign fr display d
+        end
+    end
+    return nothing
+end
+
 # PORT: frame.c createFrame
 @pce function createFrame(fr::FrameObj)::status
     local cell
 
     createdFrame(fr) && return SUCCEED
 
+    ensureLiveDisplayFrame(fr)                  # SYNC: packages-xpce 5fb738c6a, after 11.1.3
     obtainClassVariablesObject(fr)
-    appendChain(fr.display.frames, fr)
+    if !memberChain(fr.display.frames, fr)      # ->display may have added it
+        appendChain(fr.display.frames, fr)
+    end
 
     @TRY sendPCE(fr, NAME_fit)
 

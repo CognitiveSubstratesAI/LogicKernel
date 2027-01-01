@@ -120,6 +120,12 @@ test(none, T == "None") :-
 test(true, T == "True") :-
     repr(@(true), T).
 
+% SYNC: 11.1.3 d554b7d (test_janus.pl janus_gc:tuple_element): the references to element 1 besides the tuple's own and
+% the call's are none (swipl 11.1.3: 0; 11.1.0: 1)
+test(tuple_element, Extra == 0) :-
+    py_call(builtins:eval("lambda t, i: __import__('sys').getrefcount(t[i]) - 2", py({})), F),
+    py_call(F:'__call__'(-(x, -(y)), 1), Extra).
+
 :- end_tests(s13janus11_to_python).
 
 :- begin_tests(s13janus11_iter).

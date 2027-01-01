@@ -540,6 +540,40 @@ D0164_PATH_LINES=(
     'packages/xpce/test/test_s13xrows_reflect_4_swipl.out:r(pce,send(cra''sh))	send(pce,cra''sh,[])'
     'packages/xpce/test/test_s13xrows_reflect_5_swipl.out:r(var,var('\''_global_value'\''))	var(var,'\''_global_value'\'',type(any),access(get),init(@(nil)),group(abo''rt))'
     'test/static_analysis_xpce.jl:_row(XP.cra''shPce, Tuple{XP.Pce})'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:247, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:    exclude(unknown_field(MessageType), Seg''ments, KnownSeg''ments),'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:248, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:    maplist(seg''ment_to_term(MessageType, MaxDepth), KnownSeg''ments, MsgFields),'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1330, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:    wire_repeat(Declared, Type, Seg''ment, RepeatOptional),'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1340, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:        exclude(unknown_field(ContextType), MsgSeg''ments, KnownSeg''ments),'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1341, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:        maplist(seg''ment_to_term(ContextType, Depth1), KnownSeg''ments, MsgFields),'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1351, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:unknown_field(_ContextType, _Seg''ment) :-'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1354, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:unknown_field(ContextType, Seg''ment) :-'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1328, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:    seg''ment_type_tag(Seg''ment, _, Tag),'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1366, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:wire_repeat(norepeat, _Type, _Seg''ment, RepeatOptional) =>'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1368, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:wire_repeat(Declared, Type, Seg''ment, RepeatOptional) =>'
+    # S13PKGFIXP: packages/protobufs/protobufs.pl:1371, upstream's line (packages-protobufs 819dab8/545dae3)
+    'packages/protobufs/protobufs.pl:    ;   seg''ment_type_tag(Seg''ment, length_delimited, _)'
+    # S13PKGJ: packages/clib/form.jl:101, our own line
+    'packages/clib/form.jl:        if e == p                                               # empty seg''ment: skip the &'
+    # S13PKGJ: packages/clib/form.jl:91, our own line
+    'packages/clib/form.jl:    # SYNC: packages-clib 1cdbe1c (after 11.1.3): the seg''ment ends at `&` first; an empty one is skipped, one without'
+    # S13PKGJ: packages/clib/uri.jl:808, our own line
+    'packages/clib/uri.jl:        value.stop == name.start && continue                    # empty seg''ment'
+    # S13PKGJ: tools/mutants/S13PKGFIXC.py:25, our own line
+    'tools/mutants/S13PKGFIXC.py:         old="        value.stop == name.start && continue                    # empty seg''ment\n",'
+    # S13PKGJ: tools/mutants/S13PKGFIXP.py:86, our own line
+    'tools/mutants/S13PKGFIXP.py:         new='\'':- else.\nunknown_field_x(ContextType, Seg''ment) :-\n'\''),'
+    # S13PKGJ: tools/mutants/S13PKGFIXP.py:85, our own line
+    'tools/mutants/S13PKGFIXP.py:         old='\'':- else.\nunknown_field(ContextType, Seg''ment) :-\n'\'','
 )
 # WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".
@@ -625,7 +659,8 @@ D0164_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 D0164_LIST_SHA256='18168e629eab641c3ff5ff6359db5855a0128c96 8a3ff55ef4e2881227e2389eed131f859a05f2af5cce3248adcab56b746ce1a7
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 37f1840fbbd7372d4e07f8d43b0597c989ebc215b6d78946c42a1e7d1e8a077d
 af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 7dfe50019eb20474054ad0d544bed4d62c525b4f4e789b7a9b6ea4a9bbc167a7
-af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 2db1aed0e52be06d159f4e2e533fcffe60c00b9a3349891788e784d2fcc4718f'
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 2db1aed0e52be06d159f4e2e533fcffe60c00b9a3349891788e784d2fcc4718f
+af9e2e7ed0be4e80d2b60b70bb09e91fa087d116 b356516f82751e05da09686f121c42137406d2b3988dee1676a4c844a02647c7'
 D0164_TESTS_LIST="${D0164_LIST%/*}/swipl_test_blobs.txt"
 D0164_TESTS_PIN="${D0164_LIST%/*}/../vendor/swipl-devel/PIN"
 D0164_TESTS_LIST_SHA256='b0258597067287526ac688e292d3075727374eca5b18efdfaab97ffe4e491af0'

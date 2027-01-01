@@ -374,7 +374,7 @@ end
 
 # swipl 10.1.20 (a build with O_SIGNALS, libedit4pl.c pl_wrap and el_siggets): `alert_signo(10)` puts signal 10 at
 # el_signals[0], and while el_gets reads a line its action is `el_sighandler`. Ours is libuv's handler for that time.
-# DIVERGES (pinned): the default `alert_signo`, SIGUSR2, gets no handler (test_s13edsig_wb.jl).
+# DIVERGES (pinned): SIGUSR2, Prolog's alert signal, gets no handler (test_s13edsig_wb.jl).
 @testset "el_wrap/5 alert_signo: a handler while the line is read" begin
     gd, ld = _e3_engine()
     empty!(_E3_SEEN)
@@ -400,4 +400,10 @@ end
         @test _e3_handler(_E3_SIGNAL) == before
         @test _e3_call(LK.pl_unwrap1_va, ld, t + 1, 1) == LK.FTRUE
     end
+    # SYNC: 11.1.3 9207684: without `alert_signo` there is no alert signal; the last wrap's is not kept
+    t = _e3_terms(ld, "lk", "user_input", "user_output", "user_error", "[pipes(true)]")
+    LK.el_signals[1] = _E3_SIGNAL
+    @test _e3_call(LK.pl_wrap5_va, ld, t, 5) == LK.FTRUE
+    @test LK.el_signals[1] == 0
+    @test _e3_call(LK.pl_unwrap1_va, ld, t + 1, 1) == LK.FTRUE
 end

@@ -15485,6 +15485,7 @@ function _manifest_semweb_rdf_db_search(T)
     return (
         (LK.broadcast_callback, Tuple{Nothing, Int, LK.word, Int}, false),
         (LK.do_broadcast, Tuple{LD, LK.rdf_db, Int, Int}, false),
+        (LK._rdf_broadcast_out, Tuple{LD, Int, Bool}, false),
         (LK.rdf_monitor, Tuple{LD, Int, Int, CTX}, false),
         (LK.update_triple, Tuple{LD, LK.rdf_db, Int, LK.triple, LK.rdf_query}, false),
         (LK._rdf_update5, Tuple{LD, Int, Int, Int, Int, Int}, false),
@@ -22359,6 +22360,9 @@ const DISPATCH_EXEMPT = (
     ),
     (
         (LK.win_create_pipes, Tuple{LK.PL_local_data{_M2}, NamedTuple, LK.p_options{_M2}}) => "S13TGTMAN: the Windows calls are injected callables (the fields of the NamedTuple) whose types are the caller's; no test names this function"
+    ),
+    (
+        (LK.win_create_process, Tuple{NamedTuple, Vector{UInt16}, Vector{UInt16}, UInt32, Nothing, Nothing, LK.StartupInfoW}) => "S13PKGFIXC: the Windows calls are injected callables (the fields of the NamedTuple) whose types are the caller's; named by test_s13pknames_wb.jl with stand-ins"
     ),
     (
         (LK.win_do_create_process, Tuple{LK.PL_local_data{_M2}, NamedTuple, LK.p_options{_M2}}) => "S13TGTMAN: the Windows calls are injected callables (the fields of the NamedTuple) whose types are the caller's; no test names this function"

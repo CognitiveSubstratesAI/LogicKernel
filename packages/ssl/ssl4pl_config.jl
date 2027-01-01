@@ -404,6 +404,10 @@ function parse_malleable_options(
             s = get_char_arg(ld, 1, head)
             s === nothing && return false
             conf.host = attr_set_string(s)
+        elseif name == "always_check_subject"               # SYNC: 11.1.3 3d73eb0
+            val = get_bool_arg(ld, 1, head)
+            val === nothing && return false
+            conf.always_check_subject = val
         elseif name == "peer_cert"
             val = get_bool_arg(ld, 1, head)
             val === nothing && return false

@@ -161,3 +161,20 @@ end
         @test (count(first_conf), count(second)) == (before[1], before[2] + 1)
     end
 end
+
+@testset "S13PKGFIXC: always_check_subject/1 is kept and copied (ssl 3d73eb0)" begin
+    gd = LK.PL_global_data{_SSL11}()
+    ld = LK.PL_local_data{_SSL11}(gd)
+    @test LK.ssl_lib_init(gd) == 0
+    @test !_ssl11_config(ld, "client", "[host(localhost)]").always_check_subject
+    config = LK.PL_new_term_ref(ld)
+    @test LK.pl_ssl_context(
+        ld, _ssl11_term(ld, "client"), config,
+        _ssl11_term(ld, "[host(localhost), always_check_subject(true)]"),
+        _ssl11_term(ld, "default")
+    ) == LK.FTRUE
+    @test LK.get_conf(ld, config).always_check_subject
+    copy_of = LK.PL_new_term_ref(ld)
+    @test LK.pl_ssl_copy_context(ld, config, copy_of) == LK.FTRUE
+    @test LK.get_conf(ld, copy_of).always_check_subject
+end

@@ -18,6 +18,9 @@ function do_broadcast(
 )::Bool where {T}
     gd = _query_gd(ld)
     cb = db.callback_list
+    cb === nothing && return true                       # if ( callback_list )
+    av = PL_new_term_refs(ld, 2)                        # SYNC: 11.1.3 7b58a73
+    av == 0 && return false
     while cb !== nothing
         if (cb.mask & mask) != 0
             pred = PL_pred(ld, cb.functor, gd.modules[cb.module_])
@@ -25,12 +28,13 @@ function do_broadcast(
             qid == 0 && return false
             ex = term_t(0)
             if PL_next_solution(gd, ld, qid) == 0 && (ex = PL_exception(ld, qid)) != 0
-                PL_cut_query(ld, qid)
-
-                av = PL_new_term_refs(ld, 2)
-                if av != 0 &&
+                # ex lives in the frame of the query: copy before cutting it (SYNC: 11.1.3 7b58a73)
+                rc =
                     PL_put_atom(ld, av + 0, mk_sym(T, :error)) &&
                     PL_put_term(ld, av + 1, ex)
+                PL_cut_query(ld, qid)
+
+                if rc
                     PL_call_predicate(
                         gd, ld, nothing, PL_Q_NORMAL,
                         PL_predicate(ld, "print_message", 2, "user"), av
@@ -53,6 +57,13 @@ function rdf_is_broadcasting(db::rdf_db, mask::UInt32)::Bool
     return (db.joined_mask & Int(mask)) != 0
 end
 
+# ORIGINAL (S13PKGFIXC): the `goto out` of rdf_db.c rdf_broadcast (SYNC: 11.1.3 7b58a73).
+"Discard the frame of `rdf_broadcast` and answer `rc`."
+function _rdf_broadcast_out(ld::PL_local_data{T}, fid::Int, rc::Bool)::Bool where {T}
+    PL_discard_foreign_frame(ld, fid)
+    return rc
+end
+
 # PORT: rdf_db.c rdf_broadcast
 # `a1` and `a2` are C's `void*`: what they are follows from `id`. `@nospecializeinfer`: the function is inferred once for them, as
 # `PL_unify_termv` (src/pl-fli.jl).
@@ -70,7 +81,7 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
         fid = PL_open_foreign_frame(ld)
         fid == 0 && return false
         term = PL_new_term_ref(ld)
-        term == 0 && return false
+        term == 0 && return _rdf_broadcast_out(ld, fid, false)
 
         if id == EV_ASSERT || id == EV_ASSERT_LOAD || id == EV_RETRACT
             funct = _nt_functor(ld, id == EV_RETRACT ? :retract : :assert, 4)
@@ -82,7 +93,7 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
                 !unify_object(ld, tmp + 2, t) ||
                 !unify_graph(ld, tmp + 3, t) ||
                 !PL_cons_functor_v(ld, term, funct, tmp)
-                return false
+                return _rdf_broadcast_out(ld, fid, false)
             end
         elseif id == EV_UPDATE
             t = a1::triple
@@ -94,7 +105,7 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
                 !PL_put_atom_api(ld, tmp + 1, (t.predicate_r::predicate).name) ||
                 !unify_object(ld, tmp + 2, t) ||
                 !unify_graph(ld, tmp + 3, t)
-                return false
+                return _rdf_broadcast_out(ld, fid, false)
             end
 
             if t.subject_id != new.subject_id
@@ -110,13 +121,13 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
                 action = _nt_functor(ld, :graph, 1)
                 ok = unify_graph(ld, a, new)
             else
-                return true                             # no change
+                return _rdf_broadcast_out(ld, fid, true)    # no change
             end
 
             if !ok ||
                 !PL_cons_functor_v(ld, tmp + 4, action, a) ||
                 !PL_cons_functor_v(ld, term, _nt_functor(ld, :update, 5), tmp)
-                return false
+                return _rdf_broadcast_out(ld, fid, false)
             end
         elseif id == EV_NEW_LITERAL || id == EV_OLD_LITERAL
             lit = a1::literal
@@ -125,7 +136,7 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
             if tmp == 0 ||
                 !unify_literal(ld, tmp, lit) ||
                 !PL_cons_functor_v(ld, term, funct, tmp)
-                return false
+                return _rdf_broadcast_out(ld, fid, false)
             end
         elseif id == EV_LOAD || id == EV_TRANSACTION
             ctx = a1::term_t
@@ -136,7 +147,7 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
                 !PL_put_term(ld, tmp + 0, be) ||
                 !PL_put_term(ld, tmp + 1, ctx) ||
                 !PL_cons_functor_v(ld, term, funct, tmp)
-                return false
+                return _rdf_broadcast_out(ld, fid, false)
             end
         elseif id == EV_RESET
             PL_put_atom(ld, term, mk_sym(T, :reset))
@@ -146,7 +157,7 @@ Base.@constprop :none Base.@nospecializeinfer function rdf_broadcast(
             if tmp == 0 ||
                 !PL_put_atom_api(ld, tmp, g.name) ||
                 !PL_cons_functor_v(ld, term, _nt_functor(ld, :create_graph, 1), tmp)
-                return false
+                return _rdf_broadcast_out(ld, fid, false)
             end
         else
             @assert false

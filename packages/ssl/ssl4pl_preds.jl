@@ -555,6 +555,7 @@ function pl_ssl_copy_context(
 
     new.password = attr_set_string(old.password)
     new.host = attr_set_string(old.host)
+    new.always_check_subject = old.always_check_subject     # SYNC: 11.1.3 3d73eb0
     new.certificate_file = attr_set_string(old.certificate_file)
     new.key_file = attr_set_string(old.key_file)
     new.cipher_list = attr_set_string(old.cipher_list)

@@ -31,7 +31,7 @@ bad(Query, Line) :- e(q(Query, F), F, Line).
 
 t(t01, L) :- r(q('', F), F, L).
 t(t02, L) :- r(q('a=1&b=hello+world', F), F, L).
-t(t03, L) :- r(q('a=%41%7a&b=&c', F), F, L).
+t(t03, L) :- r(q('a=%41%7a&b=', F), F, L).
 t(t04, L) :- r(q('a=-2.5&g=007&i=-0&c=1.', F), F, L).
 t(t05, L) :- r(q('b=+5&c=%2B1&h=+', F), F, L).
 t(t06, L) :- r(q('d=1e5&o=1.5e3&n=1e+5', F), F, L).
@@ -77,3 +77,8 @@ t(t44, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nv\n\r\n
 t(t45, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nv\n--XX--\r\n', F), F, L).
 t(t46, L) :- r(mp('--XX\r\nContent-Disposition: form-data; name=a\r\n\r\nvXX\r\n', F), F, L).
 t(t47, L) :- r(mp('--XX\r\nname=a\r\n\r\nv\r\n--XX\r\nname=b\r\n\r\n%\r\n--XX--', F), F, L).
+% SYNC: packages-clib 1cdbe1c: a parameter without `=` has the empty value, an empty one is skipped (read from form.c;
+% swipl 11.1.0 and 11.1.3 answer t48 [a('Az'),b('')], t49 ['flag&key'(val)], t50 ['&&a'(1)])
+t(t48, L) :- r(q('a=%41%7a&b=&c', F), F, L).
+t(t49, L) :- r(q('flag&key=val', F), F, L).
+t(t50, L) :- r(q('&&a=1&&b', F), F, L).

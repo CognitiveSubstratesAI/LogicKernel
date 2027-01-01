@@ -95,7 +95,7 @@ end
         @test (@atomic ld.gc.sig_pending) == 0
 
         LK.el_sighandler(gd, ld, 18)                    # SIGCONT: the handlers of a read again
-        @test all(_eds_prepared, filter(!=(12), LK.el_signals))
+        @test all(_eds_prepared, filter(x -> x != 0 && x != 12, LK.el_signals))
     finally
         LK.restore_signals(LK.el_signals)
         _eds_set(14, old)

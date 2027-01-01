@@ -796,11 +796,16 @@ function unify_query_string_components(
     nv = eq + 1
     at = 0
     while at < stop
-        name_end = skip_not(qs, at, stop, "=")
-        name_end < stop || return PL_syntax_error(ld, "illegal_uri_query", nothing)
+        # SYNC: packages-clib 158284f (after 11.1.3): a name ends at `=`, `&` or `;`
+        name_end = skip_not(qs, at, stop, "=&;")
         name = uri_range(qs, at, name_end)
-        value = uri_range(qs, name_end + 1, skip_not(qs, name_end + 1, stop, "&;"))
+        value = if name_end < stop && _uri_at(qs, name_end) == Int('=')
+            uri_range(qs, name_end + 1, skip_not(qs, name_end + 1, stop, "&;"))
+        else                                                    # no =: name with empty value
+            uri_range(qs, name_end, name_end)
+        end
         at = value.stop + 1
+        value.stop == name.start && continue                    # empty segment
 
         PL_put_variable(ld, nv + 0)
         PL_put_variable(ld, nv + 1)

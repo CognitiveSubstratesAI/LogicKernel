@@ -4606,7 +4606,6 @@ graph LR
     ___packages_clib_uri --> pl_trie
     ___packages_clib_uri --> pl_dde
     ___packages_clib_uri --> pl_read
-    ___packages_clib_uri --> pl_string
     ___packages_clib_uri --> ___packages_sgml_sgml2pl
     ___packages_clib_uri --> ___packages_swipy_janus_call
     ___packages_clib_uri --> ___packages_swipy_janus_run
