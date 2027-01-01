@@ -1,0 +1,195 @@
+# upstream test files on the kernel: the VM run RESULT_88b83b5e (kernel main 88b83b5e, 2026-12-01)
+# tests tree at swipl-devel 18168e629eab641c3ff5ff6359db5855a0128c96 (tools/SWIPL_VERSION), 191 unit files, xsb excluded; swipl 10.1.20 under the same plunit stand-in
+# kernel term type Term{Union{Int64,Float64,String,BigInt,Rational{BigInt}}}; k_s = kernel seconds on the VM daemon (the plan's weights); a note with TIMEOUT marks a known slow file (limit 1200 s)
+file	sw_total	sw_passed	k_total	k_passed	note	k_s	sw_s
+tests/GC/test_agc_copyterm.pl	1	1	1	1	-	34	-
+tests/GC/test_ch_shift.pl	2	2	2	2	-	8	-
+tests/GC/test_cleanup_shift.pl	12	12	12	9	3 failed, 0 skipped; first: cleanup_shift:gexcept#10 failed wrong-output	3	-
+tests/GC/test_gc_alt_clause.pl	1	1	1	1	-	4	-
+tests/attvar/test_attvar.pl	9	9	9	9	-	3	-
+tests/attvar/test_call_residue_vars.pl	18	18	18	18	-	4	-
+tests/attvar/test_dif.pl	26	26	26	25	1 failed, 0 skipped; first: dif:no_dup#19 failed existence_error(procedure,lists:succ/2)	4	-
+tests/attvar/test_dif_random.pl	500	500	500	500	-	8	-
+tests/compile/test_autoload.pl	1	1	1	1	-	4	-
+tests/compile/test_load_context.pl	1	1	1	0	1 failed, 0 skipped; first: load_context:a_consulted_file_is_loaded_from_the_module_that_consults_it#1 failed existence_error(procedure,'$syspreds':'$unload_file'/1)	5	-
+tests/core_lang/test_acyclic.pl	52	52	52	51	1 failed, 0 skipped; first: cyclic_misc:term_hash_1#1 failed existence_error(procedure,terms:term_hash/2)	7	-
+tests/core_lang/test_agc_margin.pl	13	13	13	0	13 failed, 0 skipped; first: agc_margin_api:default_is_zero#1 failed existence_error(procedure,plunit_agc_margin_api:blob_type_property/2)	3	-
+tests/core_lang/test_arith.pl	233	230	-	-	no summary: run-error NotPortedError: compileArith (optimise)	5	-
+tests/core_lang/test_bags.pl	5	5	5	5	-	6	-
+tests/core_lang/test_bips.pl	58	49	-	-	no summary: run-error NotPortedError: an atom containing the character 0 (a Symbol cannot hold it)	4	-
+tests/core_lang/test_bisim.pl	409	409	409	387	22 failed, 0 skipped; first: automaton:map#10[1] failed existence_error(procedure,test_bisim:succ/2)	4	-
+tests/core_lang/test_body_index.pl	9	9	9	9	-	2	-
+tests/core_lang/test_call.pl	56	56	56	55	1 failed, 0 skipped; first: call1:big_clause#4 failed existence_error(procedure,plunit_call1:succ/2)	16	-
+tests/core_lang/test_compare_cyclic.pl	20	20	-	-	no summary: run-error NotPortedError: setIncomparable (LD->prolog_flag.incomparable_error)	3	-
+tests/core_lang/test_continuation.pl	52	52	52	51	1 failed, 0 skipped; first: continuation:test_cref#9 failed existence_error(procedure,prolog_stack:prolog_frame_attribute/3)	5	-
+tests/core_lang/test_copy_term.pl	11	11	11	2	9 failed, 0 skipped; first: copy_term_4:share#1 failed existence_error(procedure,test_copy_term:copy_term/4)	3	-
+tests/core_lang/test_coroutining.pl	12	12	12	12	-	7	-
+tests/core_lang/test_dcg.pl	42	41	-	-	no summary: run-error NotPortedError: compileArith (optimise)	3	-
+tests/core_lang/test_debug.pl	2	2	2	0	2 failed, 0 skipped; first: prolog_frame_attribute:none#1 failed existence_error(procedure,plunit_prolog_frame_attribute:prolog_frame_attribute/3)	3	-
+tests/core_lang/test_det_decl.pl	22	22	22	22	-	3	-
+tests/core_lang/test_dict.pl	93	93	93	86	5 failed, 2 skipped; first: dict_overflow:put#1 skipped skipped	3	-
+tests/core_lang/test_env.pl	1	1	1	1	-	3	-
+tests/core_lang/test_exception.pl	7	7	7	7	-	3	-
+tests/core_lang/test_expand.pl	8	8	8	8	-	2	-
+tests/core_lang/test_factorize.pl	54	54	54	53	1 failed, 0 skipped; first: factorize_contract:nb_set_variant#6 failed existence_error(procedure,nb_set:'$filled_array'/4)	3	-
+tests/core_lang/test_gc.pl	15	15	15	13	2 failed, 0 skipped; first: gc_leak:det_freeze_no_space#1 failed existence_error(procedure,plunit_gc_leak:succ/2)	3	-
+tests/core_lang/test_gvar.pl	1	1	1	1	-	3	-
+tests/core_lang/test_hash.pl	27	27	-	-	no summary: run-error ArgumentError	3	-
+tests/core_lang/test_inflimit.pl	2	2	2	2	-	3	-
+tests/core_lang/test_lco.pl	1	1	1	1	-	3	-
+tests/core_lang/test_limit.pl	8	8	-	-	no summary: run-error NotPortedError: set_module(program_space(N)): the module's code accounting	2	-
+tests/core_lang/test_list.pl	1	1	1	1	-	3	-
+tests/core_lang/test_meta_predicate.pl	10	10	10	10	-	3	-
+tests/core_lang/test_misc.pl	4	4	4	4	-	2	-
+tests/core_lang/test_moved_ubody.pl	18	18	18	18	-	3	-
+tests/core_lang/test_occurs_check.pl	15	7	15	7	3 failed, 5 skipped; first: occurs_check_fail:unify#1 failed wrong-output	8	-
+tests/core_lang/test_partial_compare.pl	23	23	23	23	-	4	-
+tests/core_lang/test_prolog_flag.pl	38	38	-	-	no summary: run-error NotPortedError: setTheme (the theme of the messages)	3	-
+tests/core_lang/test_prolog_listen.pl	6	6	6	0	0 failed, 6 skipped; first: prolog_listen:at_exit_option#1 skipped skipped	3	-
+tests/core_lang/test_qcall.pl	15	15	15	15	-	2	-
+tests/core_lang/test_random.pl	15	15	-	-	no summary: no-tests	7	-
+tests/core_lang/test_resource_error.pl	7	7	-	-	no summary: TIMEOUT-1200s	1202	-
+tests/core_lang/test_scan_options.pl	12	12	12	9	3 failed, 0 skipped; first: dict_option:process#1 failed type_error	3	-
+tests/core_lang/test_signals.pl	1	1	-	-	no summary: no-tests	3	-
+tests/core_lang/test_skip_list.pl	9	9	9	9	-	3	-
+tests/core_lang/test_sort.pl	36	36	36	34	2 failed, 0 skipped; first: sort4:dict#11 failed type_error	3	-
+tests/core_lang/test_subsumes.pl	19	19	19	19	-	3	-
+tests/core_lang/test_term.pl	57	57	57	57	-	2	-
+tests/core_lang/test_time.pl	1	1	1	1	-	3	-
+tests/core_lang/test_undo.pl	5	5	5	5	-	2	-
+tests/core_lang/test_unify.pl	12	12	12	12	-	2	-
+tests/core_lang/test_varprops.pl	8	8	8	8	-	3	-
+tests/core_lang/test_wrap_predicate.pl	10	10	10	5	5 failed, 0 skipped; first: wrap_meta:direct#1 failed existence_error(procedure,plunit_wrap_meta:succ/2)	3	-
+tests/core_text/test_answer.pl	14	14	-	-	no summary: no-tests	2	-
+tests/core_text/test_blob.pl	43	43	-	-	no summary: run-error NotPortedError: read: a blob <type>(…)	2	-
+tests/core_text/test_code_type.pl	35	35	35	35	-	66	-
+tests/core_text/test_fastrw.pl	3	3	3	0	3 failed, 0 skipped; first: fastrw:serialize#1 failed existence_error(procedure,plunit_fastrw:fast_term_serialized/2)	3	-
+tests/core_text/test_format.pl	26	26	26	26	-	3	-
+tests/core_text/test_io.pl	30	30	30	19	9 failed, 2 skipped; first: io:set_after_close#3 failed existence_error(procedure,plunit_io:open_null_stream/1)	4	-
+tests/core_text/test_locale.pl	101	101	101	80	21 failed, 0 skipped; first: locale:group#11 failed wrong-output	2	-
+tests/core_text/test_messages.pl	38	38	38	36	2 failed, 0 skipped; first: predicate_reference:hide_system#6 failed existence_error(procedure,'$syspreds':'$foreign_predicate_source'/2)	3	-
+tests/core_text/test_op.pl	12	12	12	12	-	3	-
+tests/core_text/test_qq.pl	2	2	-	-	no summary: run-error NotPortedError: read: a quasi-quotation {|Syntax||Quotation|}	3	-
+tests/core_text/test_read.pl	55	55	-	-	no summary: run-error NotPortedError: read_term's comments option	3	-
+tests/core_text/test_read_attvar.pl	9	9	-	-	no summary: run-error NotPortedError: setVarTagFlag (the VARTAG_* bits of the module's flags)	3	-
+tests/core_text/test_string.pl	36	36	36	36	-	3	-
+tests/core_text/test_syntax.pl	47	47	-	-	no summary: run-error NotPortedError: an atom containing the character 0 (a Symbol cannot hold it)	2	-
+tests/core_text/test_syntax_unicode.pl	138	138	-	-	no summary: run-error NotPortedError: read_term's unicode_atoms option	3	-
+tests/core_text/test_text.pl	95	95	-	-	no summary: run-error NotPortedError: open/4 with the stream encoding ENC_UTF16LE	3	-
+tests/core_text/test_toplevel_color.pl	31	31	-	-	no summary: run-error NotPortedError: setTheme (the theme of the messages)	3	-
+tests/core_text/test_unicode.pl	9	9	9	9	-	2	-
+tests/core_text/test_var_prefix.pl	34	34	-	-	no summary: run-error NotPortedError: read_term's var_prefix option	8	-
+tests/core_text/test_write.pl	110	110	110	108	2 failed, 0 skipped; first: portray:blob#2 failed existence_error(procedure,plunit_portray:open_null_stream/1)	4	-
+tests/db/test_abolish.pl	1	1	-	-	no summary: TIMEOUT-300s	302	-
+tests/db/test_cgc.pl	3	3	3	2	0 failed, 1 skipped; first: cgc:shift_cgc#1 skipped skipped	3	-
+tests/db/test_db.pl	27	23	27	21	1 failed, 5 skipped; first: retract:concurrent#10 skipped skipped	3	-
+tests/db/test_dbref.pl	7	7	7	7	-	3	-
+tests/db/test_jit.pl	25	25	-	-	no summary: run-error NotPortedError: indexed(L): the Prolog dict of an index property	3	-
+tests/db/test_module.pl	7	7	7	7	-	2	-
+tests/debug/test_d_break.pl	2	2	-	-	no summary: run-error NotPortedError: compileArith (optimise)	3	-
+tests/debug/test_interrupt.pl	1	1	1	0	0 failed, 1 skipped; first: interrupt:copy_stream_data#1 skipped skipped	3	-
+tests/engines/test_engines.pl	17	17	15	0	15 failed, 0 skipped; first: engines:alias#1 failed existence_error(procedure,'$engines':'$engine_create'/3)	3	-
+tests/files/test_file_names.pl	6	6	3	0	3 failed, 0 skipped; first: file_names:1#1 failed existence_error(procedure,terms:functor/4)	4	-
+tests/files/test_files.pl	17	16	-	-	no summary: TIMEOUT-1200s	1201	-
+tests/files/test_glob.pl	33	33	30	30	0 failed, 0 skipped; first: no failing test line (kernel ran fewer tests than swipl)	3	-
+tests/files/test_pipe.pl	4	4	4	0	0 failed, 4 skipped; first: pipe:pwd#1 skipped skipped	3	-
+tests/library/test_aggregate.pl	17	17	17	5	12 failed, 0 skipped; first: foreach:forall#1 failed existence_error(procedure,aggregate:'$unbind_template'/1)	3	-
+tests/library/test_ansi_term.pl	9	9	9	3	6 failed, 0 skipped; first: ansi_term:absolute_position_output#1 failed existence_error(procedure,ansi_term:flush_output/0)	3	-
+tests/library/test_apply.pl	12	12	12	9	3 failed, 0 skipped; first: foldl:"foldl building sequence of monotonically increasing ints"#8 failed existence_error(procedure,plunit_foldl:succ/2)	3	-
+tests/library/test_arithfunc.pl	8	8	-	-	no summary: no-tests	5	-
+tests/library/test_assoc.pl	16	16	16	16	-	3	-
+tests/library/test_csv.pl	8	8	8	8	-	4	-
+tests/library/test_date.pl	15	15	15	15	-	2	-
+tests/library/test_dcg_high_order.pl	32	32	32	32	-	2	-
+tests/library/test_error.pl	18	18	18	18	-	3	-
+tests/library/test_evaluable_property.pl	7	7	7	3	4 failed, 0 skipped; first: evaluable_property:consistency#1 failed existence_error(procedure,prolog_stack:prolog_frame_attribute/3)	4	-
+tests/library/test_hash_table.pl	8	8	8	2	6 failed, 0 skipped; first: hashtable:rfill#1 failed existence_error(procedure,hashtable:variant_hash/2)	2	-
+tests/library/test_intercept.pl	6	6	6	0	6 failed, 0 skipped; first: intercept:assign#1 failed existence_error(procedure,intercept:prolog_frame_attribute/3)	2	-
+tests/library/test_lazy_lists.pl	2	2	2	1	1 failed, 0 skipped; first: lazy_lists:list#1 failed existence_error(procedure,lazy_lists:succ/2)	3	-
+tests/library/test_lists.pl	1	1	1	1	-	2	-
+tests/library/test_main.pl	48	48	48	48	-	4	-
+tests/library/test_option.pl	4	4	4	4	-	3	-
+tests/library/test_ordsets.pl	8	8	8	8	-	3	-
+tests/library/test_persistency.pl	83	83	-	-	no summary: run-error NotPortedError: open/4's lock(Lock) option (advisory file locks)	3	-
+tests/library/test_pio.pl	23	23	-	-	no summary: run-error NotPortedError: open/4 with the stream encoding ENC_UTF16BE	4	-
+tests/library/test_predicate_options.pl	10	10	10	9	0 failed, 1 skipped; first: predicate_options_check:thread_wait_decl#4 skipped skipped	4	-
+tests/library/test_profile.pl	11	11	-	-	no summary: run-error NotPortedError: starting the profiler (SIGPROF/SIGALRM, `setitimer`, the exact clocks)	2	-
+tests/library/test_prolog_clause.pl	10	10	10	0	10 failed, 0 skipped; first: prolog_clause:t0#1 failed existence_error(procedure,prolog_source:seek/4)	4	-
+tests/library/test_prolog_colour.pl	1	1	-	-	no summary: run-error NotPortedError: read_term's comments option	5	-
+tests/library/test_rbtrees.pl	145	145	145	145	-	3	-
+tests/library/test_record.pl	18	18	18	18	-	3	-
+tests/library/test_settings.pl	5	5	5	4	1 failed, 0 skipped; first: settings:arith#5 failed existence_error	6	-
+tests/library/test_solution_sequences.pl	7	7	7	7	-	4	-
+tests/library/test_source_info.pl	10	10	10	0	10 failed, 0 skipped; first: source_info:'hu1/1'#1 failed existence_error(procedure,prolog_source:seek/4)	4	-
+tests/library/test_strings.pl	56	56	-	-	no summary: run-error NotPortedError: read: a quasi-quotation {|Syntax||Quotation|}	3	-
+tests/library/test_thread.pl	10	10	10	0	0 failed, 10 skipped; first: thread:true#1 skipped skipped	3	-
+tests/library/test_thread_pool.pl	4	4	4	0	0 failed, 4 skipped; first: thread_pool:current#1 skipped skipped	3	-
+tests/library/test_tmp_module.pl	2	2	2	0	0 failed, 2 skipped; first: tmp_module:nqueens#1 skipped skipped	4	-
+tests/library/test_ugraphs.pl	6	6	6	6	-	3	-
+tests/library/test_unit.pl	3	3	3	3	-	3	-
+tests/library/test_utf8.pl	94	94	94	94	-	3	-
+tests/library/test_varnumbers.pl	1	1	1	1	-	2	-
+tests/library/test_versions.pl	8	8	8	8	-	3	-
+tests/library/test_when.pl	4	4	4	0	4 failed, 0 skipped; first: when:nested_ground#1 failed existence_error(procedure,when:nonground/2)	7	-
+tests/library/test_yall.pl	42	42	42	41	1 failed, 0 skipped; first: yall_tests:call#4 failed existence_error(procedure,plunit_yall_tests:plus/3)	3	-
+tests/rational/test_ieee754.pl	45	45	-	-	no summary: run-error NotPortedError: set_arith_flag (pl-arith.c)	3	-
+tests/rational/test_rational.pl	16	16	-	-	no summary: run-error NotPortedError: set_arith_flag (pl-arith.c)	2	-
+tests/rational/test_real.pl	5	5	-	-	no summary: run-error NotPortedError: set_arith_flag (pl-arith.c)	3	-
+tests/save/test_qlf.pl	22	22	-	-	no summary: run-error NotPortedError: the QLF file predicate \$qlf_open/1	4	-
+tests/save/test_saved_states.pl	-	-	-	-	swipl: no summary; no summary: no-tests	2	-
+tests/signals/test_bomb.pl	7	6	-	-	no summary: no-tests	2	-
+tests/tabling/test_abolish_bulk.pl	8	8	8	4	0 failed, 4 skipped; first: abolish_bulk:private_over_shared#1 skipped skipped	4	-
+tests/tabling/test_abolish_delay_deps.pl	3	3	3	3	-	3	-
+tests/tabling/test_abolish_depending_table.pl	2	2	2	2	-	2	-
+tests/tabling/test_abstract_completion.pl	144	144	144	0	144 failed, 0 skipped; first: abstract_completion:first_bound#1[1] failed existence_error(procedure,plunit_abstract_completion:set_random/1)	3	-
+tests/tabling/test_answer_discard.pl	23	23	23	17	3 failed, 3 skipped; first: answer_discard:flag_inherit#5 skipped skipped	4	-
+tests/tabling/test_answer_insert.pl	11	11	11	11	-	4	-
+tests/tabling/test_answer_subsumption.pl	2	2	2	2	-	3	-
+tests/tabling/test_delay_after_simplify.pl	2	2	2	2	-	4	-
+tests/tabling/test_drop_intermediate.pl	4	4	4	4	-	5	-
+tests/tabling/test_idg_sets.pl	18	18	18	11	0 failed, 7 skipped; first: idg_reader:summary#1 skipped skipped	4	-
+tests/tabling/test_incr_answer_subsumption.pl	9	9	9	9	-	4	-
+tests/tabling/test_incr_dyn_nodes.pl	4	4	4	4	-	14	-
+tests/tabling/test_incr_retractall.pl	5	5	5	5	-	2	-
+tests/tabling/test_incr_subsumptive.pl	4	4	4	4	-	3	-
+tests/tabling/test_mono_reuse.pl	6	6	6	6	-	3	-
+tests/tabling/test_mono_subsumptive.pl	15	15	15	15	-	3	-
+tests/tabling/test_monotonic.pl	10	10	10	10	-	5	-
+tests/tabling/test_monotonic_lazy.pl	18	18	18	18	-	4	-
+tests/tabling/test_reeval.pl	8	8	8	8	-	4	-
+tests/tabling/test_reeval_wfs.pl	6	6	-	-	no summary: run-error BoundsError	3	-
+tests/tabling/test_shared_units.pl	4	4	-	-	no summary: no-tests	3	-
+tests/tabling/test_simplify_completed.pl	1	1	1	1	-	3	-
+tests/tabling/test_table_statistics.pl	4	4	4	3	1 failed, 0 skipped; first: table_statistics:answer_tables#2 failed existence_error(procedure,aggregate:succ/2)	3	-
+tests/tabling/test_table_symbols.pl	5	5	5	3	0 failed, 2 skipped; first: table_symbols:no_atoms_for_dynamic#1 skipped skipped	3	-
+tests/tabling/test_tabled_shortest_path.pl	1	1	1	1	-	2	-
+tests/tabling/test_tabled_supervisor.pl	33	33	33	22	7 failed, 4 skipped; first: tabled_supervisor:fast_path_shared#3 skipped skipped	4	-
+tests/tabling/test_tabling.pl	38	37	38	36	1 failed, 1 skipped; first: tabling_clpfd:fib_error#1 failed wrong-output	8	-
+tests/tabling/test_tbl_sdg.pl	19	19	19	16	0 failed, 3 skipped; first: tbl_sdg:hidden#5 skipped skipped	3	-
+tests/tabling/test_transact_incr.pl	6	6	6	6	-	3	-
+tests/tabling/test_transact_mono.pl	7	7	7	7	-	2	-
+tests/tabling/test_transact_mono_lazy.pl	13	13	13	13	-	2	-
+tests/tabling/test_trie.pl	32	31	-	-	no summary: run-error global cell 553 holds 0x0000000000000100	3	-
+tests/tabling/test_trie_attvars.pl	30	30	-	-	no summary: load-error existence_error(procedure,'$syspreds':'$foreign_predicate_source'/2)	3	-
+tests/tabling/test_trie_children.pl	19	19	19	13	1 failed, 5 skipped; first: trie_node_chunks:registered#2 failed existence_error(procedure,test_trie_children:current_atom/1)	10	-
+tests/tabling/test_trie_index.pl	17	17	17	15	2 failed, 0 skipped; first: trie_index:generated_unification#1 failed existence_error(procedure,plunit_trie_index:set_random/1)	6	-
+tests/tabling/test_wfs.pl	8	8	8	8	-	7	-
+tests/tabling/test_wfs_stale_delay.pl	1	1	1	1	-	3	-
+tests/thread/queue_gc.pl	8	8	8	0	8 failed, 0 skipped; first: queue_gc:exists#1 failed existence_error(procedure,plunit_queue_gc:message_queue_create/1)	3	-
+tests/thread/queue_select.pl	1	1	1	0	1 failed, 0 skipped; first: queue_select:even#1 failed existence_error(procedure,plunit_queue_select:message_queue_create/1)	3	-
+tests/thread/queue_timeout.pl	4	4	4	0	4 failed, 0 skipped; first: queue_timeout:relative#1 failed existence_error(procedure,plunit_queue_timeout:message_queue_create/1)	5	-
+tests/thread/test_dynamic.pl	1	1	1	0	1 failed, 0 skipped; first: test_dynamic:retractall#1 failed existence_error(procedure,'$syspreds':thread_create/3)	4	-
+tests/thread/test_libthread.pl	5	5	5	0	5 failed, 0 skipped; first: concurrent_and:basic#1 failed existence_error(procedure,test_libthread:thread_property/2)	4	-
+tests/thread/test_rwlocks.pl	5	5	5	3	2 failed, 0 skipped; first: rwlocks:concurrent_reads#3 failed existence_error(procedure,plunit_rwlocks:message_queue_create/1)	5	-
+tests/thread/test_signal_wait.pl	4	4	4	0	4 failed, 0 skipped; first: signal_wait:cleanup_zero_timeout#1 failed existence_error(procedure,test_signal_wait:thread_signal/2)	3	-
+tests/thread/test_thread_exit.pl	-	-	-	-	swipl: no summary; no summary: no-tests	4	-
+tests/thread/test_thread_profile.pl	1	1	1	0	1 failed, 0 skipped; first: thread_profile:profiler_samples#1 failed existence_error(procedure,'$syspreds':thread_create/3)	4	-
+tests/thread/test_threads.pl	25	25	25	0	25 failed, 0 skipped; first: thread_create:alias#1 failed existence_error(procedure,plunit_thread_create:thread_create/3)	6	-
+tests/thread_wait/test_functor_cache.pl	1	1	1	0	1 failed, 0 skipped; first: functor_cache:race#1 failed existence_error(procedure,'$syspreds':thread_create/3)	4	-
+tests/thread_wait/test_thread_signals.pl	17	17	17	0	17 failed, 0 skipped; first: signal_api:pending#1 failed existence_error(procedure,plunit_signal_api:sig_pending/1)	5	-
+tests/thread_wait/test_thread_wait.pl	10	4	10	0	4 failed, 6 skipped; first: thread_wait:signal#1 failed existence_error(procedure,plunit_thread_wait:call_with_time_limit/2)	4	-
+tests/transaction/test_transaction_deadlock.pl	1	1	1	0	0 failed, 1 skipped; first: transaction_deadlock:deadlock#1 skipped skipped	2	-
+tests/transaction/test_transaction_tabling.pl	3	3	3	3	-	4	-
+tests/transaction/test_transactions.pl	23	23	23	15	0 failed, 8 skipped; first: thread_transaction:commit#1 skipped skipped	4	-
+tests/unprotected/test_reload.pl	22	22	-	-	no summary: run-error NotPortedError: consulting a file again (reconsult)	5	-
+tests/unprotected/test_sandbox.pl	15	15	15	13	2 failed, 0 skipped; first: sandbox:time#2 failed existence_error(procedure,prolog_statistics:nb_set_dict(A,B,C))	10	-
