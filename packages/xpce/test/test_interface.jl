@@ -233,6 +233,10 @@ end
     @test r === false && same(arg(ex, 1), "existence_error(pce(object), @(0))")
     # new/2 wants an object, C 1870 and 1892
     for n in ("3", "3.5")
+        # asked for an object first: pl_new() of a value that is no object ends the process
+        o, ex = raised(() -> X.termToObject(ld, term(n), nothing, nothing, true))
+        @test o === nothing && same(arg(ex, 1), "type_error(pce(object), $n)")
+        o === nothing || continue
         r, ex = raised(() -> X.pl_new(ld, fresh(), term(n)))
         @test r === false && same(arg(ex, 1), "type_error(pce(object), $n)")
     end
@@ -405,6 +409,9 @@ end
     l = fresh()
     @test X.pl_chain_list(ld, c, l)
     @test fits(l, "[a, 2, _]") && !fits(l, "[a, 2]")
+    @test !fits(l, "[a, 2, _, _|_]")                                # the list is closed
+    # a named object got into a variable is @Name, not a blob (C 1012-1030)
+    @test same(got(object("chain(@(nil))"), "head"), "@(nil)")
     @test X.pl_chain_list(ld, object("chain"), term("[]"))
     @test !X.pl_chain_list(ld, c, term("[a, 2]"))
     @test !X.pl_chain_list(ld, c, term("[b|_]"))
@@ -758,6 +765,60 @@ end
     @test node(term("@(pce)"))[1]
     @test !node(term("point(1, 2)"))[1]
     @test X.prof_pointer(nothing) == C_NULL
+end
+
+# S13XSURV1: what the rows of test_s13xrows3 see, for a machine without SDL3. The answers are those of swipl 11.1.0 with xpce
+# (test_s13xrows3.out has the first two).
+@testset "a division by zero in a method is the signal error" begin
+    n = object("number(5)")
+    r, ex = raised(() -> X.pl_send(ld, n, term("divide(0)")))
+    @test !r && ex != 0 && fits(ex, "error(signal(fpe, 8), _)")
+end
+
+@testset "an element that is no member is the id of the error" begin
+    c = object("chain(a, b)")
+    r, ex = raised(() -> X.pl_send(ld, c, term("after(1, 2)")))
+    @test !r && ex != 0 && fits(ex, "error(pce(unknown_error, [no_member, 1]), _)")
+end
+
+@testset "a raise closes its foreign frame (DIVERGES: see ThrowException)" begin
+    before = fresh()
+    r = X.ThrowException(ld, X.EX_INSTANTIATION)
+    LK.PL_clear_exception(ld)
+    @test !r
+    @test fresh() == before + 1
+end
+
+@testset "a chain is saved: the slots of its head, tail and current are no objects" begin
+    mktempdir() do dir
+        file = joinpath(dir, "chain.pce")
+        c = object("chain(a, 1)")
+        @test X.pl_send(ld, c, term("save_in_file('$file')"))
+        @test filesize(file) > 0
+    end
+end
+
+@testset "a colour without a name is no named colour" begin
+    @test X.getNamedRGB(X.DEFAULT) === nothing
+end
+
+# an event reads SDL's clock (event.c initialiseEvent(), mclock()): a stand-in, so that no SDL3 is needed
+Core.eval(X, :(SDL_GetTicks() = UInt64(0)))
+@testset "generate_event takes a number as the event" begin
+    b = object("box(10, 10)")
+    r, ex = raised(() -> X.pl_send(ld, b, term("generate_event(65)")))
+    @test !r && ex == 0                         # no window: the event is refused with a message
+end
+
+@testset "the contents of a stream of unknown size" begin
+    a = object("audio_stream")
+    v, ex = raised(() -> got(a, "contents"))
+    @test v == 0 && ex == 0                     # nothing to read: a message and failure
+end
+
+@testset "the cube root is the C library's" begin
+    libm(x) = ccall((:cbrt, X.LIBM), Float64, (Float64,), x)
+    @test all(i -> X.c_cbrt(i / 1000) === libm(i / 1000), 1:20000)
 end
 
 LK.TLD_set_LD(nothing)

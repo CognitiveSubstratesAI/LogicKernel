@@ -135,7 +135,10 @@ end
     @test X.decltypes(2, ["x=int", "y=int"]) == ["x=int", "y=int"]
 end
 
-GD.XPCE_initialised || X.pceInitialise(0, nothing, nothing, 0, String[])
+# in a test set: a boot that breaks is a failed test, not a file that does not load
+@testset "the boot" begin
+    @test (GD.XPCE_initialised || X.pceInitialise(0, nothing, nothing, 0, String[]); true)
+end
 
 "A new class below `super`."
 newclass(super, s::String) = X.getSubClassClass(super, name(s))

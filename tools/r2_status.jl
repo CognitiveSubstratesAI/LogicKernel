@@ -203,24 +203,39 @@ _r2_operand_start(t::R2Tok)::Bool =
 const _R2_GOAL_PREV = (":-", "?-", ",", "(", ";", "->", "*->", "\\+", "|", "{")
 const _R2_GOAL_NEXT = (",", ")", ";", "->", "*->", "|", "}")
 
+# The control predicates whose listed arguments are goals: an atom there is a call of arity 0 (`catch('$qlf_close', E, R)`).
+const _R2_META_ARGS = Dict(
+    "catch" => (1, 3), "catch_with_backtrace" => (1, 3), "setup_call_cleanup" => (1, 2, 3),
+    "setup_call_catcher_cleanup" => (1, 2, 4), "call_cleanup" => (1, 2), "findall" => (2,),
+    "forall" => (1, 2), "call" => (1,), "once" => (1,), "ignore" => (1,)
+)
+
 """
 The goals a clause calls, loosely: `(name, arity, line)` for each `name(` compound, plus an atom in goal position (arity 0:
 after `:-`, `,`, `(`, `;`, `->`, `\\+` and before `,`, `)`, `;`, `->`, the end; not inside `[ … ]`, nor directly among a compound's
-arguments: the meta-arguments of `catch/3`, `findall/3` … are seen only as parenthesised control terms).
+arguments, except a goal argument of the control predicates of `_R2_META_ARGS`, as in `catch/3`).
 """
 function r2_calls(clause::Vector{R2Tok})::Vector{Tuple{String, Int, Int}}
     out = Tuple{String, Int, Int}[]
     stack = String[]
+    frames = Tuple{String, Int}[]    # per open bracket: the compound's name ("" for none) and the argument number
     for (k, t) in enumerate(clause)
         if t.kind == :punct && t.text == "("
             push!(
                 stack,
                 (k > 1 && t.adj && clause[k - 1].kind in (:atom, :qatom, :var)) ? "c" : "("
             )   # "c": a compound's arguments
+            push!(
+                frames,
+                (last(stack) == "c" ? something(r2_atom_name(clause[k - 1]), "") : "", 1)
+            )
         elseif t.kind == :punct && t.text in ("[", "{")
             push!(stack, t.text)
+            push!(frames, ("", 1))
         elseif t.kind == :punct && t.text in (")", "]", "}")
-            isempty(stack) || pop!(stack)
+            isempty(stack) || (pop!(stack); pop!(frames))
+        elseif t.kind == :punct && t.text == "," && !isempty(frames)
+            frames[end] = (frames[end][1], frames[end][2] + 1)
         end
         nxt = k < length(clause) ? clause[k + 1] : nothing
         if t.kind == :sym                                  # `=(A, B)` or the infix `A :< B`, `A \\=@= B`
@@ -245,6 +260,13 @@ function r2_calls(clause::Vector{R2Tok})::Vector{Tuple{String, Int, Int}}
             push!(out, (name, 1, t.line))                  # `:- dynamic foo/1.`
         else
             prev = k > 1 ? clause[k - 1] : nothing
+            if !isempty(stack) && last(stack) == "c" &&
+                frames[end][2] in get(_R2_META_ARGS, frames[end][1], ()) &&
+                prev !== nothing && prev.kind == :punct && prev.text in ("(", ",") &&
+                nxt !== nothing && nxt.kind == :punct && nxt.text in (",", ")")
+                push!(out, (name, 0, t.line))
+                continue
+            end
             isempty(stack) || !(last(stack) in ("[", "c")) || continue
             pok =
                 prev !== nothing && prev.kind in (:sym, :punct) &&

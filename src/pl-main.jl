@@ -150,7 +150,7 @@ function _swipl_engine(
 )::Tuple{PL_global_data{DefaultTerm}, PL_local_data{DefaultTerm}}
     T = DefaultTerm
     executable = _executable_program(executable, _package_dir())
-    gd = _new_database(T, argv; carried=_carries_state(executable))
+    gd = _new_database(T, argv; carried=_carries_state(executable), command=true)
     setPrologFlag(gd, "executable", FT_ATOM | FF_READONLY, executable)
     # `#ifdef EXEC_FORMAT` (pl-prologflag.c:2584): the format of the program. library(qsave) gives a program of the format `elf` its state
     # with objcopy(1), which refuses a script; without the flag it writes the state behind the header.

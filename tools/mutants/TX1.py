@@ -42,7 +42,7 @@ TTR = "test/core_lang/test_trail_words.jl"
 TAW = "test/core_lang/test_attvar_wakeup.jl"
 TDB = [*TXS, TA, TR, TRA, TC, TE, TV]       # the database tests: the engine hooks run in every assert, retract and clause search
 TUNDO = [*TXS, TTR, TAW]                    # the undo hooks: Undo!, updateAlerted and the two run-loop sites run in every backtrack
-TARGETS = [*TXS, TA, TR, TRA, TC, TE, TV, TTR, TAW, "test/core_lang/test_s13blobrel_wb.jl"]   # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
+TARGETS = [*TXS, TA, TR, TRA, TC, TE, TV, TTR, TAW, "test/core_lang/test_s13blobrel_wb.jl", "test/core_lang/test_s13hold_wb.jl"]   # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
 PT = "src/pl-transaction.jl"
 PU = "src/pl-undo.jl"
 PI = "src/pl-inline.jl"
@@ -163,14 +163,14 @@ MUTANTS = [
          old="            if def.events !== nothing && action !== nothing && (tr.flags & TR_BULK) == 0\n",
          new="            if def.events !== nothing && action !== nothing && (tr.flags & TR_BULK) != 0\n"),
     # ── pl-transaction.jl: merge, updates ──
-    dict(id="TX1-M1 merge_clause_tables: the nested entry does not replace the parent's, the else branch is empty (KILL txn06: the parent's assert mark stays over the nested retract, the clause is live again)",
-         file=PT, targets=TXS,
+    dict(id="TX1-M1 merge_clause_tables: the nested entry does not replace the parent's, the else branch is empty (KILL h06: the outer table keeps its own value)",
+         file=PT, targets=["test/core_lang/test_s13hold_wb.jl"],
          old="            into[cl] = v                                    # already in outer table\n",
          new="            nothing\n"),
     dict(id="TX1-M2 merge_clause_tables: nothing is merged (KILL txn01: the nested clause never reaches the outer commit and stays invisible, [1] for [1, 2])",
          file=PT, targets=TXS,
-         old="        if get!(into, cl, v) == v\n",
-         new="        haskey(into, cl) || continue\n        if get!(into, cl, v) == v\n"),
+         old="        old = get!(into, cl, v)\n",
+         new="        haskey(into, cl) || continue\n        old = get!(into, cl, v)\n"),
     dict(id="TX1-U1 cmp_updates: the updates are sorted newest first, `>` for `<` (KILL txu01 and txu08: the kinds come in the reverse order)",
          file=PT, targets=TXS,
          old="cmp_updates(u1::tr_update, u2::tr_update)::Bool = update_gen(u1) < update_gen(u2)\n",
@@ -210,12 +210,12 @@ MUTANTS = [
          new="            if rc && (flags & TR_BULK) == 0\n                updates = transaction_updates(gd, ld)\n                rc = announce_updates(gd, ld, updates)\n"),
     dict(id="TX1-T3 transaction, outer: the transaction's goal is kept after it ends, `tr.id = 0` dropped (KILL txr06: current_transaction/1 answers the finished goal, [true] for [])",
          file=PT, targets=TXS,
-         old="        tr.id = 0\n        tr.generation = 0\n        tr.gen_max = 0\n",
-         new="        tr.generation = 0\n        tr.gen_max = 0\n"),
+         old="        tr.id = 0\n        tr.generation = 0\n        finish_sources(gd, ld, false)                       # committed. SYNC: 11.1.4 160ced419\n        tr.gen_max = 0\n",
+         new="        tr.generation = 0\n        finish_sources(gd, ld, false)                       # committed. SYNC: 11.1.4 160ced419\n        tr.gen_max = 0\n"),
     dict(id="TX1-T4 transaction, outer: the generation is kept after it ends, `tr.generation = 0` dropped (KILL txc01: every later search runs at the finished transaction's generation, the committed clauses are invisible)",
          file=PT, targets=TXS,
-         old="        tr.id = 0\n        tr.generation = 0\n        tr.gen_max = 0\n",
-         new="        tr.id = 0\n        tr.gen_max = 0\n"),
+         old="        tr.id = 0\n        tr.generation = 0\n        finish_sources(gd, ld, false)                       # committed. SYNC: 11.1.4 160ced419\n        tr.gen_max = 0\n",
+         new="        tr.id = 0\n        finish_sources(gd, ld, false)                       # committed. SYNC: 11.1.4 160ced419\n        tr.gen_max = 0\n"),
     dict(id="TX1-T5 transaction, outer: gen_base is 0 after it ends, not GEN_INFINITE (EQUIVALENT)",
          file=PT, targets=TXS,
          equivalent="pl-inline.jl:93-94: `visibleClause` tests `tr.gen_base != 0 && gen >= tr.gen_base` before it reads the transaction, and both fail outside a transaction (0 fails the first, GEN_INFINITE the second); every other reader of gen_base runs inside a transaction (pl-proc.jl:717 is guarded by `ld.transaction.generation != 0`, `transaction_retract_clause` by the caller's)",
@@ -239,7 +239,7 @@ MUTANTS = [
          new="                    if (flags & TR_BULK) == 0\n                        updates = transaction_updates(gd, ld)\n                        if !announce_updates(gd, ld, updates)\n"),
     dict(id="TX1-T10 transaction, nested: the nested table is not merged into the parent's (KILL txn01: clause 2 never reaches the outer commit)",
          file=PT, targets=TXS,
-         old="                        merge_clause_tables(parent_clauses, tr_clauses)\n",
+         old="                        merge_clause_tables(gd, ld, parent_clauses, tr_clauses)\n",
          new="                        nothing\n"),
     dict(id="TX1-T11 transaction, nested: the parent's table is not restored after the level, `tr.clauses = parent.clauses` dropped (KILL txn01: the outer commit reads the nested table and loses clause 1)",
          file=PT, targets=TXS,

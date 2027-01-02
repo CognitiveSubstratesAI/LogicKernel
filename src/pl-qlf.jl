@@ -954,9 +954,12 @@ function pl_qlf_load2_va(
         fd.encoding = saved_enc
     end
 
-    streamStatus(ld, fd)                                        # PL_release_stream(fd)
+    if ld.exception_term != 0                                   # PL_exception(0)
+        PL_release_stream_noerror(ld, fd)
+        return FFALSE
+    end
 
-    if rval
+    if streamStatus(ld, fd) && rval                             # PL_release_stream(fd)
         lm = mref[]
         lm === nothing && return PL_unify_integer(ld, A2, 0) ? FTRUE : FFALSE
         return PL_unify_atom(ld, A2, lm.atom) ? FTRUE : FFALSE
@@ -1241,6 +1244,7 @@ function PL_qlf_put_atom(ld::PL_local_data{T}, a::T, s::IOSTREAM)::Bool where {T
 end
 
 # PORT: pl-qlf.c PL_qlf_get_atom
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:4901-4921)
 # DIVERGES: `ld` is an argument; the answer is the atom as a term, or nothing (upstream: a Bool and `*a`); `fatalError` never returns
 # with upstream's text.
@@ -1256,7 +1260,8 @@ function PL_qlf_get_atom(ld::PL_local_data{T}, s::IOSTREAM)::Union{Nothing, T} w
 
     w = loadXR(ld, state)
     if !isAtomW(w)
-        fatalError_noreturn(ld, "PL_qlf_get_atom(): atom expected at index $(Stell(s))")
+        qlfError(ld, state, "Expected atom in QLF blob")
+        return nothing
     end
 
     return _atom_value(ld, w)                           # *a = word2atom(w)
@@ -1364,47 +1369,72 @@ function _qlf_mpz_magnitude(bytes::AbstractVector{UInt8})::BigInt
     return parse(BigInt, bytes2hex(bytes); base=16)
 end
 
+# ORIGINAL: upstream's own function of this name in pl-qlf.c after our target (11.1.4, abf0a5006), taken with the repair it belongs to.
+# SYNC: 11.1.4 abf0a5006
+# DIVERGES: returns the size, `nothing` for false; upstream's second bound (the words a header can count) is above the first.
+"Read the header size of a big integer; `nothing` if it is zero or cannot be the size of one (pl-qlf.c)."
+function qlf_mp_size(fd::IOSTREAM)::Union{Nothing, Int}
+    n = qlfGetInt64(fd)
+    max_ = Int64(typemax(Int32)) * 8                        # INT_MAX*sizeof(mp_limb_t)
+    (n == 0 || n < -max_ || n > max_) && return nothing
+    return Int(n)
+end
+
 # PORT: pl-qlf.c qlf_mpz_load
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1202-1249; `O_BIGNUM`)
 # DIVERGES: the integer is returned as a `BigInt` where upstream builds its indirect on the buffer `buf` (the header word, the limb size
 # with the sign of the header size `mp_cpsign`, the exponent of the `O_BF` build, the limbs padded to words): a Julia `BigInt` has no such
 # layout, so `mpz_hdr_size`'s word count and `mp_cpsign` are not needed. What is read is upstream's: the header size as an Int64, then
-# `ABS(hdrsize)` bytes by `Qgetc` (an end of file reads as `(char)-1`, a byte 0xff), most significant first; the sign is the header
-# size's.
+# `ABS(hdrsize)` bytes by `Sfread`, most significant first; the sign is the header size's. `nothing` is false.
 "Read an integer of a state file (its header size, with the sign, then the bytes of its magnitude, most significant first) (pl-qlf.c)."
-function qlf_mpz_load(fd::IOSTREAM)::BigInt
-    hdrsize = qlfGetInt64(fd)                       # (size_t)qlfGetInt64(fd)
-    nbytes = Int(abs(hdrsize))
-    cbuf = Vector{UInt8}(undef, nbytes)
-
-    for i in 1:nbytes
-        cbuf[i] = Qgetc(fd) % UInt8                 # (char)Qgetc(fd)
+function qlf_mpz_load(
+    ld::PL_local_data{T}, fd::IOSTREAM
+)::Union{Nothing, BigInt} where {T}
+    hdrsize = qlf_mp_size(fd)
+    hdrsize === nothing && return nothing
+    nbytes = abs(hdrsize)
+    cbuf = _qlf_malloc(nbytes)
+    if cbuf === nothing
+        PL_no_memory(ld)
+        return nothing
     end
+    (Sfread(cbuf, 1, nbytes, fd) == nbytes && cbuf[1] != 0x00) || return nothing
 
     mag = _qlf_mpz_magnitude(cbuf)
     return hdrsize >= 0 ? mag : -mag
 end
 
 # PORT: pl-qlf.c qlf_mpq_load
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1251-1333; `O_BIGNUM`)
 # DIVERGES: as `qlf_mpz_load`: the rational is a `Rational{BigInt}`, not a buffer of the two integers' limbs. Both header sizes are read
 # first (numerator, then denominator), then the numerator's bytes, then the denominator's, as upstream's one `nbuf`/`dbuf` loop reads.
 # A stored rational is canonical; `//` keeps it so (a zero denominator raises, upstream's is undefined).
 "Read a rational of a state file: the two header sizes, the numerator's bytes, the denominator's bytes (pl-qlf.c)."
-function qlf_mpq_load(fd::IOSTREAM)::Rational{BigInt}
-    num_hdrsize = qlfGetInt64(fd)
-    den_hdrsize = qlfGetInt64(fd)
-    num_bytes = Int(abs(num_hdrsize))
-    den_bytes = Int(abs(den_hdrsize))
-    nbuf = Vector{UInt8}(undef, num_bytes + den_bytes)
-
-    for i in 1:(num_bytes + den_bytes)
-        nbuf[i] = Qgetc(fd) % UInt8                 # (char)Qgetc(fd)
+function qlf_mpq_load(
+    ld::PL_local_data{T}, fd::IOSTREAM
+)::Union{Nothing, Rational{BigInt}} where {T}
+    num_hdrsize = qlf_mp_size(fd)
+    num_hdrsize === nothing && return nothing
+    den_hdrsize = qlf_mp_size(fd)
+    (den_hdrsize === nothing || den_hdrsize < 0) && return nothing
+    num_bytes = abs(num_hdrsize)
+    den_bytes = den_hdrsize
+    bytes = num_bytes + den_bytes
+    nbuf = _qlf_malloc(bytes)
+    if nbuf === nothing
+        PL_no_memory(ld)
+        return nothing
     end
+    (
+        Sfread(nbuf, 1, bytes, fd) == bytes && nbuf[1] != 0x00 &&
+        nbuf[num_bytes + 1] != 0x00
+    ) || return nothing
 
     num = _qlf_mpz_magnitude(view(nbuf, 1:num_bytes))
-    den = _qlf_mpz_magnitude(view(nbuf, (num_bytes + 1):(num_bytes + den_bytes)))
-    return (num_hdrsize >= 0 ? num : -num) // (den_hdrsize >= 0 ? den : -den)
+    den = _qlf_mpz_magnitude(view(nbuf, (num_bytes + 1):bytes))
+    return (num_hdrsize >= 0 ? num : -num) // den
 end
 
 # PORT: pl-qlf.c BeginPredDefs as PL_predicates_from_wic
@@ -1472,29 +1502,29 @@ end
 @inline zigzag_decode(n::UInt64)::Int64 = reinterpret(Int64, (n >> 1) ⊻ -(n & UInt64(1)))
 
 # PORT: pl-qlf.c qlfGet4BytesInt
+# SYNC: 11.1.4 f3321f88d
 # (pl-qlf.c:696-706)
-# DIVERGES: the four bytes are combined as an unsigned 32 bit number and reinterpreted as the `int`: upstream shifts a byte
-# into bit 31 of an `int`, which wraps to the same bit pattern. At the end of the stream `Sgetc` answers -1, whose low byte is 0xff.
-"Read a 4-byte big endian integer from `s` (pl-qlf.c)."
-function qlfGet4BytesInt(s::IOSTREAM)::Int32
-    v = UInt32(Sgetc(s) & 0xff) << 24
-    v |= UInt32(Sgetc(s) & 0xff) << 16
-    v |= UInt32(Sgetc(s) & 0xff) << 8
-    v |= UInt32(Sgetc(s) & 0xff)
-
-    return reinterpret(Int32, v)
+# DIVERGES: returns the value, `nothing` at the end of the stream, where upstream returns a Bool and sets `*vp`.
+"Read a 4-byte big endian unsigned integer from `s`; `nothing` at the end of the stream (pl-qlf.c)."
+function qlfGet4BytesInt(s::IOSTREAM)::Union{Nothing, UInt32}
+    v = UInt32(0)
+    for _ in 1:4
+        c = Sgetc(s)
+        c == EOF && return nothing                  # the stream ends inside the integer
+        v = (v << 8) | (c % UInt32)
+    end
+    return v
 end
 
 # PORT: pl-qlf.c qlfPut4BytesInt
+# SYNC: 11.1.4 f3321f88d
 # (pl-qlf.c:2395-2400)
-# DIVERGES: `Sputc`'s result is ignored as in the C (`Sferror` reports a failure).
-"Write the `int` `v` to `fd` as 4 bytes, the most significant first (pl-qlf.c)."
-function qlfPut4BytesInt(v::Int32, fd::IOSTREAM)::Nothing
-    Sputc(Int((v >> 24) & 0xff), fd)
-    Sputc(Int((v >> 16) & 0xff), fd)
-    Sputc(Int((v >> 8) & 0xff), fd)
-    Sputc(Int(v & 0xff), fd)
-    return nothing
+"Write the unsigned `v` to `fd` as 4 bytes, the most significant first; false when a byte could not be written (pl-qlf.c)."
+function qlfPut4BytesInt(v::UInt32, fd::IOSTREAM)::Bool
+    return Sputc(Int((v >> 24) & 0xff), fd) >= 0 &&
+           Sputc(Int((v >> 16) & 0xff), fd) >= 0 &&
+           Sputc(Int((v >> 8) & 0xff), fd) >= 0 &&
+           Sputc(Int(v & 0xff), fd) >= 0
 end
 
 # PORT: pl-qlf.c qlfPutUInt32
@@ -1780,13 +1810,33 @@ const VM_SIGNATURE = 0x8f19cc89
 # (pl-qlf.c:62-68; the non-O_DEBUG branch: `Snpgetc`, no position recording)
 @inline Qgetc(s::IOSTREAM)::Int = Snpgetc(s)
 
+# ORIGINAL: upstream's own function of this name in pl-qlf.c after our target (11.1.4, abf0a5006), taken with the repair it belongs to.
+# SYNC: 11.1.4 abf0a5006
+"Record a short or invalid read on `s`, keeping an error the stream already holds; 0 (pl-qlf.c)."
+function qlfReadError(s::IOSTREAM)::Int
+    Sferror(s) == 0 && Sseterr(s, SIO_FERR, "Invalid or truncated QLF data")
+    return 0
+end
+
+# ORIGINAL (S13UPFIX8C): C's `malloc` of a length read from a file answers NULL; a Julia vector throws.
+"A byte vector of `len` bytes, or `nothing` if it cannot be allocated."
+function _qlf_malloc(len::Int)::Union{Nothing, Vector{UInt8}}
+    try
+        return Vector{UInt8}(undef, len)
+    catch e
+        e isa OutOfMemoryError || e isa ArgumentError || rethrow()
+        return nothing
+    end
+end
+
 # PORT: pl-qlf.c qlfGetInt64
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:602-630)
-# DIVERGES: a shift of 64 or more bits gives 0 in Julia (C: undefined); the debug output is dropped. An EOF (-1) has the
-# 0x80 bit and the low bits 0x7f, as in C.
+# DIVERGES: the debug output is dropped.
 "A zig-zag, 7-bits-per-byte (little end first, the last byte has bit 0x80 set) integer from `s` (pl-qlf.c)."
 function qlfGetInt64(s::IOSTREAM)::Int64
     c = Qgetc(s)
+    c == EOF && return Int64(qlfReadError(s))
 
     if (c & 0x80) != 0
         return zigzag_decode(UInt64(c & 0x7f))
@@ -1797,6 +1847,7 @@ function qlfGetInt64(s::IOSTREAM)::Int64
         while true
             c = Qgetc(s)
 
+            (c == EOF || (shift == 63 && c != 0x81)) && return Int64(qlfReadError(s))
             if (c & 0x80) != 0
                 l = UInt64(c & 0x7f)
                 v |= l << shift
@@ -1811,54 +1862,72 @@ function qlfGetInt64(s::IOSTREAM)::Int64
 end
 
 # PORT: pl-qlf.c qlfGetInt32
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:632-637)
-"`qlfGetInt64` as a C `int`: the low 32 bits, signed (pl-qlf.c)."
-qlfGetInt32(s::IOSTREAM)::Int32 = qlfGetInt64(s) % Int32
+"`qlfGetInt64` as a C `int`: the low 32 bits, signed; a value outside `int` and `unsigned int` is a read error (pl-qlf.c)."
+function qlfGetInt32(s::IOSTREAM)::Int32
+    val = qlfGetInt64(s)
+    # The VM signature can be an unsigned 32-bit bit pattern.
+    (val < typemin(Int32) || val > typemax(UInt32)) && return Int32(qlfReadError(s))
+    return val % Int32
+end
 
 # PORT: pl-qlf.c qlfGetString
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:446-488)
 # DIVERGES: the bytes come back as a `Vector{UInt8}`, their count is its length (upstream: `LD->qlf.getstr_buffer` and
 # `*length`); `want_length` is `length != NULL`, which picks the bound: `globalStackLimit()` in BYTES (`ld.stacks_limit` is in
-# words, 8 bytes each) for a saved term's string, `PATH_MAX` for a file name; `nothing` is NULL. A length that is negative as
-# an integer is huge as a `size_t`. An EOF inside the string is a `fatalError`, which never returns.
+# words, 8 bytes each) for a saved term's string, `PATH_MAX` for a file name; `nothing` is NULL. A short read is recorded on
+# the stream (`qlfReadError`).
 "Read a length (`qlfGetInt64`) and that many bytes from `s`; `nothing` if the length is above the bound `want_length` picks (pl-qlf.c)."
 function qlfGetString(
     ld::PL_local_data{T}, s::IOSTREAM, want_length::Bool
 )::Union{Nothing, Vector{UInt8}} where {T}
-    len = qlfGetInt64(s)                                    # (size_t)qlfGetInt64(fd)
-    !want_length && (len < 0 || len > PATH_MAX) && return nothing
-    want_length && (len < 0 || len > Int(ld.stacks_limit) * 8) && return nothing
+    n = qlfGetInt64(s)
+    if n < 0
+        qlfReadError(s)
+        return nothing
+    end
+    Sferror(s) != 0 && return nothing
+    n > (want_length ? Int(ld.stacks_limit) * 8 : PATH_MAX) && return nothing
 
-    buf = UInt8[]
-    for _ in 1:len
-        c = Qgetc(s)
-        if c == EOF
-            fatalError_noreturn(ld, "Unexpected EOF on QLF file at offset $(Stell64(s))")
-        end
-        push!(buf, c % UInt8)                               # (char)c
+    buf = _qlf_malloc(Int(n))
+    if buf === nothing
+        PL_no_memory(ld)
+        return nothing
+    end
+    if Sfread(buf, 1, Int(n), s) != n
+        qlfReadError(s)
+        return nothing
     end
 
     return buf
 end
 
 # PORT: pl-qlf.c qlfGetStringW
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:496-523)
 # DIVERGES: returns the code points as a `Vector{UInt32}` (upstream: a `Buffer` of `wchar_t`, `SIZEOF_WCHAR_T == 4`: the
-# `utf16_encode` branch is the 2-byte build's); a length that is negative as an integer reads until the EOF, as a huge
-# `size_t`; `ld` is an argument, for `fatalError`.
+# `utf16_encode` branch is the 2-byte build's).
 "Read a length and that many UTF-8 encoded code points from `s`, as `PL_qlf_putStringW` wrote them (pl-qlf.c)."
 function qlfGetStringW(ld::PL_local_data, s::IOSTREAM)::Vector{UInt32}
     len = qlfGetInt64(s)
     oenc = s.encoding
     out = UInt32[]
 
+    if len < 0 || len > typemax(Int) ÷ 2                    # SIZE_MAX/sizeof(wchar_t)
+        qlfReadError(s)
+        return out
+    end
+
     s.encoding = ENC_UTF8
     try
         i = 0
-        while len < 0 || i < len
+        while i < len
             c = Sgetcode(s)
             if c < 0
-                fatalError_noreturn(ld, "Unexpected EOF in UCS atom")
+                qlfReadError(s)
+                break
             end
             push!(out, c % UInt32)
             i += 1
@@ -1870,43 +1939,42 @@ function qlfGetStringW(ld::PL_local_data, s::IOSTREAM)::Vector{UInt32}
     return out
 end
 
-# PORT: pl-qlf.c qlfGetUInt32
-# (pl-qlf.c:639-666)
-# DIVERGES: a seventh group (damaged input; the C shifts by 35, undefined) shifts out to 0; at the end of the file `Qgetc` answers
-# -1, which the C's `unsigned int c` reads as 0xffffffff (`c & 0x80` set, the value 0x7f): the same here (`-1 % UInt32`).
-"Read an unsigned varint from `fd`: 7 bits a byte, low group first, 0x80 on the last byte (pl-qlf.c)."
-function qlfGetUInt32(fd::IOSTREAM)::UInt32
-    c = Qgetc(fd) % UInt32
-    (c & 0x80) != 0 && return c & 0x7f
-
-    v = c & 0x7f
-    shift = 7
-    while true
-        c = Qgetc(fd) % UInt32
-        if (c & 0x80) != 0
-            l = c & 0x7f
-            v |= l << shift
-            return v
-        else
-            b = c
-            v |= b << shift
-            shift += 7
-        end
+# ORIGINAL: upstream's own function of this name in pl-qlf.c after our target (11.1.4, abf0a5006), taken with the repair it belongs to.
+# SYNC: 11.1.4 abf0a5006
+"The bytes of an unsigned varint after its first, `v`, when that is not the only one; a short or too long one is a read error (pl-qlf.c)."
+function qlfGetUInt32Tail(fd::IOSTREAM, v::UInt32)::UInt32
+    v > 0x7f && return qlfReadError(fd) % UInt32            # the end of the file is 0xffffffff
+    for shift in 7:7:28
+        c = Qgetc(fd)
+        (c == EOF || (shift == 28 && (c < 0x80 || c > 0x8f))) &&
+            return qlfReadError(fd) % UInt32
+        v |= (c % UInt32 & 0x7f) << shift
+        (c & 0x80) != 0 && return v
     end
+    return qlfReadError(fd) % UInt32
+end
+
+# PORT: pl-qlf.c qlfGetUInt32
+# SYNC: 11.1.4 abf0a5006
+"Read an unsigned varint from `fd`: 7 bits a byte, low group first, 0x80 on the last byte (pl-qlf.c)."
+@inline function qlfGetUInt32(fd::IOSTREAM)::UInt32
+    c = Qgetc(fd)
+    return c >= 0x80 ? UInt32(c - 0x80) : qlfGetUInt32Tail(fd, c % UInt32)
 end
 
 # PORT: pl-qlf.c qlfGetDouble
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:675-692)
-# DIVERGES: the byte order is the little endian one (`double_byte_order` = 0..7); `ld` is an argument, for `fatalError` with upstream's
-# text; the debug output is dropped.
+# DIVERGES: the byte order is the little endian one (`double_byte_order` = 0..7); `ld` is an argument the function no longer
+# uses; a read error answers 0.0 (upstream: `return qlfReadError(fd)`, the int 0); the debug output is dropped.
 "A double of eight bytes, the least significant first (pl-qlf.c)."
 function qlfGetDouble(ld::Union{Nothing, PL_local_data}, fd::IOSTREAM)::Float64
     bits = UInt64(0)
 
     for i in 0:7
         c = Qgetc(fd)
-        if c == -1
-            fatalError_noreturn(ld, "Unexpected end-of-file in QLT file")
+        if c == EOF
+            return Float64(qlfReadError(fd))
         end
         bits |= UInt64(c & 0xff) << (8 * i)
     end
@@ -1915,15 +1983,33 @@ function qlfGetDouble(ld::Union{Nothing, PL_local_data}, fd::IOSTREAM)::Float64
 end
 
 # PORT: pl-qlf.c qlfError
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3329-3355)
 # DIVERGES: the message is formatted by the caller.
 "Raise `error(qlf_format_error(File, Message), _)`, `File` the state's file; false (pl-qlf.c)."
 function qlfError(ld::PL_local_data{T}, state::wic_state, message::String)::Bool where {T}
+    state.read_error = true
+    ld.exception_term != 0 && return false                  # PL_exception(0)
+    fd = state.wicFd
+    if fd !== nothing && fd.exception !== nothing
+        reportStreamError(ld, fd)
+        return false
+    end
     wf = state.wicFile
+    name = if wf === nothing && fd !== nothing
+        fileNameStream(_query_gd(ld), fd)
+    else
+        nothing
+    end
     file = wf === nothing ? "<unknown>" : wf
     fn = PL_new_term_ref(ld)
     fn == 0 && return false
-    PL_unify_chars(ld, fn, PL_ATOM | Int(REP_FN), -1, codeunits(file)) || return false
+    ok = if name === nothing
+        PL_unify_chars(ld, fn, PL_ATOM | Int(REP_FN), -1, codeunits(file))
+    else
+        PL_put_atom(ld, fn, name)
+    end
+    ok || return false
     msg = _err_atom(ld, mk_sym(T, Symbol(message)))
     qf = _message_term(ld, :qlf_format_error, fn, msg)
     ex = PL_new_term_ref(ld)
@@ -1934,6 +2020,7 @@ function qlfError(ld::PL_local_data{T}, state::wic_state, message::String)::Bool
 end
 
 # PORT: pl-qlf.c qlfVersion
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3802-3816)
 # DIVERGES: returns the file's version, or `nothing` after raising the `qlf_format_error` (upstream: a Bool and `*vp`).
 "Verify the magic string and read the file version (pl-qlf.c)."
@@ -1949,10 +2036,16 @@ function qlfVersion(
         return nothing
     end
 
-    return Int(qlfGetInt32(s))
+    version = Int(qlfGetInt32(s))
+    if Sferror(s) != 0
+        qlfError(ld, state, "Invalid QLF version")
+        return nothing
+    end
+    return version
 end
 
 # PORT: pl-qlf.c qlfIsCompatible
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3914-3932)
 "Verify the version and VM signature of a QLF file whose magic is `magic`; else raise `qlf_format_error` (pl-qlf.c)."
 function qlfIsCompatible(
@@ -1968,6 +2061,8 @@ function qlfIsCompatible(
     state.saved_version = lversion
 
     vm_signature = qlfGetInt32(state.wicFd::IOSTREAM)
+    Sferror(state.wicFd::IOSTREAM) != 0 &&
+        return qlfError(ld, state, "Invalid QLF VM signature")
     if vm_signature != reinterpret(Int32, VM_SIGNATURE)     # (int)VM_SIGNATURE
         return qlfError(
             ld,
@@ -2111,6 +2206,7 @@ function _qlf_file_name_atom(::Type{T}, path::String)::T where {T}
 end
 
 # PORT: pl-qlf.c qlfFixSourcePath
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1782-1835)
 # DIVERGES: a name whose bytes the locale does not decode is the atom of the bytes as they are (`_qlf_file_name_atom`), where
 # upstream's `file_name_to_atom` answers 0 and the load goes on with that. The prefix and the tail
@@ -2118,7 +2214,7 @@ end
 "The path `raw` as read from the QLF file, moved to where the file is loaded from and canonicalised; a rewrite is recorded (pl-qlf.c)."
 function qlfFixSourcePath(
     ld::PL_local_data{T}, state::wic_state{T}, raw::String
-)::T where {T}
+)::Union{Nothing, T} where {T}
     ls = state.load_state::qlf_state{T}
 
     if ls.has_moved && startswith(raw, ls.save_dir)
@@ -2126,19 +2222,22 @@ function qlfFixSourcePath(
         tail = String(Vector{UInt8}(codeunits(raw))[(lensave + 1):end])
 
         if ncodeunits(ls.load_dir) + 1 + ncodeunits(tail) + 1 > PATH_MAX
-            fatalError_noreturn(ld, "Path name too long: $raw")
+            qlfError(ld, state, "Path name too long: $raw")
+            return nothing
         end
         buf = ls.load_dir * tail
     else
         if ncodeunits(raw) + 1 > PATH_MAX
-            fatalError_noreturn(ld, "Path name too long: $raw")
+            qlfError(ld, state, "Path name too long: $raw")
+            return nothing
         end
         buf = raw
     end
 
     canonical = canonicalisePath(ld, buf)
     if canonical === nothing
-        fatalError_noreturn(ld, "Path name too long: $buf")
+        qlfError(ld, state, "Path name too long: $buf")
+        return nothing
     end
     translated = _qlf_file_name_atom(T, canonical)      # file_name_to_atom(canonical)
 
@@ -2152,13 +2251,17 @@ function qlfFixSourcePath(
 end
 
 # PORT: pl-qlf.c loadFileName
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1837-1853)
 # DIVERGES: the debug output (`MSG_QLF_PATH`) is left out.
 "Read a source file name from the QLF file and translate it, as an atom (pl-qlf.c)."
-function loadFileName(ld::PL_local_data{T}, state::wic_state{T})::T where {T}
+function loadFileName(
+    ld::PL_local_data{T}, state::wic_state{T}
+)::Union{Nothing, T} where {T}
     str = qlfGetString(ld, state.wicFd::IOSTREAM, false)
     if str === nothing
-        fatalError_noreturn(ld, "Invalid QLF: illegal string")
+        qlfError(ld, state, "Invalid QLF file name")
+        return nothing
     end
     return qlfFixSourcePath(ld, state, String(copy(str)))
 end
@@ -2175,6 +2278,7 @@ function qlfLoadFileHash(state::wic_state)::UInt64
 end
 
 # PORT: pl-qlf.c qlfSourceInfo
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3360-3395)
 # DIVERGES: `OsError()` is `strerror` of the stream's `io_errno`; the functor is made from its name (`_err_functor`).
 "Read the source entry at `offset` and add `source(File, Hash)`, `include(File, Hash)` or `dependency(File, Hash)` to the open list `list` (pl-qlf.c)."
@@ -2202,6 +2306,8 @@ function qlfSourceInfo(
     end
     fname = loadFileName(ld, state)             # the hash follows the name in
     hash = qlfLoadFileHash(state)               # every one of the three
+    (fname === nothing || Sferror(s) != 0) &&
+        return qlfError(ld, state, "Invalid QLF source mark")
 
     av = PL_new_term_refs(ld, 2)
     rc = (
@@ -2216,6 +2322,7 @@ function qlfSourceInfo(
 end
 
 # ORIGINAL (QLFB): the `files0` block of upstream's `qlfInfo` (pl-qlf.c:3587-3623), split out so `qlfInfo` pops the translation after it;
+# SYNC: 11.1.4 f3321f88d
 # `Sseek` is `Sseek64`; `qlfstart` is a `Vector{Int}`, a negative
 # entry gives a negative offset that `Sseek64` refuses; `-4 * (nqlf + 1)` is an `Int64`; `OsError()` is `strerror` of the stream's
 # `io_errno`; the `DEBUG(MSG_QLF_SECTION)` output is left out.
@@ -2230,19 +2337,27 @@ function qlfFilesInfo(
         qlfError(ld, state, "seek to index failed: " * Base.Libc.strerror(s.io_errno))
         return false
     end
-    nqlf = Int(qlfGet4BytesInt(s))
-    if nqlf < 0
-        qlfError(ld, state, "invalid number of files ($nqlf)")
+    index = Stell64(s)
+    n = qlfGet4BytesInt(s)
+    if n === nothing || n > typemax(Int32) % UInt32 || index < 4 * Int64(n)
+        qlfError(ld, state, "invalid source mark count")
         return false
     end
-    if Sseek64(s, Int64(-4) * (Int64(nqlf) + 1), SIO_SEEK_END) < 0
+    nqlf = Int(n)
+    index -= 4 * Int64(nqlf)
+    if Sseek64(s, index, SIO_SEEK_SET) < 0
         qlfError(ld, state, "seek to files failed: " * Base.Libc.strerror(s.io_errno))
         return false
     end
 
     qlfstart = Vector{Int}(undef, nqlf)
     for i in 1:nqlf
-        qlfstart[i] = Int(qlfGet4BytesInt(s))
+        v = qlfGet4BytesInt(s)
+        if v === nothing || Int64(v) >= index
+            qlfError(ld, state, "invalid source mark")
+            return false
+        end
+        qlfstart[i] = Int(v)
     end
 
     for i in 1:nqlf
@@ -2268,6 +2383,7 @@ const Q_MODULE = 0x04
 const Q_VERSION = 0x01
 
 # PORT: pl-qlf.c qlfInfo
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3532-3631)
 # DIVERGES: `minfo` is the LAST argument (default 0) and, like `files0`, is used only when its flag (`Q_MODULE`, `Q_FILES`) is set (a term
 # reference 0 is valid here; the other term references are 0 for "not used"). The `files0` block is `qlfFilesInfo`. The goto `out` is
@@ -2292,7 +2408,11 @@ function qlfInfo(
             lversion = qlfVersion(ld, state, qlfMagic)
             if lversion !== nothing && PL_unify_integer(ld, fversion, lversion)
                 vm_signature = qlfGetInt32(s)
-                ok = PL_unify_int64(ld, fsig, Int(reinterpret(UInt32, vm_signature)))
+                if Sferror(s) != 0
+                    qlfError(ld, state, "Invalid QLF VM signature")
+                else
+                    ok = PL_unify_int64(ld, fsig, Int(reinterpret(UInt32, vm_signature)))
+                end
             end
         end
     else
@@ -2322,30 +2442,21 @@ function qlfInfo(
 end
 
 # PORT: pl-qlf.c lookupXrId
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:393-400)
 # DIVERGES: the id is looked up in `state.XR`'s blocks as `xr_table` describes; `DEBUG(CHK_SECURE, assert(t->blocks[idx]))` is a
 # `TypeAssert` (the block exists or the lookup raises).
 "The word of the XR id `id` in the table of `state` (pl-qlf.c); ids start at 1."
-function lookupXrId(state::wic_state, id::UInt32)::UInt64
+function lookupXrId(ld::PL_local_data, state::wic_state, id::UInt32)::UInt64
     t = state.XR::xr_table
     idx = MSB(id)
-    blk = t.blocks[idx + 1]::Vector{UInt64}
+    blk = t.blocks[idx + 1]
+    if blk === nothing
+        qlfError(ld, state, "Undeclared QLF symbol $id")
+        return UInt64(0)
+    end
 
     return idx < 3 ? blk[Int(id)] : blk[Int(id) - (1 << idx) + 1]
-end
-
-# PORT: pl-qlf.c qlfLoadError_ctx
-# (pl-qlf.c:426-433)
-# DIVERGES: `ld` is an argument; `ProcessEnded` leaves the caller where the halt seam returned (upstream never does). The `file` and `line`
-# are the caller's `__FILE__` and `__LINE__`, given as arguments.
-"Report a malformed state file at the stream's position and end the load: `File: QLF format error at index = N (file:line)` (pl-qlf.c)."
-function qlfLoadError_ctx(
-    ld::PL_local_data, state::wic_state, file::String, line::Int
-)::Union{}
-    fatalError_noreturn(
-        ld,
-        "$(state.wicFile): QLF format error at index = $(Stell(state.wicFd::IOSTREAM)) ($file:$line)"
-    )
 end
 
 # ── the XR reader of the state file (QLFB4-2; pl-qlf.c:349-417, 526-570, 710-905), written against QLF2A's `xr_table` ─────────────────
@@ -2379,12 +2490,10 @@ function _xr_word2ptr(
 end
 
 # PORT: pl-qlf.c qlfLoadError
-# (the macro `qlfLoadError(state)`: `qlfLoadError_ctx(state, __FILE__, __LINE__)`, pl-qlf.c:434)
-# DIVERGES: `__FILE__` is "pl-qlf.c", `__LINE__` is 0 (no Julia line is upstream's).
-"Report a malformed state file at the stream's position (pl-qlf.c macro): `qlfLoadError_ctx` with upstream's file name."
-qlfLoadError(ld::PL_local_data, state::wic_state)::Bool = qlfLoadError_ctx(
-    ld, state, "pl-qlf.c", 0
-)
+# SYNC: 11.1.4 abf0a5006
+"Raise the format error of a record that cannot be read, at the present offset; false (pl-qlf.c)."
+qlfLoadError(ld::PL_local_data, state::wic_state)::Bool =
+    qlfError(ld, state, "Invalid QLF record at $(Stell64(state.wicFd::IOSTREAM))")
 
 # PORT: pl-qlf.c pushXrIdTable
 # (pl-qlf.c:349-358)
@@ -2459,6 +2568,7 @@ function _qlf_record_atom!(
 end
 
 # PORT: pl-qlf.c getAtom
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:525-559)
 # DIVERGES: `ld` is an argument (`GET_LD`: its atom table); `type` is `nothing` for NULL; the buffer is a vector (`buf[1024]` or
 # `allocHeapOrHalt`); the atom's symbol is recorded for a text atom (`_qlf_record_atom!`).
@@ -2467,22 +2577,23 @@ end
 # here (`text_atom`, `reserved_symbol`) have none.
 "Read the length and the bytes of an atom from `fd` and look it up as a text atom, or as a blob of `type` (pl-qlf.c)."
 function getAtom(
-    ld::PL_local_data{T}, fd::IOSTREAM, type::Union{Nothing, PL_blob_t}
+    ld::PL_local_data{T}, state::wic_state{T}, type::Union{Nothing, PL_blob_t}
 )::UInt64 where {T}
-    len = Int(qlfGetInt64(fd))
-    if len < 0                                              # as a `size_t` more than any heap has: allocHeapOrHalt(len) is outOfCore()
-        fatalError_noreturn(ld, string("Could not allocate memory: ", OsError(Libc.ENOMEM)))
+    fd = state.wicFd::IOSTREAM
+    n = qlfGetInt64(fd)
+    if n < 0 || Sferror(fd) != 0
+        qlfError(ld, state, "Invalid QLF atom size")
+        return UInt64(0)
     end
-    tmp = Vector{UInt8}(undef, len)
-
-    for i in 1:len
-        c = Qgetc(fd)
-        if c == EOF
-            fatalError_noreturn(
-                ld, "Unexpected EOF on intermediate code file at offset $(Stell64(fd))"
-            )
-        end
-        tmp[i] = c % UInt8                                  # *s++ = (char)c
+    len = Int(n)
+    tmp = _qlf_malloc(len)
+    if tmp === nothing
+        PL_no_memory(ld)
+        return UInt64(0)
+    end
+    if Sfread(tmp, 1, len, fd) != len
+        qlfError(ld, state, "Truncated QLF atom")
+        return UInt64(0)
     end
 
     if type !== nothing
@@ -2498,13 +2609,14 @@ function getAtom(
 end
 
 # PORT: pl-qlf.c getBlobType
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:562-570)
 # DIVERGES: `PL_find_blob_type` finds a registration of the engine's database; the type is its `type` field, `nothing` is NULL;
 "Read the name of a blob type from `fd` and find the registered type of that name (pl-qlf.c); `nothing` if there is none."
 function getBlobType(ld::PL_local_data, fd::IOSTREAM)::Union{Nothing, PL_blob_t}
     name = qlfGetString(ld, fd, false)
     if name === nothing
-        fatalError_noreturn(ld, "Invalid blob type in QLF")
+        return nothing
     end
     reg = PL_find_blob_type(ld.atoms, String(copy(name)))
 
@@ -2512,30 +2624,34 @@ function getBlobType(ld::PL_local_data, fd::IOSTREAM)::Union{Nothing, PL_blob_t}
 end
 
 # PORT: pl-qlf.c getBlob
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:890-907)
 # DIVERGES: `ld` is an argument; the `load` hook takes it first and is called through `Base.invokelatest` (a function held in a field);
 # a NULL type is a Julia `error`; `read_state` is reset by a `finally`, as a Julia `error` of the hook can be caught (upstream's ends the process).
 # The atom, of whatever type and by a hook or by `getAtom`, gets its symbol recorded here (`_fli_blob_symbol!`): the clause's operand is
 # made of the symbol (`_atom_value`). A hook's 0 is returned as it is.
 "Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data, by the type's `load` hook when it has one (pl-qlf.c)."
-function getBlob(ld::PL_local_data, state::wic_state)::UInt64
-    type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
-    type === nothing && error("QLF blob of an unknown type")
+function getBlob(ld::PL_local_data{T}, state::wic_state{T})::UInt64 where {T}
+    tw = loadXR(ld, state)
+    tw == 0 && return UInt64(0)
+    type = _xr_word2ptr(PL_blob_t, state, tw)::PL_blob_t
     fd = state.wicFd::IOSTREAM
 
     load = type.load
     if load !== nothing
+        save = ld.qlf_read_state
         ld.qlf_read_state = state
         a = try
             Base.invokelatest(load, ld, fd)::UInt64         # (*type->load)(state->wicFd)
         finally
-            ld.qlf_read_state = nothing
+            ld.qlf_read_state = save
         end
         a == 0 && return a
         _fli_blob_symbol!(ld, a)
         return a
     else
-        a = getAtom(ld, fd, type::PL_blob_t)
+        a = getAtom(ld, state, type)
+        a == 0 && return a
         type == text_atom || _fli_blob_symbol!(ld, a)
         return a
     end
@@ -2548,7 +2664,17 @@ function loadXR(ld::PL_local_data, state::wic_state)::UInt64
     return loadXRc(ld, state, Qgetc(state.wicFd::IOSTREAM))
 end
 
+# ORIGINAL (S13UPFIX8C): `word2atom(loadXR(state))` with C's `!name` test: the word 0 of a failed read is `nothing`.
+"The atom of the next XR entry, or `nothing` if it could not be read."
+function _qlf_xr_atom(
+    ld::PL_local_data{T}, state::wic_state{T}
+)::Union{Nothing, T} where {T}
+    w = loadXR(ld, state)
+    return w == 0 ? nothing : _atom_value(ld, w)
+end
+
 # PORT: pl-qlf.c loadXRc
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:722-889)
 # DIVERGES: `ld` is an argument; a pointer (blob type, module, procedure, source file) is `_xr_ptr2word`'s key; an atom is `getAtom`'s
 # word, a functor `lookupFunctorDef`'s, a number or a string its word on the global stack (`_word_of!`: `put_int64`, `put_double`,
@@ -2565,40 +2691,68 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
 
     if c == XR_REF
         xrid = qlfGetUInt32(fd)
-        return lookupXrId(state, xrid)
+        if xrid == 0 || xrid > t.id || Sferror(fd) != 0
+            qlfLoadError(ld, state)
+            return UInt64(0)
+        end
+        return lookupXrId(ld, state, xrid)
     elseif c == XR_NIL
         return ld.atom_nil_w                                # ATOM_nil: the text atom '[]' with --traditional
     elseif c == XR_CONS
         return ATOM_dot
     elseif c == XR_ATOM
         id = (t.id += UInt32(1))
-        xr = getAtom(ld, fd, nothing)
+        xr = getAtom(ld, state, nothing)
+        xr == 0 && return UInt64(0)
     elseif c == XR_BLOB
         id = (t.id += UInt32(1))
         xr = getBlob(ld, state)
+        if xr == 0 || Sferror(fd) != 0
+            xr != 0 && isAtomW(xr) && PL_unregister_atom(ld.atoms, xr, ld)
+            qlfError(ld, state, "Cannot load QLF blob")
+            return UInt64(0)
+        end
     elseif c == XR_BLOB_TYPE
         id = (t.id += UInt32(1))
-        xr = _xr_ptr2word(state, getBlobType(ld, fd))
+        bt = getBlobType(ld, fd)
+        if bt === nothing
+            qlfLoadError(ld, state)
+            return UInt64(0)
+        end
+        xr = _xr_ptr2word(state, bt)
     elseif c == XR_FUNCTOR
         id = (t.id += UInt32(1))
         name = loadXR(ld, state)                            # word2atom(loadXR(state))
-        arity = Int(qlfGetInt64(fd))                        # (size_t)
+        arity = name == 0 ? Int64(-1) : qlfGetInt64(fd)
+        if name == 0 || arity < 0 || arity > typemax(Int32) || Sferror(fd) != 0
+            qlfError(ld, state, "Invalid QLF functor")
+            return UInt64(0)
+        end
         xr = lookupFunctorDef(ld.functors, name, arity)
     elseif c == XR_PRED
         id = (t.id += UInt32(1))
         f = loadXR(ld, state)                               # word2functor(loadXR(state))
-        m = _xr_word2ptr(module_t{T}, state, loadXR(ld, state))::module_t{T}
+        ok = isFunctor(f) && arityFunctor(ld.functors, f) <= MAXARITY
+        mw = ok ? loadXR(ld, state) : UInt64(0)
+        if mw == 0
+            qlfError(ld, state, "Invalid QLF procedure")
+            return UInt64(0)
+        end
+        m = _xr_word2ptr(module_t{T}, state, mw)::module_t{T}
         pname = _atom_value(ld, nameFunctor(ld.functors, f))
         xr = _xr_ptr2word(state, lookupProcedure(pname, arityFunctor(ld.functors, f), m))
     elseif c == XR_MODULE
         id = (t.id += UInt32(1))
-        name = _atom_value(ld, loadXR(ld, state))           # word2atom(loadXR(state))
+        name = _qlf_xr_atom(ld, state)                      # word2atom(loadXR(state))
+        name === nothing && return UInt64(0)
         xr = _xr_ptr2word(state, lookupModule(_query_gd(ld), name))
     elseif c == XR_INT
         i = qlfGetInt64(fd)
+        Sferror(fd) != 0 && return UInt64(0)
         return _word_of!(ld, mk_gnd(T, i))                  # put_int64(&w, i)
     elseif c == XR_FLOAT
         f = qlfGetDouble(ld, fd)
+        Sferror(fd) != 0 && return UInt64(0)
         isnan(f) && (f = PL_nan())
         return _word_of!(ld, mk_gnd(T, f))                  # put_double(&w, f)
     elseif c == XR_STRING
@@ -2606,22 +2760,34 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
         if s !== nothing
             return _word_of!(ld, mk_gnd(T, String(Char[Char(b) for b in s])))   # globalString(len, s)
         else
+            if Sferror(fd) != 0
+                qlfLoadError(ld, state)
+                return UInt64(0)
+            end
             raiseStackOverflow(ld, GLOBAL_OVERFLOW)
             return UInt64(0)
         end
     elseif c == XR_STRING_UTF8
         cps = qlfGetStringW(ld, fd)
+        Sferror(fd) != 0 && return UInt64(0)
         return _word_of!(ld, mk_gnd(T, String(Char[Char(cp) for cp in cps])))   # globalWString(...)
     elseif c == XR_FILE
         id = (t.id += UInt32(1))
         c2 = Qgetc(fd)
 
         if c2 == Int('u') || c2 == Int('s') || c2 == Int('U') || c2 == Int('S')
-            name = _atom_value(ld, loadXR(ld, state))       # word2atom(loadXR(state))
+            name = _qlf_xr_atom(ld, state)                  # word2atom(loadXR(state))
             time = qlfGetDouble(ld, fd)
-            sf = lookupSourceFile(
-                _query_gd(ld), qlfFixSourcePath(ld, state, sym_text(name)), true
-            )::SourceFile{T}
+            if name === nothing || Sferror(fd) != 0
+                qlfError(ld, state, "Invalid QLF source reference")
+                return UInt64(0)
+            end
+            path = qlfFixSourcePath(ld, state, sym_text(name))
+            if path === nothing
+                qlfError(ld, state, "Invalid QLF source path")
+                return UInt64(0)
+            end
+            sf = lookupSourceFile(_query_gd(ld), path, true)::SourceFile{T}
 
             if sf.mtime == 0.0
                 sf.mtime = time
@@ -2633,14 +2799,14 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
         elseif c2 == Int('-')
             xr = UInt64(0)
         else
-            fatalError_noreturn(
-                ld, "Illegal XR file index $(Stell64(fd) - 1): $(Char(c2 % UInt8))"
-            )
+            qlfError(ld, state, "Invalid QLF source file tag $c2")
+            return UInt64(0)
         end
     elseif c == XR_NULL
         return UInt64(0)
     else
-        fatalError_noreturn(ld, "Illegal XR entry at index $(Stell64(fd) - 1): $c")
+        qlfError(ld, state, "Illegal QLF symbol tag $c")
+        return UInt64(0)
     end
 
     storeXrId(state, id, xr)
@@ -2649,18 +2815,24 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
 end
 
 # PORT: pl-qlf.c qlfLoadSource
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1936-1952)
 # DIVERGES: the fields of the `struct sourceFile` the caller gets by pointer are returned as `(name, mtime, system, isfile)`; the
 # `memset` of the rest is the caller's (nothing else is read).
 "Read a source entry (name, hash, mtime, type) from the state file: `(name, mtime, system, isfile)` (pl-qlf.c)."
 function qlfLoadSource(
     ld::PL_local_data{T}, state::wic_state{T}
-)::Tuple{T, Float64, Bool, Bool} where {T}
+)::Union{Nothing, Tuple{T, Float64, Bool, Bool}} where {T}
     fd = state.wicFd::IOSTREAM
     fname = loadFileName(ld, state)
+    fname === nothing && return nothing
     qlfLoadFileHash(state)
     time = qlfGetDouble(ld, fd)
     ftype = Qgetc(fd)
+    if Sferror(fd) != 0 || !(ftype in (Int('u'), Int('s'), Int('U'), Int('S')))
+        qlfError(ld, state, "Invalid QLF source record")
+        return nothing
+    end
 
     return (
         fname,
@@ -2671,6 +2843,7 @@ function qlfLoadSource(
 end
 
 # PORT: pl-qlf.c loadInclude
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:2155-2203)
 # DIVERGES: the `DEBUG` output is left out; `PL_unify_term` of `system:'\$included'(Path, Line, File, Time)` is the unifications of its
 # arguments in order, one `PL_unify_*` each; `loc` is a `sourceloc{T}` and `assert_term` is `assert_term!` (the clause asserted with
@@ -2689,11 +2862,16 @@ function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Boo
         line = qlfGetInt32(fd)
         time = qlfGetDouble(ld, fd)
     else
-        owner = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
-        pn = _atom_value(ld, loadXR(ld, state))
+        owner = _qlf_xr_atom(ld, state)                     # word2atom(loadXR(state))
+        pn = _qlf_xr_atom(ld, state)
         line = qlfGetInt32(fd)
-        fn = _atom_value(ld, loadXR(ld, state))
+        fn = _qlf_xr_atom(ld, state)
         time = qlfGetDouble(ld, fd)
+    end
+
+    if owner === nothing || pn === nothing || fn === nothing || Sferror(fd) != 0
+        PL_discard_foreign_frame(ld, fid)
+        return qlfError(ld, state, "Invalid QLF include")
     end
 
     if !skip
@@ -2718,30 +2896,27 @@ function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Boo
 end
 
 # PORT: pl-qlf.c qlfLoadIncludes
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:2206-2227)
 # DIVERGES: where the halt seam returns, `qlfLoadError` ends the loop, which upstream's never needs.
 "Load the `{'L' <include>}` entries up to the `'Q'` that ends them; with `skip` they are only read (pl-qlf.c)."
 function qlfLoadIncludes(
     ld::PL_local_data{T}, state::wic_state{T}, skip::Bool
-)::Nothing where {T}
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
 
     while true
         c = Qgetc(fd)
 
         if c == Int('Q')
-            break
+            return true
         elseif c == Int('I') || c == Int('L')               # 'I': load version 68 files
-            loadInclude(ld, state, skip)
+            loadInclude(ld, state, skip) || return false
             continue
         else
-            qlfLoadError(ld, state)
+            return qlfLoadError(ld, state)
         end
-
-        break
     end
-
-    return nothing
 end
 
 # ORIGINAL (QLFB): upstream's `unify_functor(head, f, GP_NAMEARITY)` of a functor WORD `f` (pl-comp.c takes a `Definition` here): `head` is
@@ -2757,6 +2932,7 @@ function _qlf_unify_name_arity(ld::PL_local_data{T}, t::term_t, f::UInt64)::Bool
 end
 
 # PORT: pl-qlf.c qlfModuleInfo
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3410-3497)
 # DIVERGES: the tag `ATOM_dyndict` is the symbol `#` (its text, pl-atom `A dyndict "#"`), the keys `mkeys` are the symbols
 # `module`, `class`, `exports`, `file`; `PL_new_term_refs` cannot fail here; no `PL_unregister_atom` of a file's name (none is taken: it is a term value); a `'F'` file entry's
@@ -2768,12 +2944,13 @@ function qlfModuleInfo(
     fd = state.wicFd::IOSTREAM
     mkeys = T[mk_sym(T, :module), mk_sym(T, :class), mk_sym(T, :exports), mk_sym(T, :file)]
 
-    qlfLoadIncludes(ld, state, true)                        # Skip {'L' <include>}
+    qlfLoadIncludes(ld, state, true) || return false        # Skip {'L' <include>}
 
     c0 = Qgetc(fd)
     if c0 == Int('M')
-        mname = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        mname = _qlf_xr_atom(ld, state)                     # word2atom(loadXR(state))
         c = Qgetc(fd)
+        mname === nothing && return false
         av = PL_new_term_refs(ld, 4)                        # dict keys
         exports = av + 2                                    # export list
         head = PL_new_term_ref(ld)                          # tmp for building exports
@@ -2787,6 +2964,7 @@ function qlfModuleInfo(
             # no source
         elseif c == Int('F')
             sf = qlfLoadSource(ld, state)
+            sf === nothing && return false
             PL_unify_atom(ld, av + 3, sf[1]) || return false
             dlen += 1
             qlfGetInt32(fd)                                 # int line
@@ -2798,16 +2976,16 @@ function qlfModuleInfo(
         while true
             p = Qgetc(fd)
             if p == Int('C')                                # module class
-                class = _atom_value(ld, loadXR(ld, state))
-                PL_unify_atom(ld, av + 1, class) || return false
+                class = _qlf_xr_atom(ld, state)
+                (class !== nothing && PL_unify_atom(ld, av + 1, class)) || return false
                 continue
             elseif p == Int('S')                            # super
-                loadXR(ld, state)
+                loadXR(ld, state) == 0 && return false
                 continue
             elseif p == Int('E')
                 f = loadXR(ld, state)
 
-                if PL_unify_list(ld, extail, head, extail) &&
+                if isFunctor(f) && PL_unify_list(ld, extail, head, extail) &&
                     _qlf_unify_name_arity(ld, head, f)
                     continue
                 end
@@ -2891,6 +3069,7 @@ function do_load_qlf_term(
 end
 
 # PORT: pl-qlf.c loadQlfTerm
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:963-990)
 # DIVERGES: `vars` is a vector (upstream: `alloca` and `memset`), `NULL` for no variables is the empty vector; the `DEBUG` output is left
 # out.
@@ -2900,7 +3079,7 @@ function loadQlfTerm(
 )::Bool where {T}
     fd = state.wicFd::IOSTREAM
     nvars = Int(qlfGetInt32(fd))
-    nvars < 0 && return qlfLoadError(ld, state)             # SYNC: 10.1.21 8358437b6
+    (nvars < 0 || Sferror(fd) != 0) && return qlfLoadError(ld, state)   # SYNC: 10.1.21 8358437b6
     vars = nvars != 0 ? fill(term_t(0), nvars) : term_t[]
 
     PL_put_variable(ld, term)
@@ -2911,6 +3090,7 @@ function loadQlfTerm(
 end
 
 # PORT: pl-qlf.c loadPredicateFlags
+# SYNC: 11.1.4 5453fa9b5
 # (pl-qlf.c:1152-1172)
 "Read the predicate flags of the state file and, unless `skip`, set the definition's flags they stand for (pl-qlf.c)."
 function loadPredicateFlags(
@@ -2926,7 +3106,10 @@ function loadPredicateFlags(
         (flags & PRED_DET) != 0 && (lflags |= P_DET)
         (flags & PRED_NON_TERMINAL) != 0 && (lflags |= P_NON_TERMINAL)
         if hasClausesDefinition(_query_gd(ld), def) === nothing
-            (flags & PRED_DYNAMIC) != 0 && (lflags |= P_DYNAMIC | P_TRANSACT)
+            # As dynamic/1, do not undo an earlier '$notransact'/1 declaration.
+            if (flags & PRED_DYNAMIC) != 0 && (def.flags & P_DYNAMIC) == 0
+                lflags |= P_DYNAMIC | P_TRANSACT
+            end
             (flags & PRED_MULTIFILE) != 0 && (lflags |= P_MULTIFILE)
         end
 
@@ -3127,19 +3310,39 @@ end
 # ORIGINAL (QLFB6c): the string of a `CA1_STRING` operand: `'B'` the bytes of an ISO Latin-1 text (the length counts the marker), `'W'` that many
 # code points in UTF-8 (the stream's encoding set and restored as upstream does). `pl_wchar_t` is 4 bytes, so no code point is invalid.
 "Read the string operand of a state file: its length, the marker `B` or `W`, and the text (pl-qlf.c `CA1_STRING`)."
-function _qlf_string_operand(fd::IOSTREAM)::String
-    l = Int(qlfGetInt64(fd))
+function _qlf_string_operand(
+    ld::PL_local_data{T}, fd::IOSTREAM
+)::Union{Nothing, String} where {T}
+    len = qlfGetInt64(fd)
     c0 = Qgetc(fd)
+    max_ = wsizeofInd(typemax(word)) * sizeof(word)
+    if len < 0 || (c0 != Int('B') && c0 != Int('W')) ||
+        (c0 == Int('B') && (len == 0 || len >= max_)) ||
+        (c0 == Int('W') && len >= max_ ÷ 4 - 1)             # sizeof(pl_wchar_t)
+        return nothing
+    end
 
     if c0 == Int('B')
-        return String(Char[Char(Qgetc(fd) % UInt8) for _ in 1:(l - 1)])
+        l = Int(len) - 1
+        buf = _qlf_malloc(l)
+        if buf === nothing
+            PL_no_memory(ld)
+            return nothing
+        end
+        Sfread(buf, 1, l, fd) == l || return nothing
+        return String(Char[Char(c) for c in buf])
     end
-    c0 == Int('W') || error("assertion failed: c0 == 'W' ($c0)")      # assert(c0 == 'W')
 
     oenc = fd.encoding
     fd.encoding = ENC_UTF8
     try
-        return String(Char[Char(Sgetcode(fd) % UInt32) for _ in 1:l])
+        chars = Char[]
+        for _ in 1:len
+            c = Sgetcode(fd)
+            c < 0 && return nothing
+            push!(chars, Char(c % UInt32))
+        end
+        return String(chars)
     finally
         fd.encoding = oenc
     end
@@ -3163,12 +3366,13 @@ _qlf_tagged_integer(name::Symbol)::Bool =
 function _qlf_operand!(
     ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, name::Symbol,
     kind::UInt8, n::Int
-)::Nothing where {T}
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
     gd = _query_gd(ld)
 
     if kind == CA1_LPROC && state.saved_version >= 71
         f = loadXR(ld, state)
+        (isFunctor(f) && arityFunctor(ld.functors, f) <= MAXARITY) || return false
         pname = _atom_value(ld, nameFunctor(ld.functors, f))
         arity = arityFunctor(ld.functors, f)
         proc = isCurrentProcedure(sym_key(pname), arity, MODULE_system(gd))
@@ -3178,12 +3382,13 @@ function _qlf_operand!(
         push!(b.procedures, proc)
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_PROC || kind == CA1_LPROC
-        push!(
-            b.procedures, _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T}
-        )
+        w = loadXR(ld, state)
+        w == 0 && return false
+        push!(b.procedures, _xr_word2ptr(Procedure{T}, state, w)::Procedure{T})
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_FUNC
         w = loadXR(ld, state)
+        isFunctor(w) || return false
         fname = nameFunctor(ld.functors, w)
         arity = arityFunctor(ld.functors, w)
         if fname == ATOM_dict
@@ -3203,7 +3408,9 @@ function _qlf_operand!(
     elseif kind == CA1_DATA
         w = loadXR(ld, state)                       # see register_clause_symbols()
         isatom = isAtomW(w)
-        push!(b.literals, isatom ? _atom_value(ld, w) : _value_term(ld, w))
+        (isatom || isTaggedIntW(w)) || return false  # a pointer integer is a tagged one too
+        d = isatom ? _atom_value(ld, w) : _value_term(ld, w)
+        push!(b.literals, d)
         lit = code(length(b.literals))
         if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM ||
             name === :T_ATOM || name === :T_TRY_ATOM
@@ -3213,14 +3420,14 @@ function _qlf_operand!(
         end
     elseif kind == CA1_AFUNC
         f = word(loadXR(ld, state))
+        isFunctor(f) || return false
         aname = _atom_value(ld, nameFunctor(ld.functors, f))
         i = indexArithFunction(T, sym_key(aname), arityFunctor(ld.functors, f))
-        i >= 0 || error(
-            "assertion failed: no arithmetic function for the functor of an A_FUNC at $(Stell64(fd))"
-        )
+        i >= 0 || return false
         push!(b.codes, code(i))
     elseif kind == CA1_MODULE
         m = _xr_word2ptr(module_t{T}, state, loadXR(ld, state))
+        (state.read_error || (m === nothing && name === :I_CONTEXT)) && return false
         push!(b.codes, m === nothing ? code(0) : code(m.index))
         if name === :I_CONTEXT && m !== nothing
             b.ctx = m
@@ -3242,26 +3449,34 @@ function _qlf_operand!(
             push!(b.codes, reinterpret(code, v))
         end
     elseif kind == CA1_VAR || kind == CA1_FVAR || kind == CA1_CHP
-        push!(b.codes, VAROFFSET(Int(qlfGetInt64(fd))))
+        var = qlfGetInt64(fd)
+        (var < typemin(Int32) || var > typemax(UInt32)) && return false
+        push!(b.codes, VAROFFSET(Int(var)))
     elseif kind == CA1_WORD
         push!(b.codes, reinterpret(code, qlfGetInt64(fd)))      # addMultipleBuffer(&buf, &val, CODES_PER_WORD, code)
     elseif kind == CA1_FLOAT
         push!(b.literals, mk_gnd(T, qlfGetDouble(ld, fd)))
         push!(b.codes, code(length(b.literals)))
     elseif kind == CA1_STRING
-        push!(b.literals, mk_gnd(T, _qlf_string_operand(fd)))
+        str = _qlf_string_operand(ld, fd)
+        str === nothing && return false
+        push!(b.literals, mk_gnd(T, str))
         push!(b.codes, code(length(b.literals)))
     elseif kind == CA1_MPZ
-        push!(b.literals, _put_big(T, qlf_mpz_load(fd)))
+        z = qlf_mpz_load(ld, fd)
+        z === nothing && return false
+        push!(b.literals, _put_big(T, z))
         push!(b.codes, code(length(b.literals)))
     elseif kind == CA1_MPQ
-        push!(b.literals, _put_big(T, qlf_mpq_load(fd)))
+        q = qlf_mpq_load(ld, fd)
+        q === nothing && return false
+        push!(b.literals, _put_big(T, q))
         push!(b.codes, code(length(b.literals)))
     else                                                        # CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE
-        fatalError_noreturn(ld, "No support for VM argtype $kind (arg $(n - 1) of $name)")
+        return false                                            # goto bad_clause
     end
 
-    return nothing
+    return true
 end
 
 # PORT: pl-qlf.c loadPredicate as _qlf_instruction!
@@ -3272,13 +3487,13 @@ end
 "Read one instruction (its op number `op` already read) of a clause of the state file and add its code to the clause being loaded; true at its last (pl-qlf.c)."
 function _qlf_instruction!(
     ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, op::UInt32
-)::Bool where {T}
+)::Union{Nothing, Bool} where {T}
     fd = state.wicFd::IOSTREAM
     b.lstate.soi = length(b.codes)                              # lstate.soi = entriesBuffer(&buf, code)
 
     if op == V_LABEL
         lbl = qlfGetUInt32(fd)
-        resolve_rlabel(b.lstate, lbl, b.codes)
+        resolve_rlabel(b.lstate, lbl, b.codes) || return nothing
         return false
     elseif op == V_H_INTEGER || op == V_B_INTEGER || op == V_A_INTEGER
         v = qlfGetInt64(fd)
@@ -3297,7 +3512,7 @@ function _qlf_instruction!(
     end
 
     if op >= _PIN_I_HIGHEST
-        fatalError_noreturn(ld, "Illegal op-code ($op) at $(Stell64(fd))")
+        return nothing                                          # goto bad_clause
     end
     name = _PIN_VMI_NAMES[Int(op) + 1]
     if _PIN_KERNEL_OPS[Int(op) + 1] < 0                         # an instruction the kernel has none of
@@ -3318,7 +3533,7 @@ function _qlf_instruction!(
     for n in 1:length(info.argtype)
         kind = info.argtype[n]
         kind == 0x00 && break
-        _qlf_operand!(ld, state, b, name, kind, n)
+        _qlf_operand!(ld, state, b, name, kind, n) || return nothing
     end
     length(b.codes) - start == 1 + info.arguments ||
         error(
@@ -3328,10 +3543,25 @@ function _qlf_instruction!(
     return kop == I_EXITFACT || kop == I_EXIT
 end
 
+# ORIGINAL: pl-qlf.c `loadPredicate`'s label `bad_clause`, which Julia has no `goto` into.
+"Give up the clause being read: its labels, and the format error at the present offset; false."
+function _qlf_bad_clause(
+    ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}
+)::Bool where {T}
+    exit_rlabels(b.lstate)
+    return qlfError(
+        ld, state,
+        "Invalid or truncated QLF clause at $(Stell64(state.wicFd::IOSTREAM))"
+    )
+end
+
 # PORT: pl-qlf.c loadPredicate
+# SYNC: 11.1.4 abf0a5006
+# SYNC: 11.1.4 14f77da11
+# SYNC: 11.1.4 b1d539468
 # (pl-qlf.c:1424-1745)
 # DIVERGES: the instructions of a clause are `_qlf_instruction!`'s (the kernel's opcodes and operand tables, see "operands are the kernel's"),
-# the clause is built at the end from the three vectors of the `qlf_clause_code` (no `tmp_buffer`, no `memcpy`), `statistics.codes` is
+# the `tmp_buffer` is the three vectors of one `qlf_clause_code` for the record, emptied per clause and copied into the clause, `statistics.codes` is
 # counted by `assertDefinition!`, as every clause's; the dicts of a clause with a dict functor are re-sorted (`has_dicts`, `resortDictsInClause`) before it is asserted.
 # `lookupProcedureToDefine` answering `nothing` (an exception is set) returns false where upstream goes on with a NULL `proc`; a source
 # file word of 0 for `sf` takes no `acquireSourceFile` or `addProcedureSourceFile` (upstream's NULL test is on `sf` for the first and on `of`
@@ -3345,11 +3575,15 @@ function loadPredicate(
     fd = state.wicFd::IOSTREAM
     f = loadXR(ld, state)
     csf::Union{Nothing, SourceFile{T}} = nothing        # SourceFile csf = NULL
-    proc = lookupProcedureToDefine(
-        gd, ld, _atom_value(ld, nameFunctor(ld.functors, f)),
-        Int(arityFunctor(ld.functors, f)),
-        gd.modules[ld.modules_source]
-    )
+    (isFunctor(f) && arityFunctor(ld.functors, f) <= MAXARITY) ||
+        return qlfLoadError(ld, state)
+    name = _atom_value(ld, nameFunctor(ld.functors, f))
+    arity = Int(arityFunctor(ld.functors, f))
+    proc = if skip
+        lookupProcedure(name, arity, gd.modules[ld.modules_source])
+    else
+        lookupProcedureToDefine(gd, ld, name, arity, gd.modules[ld.modules_source])
+    end
     proc === nothing && return false
     def = proc.definition
 
@@ -3362,35 +3596,41 @@ function loadPredicate(
                 skip = true
             end
         end
-        addProcedureSourceFile(sf0, proc)
+        skip || addProcedureSourceFile(sf0, proc)
     end
     loadPredicateFlags(ld, state, def, skip)
+    b = qlf_clause_code(gd.modules[def.module_], skip)   # the `tmp_buffer` of every clause of this record
 
     while true
         c = Qgetc(fd)
         if c == Int('X')
             return true
         elseif c == Int('L')
-            loadInclude(ld, state, false)
+            loadInclude(ld, state, skip)
         elseif c == Int('C')                            # next clause
-            b = qlf_clause_code(gd.modules[def.module_], skip)
+            empty!(b.codes)                             # emptyBuffer(&buf)
+            empty!(b.literals)
+            empty!(b.procedures)
+            b.ctx = gd.modules[def.module_]
+            b.body_context = false
+            b.has_dicts = 0
             init_rlabels(b.lstate)
-            clause = Clause{T}(
-                def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), code[], T[],
-                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0),
+            clause = Clause{T}(                          # the three vectors are the scratch ones until the clause is copied out
+                def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), b.codes,
+                b.literals, b.procedures, UInt32(0), UInt32(0), UInt32(0),
                 clsize_t(0)                             # clause->shared_base = 0
             )
             clause.line_no = qlfGetUInt32(fd)
 
             of = _xr_word2ptr(SourceFile{T}, state, loadXR(ld, state))
+            state.read_error && return _qlf_bad_clause(ld, state, b)
             sf = _xr_word2ptr(SourceFile{T}, state, loadXR(ld, state))
-            if sf !== nothing
-                acquireSourceFile(sf)
-                of !== sf && of !== nothing && acquireSourceFile(of)
-            end
+            (state.read_error || (sf === nothing) != (of === nothing)) &&
+                return _qlf_bad_clause(ld, state, b)
             clause.owner_no = UInt32(of === nothing ? 0 : of.index)
             clause.source_no = UInt32(sf === nothing ? 0 : sf.index)
-            if of !== nothing && of !== csf
+            # registering a skipped clause lets endConsult() delete the definition of the module that was kept
+            if !skip && of !== nothing && of !== csf
                 sf !== nothing && addProcedureSourceFile(sf, proc)
                 csf = of
             end
@@ -3401,39 +3641,53 @@ function loadPredicate(
 
             while true
                 op = qlfGetUInt32(fd)
-                _qlf_instruction!(ld, state, b, op) && break
+                (fd.flags & (SIO_FERR | SIO_FEOF)) != 0 &&
+                    return _qlf_bad_clause(ld, state, b)
+                done = _qlf_instruction!(ld, state, b, op)
+                done === nothing && return _qlf_bad_clause(ld, state, b)
+                done && break
             end
             exit_rlabels(b.lstate)
 
-            if b.body_context
+            if b.body_context && !skip
                 clause.flags |= CL_BODY_CONTEXT         # set(clause, CL_BODY_CONTEXT)
                 set(def, P_MFCONTEXT)
             end
 
             if !skip
-                clause.codes = b.codes
-                clause.literals = b.literals
-                clause.procedures = b.procedures
+                clause.codes = copy(b.codes)             # memcpy: the clause owns its vectors
+                clause.literals = copy(b.literals)
+                clause.procedures = copy(b.procedures)
                 register_clause_symbols(gd, clause, false, ld)
+                # ATOMIC_ADD(&def->module->code_size, csize + SIZEOF_CREF_CLAUSE), in bytes: 8 a position
+                ATOMIC_ADD(
+                    gd.modules[def.module_], Val(:code_size),
+                    8 * (sizeofClause(length(clause.codes)) + SIZEOF_CREF_CLAUSE)
+                )
                 if b.has_dicts != 0                     # the key order is the atom order of this process
                     resortDictsInClause(ld, clause) || outOfCore()
                 end
                 csf !== nothing && (csf.current_procedure = proc)
-                # GD->statistics.codes += clause->code_size; upstream does not count it in GD->statistics.clauses
-                ATOMIC_ADD(gd, Val(:statistics_codes), length(clause.codes))
+                # Take source references only for a complete, installed clause.
+                countNewClause(gd, clause)
                 assertProcedureSource(gd, ld, csf, proc, clause)
             end
-        end                                             # any other value of Qgetc: the `switch` has no default, the loop reads on
+        else
+            return qlfLoadError(ld, state)
+        end
     end
 end
 
 # PORT: pl-qlf.c loadImport
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1771-1779)
 "Read an import record of the state file (the procedure and the import flags) and, unless `skip`, import its definition into the source module (pl-qlf.c)."
 function loadImport(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
     gd = _query_gd(ld)
-    proc = _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T}
+    proc = _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))
     flags = Int(qlfGetInt32(state.wicFd::IOSTREAM))
+    (proc === nothing || Sferror(state.wicFd::IOSTREAM) != 0) &&
+        return qlfError(ld, state, "Invalid QLF import")
 
     if !skip
         return importDefinitionModule(
@@ -3464,13 +3718,16 @@ function qlfSaveFileHash(state::wic_state, name::T)::Nothing where {T}
 end
 
 # PORT: pl-qlf.c qlfActivateSource
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1953-1972)
 # DIVERGES: `qlfLoadSource` returns the fields it reads, so there is no `struct sourceFile` to fill; no `PL_unregister_atom` (no
 # reference is taken on the name, a term value; `lookupSourceFile` takes the file's own); `lookupSourceFile` is given the database.
 "Read a source entry of the state file and make its source file the current one, `startConsult`ed unless this is the boot session (pl-qlf.c)."
 function qlfActivateSource(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     gd = _query_gd(ld)
-    (name, mtime, system, isfile) = qlfLoadSource(ld, state)
+    src = qlfLoadSource(ld, state)
+    src === nothing && return false
+    (name, mtime, system, isfile) = src
 
     sf = lookupSourceFile(gd, name, true)::SourceFile{T}
     state.currentSource = sf
@@ -3481,13 +3738,15 @@ function qlfActivateSource(ld::PL_local_data{T}, state::wic_state{T})::Bool wher
     if gd.bootsession                                       # (**)
         sf.count += 1
     else
-        startConsult(gd, ld, sf)
+        return startConsult(gd, ld, sf)
     end
 
     return true
 end
 
 # PORT: pl-qlf.c loadModuleProperties
+# SYNC: 11.1.4 abf0a5006
+# SYNC: 11.1.4 0944232a5
 # (pl-qlf.c:1975-2034)
 # DIVERGES: the module `m` is the source module as the caller passes it; `addNewHTableWP(LD->modules.source->public, f, proc)` is
 # `exportProcedure` (the key is new, as `addNew` needs); the warning text is the one `warning` formats.
@@ -3504,13 +3763,15 @@ function loadModuleProperties(
         c = Qgetc(fd)
 
         if c == Int('C')
-            cname = _atom_value(ld, loadXR(ld, state))      # word2atom(loadXR(state))
+            cname = _qlf_xr_atom(ld, state)                 # word2atom(loadXR(state))
+            cname === nothing && return false
 
             skip || (m.class = cname)
 
             continue
         elseif c == Int('S')
-            sname = _atom_value(ld, loadXR(ld, state))
+            sname = _qlf_xr_atom(ld, state)
+            sname === nothing && return false
             s = lookupModule(gd, sname)
 
             skip || addSuperModule(gd, ld, m, s, 'Z')
@@ -3518,6 +3779,8 @@ function loadModuleProperties(
             continue
         elseif c == Int('E')
             f = loadXR(ld, state)                           # (functor_t)loadXR(state)
+            (isFunctor(f) && arityFunctor(ld.functors, f) <= MAXARITY) ||
+                return qlfError(ld, state, "Invalid QLF export")
             fname = _atom_value(ld, nameFunctor(ld.functors, f))
             farity = Int(arityFunctor(ld.functors, f))
 
@@ -3532,10 +3795,7 @@ function loadModuleProperties(
                 end
             else
                 if !haskey(m.public_, (sym_key(fname), farity))
-                    warning(
-                        gd, ld,
-                        "$(state.wicFile): skipped module \"$(_message_text(m.atom))\" lacks $(_message_text(fname))/$farity"
-                    )
+                    _qlf_missing_export(ld, state, m.atom, fname, farity)
                 end
             end
 
@@ -3550,7 +3810,56 @@ function loadModuleProperties(
     return true
 end
 
+# ORIGINAL: `printMessage(ATOM_error, PL_FUNCTOR_CHARS, "qlf", 1, PL_FUNCTOR_CHARS, "module_conflict", 3, ...)` of
+# `loadPart` (11.1.4, 0944232a5): the term is built with term references.
+"Print the message `qlf(module_conflict(File, Module, Other))` as an error; what that raises is cleared."
+function _qlf_module_conflict(
+    ld::PL_local_data{T}, state::wic_state{T}, mname::T, other::T
+)::Nothing where {T}
+    m = _message_term(
+        ld, :qlf,
+        _message_term(
+            ld, :module_conflict, _qlf_file_atom(ld, state), _err_atom(ld, mname),
+            _err_atom(ld, other)
+        )
+    )
+    (m != 0 && printMessage(ld, :error, m)) || PL_clear_exception(ld)
+    return nothing
+end
+
+# ORIGINAL: `printMessage(ATOM_error, PL_FUNCTOR_CHARS, "qlf", 1, PL_FUNCTOR_CHARS, "missing_export", 3, ...)` of
+# `loadModuleProperties` (11.1.4, 0944232a5): the term is built with term references.
+"Print the message `qlf(missing_export(File, Module, Name/Arity))` as an error; what that raises is cleared."
+function _qlf_missing_export(
+    ld::PL_local_data{T}, state::wic_state{T}, mname::T, name::T, arity::Int
+)::Nothing where {T}
+    a = PL_new_term_ref(ld)
+    if a != 0 && PL_unify_int64(ld, a, arity)
+        pi = _message_term(ld, :/, _err_atom(ld, name), a)
+        m = _message_term(
+            ld, :qlf,
+            _message_term(
+                ld, :missing_export, _qlf_file_atom(ld, state), _err_atom(ld, mname), pi
+            )
+        )
+        (m != 0 && printMessage(ld, :error, m)) || PL_clear_exception(ld)
+    end
+    return nothing
+end
+
+# ORIGINAL: `PL_CHARS, state->wicFile ? state->wicFile : "<stream>"` of the two messages above.
+"A term reference with the state file's name as an atom, `<stream>` without one."
+function _qlf_file_atom(ld::PL_local_data{T}, state::wic_state{T})::term_t where {T}
+    f = state.wicFile
+    t = PL_new_term_ref(ld)
+    (t != 0 && PL_put_atom_chars(ld, t, codeunits(f === nothing ? "<stream>" : f))) ||
+        return 0
+    return t
+end
+
 # PORT: pl-qlf.c loadPart
+# SYNC: 11.1.4 abf0a5006
+# SYNC: 11.1.4 0944232a5
 # (pl-qlf.c:2036-2130)
 # DIVERGES: the out-parameter `Module *module` is `module_ref`, a `Ref` of the module or `nothing` (the caller passes `nothing` for NULL);
 # `LD->modules.source` is `ld.modules_source`, a module index; `debugstatus.styleCheck` is `ld.debugstatus_styleCheck` and
@@ -3568,41 +3877,46 @@ function loadPart(
     stchk = ld.debugstatus_styleCheck
     alevel = ld.prolog_flag_access_level
 
+    rc = false
+
     c0 = Qgetc(fd)
+    ok = true                                               # false is C's `goto out`
     if c0 == Int('M')
-        mname = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        mname = _qlf_xr_atom(ld, state)                     # word2atom(loadXR(state))
         c = Qgetc(fd)
+        mname === nothing && return false
 
         if c == Int('-')
             ld.modules_source = lookupModule(gd, mname).index  # TBD: clear module?
         elseif c == Int('F')
-            qlfActivateSource(ld, state)
+            qlfActivateSource(ld, state) || return false
             line = Int(qlfGetInt32(fd))
-
-            m = lookupModule(gd, mname)
-            cs = state.currentSource::SourceFile{T}
-            if m.file != 0 && m.file != cs.index
-                warning(
-                    gd, ld,
-                    "$(state.wicFile):\n\tmodule \"$(_message_text(m.atom))\" already loaded from \"$(_message_text(gd.files_array[m.file].name))\" (skipped)"
-                )
-                skip = true
-                ld.modules_source = m.index
+            if Sferror(fd) != 0
+                qlfLoadError(ld, state)
+                ok = false
             else
-                declareModule(gd, ld, mname, nothing, nothing, cs, line, false) ||
-                    return false
-            end
+                m = lookupModule(gd, mname)
+                cs = state.currentSource::SourceFile{T}
+                if m.file != 0 && m.file != cs.index
+                    _qlf_module_conflict(ld, state, m.atom, gd.files_array[m.file].name)
+                    skip = true
+                    ld.modules_source = m.index
+                else
+                    ok = declareModule(gd, ld, mname, nothing, nothing, cs, line, false)
+                end
 
-            if module_ref !== nothing
-                module_ref[] = gd.modules[ld.modules_source]
+                if ok && module_ref !== nothing
+                    module_ref[] = gd.modules[ld.modules_source]
+                end
             end
         else
             return qlfLoadError(ld, state)
         end
 
-        loadModuleProperties(ld, state, gd.modules[ld.modules_source], skip) || return false
+        ok = ok &&
+             loadModuleProperties(ld, state, gd.modules[ld.modules_source], skip)
     elseif c0 == Int('F')
-        qlfActivateSource(ld, state)
+        qlfActivateSource(ld, state) || return false
 
         if module_ref !== nothing
             module_ref[] = nothing
@@ -3611,36 +3925,40 @@ function loadPart(
         return qlfLoadError(ld, state)
     end
 
-    while true
-        c = Qgetc(fd)
-
-        if c == Int('X')
-            if !gd.bootsession
-                runInitialization(gd, ld, state.currentSource)
-                csrc = state.currentSource
-                if csrc !== nothing
-                    endConsult(gd, ld, csrc)
-                end
+    if ok
+        rc = true
+        while (c = Qgetc(fd)) != Int('X')
+            if !loadStatement(ld, state, c, skip) && (state.read_error || Sferror(fd) != 0)
+                rc = false
+                break
             end
-            ld.modules_source = om
-            state.currentSource = of
-            ld.debugstatus_styleCheck = stchk
-            setAccessLevel!(ld, alevel)
-
-            return true
-        else
-            loadStatement(ld, state, c, skip)
         end
     end
+    # out:
+    if !gd.bootsession
+        rc && runInitialization(gd, ld, state.currentSource)
+        csrc = state.currentSource
+        if csrc !== nothing && !endConsult(gd, ld, csrc)
+            rc = false
+        end
+    end
+    ld.modules_source = om
+    state.currentSource = of
+    ld.debugstatus_styleCheck = stchk
+    setAccessLevel!(ld, alevel)
+
+    return rc
 end
 
 # PORT: pl-qlf.c loadInModule
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:2132-2153)
 # DIVERGES: `LD->modules.source` is `ld.modules_source`, a module index.
 "Load the statements of an `M` record (a part in the module the record names) up to its `X` (pl-qlf.c)."
 function loadInModule(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
     fd = state.wicFd::IOSTREAM
-    mname = _atom_value(ld, loadXR(ld, state))              # word2atom(loadXR(state))
+    mname = _qlf_xr_atom(ld, state)                         # word2atom(loadXR(state))
+    mname === nothing && return false
     om = ld.modules_source
 
     ld.modules_source = lookupModule(_query_gd(ld), mname).index
@@ -3652,12 +3970,17 @@ function loadInModule(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bo
             ld.modules_source = om
             return true
         else
-            loadStatement(ld, state, c, skip)
+            if !loadStatement(ld, state, c, skip) &&
+                (state.read_error || Sferror(fd) != 0)
+                ld.modules_source = om
+                return false
+            end
         end
     end
 end
 
 # PORT: pl-qlf.c loadStatement
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1069-1150)
 # DIVERGES: `source_file_name` and `source_line_no` are `ld.read_source.file` (`nothing`: NULL_ATOM) and `ld.read_source.position.lineno`;
 # `PL_open_foreign_frame` cannot fail; `PL_FUNCTOR_CHARS "goal_failed" 2` is the message term built by unifications; the `DEBUG`
@@ -3672,7 +3995,8 @@ function loadStatement(
     if c == Int('P')
         return loadPredicate(ld, state, skip)
     elseif c == Int('O')
-        mname = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        mname = _qlf_xr_atom(ld, state)                     # word2atom(loadXR(state))
+        mname === nothing && return false
         om = ld.modules_source
 
         ld.modules_source = lookupModule(gd, mname).index
@@ -3694,7 +4018,12 @@ function loadStatement(
         ld.read_source.file = cs !== nothing ? cs.name : nothing
         ld.read_source.position.lineno = Int(qlfGetInt32(fd))
 
-        loadQlfTerm(ld, state, goal) || return false
+        if goal == 0 || !loadQlfTerm(ld, state, goal)
+            PL_discard_foreign_frame(ld, cid)
+            ld.read_source.file = osf
+            ld.read_source.position.lineno = oln
+            return qlfError(ld, state, "Invalid QLF directive")
+        end
         if !skip
             if !callProlog(gd, ld, MODULE_user(gd).index, goal, PL_Q_NODEBUG)
                 msg = PL_new_term_ref(ld)
@@ -3729,6 +4058,7 @@ function loadStatement(
 end
 
 # PORT: pl-qlf.c loadWicFd
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1029-1067)
 # DIVERGES: `systemDefaults.home` is `gd.defaults_home`; `GET_LD` is the argument `ld`; the `W` entry reads
 # its string twice, as upstream does (the first, `store_string`d and dropped); the code `X` ends the `switch` and the loop goes on, as upstream's.
@@ -3748,18 +4078,21 @@ function loadWicFd(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
             popPathTranslation(ld, state)
             return true
         elseif c == Int('W')
-            qlfGetString(ld, fd, false)                     # store_string(qlfGetString(fd, NULL))
-            name = qlfGetString(ld, fd, false)
-            if name !== nothing
-                loadWicFile(ld, String(copy(name)))
-                continue
-            else
-                fatalError_noreturn(ld, "Invalid QLF: bad string")
+            first_ = qlfGetString(ld, fd, false)            # store_string(qlfGetString(fd, NULL))
+            name = first_ === nothing ? nothing : qlfGetString(ld, fd, false)
+            if name === nothing
+                popPathTranslation(ld, state)
+                return qlfError(ld, state, "Invalid WIC file name")
             end
+            loadWicFile(ld, String(copy(name)))
+            continue
         elseif c == Int('X')
             continue
         else
-            loadStatement(ld, state, c, false)
+            if !loadStatement(ld, state, c, false) && state.read_error
+                popPathTranslation(ld, state)
+                return false
+            end
             continue
         end
     end
@@ -3802,6 +4135,7 @@ function loadWicFile(ld::PL_local_data{T}, file::String)::Bool where {T}
 end
 
 # PORT: pl-qlf.c qlfLoad
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:3935-3977)
 # DIVERGES: `GET_LD` is the argument `ld`; the out-parameter `Module *module` is `module_ref` (as `loadPart`'s); `fileNameStream` is the kernel's
 # (the database's table of stream names) and the atom's text is its `sym_text` (a symbol: `get_atom_text` cannot fail), converted to `REP_FN` by `_fn_string`,
@@ -3827,11 +4161,13 @@ function qlfLoad(
 
     qlfIsCompatible(ld, state, qlfMagic) || return false
 
-    pushPathTranslation(ld, state, absloadname, 0) || return false
+    if !pushPathTranslation(ld, state, absloadname, 0)
+        popPathTranslation(ld, state)
+        return false
+    end
 
     pushXrIdTable(state)
-    qlfLoadIncludes(ld, state, false)
-    rval = loadPart(ld, state, module_ref, false)
+    rval = qlfLoadIncludes(ld, state, false) && loadPart(ld, state, module_ref, false)
     popXrIdTable(ld, state)
     popPathTranslation(ld, state)
 
@@ -3951,6 +4287,7 @@ function push_rlabel(state::vm_rlabel_state, id::UInt32, offset::Int)::Nothing
 end
 
 # PORT: pl-qlf.c resolve_rlabel
+# SYNC: 11.1.4 abf0a5006
 # (pl-qlf.c:1360-1405)
 # DIVERGES: `base` is the clause's `Vector{code}` (1-based; the offsets of `vm_rlabel` stay upstream's 0-based entry counts, so the code at offset `o`
 # is `base[o + 1]`); `stepPC` is `1 + codeTable(op).arguments` (every kernel instruction has fixed operand words), so the jump written is a distance in
@@ -3958,7 +4295,7 @@ end
 # of the tail is `append!` of its copy. An entry the loop resolves stays in the buffer unless a larger id lies below it (upstream's loop does not
 # shrink the buffer when it ends without one): kept as is.
 "Patch every jump waiting for the label `id` with the distance from the end of its instruction to the current instruction start `state.soi` (pl-qlf.c)."
-function resolve_rlabel(state::vm_rlabel_state, id::UInt32, base::Vector{code})::Nothing
+function resolve_rlabel(state::vm_rlabel_state, id::UInt32, base::Vector{code})::Bool
     buf = state.buf
     copy = 0                                        # size_t copy = 0
     t = length(buf)                                 # --top
@@ -3969,7 +4306,7 @@ function resolve_rlabel(state::vm_rlabel_state, id::UInt32, base::Vector{code}):
             copy += 1
         elseif e.id == id
             pc = e.soi + 1 + codeTable(base[e.soi + 1]).arguments       # pc = stepPC(&base[top->soi])
-            @assert base[e.offset + 1] == code(id)
+            base[e.offset + 1] == code(id) || return false
             jmp = state.soi - pc                    # &base[state->soi] - pc
             base[e.offset + 1] = reinterpret(code, Int64(jmp))
         else                                        # top->id > id
@@ -3985,7 +4322,7 @@ function resolve_rlabel(state::vm_rlabel_state, id::UInt32, base::Vector{code}):
         t -= 1
     end
 
-    return nothing
+    return true
 end
 
 # PORT: pl-qlf.c init_wlabels
@@ -4186,11 +4523,12 @@ function saveXRBlobType(
 end
 
 # PORT: pl-qlf.c sourceMark
+# SYNC: 11.1.4 f3321f88d
 # (pl-qlf.c:3285-3300)
 "Record the stream position of the source being written as the next source mark, if marks are kept (pl-qlf.c)."
 function sourceMark(state::wic_state)::Nothing
     if state.has_source_marks
-        pm = source_mark(Stell(state.wicFd::IOSTREAM), nothing)
+        pm = source_mark(Stell64(state.wicFd::IOSTREAM), nothing)
         tail = state.source_mark_tail
 
         if tail !== nothing
@@ -4205,25 +4543,32 @@ function sourceMark(state::wic_state)::Nothing
 end
 
 # PORT: pl-qlf.c writeSourceMarks
+# SYNC: 11.1.4 f3321f88d
 # (pl-qlf.c:3303-3321)
-# DIVERGES: the marks are not freed (`freeHeap`); the list is dropped when the head is cleared. `(int32_t)` of a position is the truncation `% Int32`.
-"Write the source marks, each as a 4-byte integer, and then their count; the list is emptied (pl-qlf.c)."
-function writeSourceMarks(state::wic_state)::Nothing
+# DIVERGES: the marks are not freed (`freeHeap`); the list is dropped when the head is cleared.
+# The trailer holds unsigned four-byte offsets: a mark that does not fit raises `representation_error(qlf_source_mark)`.
+"Write the source marks, each as a 4-byte unsigned integer, and then their count; false when a mark does not fit or a write failed; the list is emptied (pl-qlf.c)."
+function writeSourceMarks(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     n = 0
     pm = state.source_mark_head
+    fd = state.wicFd::IOSTREAM
+    rc = Sferror(fd) == 0
 
     while pm !== nothing
         pn = pm.next
 
-        qlfPut4BytesInt(pm.file_index % Int32, state.wicFd::IOSTREAM)   # dubious cast
+        if rc &&
+            (pm.file_index < 0 || pm.file_index > typemax(UInt32) || n == typemax(Int32))
+            rc = PL_representation_error(ld, "qlf_source_mark")
+        end
+        rc && (rc = qlfPut4BytesInt(pm.file_index % UInt32, fd))
         n += 1
         pm = pn
     end
     state.source_mark_head = nothing
     state.source_mark_tail = nothing
 
-    qlfPut4BytesInt(n % Int32, state.wicFd::IOSTREAM)                   # dubious cast
-    return nothing
+    return rc && qlfPut4BytesInt(n % UInt32, fd)
 end
 
 # PORT: pl-qlf.c writeWicTrailer
@@ -4964,22 +5309,29 @@ function qlfOpen(ld::PL_local_data{T}, file::term_t)::Union{Nothing, wic_state{T
 end
 
 # PORT: pl-qlf.c qlfClose
+# SYNC: 11.1.4 f3321f88d
 # (pl-qlf.c:3776-3797)
 # DIVERGES: `remove_string` and `freeHeap` have nothing to release; the answer is `Sclose(fd) == 0`. Since QLFB11 `ld.qlf_write_state` is typed, so
 # the parent becomes the compiler's state again as upstream's `LD->qlf.write_state = state->parent`.
 "Close the state file being written: the open predicate, the source marks, the stream and the XR administration; true when the stream closed without error (pl-qlf.c)."
 function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     closePredicateWic(state)
-    writeSourceMarks(state)
+    marks = writeSourceMarks(ld, state)
+    if !marks && Sferror(state.wicFd::IOSTREAM) != 0 && ld.exception_term == 0
+        reportStreamError(ld, state.wicFd::IOSTREAM)
+    end
     rc = Sclose(state.wicFd::IOSTREAM, ld)
     state.wicFd = nothing
+    if (!marks || rc != 0) && ld.exception_term == 0
+        qlfError(ld, state, "Cannot write QLF file")
+    end
     state.wicFile = nothing
     state.mkWicFile = nothing
     destroyXR(ld, state)
 
     ld.qlf_write_state = state.parent               # LD->qlf.write_state = state->parent
 
-    return rc == 0
+    return marks && rc == 0
 end
 
 # PORT: pl-qlf.c qlfSaveSource

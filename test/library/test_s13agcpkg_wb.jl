@@ -100,7 +100,10 @@ end
     c = LK.new_crypto_hash_context()
     tc = LK.PL_new_term_ref(ld)
     @test LK.unify_hash_context(ld, tc, c)
+    # one reference of the test's own: at a count of 0 a dropped reference only prints a message
+    LK.PL_register_atom(ld.atoms, c.atom)
     refs = _ap_refs(ld, c.atom)
+    @test refs == 1
     sink = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
     encoding = sink.encoding
     org = LK.PL_new_term_ref(ld)

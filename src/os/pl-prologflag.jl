@@ -531,8 +531,8 @@ end
 # included before the local data's type is defined. (No atom cache to restart; upstream takes no lock either.)
 "The names of the clause-indexing flags, in pl-index.c's `ciflags` order."
 const CI_FLAG_NAMES = (
-    "ci_min_speedup", "ci_max_var_fraction", "ci_min_speedup_ratio", "ci_max_lookahead",
-    "ci_min_clauses"
+    :ci_min_speedup, :ci_max_var_fraction, :ci_min_speedup_ratio, :ci_max_lookahead,
+    :ci_min_clauses
 )
 
 # PORT: pl-index.c initClauseIndexing as initClauseIndexing!
@@ -556,10 +556,14 @@ function initClauseIndexing!(gd::PL_global_data{T})::Nothing where {T}
 end
 
 # PORT: pl-index.c ci_is_flag
-# DIVERGES: the key is compared by its text against `CI_FLAG_NAMES`, where upstream interns each name on first use and
-# compares atom handles.
+# DIVERGES: the key is compared with the atom of each name of `CI_FLAG_NAMES`, where upstream interns each name on first use.
 "Whether the atom `key` names a clause-indexing flag (pl-index.c `ci_is_flag`)."
-ci_is_flag(key::T) where {T} = _atom_name(key) in CI_FLAG_NAMES
+function ci_is_flag(::Type{T}, key::T)::Bool where {T}
+    for f in CI_FLAG_NAMES                              # a loop: `in` on the tuple allocates one tuple a step
+        _atom_is(T, key, f) && return true
+    end
+    return false
+end
 
 # PORT: pl-index.c ci_set_flag
 # DIVERGES: the database and the local data are arguments; the flag is found by the key's text and the field named per flag,
@@ -617,8 +621,8 @@ function ci_get_flag(
 end
 
 # PORT: pl-prologflag.c unify_prolog_flag_value
-# DIVERGES: the database and the module (an index into its table) are arguments; the key is compared by its
-# text, where upstream compares atom handles. The per-module flags are the module record's (see the file
+# DIVERGES: the database and the module (an index into its table) are arguments; the key is compared with the
+# atom of each name (its key), where upstream compares atom handles. The per-module flags are the module record's (see the file
 # header for `var_tag`, which reads the table); `debug` and `debugger_show_context` answer
 # the local data's debugger status (`debugstatus.debugging`, `.showContext`, pl-prologflag.c:2113-2116; since R2 F1c), `break_level` fails outside a toplevel (`currentBreakLevel() < 0`, since R2 TOP1b the local data's), `access_level` is
 # the local data's (`user` by default); `stack_limit` is the local stack's limit in bytes (the kernel counts words). A `FF_SHARED`
@@ -628,15 +632,14 @@ function unify_prolog_flag_value(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::Int, key::T, f::prolog_flag{T},
     val::term_t
 )::Bool where {T}
-    name = _atom_name(key)
     mdl = gd.modules[m]
-    if name == "character_escapes"
+    if _atom_is(T, key, :character_escapes)
         return PL_unify_bool(ld, val, (mdl.flags & M_CHARESCAPE) != 0)
-    elseif name == "var_prefix"
+    elseif _atom_is(T, key, :var_prefix)
         # m->var_prefix ? codeToAtom(m->var_prefix) : ATOM_false
         v = mdl.var_prefix != 0 ? Symbol(Char(mdl.var_prefix)) : Symbol("false")   # (`:false` is the Bool)
         return PL_unify_atom(ld, val, mk_sym(T, v))
-    elseif name == "double_quotes"
+    elseif _atom_is(T, key, :double_quotes)
         if (mdl.flags & DBLQ_CHARS) != 0
             v = :chars
         elseif (mdl.flags & DBLQ_ATOM) != 0
@@ -647,7 +650,7 @@ function unify_prolog_flag_value(
             v = :codes
         end
         return PL_unify_atom(ld, val, mk_sym(T, v))
-    elseif name == "back_quotes"
+    elseif _atom_is(T, key, :back_quotes)
         if (mdl.flags & BQ_STRING) != 0
             v = :string
         elseif (mdl.flags & BQ_CODES) != 0
@@ -658,36 +661,36 @@ function unify_prolog_flag_value(
             v = :symbol_char
         end
         return PL_unify_atom(ld, val, mk_sym(T, v))
-    elseif name == "rational_syntax"
+    elseif _atom_is(T, key, :rational_syntax)
         v = (mdl.flags & RAT_MASK) == RAT_NATURAL ? :natural : :compatibility
         return PL_unify_atom(ld, val, mk_sym(T, v))
-    elseif name == "var_tag"
+    elseif _atom_is(T, key, :var_tag)
         return PL_unify_atom(ld, val, getVarTagFlag(T, mdl.flags))
-    elseif name == "unknown"
+    elseif _atom_is(T, key, :unknown)
         u = getUnknownModule(gd, mdl)
         u == UNKNOWN_ERROR && return PL_unify_atom(ld, val, mk_sym(T, :error))
         u == UNKNOWN_WARNING && return PL_unify_atom(ld, val, mk_sym(T, :warning))
         u == UNKNOWN_FAIL && return PL_unify_atom(ld, val, mk_sym(T, :fail))
         return false
-    elseif name == "system_thread_id"           # pl-prologflag.c:2110-2111 `system_thread_id(NULL)`
+    elseif _atom_is(T, key, :system_thread_id)           # pl-prologflag.c:2110-2111 `system_thread_id(NULL)`
         return PL_unify_integer(ld, val, system_thread_id(ld))
-    elseif name == "debug"
+    elseif _atom_is(T, key, :debug)
         return PL_unify_bool_ex(ld, val, ld.debugstatus_debugging)
-    elseif name == "debugger_show_context"
+    elseif _atom_is(T, key, :debugger_show_context)
         return PL_unify_bool_ex(ld, val, ld.debugstatus_showContext)
-    elseif name == "break_level"
+    elseif _atom_is(T, key, :break_level)
         bl = currentBreakLevel(ld)
         return bl >= 0 && PL_unify_integer(ld, val, bl)
-    elseif name == "access_level"
+    elseif _atom_is(T, key, :access_level)
         # PL_unify_atom(val, accessLevel()): `system` in system mode, else `user` (pl-prologflag.c:2011; R2 LB2)
         return PL_unify_atom(ld, val, mk_sym(T, SYSTEM_MODE(ld) ? :system : :user))
-    elseif name == "stack_limit"
+    elseif _atom_is(T, key, :stack_limit)
         return PL_unify_int64(ld, val, _stack_limit_bytes(ld))
-    elseif tbl_is_restraint_flag(key)                   # pl-prologflag.c:2127
+    elseif tbl_is_restraint_flag(T, key)                   # pl-prologflag.c:2127
         return tbl_get_restraint_flag(ld, val, key)
-    elseif is_arith_flag(key)
+    elseif is_arith_flag(T, key)
         return get_arith_flag(ld, val, key)
-    elseif ci_is_flag(key)
+    elseif ci_is_flag(T, key)
         return ci_get_flag(gd, ld, val, key)
     end
 
@@ -710,7 +713,7 @@ function unify_prolog_flag_value(
         end
         return false                                    # the overflow is raised (raiseStackOverflow)
     end
-    error("unify_prolog_flag_value: the flag $name has the type $type")
+    error("unify_prolog_flag_value: the flag $(_atom_name(key)) has the type $type")
 end
 
 # PORT: pl-prologflag.c unify_prolog_flag_access
@@ -1923,20 +1926,18 @@ end
 
 # ── set_prolog_flag/2 and create_prolog_flag/3 (pl-prologflag.c), R2 F1b ─────────────────────────
 # PORT: pl-tabling.c tbl_is_restraint_flag
-# DIVERGES: the key is the atom (`sym_text`), where upstream compares atom handles.
 "Whether the atom `k` names a tabling restraint flag (pl-tabling.c)."
-function tbl_is_restraint_flag(k::T)::Bool where {T}
-    name = _atom_name(k)
-    return name == "max_table_subgoal_size" ||
-           name == "max_table_answer_size" ||
-           name == "max_answers_for_subgoal" ||
-           name == "max_table_subgoal_size_action" ||
-           name == "max_table_answer_size_action" ||
-           name == "max_answers_for_subgoal_action" ||
-           name == "max_incomplete_subgoals" ||
-           name == "max_incomplete_subgoals_action" ||
-           name == "max_scc_subgoals" ||
-           name == "max_scc_subgoals_action"
+function tbl_is_restraint_flag(::Type{T}, k::T)::Bool where {T}
+    return _atom_is(T, k, :max_table_subgoal_size) ||
+           _atom_is(T, k, :max_table_answer_size) ||
+           _atom_is(T, k, :max_answers_for_subgoal) ||
+           _atom_is(T, k, :max_table_subgoal_size_action) ||
+           _atom_is(T, k, :max_table_answer_size_action) ||
+           _atom_is(T, k, :max_answers_for_subgoal_action) ||
+           _atom_is(T, k, :max_incomplete_subgoals) ||
+           _atom_is(T, k, :max_incomplete_subgoals_action) ||
+           _atom_is(T, k, :max_scc_subgoals) ||
+           _atom_is(T, k, :max_scc_subgoals_action)
 end
 
 # PORT: pl-prologflag.c register_local_flag
@@ -2037,10 +2038,10 @@ function set_prolog_flag_unlocked(
         rc == 1 && return f
         rc == -1 && return nothing
 
-        tbl_is_restraint_flag(k) &&
+        tbl_is_restraint_flag(T, k) &&
             return tbl_set_restraint_flag(ld, value, k) ? PSEUDO_FLAG : nothing   # pl-prologflag.c:1628
-        is_arith_flag(k) && return set_arith_flag(ld, value, k) ? PSEUDO_FLAG : nothing
-        ci_is_flag(k) && return ci_set_flag(gd, ld, value, k) ? PSEUDO_FLAG : nothing
+        is_arith_flag(T, k) && return set_arith_flag(ld, value, k) ? PSEUDO_FLAG : nothing
+        ci_is_flag(T, k) && return ci_set_flag(gd, ld, value, k) ? PSEUDO_FLAG : nothing
 
         if (flags & FF_ISCREATE) != 0 && (flags & FF_SHARED) != 0 && f.index == 0
             f.flags |= FF_SHARED

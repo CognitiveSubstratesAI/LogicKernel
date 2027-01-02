@@ -1411,12 +1411,23 @@ function _manifest_index(T)
         (LK._init_process_values!, Tuple{GD}, false),
         (LK._state_current, Tuple{LK.boot_state{T}, String}, false),
         (LK._state_or_boot, Tuple{Type{T}}, false),
+        (LK._state_database, Tuple{LK.boot_state{T}}, false),
+        (LK.process_global_data, Tuple{Type{T}}, false),
         (LK.keep_boot_state!, Tuple{Type{T}}, false),
         (LK._set_stack_limit_bytes!, Tuple{LD, Int}, false),
         (
             Core.kwcall,
             Tuple{
                 @NamedTuple{carried::Bool}, typeof(LK._new_database), Type{T},
+                Vector{String}
+            },
+            false
+        ),
+        (
+            Core.kwcall,
+            Tuple{
+                @NamedTuple{carried::Bool, command::Bool}, typeof(LK._new_database),
+                Type{T},
                 Vector{String}
             },
             false
@@ -1709,7 +1720,10 @@ function _manifest_index(T)
         (LK.import_, Tuple{GD, LD, Int, Int}, false),
         (
             LK.find_modules_with_defs,
-            Tuple{GD, LD, MOD, Vector{Tuple{UInt64, Int, Int}}, Int, Int, Int},
+            Tuple{
+                GD, LD, MOD, Int, NTuple{LK.MAX_TARGETS, Tuple{UInt64, Int, Int}}, Int, Int,
+                Int
+            },
             false
         ),
         (
@@ -1968,6 +1982,7 @@ function _manifest_index(T)
         (LK.lookupVariable, Tuple{Int64, Int64, LK.read_data{T}}, false),
         # SURGE-S10 — pl-read.c class A (src/pl-read.jl)
         (LK.save_var_name, Tuple{Int64, Int64, LK.read_data{T}}, false),
+        (LK.save_var_name, Tuple{Int64, Int64, LK.read_data{T}, Vector{UInt8}}, false),
         (LK.varInfo, Tuple{UInt64, LK.read_data{T}}, false),
         (LK.unify_ptr_location, Tuple{Int64, LK.read_data{T}}, false),
         (LK.makeErrorTerm, Tuple{String, Nothing, Nothing, LK.read_data{T}}, false),
@@ -2059,7 +2074,21 @@ function _manifest_index(T)
         # R1d — the parser (src/pl-read.jl), the quoting rule it asks (pl-write.jl), the text a
         # term holds (os/pl-text.jl, os/pl-codelist.jl), term_to_atom/2 and its kin
         (LK.raw_read_quasi_quotation, Tuple{Int64, LK.read_data{T}}, false),
-        (LK.copy_op_entry, Tuple{LK.op_entry{T}}, false),
+        (LK.copy_op_entry!, Tuple{LK.op_entry{T}, LK.op_entry{T}}, false),
+        (LK.reset_op_entry!, Tuple{LK.op_entry{T}}, false),                     # S13RDSP2
+        (
+            LK.copy_source_location!,
+            Tuple{LK.source_location{T}, LK.source_location{T}},
+            false
+        ),
+        (LK.copy_source_location, Tuple{LK.source_location{T}}, false),
+        (LK._copy_iopos!, Tuple{LK.IOPOS, LK.IOPOS}, false),
+        (LK._bytes_string, Tuple{Vector{UInt8}}, false),
+        (LK._code_symbol, Tuple{Int64}, false),
+        (LK._stream_ref_word, Tuple{Vector{UInt8}, Int64}, false),
+        (LK.push_pframe!, Tuple{LK.read_data{T}}, false),
+        (LK._shrink_spare!, Tuple{Vector{LK.pframe{T}}}, false),
+        (LK._shrink_spare!, Tuple{Vector{LK.op_entry{T}}}, false),
         (LK.init_term_stack, Tuple{LK.read_data{T}}, false),
         (LK.free_read_data, Tuple{LK.read_data{T}}, false),         # READ1
         (LK.discard_pframe, Tuple{LK.pframe{T}}, false),            # READ1
@@ -2109,15 +2138,19 @@ function _manifest_index(T)
         (LK.pl_read_clause3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.getInputStream, Tuple{LD, Int64, Int64}, false),
         (LK.getTextInputStream, Tuple{LD, Int64}, false),
-        (LK.copy_cterm_state, Tuple{LK.cterm_state{T}}, false),
+        (LK.copy_cterm_state!, Tuple{LK.cterm_state, LK.cterm_state}, false),
         (LK.isOp, Tuple{LK.op_entry{T}, Int64, LK.read_data{T}}, false),
-        (LK.PopOp!, Tuple{LK.cterm_state{T}}, false),
-        (LK.modify_op, Tuple{LK.cterm_state{T}, Int64}, false),
+        (LK.PopOp!, Tuple{LK.cterm_state, LK.read_data{T}}, false),
+        (LK.modify_op, Tuple{LK.cterm_state, Int64, LK.read_data{T}}, false),
         (LK.bad_operator, Tuple{Int64, LK.op_entry{T}, LK.read_data{T}}, false),
         (LK.can_reduce, Tuple{LK.op_entry{T}, Int64, Int64, LK.read_data{T}}, false),
         (LK.must_reduce, Tuple{LK.op_entry{T}, LK.op_entry{T}, LK.reduce_side}, true),
-        (LK.reduce_one_op, Tuple{LK.cterm_state{T}, LK.op_entry{T}, LK.reduce_side}, false),
-        (LK.reduce_op, Tuple{LK.cterm_state{T}, LK.op_entry{T}}, false),
+        (
+            LK.reduce_one_op,
+            Tuple{LK.cterm_state, LK.op_entry{T}, LK.reduce_side, LK.read_data{T}},
+            false
+        ),
+        (LK.reduce_op, Tuple{LK.cterm_state, LK.op_entry{T}, LK.read_data{T}}, false),
         (LK._token_atom, Tuple{LK.token{T}}, false),
         (LK.is_name_token, Tuple{LK.token{T}, Bool, LK.read_data{T}}, false),
         (LK.name_token, Tuple{LK.token{T}, LK.op_entry{T}, LK.read_data{T}}, false),
@@ -2361,7 +2394,7 @@ function _manifest_index(T)
         (LK.setPrologFlag, Tuple{GD, LD, String, UInt32, Int64}, false),
         (LK.put_oneof, Tuple{LD, Int64, LK.oneof_t{T}}, false),
         (LK.initClauseIndexing!, Tuple{GD}, false),
-        (LK.ci_is_flag, Tuple{T}, false),
+        (LK.ci_is_flag, Tuple{Type{T}, T}, false),
         (LK.ci_get_flag, Tuple{GD, LD, Int64, T}, false),
         (LK.ci_set_flag, Tuple{GD, LD, Int64, T}, false),
         (
@@ -2416,7 +2449,7 @@ function _manifest_index(T)
         (LK.atom_text_to_nfc, Tuple{GD, String}, false),
         (LK.initMalloc, Tuple{GD}, false),
         (LK.initArith!, Tuple{GD}, false),
-        (LK.is_arith_flag, Tuple{T}, false),
+        (LK.is_arith_flag, Tuple{Type{T}, T}, false),
         (LK.get_arith_flag, Tuple{LD, Int64, T}, false),
         # arith-c (AR1): set_arith_flag and its helpers, the rounding-mode tables
         (LK.set_arith_flag, Tuple{LD, Int64, T}, false),
@@ -2537,7 +2570,7 @@ function _manifest_index(T)
         ),
         (LK.new_prolog_flag, Tuple{LD, Int64, UInt32}, false),
         (LK.set_flag_value, Tuple{GD, LD, LK.prolog_flag{T}, MOD, T, Int64}, false),
-        (LK.tbl_is_restraint_flag, Tuple{T}, false),
+        (LK.tbl_is_restraint_flag, Tuple{Type{T}, T}, false),
         (LK.check_flag_write_access, Tuple{LD, LK.prolog_flag{T}, T, UInt32}, false),
         (LK.check_create_flag, Tuple{GD, LD, T, UInt32}, false),
         (
@@ -3995,6 +4028,7 @@ function _manifest_index(T)
             false
         ),
         (LK._atom_is, Tuple{T, String}, false),
+        (LK._atom_is, Tuple{Type{T}, T, Symbol}, false),
         (LK._atom_name, Tuple{T}, false),
         # CT1 LOCALE — locale_create/3, locale_property/2, locale_destroy/1, set_locale/1, current_locale/1 (src/os/pl-locale.jl; pl-locale.c)
         [
@@ -4320,13 +4354,20 @@ function _manifest_index(T)
         (LK.releaseSourceFileNo, Tuple{GD, Int, LD}, false),
         (LK.freeClause!, Tuple{GD, C}, false),
         (LK.freeClause!, Tuple{GD, C, LD}, false),
-        (LK.find_clause, Tuple{CR, UInt64}, false),
-        (LK.find_clause, Tuple{Nothing, UInt64}, false),
-        (LK.advance_clause, Tuple{LK.p_reload{T}}, false),
+        (LK.find_clause, Tuple{LD, LK.SourceFile{T}, CR, UInt64, Bool}, false),
+        (LK.find_clause, Tuple{LD, LK.SourceFile{T}, Nothing, UInt64, Bool}, false),
+        (LK.reload_candidate, Tuple{LD, LK.SourceFile{T}, C, UInt64}, false),
+        (LK.transactional_reload, Tuple{LD, LK.Definition{T}}, true),
+        (LK.hide_transaction_clauses, Tuple{LD, LK.SourceFile{T}, LK.Definition{T}}, false),
+        (LK.retract_pending, Tuple{GD, LD, LK.SourceFile{T}, Nothing}, false),
+        (LK.retract_pending, Tuple{GD, LD, LK.SourceFile{T}, LK.Definition{T}}, false),
+        (LK.source_clause_count, Tuple{GD, LD, LK.SourceFile{T}}, false),
+        (LK.setOutdatedSourceFile, Tuple{LK.SourceFile{T}, Bool}, false),
+        (LK.assert_source_clause, Tuple{GD, LD, LK.SourceFile{T}, PR, C, Nothing}, false),
+        (LK.assert_source_clause, Tuple{GD, LD, Nothing, PR, C, Nothing}, false),
         (LK.copy_clause_source, Tuple{GD, C, C}, false),
         (LK.copy_clause_source, Tuple{GD, C, C, LD}, false),
-        (LK.keep_clause, Tuple{GD, LK.p_reload{T}, C}, false),
-        (LK.keep_clause, Tuple{GD, LK.p_reload{T}, C, LD}, false),
+        (LK.keep_clause, Tuple{GD, LD, LK.SourceFile{T}, LK.p_reload{T}, C}, false),
         (LK.equal_clause, Tuple{C, C}, false),
         (LK.reloadHasClauses, Tuple{LK.SourceFile{T}, PR}, false),
         (LK.isRedefinedProcedure, Tuple{PR, UInt64}, false),
@@ -4346,6 +4387,8 @@ function _manifest_index(T)
         (LK.fix_module, Tuple{MOD, LK.m_reload{T}}, false),
         (LK.delete_old_predicate, Tuple{GD, LD, LK.SourceFile{T}, PR}, false),
         (LK.delete_old_predicates, Tuple{GD, LD, LK.SourceFile{T}}, false),
+        (LK.unlinkProcedureSource, Tuple{GD, LD, LK.SourceFile{T}, PR}, false),
+        (LK.unlinkRedefinedProcedure, Tuple{GD, LD, PR, Int}, false),
         (
             LK.delete_pending_clauses,
             Tuple{GD, LD, LK.SourceFile{T}, D, LK.p_reload{T}},
@@ -4538,6 +4581,7 @@ function _manifest_index(T)
         # PROC6 — pl-proc.c: unallocClause, unregister_atom_clause, register_atom_clause, unallocDefinition (the tail of
         # destroyDefinition), destroyDefinition, delayedDestroyDefinition, unallocProcedure, free_ddi_symbol, initProcedures,
         # cleanupProcedures (pl-proc.jl)
+        (LK.countNewClause, Tuple{GD, C}, false),
         (LK.unallocClause!, Tuple{GD, C}, false),
         (LK.unregister_atom_clause, Tuple{UInt64, GD}, false),
         (LK.unregister_atom_clause, Tuple{UInt64, GD, LD}, false),
@@ -6120,7 +6164,10 @@ _index_entry_points(T) = (
     (LK.savedXRPointer, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.PL_blob_t}, false),
     (LK.saveXRBlobType, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.PL_blob_t}, false),
     (LK.sourceMark, Tuple{LK.wic_state{T}}, false),
-    (LK.writeSourceMarks, Tuple{LK.wic_state{T}}, false),
+    (LK.writeSourceMarks, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
+    (LK._qlf_module_conflict, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, T, T}, false),
+    (LK._qlf_missing_export, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, T, T, Int}, false),
+    (LK._qlf_file_atom, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.writeWicTrailer, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.qlfSaveFileName, Tuple{LK.wic_state{T}, T}, false),
     # QLFB7a — pl-qlf.c: the save side of the XR table and of terms (pl-fli.c saveUCSAtom)
@@ -6189,7 +6236,7 @@ _index_entry_points(T) = (
     (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt32}}, false),
     (
         LK.getAtom,
-        Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}},
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Union{Nothing, LK.PL_blob_t}},
         false
     ),
     (LK.getBlobType, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
@@ -6205,10 +6252,12 @@ _index_entry_points(T) = (
     # QLF2A — pl-qlf.c class A: the flags, the XR table and the writer's administration, get_id, runInitialization (the type-free ones: below)
     (LK.clauseFlags, Tuple{LK.Clause{T}}, false),
     (LK.predicateFlags, Tuple{LK.Definition{T}, T}, false),
-    (LK.lookupXrId, Tuple{LK.wic_state{T}, UInt32}, false),
+    (LK.lookupXrId, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt32}, false),
+    # S13UPFIX8C — pl-qlf.c (11.1.4 abf0a5006): the short-read carriers
+    (LK._qlf_xr_atom, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (
-        LK.qlfLoadError_ctx,
-        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String, Int},
+        LK._qlf_bad_clause,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.qlf_clause_code{T}},
         false
     ),
     (LK.closePredicateWic, Tuple{LK.wic_state{T}}, false),
@@ -7235,7 +7284,11 @@ _manifest_tx1(T) = begin
         (LK.retract_clause_gen, Tuple{C, UInt64}, false),
         (LK.transaction_commit, Tuple{GD, LD}, false),
         (LK.transaction_discard, Tuple{GD, LD}, false),
-        (LK.merge_clause_tables, Tuple{CT, CT}, false),
+        (LK.transaction_changed_source, Tuple{LD, LK.SourceFile{T}}, false),
+        (LK.finish_sources, Tuple{GD, LD, Bool}, false),
+        (LK.merge_sources, Tuple{LK.tr_stack{T}, Vector{Int}}, false),
+        (LK.merge_sources, Tuple{LK.tr_stack{T}, Nothing}, true),
+        (LK.merge_clause_tables, Tuple{GD, LD, CT, CT}, false),
         (LK.merge_pred_tables, Tuple{PT, PT}, false),
         (LK.update_gen, Tuple{UP}, true),
         (LK.cmp_updates, Tuple{UP, UP}, true),
@@ -19159,13 +19212,17 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.mp_cpsign, Tuple{Int, Int}, false),
     (LK.mpz_hdr_size, Tuple{Int}, false),
     (LK._qlf_mpz_magnitude, Tuple{Vector{UInt8}}, false),
-    (LK.qlf_mpz_load, Tuple{LK.IOSTREAM}, false),
-    (LK.qlf_mpq_load, Tuple{LK.IOSTREAM}, false),
+    (LK.qlfReadError, Tuple{LK.IOSTREAM}, false),
+    (LK._qlf_malloc, Tuple{Int}, false),
+    (LK.qlfGetUInt32Tail, Tuple{LK.IOSTREAM, UInt32}, false),
+    (LK.qlf_mp_size, Tuple{LK.IOSTREAM}, false),
+    (LK.qlf_mpz_load, Tuple{LK.PL_local_data{LK.DefaultTerm}, LK.IOSTREAM}, false),
+    (LK.qlf_mpq_load, Tuple{LK.PL_local_data{LK.DefaultTerm}, LK.IOSTREAM}, false),
     (LK._pin_kernel_index, Tuple{Symbol}, false),
     (LK._pin_kernel_op, Tuple{Int}, false),
     (LK._qlf_tagged_integer, Tuple{Symbol}, false),
     (LK.resolve_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Vector{LK.code}}, false),
-    (LK._qlf_string_operand, Tuple{LK.IOSTREAM}, false),
+    (LK._qlf_string_operand, Tuple{LK.PL_local_data{LK.DefaultTerm}, LK.IOSTREAM}, false),
     # QLFB8a — pl-qlf.c: the pin's numbers of the kernel's instructions, the string operand writer
     (LK._pin_number, Tuple{Symbol}, false),
     (LK._kernel_pin_op, Tuple{LK.code}, false),
@@ -19197,7 +19254,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_qlf_get_double, Tuple{LK.IOSTREAM}, false),
     # QLF2A — pl-qlf.c class A, the type-free ones: the state file's primitives, the label states, the hook of the identifier map
     (LK.qlfGet4BytesInt, Tuple{LK.IOSTREAM}, false),
-    (LK.qlfPut4BytesInt, Tuple{Int32, LK.IOSTREAM}, false),
+    (LK.qlfPut4BytesInt, Tuple{UInt32, LK.IOSTREAM}, false),
     (LK.qlfPutUInt32, Tuple{UInt32, LK.IOSTREAM}, false),
     (LK.qlfPutString, Tuple{String, UInt, LK.IOSTREAM}, false),
     (LK.qlfPutString, Tuple{Vector{UInt8}, UInt, LK.IOSTREAM}, false),

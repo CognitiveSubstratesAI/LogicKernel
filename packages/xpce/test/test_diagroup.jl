@@ -123,3 +123,15 @@ end
     X.@assign t status X.NAME_onTop
     @test X.keyDialogGroup(t, name("\\ew")) && wrap.displayed_value == X.ON
 end
+
+@testset "a scrolled group puts the redrawn area back (diagroup.c RedrawAreaDialogGroup)" begin
+    g = group("size", X.NAME_box)
+    show!(g, box(0, 0, 60, 20))
+    computed(g)
+    g.offset.x, g.offset.y = int(3), int(4)
+    drawn()
+    a = area(-100, -100, 400, 400)
+    @test X.RedrawAreaDialogGroup(g, a)
+    drawn()
+    @test numbers(a) == (-100, -100, 400, 400)
+end

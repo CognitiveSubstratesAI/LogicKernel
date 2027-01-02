@@ -935,11 +935,6 @@ end
                 badsig,
                 (73, 68, 72, 2400832649, 1),
                 "incompatible VM-signature (file: 0x1; Prolog: 0x8f19cc89)"
-            ),
-            (
-                trunc,
-                (73, 68, 8136, 2400832649, 4294967232),
-                "incompatible VM-signature (file: 0xffffffc0; Prolog: 0x8f19cc89)"
             )
         )
             st, ans = versions(f)
@@ -965,6 +960,18 @@ end
                 @test st === :exception
                 @test _ql_enc(child(ans[1], 2)) == qfe(f, "Not a SWI-Prolog .qlf file\n")
             end
+        end
+        # the file ends inside the version number: qlfVersion's `Sferror` (pl-qlf.c, abf0a5006), from both predicates
+        for (n, args) in (
+            ("\$qlf_is_compatible", _QL[_qls(trunc)]),
+            (
+                "\$qlf_versions",
+                _QL[_qls(trunc), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
+            )
+        )
+            st, ans = _ql_goal(gd, ld, n, args)
+            @test st === :exception
+            @test _ql_enc(child(ans[1], 2)) == qfe(trunc, "Invalid QLF version")
         end
         # a missing file: existence_error(source_sink, File) from open_qlf_file; an unbound or a non-text File from PL_get_file_name
         @test _ql_call(gd, ld, "\$qlf_is_compatible", _QL[_qls(missing)]) === :exception
@@ -1016,15 +1023,15 @@ end
             LK.Sputc(Int(b), w)
         end
         LK.qlfPutString(file, LK.STR_NOLEN, w)
-        offs = Int32[]
+        offs = UInt32[]
         for (c, n, h) in ents
-            push!(offs, Int32(LK.Stell(w)))
+            push!(offs, UInt32(LK.Stell(w)))
             LK.Sputc(Int(c), w)
             LK.qlfPutString(n, LK.STR_NOLEN, w)
             LK.qlfPutInt64(h, w)
         end
         foreach(o -> LK.qlfPut4BytesInt(o, w), offs)
-        LK.qlfPut4BytesInt(Int32(length(offs)), w)
+        LK.qlfPut4BytesInt(UInt32(length(offs)), w)
         LK.Sclose(w)
         write(file, bufp[][1:sizep[]])
         st, ans = _ql_goal(

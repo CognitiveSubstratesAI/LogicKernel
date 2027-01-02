@@ -276,8 +276,10 @@ mutable struct var_table
     var_buffer::Vector{variable}    # array of struct variables
     var_hash_size::Int              # #buckets
     var_buckets::Vector{Int}        # hash table
+    # ORIGINAL: the records of the reads before, taken again (upstream's variables and names are bytes of two kept buffers)
+    var_free::Vector{variable}
 end
-var_table() = var_table(variable[], 0, Int[])
+var_table() = var_table(variable[], 0, Int[], variable[])
 
 # PORT: pl-read.c term_stack
 "The terms the parser has read and not yet built into their parent (pl-read.c): term references."
@@ -310,13 +312,34 @@ end
 op_entry{T}() where {T} =
     op_entry{T}(nothing, 0, false, false, 0, 0x00, 0, 0, 0, 0, 0)
 
-# A copy of `e`: upstream copies the struct by value (`queue_side_op`, a frame's `in_op`).
-copy_op_entry(e::op_entry{T}) where {T} = op_entry{T}(
-    e.atom, e.block, e.isblock, e.isterm, e.kind, e.type, e.left_pri, e.right_pri,
-    e.op_pri,
-    e.tpos,
-    e.token_start
-)
+# `*d = *e`: upstream copies the struct by value (`queue_side_op`, a frame's `in_op`).
+function copy_op_entry!(d::op_entry{T}, e::op_entry{T})::op_entry{T} where {T}
+    d.atom = e.atom
+    d.block = e.block
+    d.isblock = e.isblock
+    d.isterm = e.isterm
+    d.kind = e.kind
+    d.type = e.type
+    d.left_pri = e.left_pri
+    d.right_pri = e.right_pri
+    d.op_pri = e.op_pri
+    d.tpos = e.tpos
+    d.token_start = e.token_start
+    return d
+end
+
+# ORIGINAL: `memset(&e, 0, sizeof(e))` for a kept op_entry: the values `op_entry{T}()` gives.
+function reset_op_entry!(e::op_entry{T})::op_entry{T} where {T}
+    e.atom = nothing
+    e.block = 0
+    e.isblock = e.isterm = false
+    e.kind = 0
+    e.type = 0x00
+    e.left_pri = e.right_pri = e.op_pri = 0
+    e.tpos = 0
+    e.token_start = 0
+    return e
+end
 
 # PORT: pl-read.c out_entry
 "An operand on the out queue (pl-read.c): its position and priority; the term is on the term stack."
@@ -330,8 +353,112 @@ end
 struct op_queues{T}
     out_queue::Vector{out_entry}    # Queued `out' terms
     side_queue::Vector{op_entry{T}} # Operators pushed `aside'
+    # ORIGINAL: the records popped off `side_queue`, taken again by the next push (upstream's entries are structs in the buffer)
+    side_free::Vector{op_entry{T}}
 end
-op_queues{T}() where {T} = op_queues{T}(out_entry[], op_entry{T}[])
+op_queues{T}() where {T} = op_queues{T}(out_entry[], op_entry{T}[], op_entry{T}[])
+
+# PORT: pl-read.c cterm_state
+# DIVERGES: a mutable record, copied in place (`copy_cterm_state!`) where upstream copies the struct; upstream's `rd` is an
+# argument of the functions that take the state (the record comes before `read_data`, which keeps one).
+"The state of one level of `complex_term` (pl-read.c): its entries on the two queues."
+mutable struct cterm_state
+    out_n::Int                      # entries in out queue
+    side_n::Int                     # entries in side queue
+    side_p::Int                     # top (index) of side queue
+    rmo::Int                        # Operands more than operators
+end
+cterm_state() = cterm_state(0, 0, 0, 0)
+
+# `*d = *c`: upstream copies the struct by value (a frame's `cstate`).
+function copy_cterm_state!(d::cterm_state, c::cterm_state)::cterm_state
+    d.out_n = c.out_n
+    d.side_n = c.side_n
+    d.side_p = c.side_p
+    d.rmo = c.rmo
+    return d
+end
+
+# PORT: pl-read.c pf_kind
+"A compound construct `complex_term` reads in a frame of its own (pl-read.c)."
+@enum pf_kind::UInt8 begin
+    PF_NONE = 0                     # not a compound construct
+    PF_COMPOUND                     # f(a1, ...)
+    PF_BLOB                         # <type>(...)
+    PF_LIST_ELEM                    # [a1, ... : element
+    PF_LIST_TAIL                    # [a1|Tail] : after the `|'
+    PF_DICT                         # Tag{k:v, ...}
+    PF_BRACKET                      # {...}, (...) and e.g. «...»
+    PF_QQ                           # {|Type||...|} : the type
+end
+
+# PORT: pl-read.c pf_after
+"What to do with the term a completed construct produced (pl-read.c)."
+@enum pf_after::UInt8 begin
+    AF_OPERAND = 0                  # operand of the suspended level
+    AF_PREFIX_OP                    # [..]/{..} as prefix operator
+    AF_INFIX_OP                     # ... as infix operator
+    AF_POSTFIX_OP                   # ... as postfix operator
+end
+
+# PORT: pl-read.c reduce_side
+"Which side of an operator a reduction is for (pl-read.c)."
+@enum reduce_side::UInt8 begin
+    REDUCE_LEFT
+    REDUCE_RIGHT
+end
+
+# PORT: pl-read.c ct_request
+# DIVERGES: `stop` is the String of stop characters, `nothing` for the full stop.
+"A request from a construct's `_start`/`_resume` function to read a subterm (pl-read.c)."
+mutable struct ct_request
+    stop::Union{Nothing, String}    # stop at one of these characters
+    maxpri::Int                     # max priority of the subterm
+    positions::term_t               # subterm_positions of the subterm
+end
+
+# PORT: pl-read.c pframe
+# DIVERGES: the union's members are fields (since LB1 the positions' too: `compound_pv`,
+# `list_pv`). A blob's
+# members are `blob_*` (no `unlock`: no reference is taken). A quasi-quotation's members are `qq_result`
+# `qq_av` and `qq_pv`.
+"A suspended level of `complex_term` (pl-read.c): its arguments, queue state and construct."
+mutable struct pframe{T}
+    stop::Union{Nothing, String}    # complex_term() arguments
+    positions::term_t
+    pin::term_t
+    cstate::cterm_state             # out/side queue state
+    in_op::op_entry{T}              # if after != AF_OPERAND
+    maxpri::Int
+    red_op::Int                     # AF_POSTFIX_OP: side queue index
+    kind::pf_kind                   # pf_kind
+    after::pf_after                 # pf_after
+    red_side::reduce_side           # AF_POSTFIX_OP: reduce_side
+    compound_pv::term_t                     # u.compound.pv: positions: P_HEAD and P_ARG
+    compound_functor::Union{Nothing, T}     # u.compound.functor
+    compound_arity::Int                     # u.compound.arity
+    blob_start::Int                         # u.blob.start: start of the blob text (buffer index)
+    blob_argv0::Int                         # u.blob.argv0: term stack index of the args
+    blob_name::Union{Nothing, T}            # u.blob.name: the type name
+    blob_pos_start::Int                     # u.blob.pos_start
+    list_pv::term_t                         # u.list.pv: P_ELEM, P_LIST and P_TAIL
+    list_tail::term_t                       # u.list.tail: ref to where the tail goes
+    bracket_functor::Union{Nothing, T}      # u.bracket.functor: ATOM_curl or 0
+    bracket_open::Int                       # paired: open and close
+    bracket_close::Int
+    bracket_stop::String                    # UTF-8 of close; see ct_request
+    dict_pv::term_t                         # u.dict.pv: positions: P_HEAD, P_ARG and P_VALUE
+    dict_pairs::Int                         # u.dict.pairs: the key-value pairs read
+    qq_result::term_t                       # u.qq.result: the variable the quotation's result unifies with
+    qq_av::term_t                           # u.qq.av: 4 args for quasi_quotation/4
+    qq_pv::term_t                           # u.qq.pv: positions: syntax term, its position and the content's
+end
+
+# ORIGINAL: a frame for `read_data`'s kept frame stack, filled in place (`push_pframe!`).
+pframe{T}() where {T} = pframe{T}(
+    nothing, 0, 0, cterm_state(), op_entry{T}(), 0, 0, PF_NONE, AF_OPERAND, REDUCE_LEFT,
+    0, nothing, 0, 0, 0, nothing, 0, 0, 0, nothing, 0, 0, "", 0, 0, 0, 0, 0
+)
 
 # ── the read data (pl-read.c) ───────────────────────────────────────────────────────────────────
 
@@ -438,10 +565,19 @@ mutable struct read_data{T} <: AbstractReadData{T}
     vt::var_table                   # Data about variables
     term_stack::term_stack          # Stack for creating output term
     op::op_queues{T}                # Operator handling
+    # ORIGINAL: the locals of `complex_term` (upstream's are on the C stack and its segmented stack), kept with the read data
+    frames::Vector{pframe{T}}       # frame stack
+    nframes::Int                    # its depth
+    req::ct_request                 # request of the construct being read
+    cstate::cterm_state             # queue state of the level
+    in_op::op_entry{T}              # operator being read
+    end_op::op_entry{T}             # the level's end
     gd::PL_global_data{T}
     ld::PL_local_data{T}
     qq_id::Int                      # the handle of this read data in '\$quasi_quotation'/3 (0: none)
     fast::Vector{UInt8}             # the read buffer of a kept read data (pl-read.c `rb.fast`: a buffer that is not freed)
+    nobase::Vector{UInt8}           # ORIGINAL: `rb.base` of a freed read data (empty)
+    text::Vector{UInt8}             # ORIGINAL: the text of the quoted item being read (upstream's `tmp_buffer`)
 end
 
 
@@ -510,7 +646,6 @@ function addToBuffer(c::Int, rd::read_data)::Nothing
 end
 
 # PORT: pl-read.c setCurrentSourceLocation
-# DIVERGES: `LD->read_source` gets a copy (a struct assignment upstream).
 "Record where the term starts: the stream's position less the character just read (pl-read.c)."
 function setCurrentSourceLocation(rd::read_data{T})::Nothing where {T}
     s = rd._rb.stream
@@ -529,9 +664,14 @@ function setCurrentSourceLocation(rd::read_data{T})::Nothing where {T}
         sp.byteno = 0
     end
     ld = rd.ld                                      # LD->read_source = _PL_rd->start_of_term
-    ld.read_source = source_location{T}(
-        rd.start_of_term.file, IOPOS(sp.byteno, sp.charno, sp.lineno, sp.linepos, 0)
-    )
+    rs = ld.read_source
+    rs.file = rd.start_of_term.file
+    q = rs.position
+    q.byteno = sp.byteno
+    q.charno = sp.charno
+    q.lineno = sp.lineno
+    q.linepos = sp.linepos
+    q.esc_state = 0
     return nothing
 end
 
@@ -554,6 +694,16 @@ end
 "The next character of the stream, as is (pl-read.c)."
 getchrq(rd::read_data)::Int = Sgetcode(rd._rb.stream)
 
+# `*d = *s` for a stream position: upstream assigns the struct.
+function _copy_iopos!(d::IOPOS, s::IOPOS)::Nothing
+    d.byteno = s.byteno
+    d.charno = s.charno
+    d.lineno = s.lineno
+    d.linepos = s.linepos
+    d.esc_state = s.esc_state
+    return nothing
+end
+
 # PORT: pl-read.c setErrorLocation
 # The pin cbf4e189 plus upstream fix 7f8024cc7 (BP2, a named backport).
 # DIVERGES: the offsets are counts of bytes from the buffer's base (upstream: `size_t`), the buffer's
@@ -568,14 +718,11 @@ function setErrorLocation(
     pos::Union{Nothing, IOPOS}, start::Int, rd::read_data{T}
 )::Int where {T}
     if pos !== nothing
-        # LD->read_source.position = *pos: a new record, for a caller that kept the old one (`oldsrc`) kept a copy upstream
-        copy1 = IOPOS(pos.byteno, pos.charno, pos.lineno, pos.linepos, pos.esc_state)
-        rd.ld.read_source = source_location{T}(rd.ld.read_source.file, copy1)
+        _copy_iopos!(rd.ld.read_source.position, pos)      # LD->read_source.position = *pos
     end
     isStringStream(rd._rb.stream) && return start + 1   # ptr_to_location() counts chars that end before the error pointer
     if pos !== nothing
-        copy2 = IOPOS(pos.byteno, pos.charno, pos.lineno, pos.linepos, pos.esc_state)
-        rd.start_of_term.position = copy2           # _PL_rd->start_of_term.position = *pos
+        _copy_iopos!(rd.start_of_term.position, pos)       # _PL_rd->start_of_term.position = *pos
     end
     rd._rb.here = 1                                 # rb.here = rb.base
     return 0
@@ -847,14 +994,7 @@ function raw_read2(rd::read_data{T})::Bool where {T}
     something_read = false
     clearBuffer(rd)                                 # clear input buffer
     rd.strictness = truePrologFlag(rd.ld, PLFLAG_ISO) ? 1 : 0   # _PL_rd->strictness = truePrologFlag(PLFLAG_ISO)
-    src = rd.ld.read_source                         # source_line_no = -1, in a new record: `oldsrc` of a caller is a copy upstream
-    rd.ld.read_source = source_location{T}(
-        src.file,
-        IOPOS(
-            src.position.byteno, src.position.charno, -1, src.position.linepos,
-            src.position.esc_state
-        )
-    )
+    rd.ld.read_source.position.lineno = -1          # source_line_no = -1
     s = rd._rb.stream
     c = getchr__(rd)
     while true
@@ -2291,8 +2431,10 @@ var_from_index(i::Int, rd::read_data)::variable = rd.vt.var_buffer[i + 1]
 # DIVERGES: returns the name's own byte vector, where upstream appends the name and an EOS to `var_name_buffer`
 # and returns a pointer into it (after shifting the other variables' names when the buffer moved: no buffer, no shift).
 "A copy of the `len` bytes at index `name` of the read buffer, for a variable's record (pl-read.c)."
-function save_var_name(name::Int, len::Int, rd::read_data)::Vector{UInt8}
-    return rd._rb.base[name:(name + len - 1)]
+function save_var_name(
+    name::Int, len::Int, rd::read_data, to::Vector{UInt8}=UInt8[]
+)::Vector{UInt8}
+    return copyto!(resize!(to, len), 1, rd._rb.base, name, len)
 end
 
 # PORT: pl-read.c varInfo
@@ -2334,7 +2476,19 @@ function lookupVariable(name::Int, len::Int, rd::read_data)::variable
         end
     end
     nv = length(vt.var_buffer)
-    var = variable(save_var_name(name, len, rd), len, 0, 1, 0, consVarInfo(nv), false)
+    var = if isempty(vt.var_free)
+        variable(save_var_name(name, len, rd), len, 0, 1, 0, consVarInfo(nv), false)
+    else                                            # a kept record: every field is written
+        v = pop!(vt.var_free)
+        v.name = save_var_name(name, len, rd, v.name)
+        v.namelen = len
+        v.variable = 0
+        v.times = 1
+        v.hash_next = 0
+        v.signature = consVarInfo(nv)
+        v.labeled = false
+        v
+    end
     push!(vt.var_buffer, var)
     nv >= 16 && hashVariable(var, rd)
     return var
@@ -2374,10 +2528,19 @@ function _text_atom(::Type{T}, b::Vector{UInt8}, s::Int, len::Int)::T where {T}
     )
 end
 
+# A String of a copy of `bytes`, which stay the caller's: one allocation.
+_bytes_string(bytes::Vector{UInt8})::String = String(view(bytes, 1:length(bytes)))
+
+# The names of the atoms of the characters 1 to 127 (a tuple: it cannot change).
+const _ASCII_SYMBOLS = ntuple(i -> Symbol(Char(i)), 127)
+
+# The name of the atom of the one character `c` (upstream's `codeToAtom`'s table): no allocation for an ASCII one.
+_code_symbol(c::Int)::Symbol = 1 <= c <= 127 ? _ASCII_SYMBOLS[c] : Symbol(Char(c))
+
 # The text `bytes` (UTF-8) as the term `PL_unify_text` makes of it for `type`: a string, an atom,
 # a list of codes or a list of one-character atoms.
 function _text_term(gd::PL_global_data{T}, bytes::Vector{UInt8}, type::Symbol)::T where {T}
-    str = String(copy(bytes))
+    str = _bytes_string(bytes)
     type === :string && return mk_gnd(T, str)
     type === :atom && return _atom_from_text(T, str)
     l = gd.atom_nil
@@ -2551,7 +2714,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
                     buf = UInt8[]
                     utf8_put_char(buf, c)
                     utf8_put_char(buf, close)
-                    tok.atom = _local_atom!(rd.ld, _atom_from_text(T, String(buf)))     # textToLocalAtom(&txt)
+                    tok.atom = _local_atom!(rd.ld, _atom_from_text(T, _bytes_string(buf))) # textToLocalAtom(&txt)
                     tok.type = _byte(b, rd.here) == Int('(') ? TK_FUNCTOR : TK_NAME
                     @goto out
                 end
@@ -2614,7 +2777,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         numberError(rc, rd)
         return nothing
     elseif cls == SO                                # case_solo:
-        tok.atom = mk_sym(T, Symbol(string(Char(c))))   # codeToAtom(c)
+        tok.atom = mk_sym(T, _code_symbol(c))           # codeToAtom(c)
         tok.type = _byte(b, rd.here) == Int('(') ? TK_FUNCTOR : TK_NAME
         @goto out
     elseif cls == SY || (cls == BQ && (rd.flags & BQ_MASK) == 0)    # case_symbol:
@@ -2675,11 +2838,11 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         tok.type = TK_PUNCTUATION
         @goto out
     elseif cls == SQ
-        buf = UInt8[]
+        buf = empty!(rd.text)
         ok, e = get_string(rd.here - 1, rd.end_, buf, rd)
         ok || return nothing
         rd.here = e
-        tok.atom = _local_atom!(rd.ld, _atom_from_text(T, String(buf)))     # textToLocalAtom(&txt)
+        tok.atom = _local_atom!(rd.ld, _atom_from_text(T, _bytes_string(buf))) # textToLocalAtom(&txt)
         nx = _byte(b, rd.here)
         tok.type = if nx == Int('(')
             TK_FUNCTOR
@@ -2690,7 +2853,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         end
         @goto out
     elseif cls == DQ
-        buf = UInt8[]
+        buf = empty!(rd.text)
         ok, e = get_string(rd.here - 1, rd.end_, buf, rd)
         ok || return nothing
         rd.here = e
@@ -2714,7 +2877,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         else
             :chars
         end
-        buf = UInt8[]
+        buf = empty!(rd.text)
         ok, e = get_string(rd.here - 1, rd.end_, buf, rd)
         ok || return nothing
         rd.here = e
@@ -2790,7 +2953,9 @@ function init_read_data(
         nothing,                                    # locked
         :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start
         read_buffer(0, UInt8[], 0, 0, inp), var_table(), term_stack(), op_queues{T}(),
-        gd, ld, 0, UInt8[]
+        pframe{T}[], 0, ct_request(nothing, 0, 0), cterm_state(), op_entry{T}(),
+        op_entry{T}(),
+        gd, ld, 0, UInt8[], UInt8[], UInt8[]
     )
     init_term_stack(rd)
     return rd
@@ -2813,7 +2978,10 @@ function _reuse_read_data!(
     tok.character = 0
     rd._unget = false
     rd.magic = RD_MAGIC
-    rd.start_of_term = source_location{T}(nothing, IOPOS())
+    st = rd.start_of_term
+    st.file = nothing
+    sp = st.position
+    sp.byteno = sp.charno = sp.lineno = sp.linepos = sp.esc_state = 0
     rd.posp = rd.posi = 0
     rd.module_ = m.index
     rd.flags = m.flags
@@ -2848,6 +3016,18 @@ const MAX_SPARE_BUFFER = 4096
 # At most this many read data an engine keeps: reads nest (term_expansion, a quasi quotation, a read inside portray).
 const MAX_SPARE_READS = 4
 
+# A kept read data holds at most this many spare frames and operator records: a deeply nested term gives the rest back.
+const MAX_SPARE_FRAMES = 32
+
+# ORIGINAL: `discardSegStack`/`discardBuffer` for a pool of records that is kept.
+function _shrink_spare!(v::Vector)::Nothing
+    if length(v) > MAX_SPARE_FRAMES
+        resize!(v, MAX_SPARE_FRAMES)
+        sizehint!(v, MAX_SPARE_FRAMES)
+    end
+    return nothing
+end
+
 # PORT: pl-read.c free_read_data
 # DIVERGES: nothing is freed (Julia's garbage collector); a read data of a small term is kept for the engine's next read
 # (`ld.spare_reads`, `_reuse_read_data!`), and the buffers
@@ -2863,7 +3043,7 @@ function free_read_data(rd::read_data)::Nothing
         rd.magic == RD_MAGIC && rb.size <= MAX_SPARE_BUFFER &&
         length(spare) < MAX_SPARE_READS
     keep && (rd.fast = rb.base)                     # a kept read data holds on to its buffer (`rb.fast`)
-    rb.base = UInt8[]                               # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)
+    rb.base = empty!(rd.nobase)                     # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)
     rb.size = 0
     rb.here = 0
     rb.end_ = 0
@@ -2873,11 +3053,16 @@ function free_read_data(rd::read_data)::Nothing
         PL_unregister_atom(rd.ld, a)
     end
     vt = rd.vt
+    append!(vt.var_free, vt.var_buffer)
     empty!(vt.var_buffer)                           # discardBuffer(&var_name_buffer), discardBuffer(&var_buffer)
+    _shrink_spare!(vt.var_free)
     vt.var_hash_size = 0                            # if( var_hash_size ) PL_free(var_buckets)
     empty!(vt.var_buckets)
     empty!(rd.op.out_queue)                         # discardBuffer(&_PL_rd->op.out_queue)
     empty!(rd.op.side_queue)                        # discardBuffer(&_PL_rd->op.side_queue)
+    _shrink_spare!(rd.op.side_free)
+    _shrink_spare!(rd.frames)
+    rd.nframes = 0
     if keep
         rd.magic = 0
         rd.token.atom = rd.token.term_value = nothing
@@ -3240,7 +3425,9 @@ end
 # DIVERGES: a copy of `new` is pushed, as upstream copies the struct.
 "Push the operator `new` on the side queue (pl-read.c)."
 function queue_side_op(new::op_entry{T}, rd::read_data{T})::Nothing where {T}
-    push!(rd.op.side_queue, copy_op_entry(new))
+    free = rd.op.side_free
+    e = isempty(free) ? op_entry{T}() : pop!(free)
+    push!(rd.op.side_queue, copy_op_entry!(e, new))
     return nothing
 end
 
@@ -3251,7 +3438,7 @@ side_op(i::Int, rd::read_data{T}) where {T} = rd.op.side_queue[i + 1]
 # PORT: pl-read.c pop_side_op
 "Pop the side queue's top entry (pl-read.c)."
 function pop_side_op(rd::read_data)::Nothing
-    pop!(rd.op.side_queue)
+    push!(rd.op.side_free, pop!(rd.op.side_queue))
     return nothing
 end
 
@@ -3430,96 +3617,6 @@ end
 
 # ── the parser (pl-read.c) ──────────────────────────────────────────────────────────────────────
 
-# PORT: pl-read.c cterm_state
-# DIVERGES: a mutable record, copied (`copy_cterm_state`) where upstream copies the struct.
-"The state of one level of `complex_term` (pl-read.c): its entries on the two queues."
-mutable struct cterm_state{T}
-    rd::read_data{T}                # Read global data
-    out_n::Int                      # entries in out queue
-    side_n::Int                     # entries in side queue
-    side_p::Int                     # top (index) of side queue
-    rmo::Int                        # Operands more than operators
-end
-
-# A copy of `c`: upstream copies the struct by value (a frame's `cstate`).
-copy_cterm_state(c::cterm_state{T}) where {T} =
-    cterm_state{T}(c.rd, c.out_n, c.side_n, c.side_p, c.rmo)
-
-# PORT: pl-read.c pf_kind
-"A compound construct `complex_term` reads in a frame of its own (pl-read.c)."
-@enum pf_kind::UInt8 begin
-    PF_NONE = 0                     # not a compound construct
-    PF_COMPOUND                     # f(a1, ...)
-    PF_BLOB                         # <type>(...)
-    PF_LIST_ELEM                    # [a1, ... : element
-    PF_LIST_TAIL                    # [a1|Tail] : after the `|'
-    PF_DICT                         # Tag{k:v, ...}
-    PF_BRACKET                      # {...}, (...) and e.g. «...»
-    PF_QQ                           # {|Type||...|} : the type
-end
-
-# PORT: pl-read.c pf_after
-"What to do with the term a completed construct produced (pl-read.c)."
-@enum pf_after::UInt8 begin
-    AF_OPERAND = 0                  # operand of the suspended level
-    AF_PREFIX_OP                    # [..]/{..} as prefix operator
-    AF_INFIX_OP                     # ... as infix operator
-    AF_POSTFIX_OP                   # ... as postfix operator
-end
-
-# PORT: pl-read.c reduce_side
-"Which side of an operator a reduction is for (pl-read.c)."
-@enum reduce_side::UInt8 begin
-    REDUCE_LEFT
-    REDUCE_RIGHT
-end
-
-# PORT: pl-read.c ct_request
-# DIVERGES: `stop` is the String of stop characters, `nothing` for the full stop.
-"A request from a construct's `_start`/`_resume` function to read a subterm (pl-read.c)."
-mutable struct ct_request
-    stop::Union{Nothing, String}    # stop at one of these characters
-    maxpri::Int                     # max priority of the subterm
-    positions::term_t               # subterm_positions of the subterm
-end
-
-# PORT: pl-read.c pframe
-# DIVERGES: the union's members are fields (since LB1 the positions' too: `compound_pv`,
-# `list_pv`). A blob's
-# members are `blob_*` (no `unlock`: no reference is taken). A quasi-quotation's members are `qq_result`
-# `qq_av` and `qq_pv`.
-"A suspended level of `complex_term` (pl-read.c): its arguments, queue state and construct."
-mutable struct pframe{T}
-    stop::Union{Nothing, String}    # complex_term() arguments
-    positions::term_t
-    pin::term_t
-    cstate::cterm_state{T}          # out/side queue state
-    in_op::op_entry{T}              # if after != AF_OPERAND
-    maxpri::Int
-    red_op::Int                     # AF_POSTFIX_OP: side queue index
-    kind::pf_kind                   # pf_kind
-    after::pf_after                 # pf_after
-    red_side::reduce_side           # AF_POSTFIX_OP: reduce_side
-    compound_pv::term_t                     # u.compound.pv: positions: P_HEAD and P_ARG
-    compound_functor::Union{Nothing, T}     # u.compound.functor
-    compound_arity::Int                     # u.compound.arity
-    blob_start::Int                         # u.blob.start: start of the blob text (buffer index)
-    blob_argv0::Int                         # u.blob.argv0: term stack index of the args
-    blob_name::Union{Nothing, T}            # u.blob.name: the type name
-    blob_pos_start::Int                     # u.blob.pos_start
-    list_pv::term_t                         # u.list.pv: P_ELEM, P_LIST and P_TAIL
-    list_tail::term_t                       # u.list.tail: ref to where the tail goes
-    bracket_functor::Union{Nothing, T}      # u.bracket.functor: ATOM_curl or 0
-    bracket_open::Int                       # paired: open and close
-    bracket_close::Int
-    bracket_stop::String                    # UTF-8 of close; see ct_request
-    dict_pv::term_t                         # u.dict.pv: positions: P_HEAD, P_ARG and P_VALUE
-    dict_pairs::Int                         # u.dict.pairs: the key-value pairs read
-    qq_result::term_t                       # u.qq.result: the variable the quotation's result unifies with
-    qq_av::term_t                           # u.qq.av: 4 args for quasi_quotation/4
-    qq_pv::term_t                           # u.qq.pv: positions: syntax term, its position and the content's
-end
-
 # PORT: pl-read.c CTR_SUB
 "A construct's request to read the subterm in its `ct_request` (pl-read.c)."
 const CTR_SUB = 2
@@ -3584,8 +3681,8 @@ end
 
 # PORT: pl-read.c PopOp as PopOp!
 "Pop the side queue's top operator, which is this level's (pl-read.c `PopOp`)."
-function PopOp!(cstate::cterm_state)::Nothing
-    pop_side_op(cstate.rd)
+function PopOp!(cstate::cterm_state, rd::read_data)::Nothing
+    pop_side_op(rd)
     cstate.side_n -= 1
     cstate.side_p -= 1
     return nothing
@@ -3596,8 +3693,7 @@ end
 Where two operands would follow each other, take the side queue's top operator as an atom
 (a prefix one) or as a postfix one (an infix one that is also postfix) (pl-read.c).
 """
-function modify_op(cstate::cterm_state{T}, cpri::Int)::Bool where {T}
-    rd = cstate.rd
+function modify_op(cstate::cterm_state, cpri::Int, rd::read_data{T})::Bool where {T}
     if cstate.side_n > 0 && cstate.rmo == 0 && cpri > side_op(cstate.side_p, rd).right_pri
         op = side_op(cstate.side_p, rd)
         if op.kind == OP_PREFIX
@@ -3611,11 +3707,11 @@ function modify_op(cstate::cterm_state{T}, cpri::Int)::Bool where {T}
             end
             queue_out_op(0, op.tpos, rd)
             cstate.out_n += 1
-            PopOp!(cstate)
+            PopOp!(cstate, rd)
         elseif op.kind == OP_INFIX && cstate.out_n > 0 && isOp(op, OP_POSTFIX, rd)
             cstate.rmo += 1
             build_op_term(op, rd) || return false
-            PopOp!(cstate)
+            PopOp!(cstate, rd)
         end
     end
     return true
@@ -3709,18 +3805,17 @@ end
 # PORT: pl-read.c reduce_one_op
 "Reduce the side queue's top operator if `op`'s `side` requires it (pl-read.c): 1, 0, or -1 on an error."
 function reduce_one_op(
-    cstate::cterm_state{T}, op::op_entry{T}, side::reduce_side
+    cstate::cterm_state, op::op_entry{T}, side::reduce_side, rd::read_data{T}
 )::Int where {T}
-    rd = cstate.rd
     cpri = side == REDUCE_LEFT ? op.left_pri : op.right_pri
     if cstate.out_n > 0 && cstate.side_n > 0
         sop = side_op(cstate.side_p, rd)
         if must_reduce(sop, op, side)
-            rc = can_reduce(sop, cpri, cstate.out_n, cstate.rd)
+            rc = can_reduce(sop, cpri, cstate.out_n, rd)
             if rc > 0
-                build_op_term(sop, cstate.rd) || return -1
+                build_op_term(sop, rd) || return -1
                 sop.kind == OP_INFIX && (cstate.out_n -= 1)
-                PopOp!(cstate)
+                PopOp!(cstate, rd)
             end
             return rc
         end
@@ -3730,10 +3825,12 @@ end
 
 # PORT: pl-read.c reduce_op
 "Reduce the side queue as far as the left side of `op` requires (pl-read.c); false on an error."
-function reduce_op(cstate::cterm_state{T}, op::op_entry{T})::Bool where {T}
-    rc = reduce_one_op(cstate, op, REDUCE_LEFT)
+function reduce_op(
+    cstate::cterm_state, op::op_entry{T}, rd::read_data{T}
+)::Bool where {T}
+    rc = reduce_one_op(cstate, op, REDUCE_LEFT, rd)
     while rc == 1
-        rc = reduce_one_op(cstate, op, REDUCE_LEFT)
+        rc = reduce_one_op(cstate, op, REDUCE_LEFT, rd)
     end
     return rc == 0                                  # false --> true, -1 --> false
 end
@@ -3810,7 +3907,7 @@ function name_token(
             e !== nothing && (e.isblock = true)
             return mk_sym(T, Symbol("{}"))          # ATOM_curl
         end
-        return mk_sym(T, Symbol(Char(c)))           # codeToAtom()
+        return mk_sym(T, _code_symbol(c))           # codeToAtom()
     elseif t == TK_FULLSTOP
         return mk_sym(T, Symbol("."))               # codeToAtom('.'): ATOM_dot can be [|]
     end
@@ -3912,6 +4009,29 @@ function stop_matches_codepoint(stop::String, code::Int)::Bool
     return false
 end
 
+# ORIGINAL: `pushSegStack` on the read data's kept frame stack: the frame above the top, made on first use, with the members
+# of its construct cleared. The caller sets the arguments and the queue state.
+function push_pframe!(rd::read_data{T})::pframe{T} where {T}
+    n = rd.nframes + 1
+    n > length(rd.frames) && push!(rd.frames, pframe{T}())
+    f = rd.frames[n]
+    rd.nframes = n
+    f.compound_pv = 0
+    f.compound_functor = nothing
+    f.compound_arity = 0
+    f.blob_start = f.blob_argv0 = 0
+    f.blob_name = nothing
+    f.blob_pos_start = 0
+    f.list_pv = f.list_tail = 0
+    f.bracket_functor = nothing
+    f.bracket_open = f.bracket_close = 0
+    f.bracket_stop = ""
+    f.dict_pv = 0
+    f.dict_pairs = 0
+    f.qq_result = f.qq_av = f.qq_pv = 0
+    return f
+end
+
 # PORT: pl-read.c complex_term
 # DIVERGES: the segstack is a vector of frames; returns upstream's codes as an Int — 1 (true) or
 # 0 (false): no stack-overflow codes (`ensureGlobalSpace` raises the overflow itself);
@@ -3926,12 +4046,13 @@ with the syntax error in `rd` (or where `positions` does not unify).
 function complex_term(
     stop::Union{Nothing, String}, maxpri::Int, positions::term_t, rd::read_data{T}
 )::Int where {T}
-    stack = pframe{T}[]
-    req = ct_request(nothing, 0, 0)
+    # the read data's own records, as the C's are locals of one frame: `complex_term` does not nest on one read data
+    rd.nframes = 0                                  # initSegStack(&stack, ...)
+    req = rd.req
     pin = 0
-    in_op = op_entry{T}()
-    end_op = op_entry{T}()
-    cstate = cterm_state{T}(rd, 0, 0, 0, 0)
+    in_op = reset_op_entry!(rd.in_op)
+    end_op = reset_op_entry!(rd.end_op)
+    cstate = rd.cstate
     kind = PF_NONE
     after = AF_OPERAND
     red_op = -1                                     # postfix: side queue index
@@ -3944,7 +4065,6 @@ function complex_term(
         maxpri = OP_MAXPRIORITY + 1
     end
     end_op.left_pri = maxpri
-    cstate.rd = rd
     cstate.out_n = 0
     cstate.side_n = 0
     cstate.side_p = side_p0(rd)
@@ -3992,9 +4112,9 @@ function complex_term(
             @goto next_token
         end
         if isOp(in_op, OP_INFIX, rd)
-            modify_op(cstate, in_op.left_pri) || @goto failed
+            modify_op(cstate, in_op.left_pri, rd) || @goto failed
             if cstate.rmo == 1
-                reduce_op(cstate, in_op) || @goto failed
+                reduce_op(cstate, in_op, rd) || @goto failed
                 cstate.rmo -= 1
                 rc, kind = prepare_op(in_op, token, pin, rd)
                 rc != 1 && @goto failed_rc
@@ -4010,12 +4130,12 @@ function complex_term(
             end
         end
         if isOp(in_op, OP_POSTFIX, rd)
-            modify_op(cstate, in_op.left_pri) || @goto failed
+            modify_op(cstate, in_op.left_pri, rd) || @goto failed
             if cstate.rmo == 1
                 red_op = -1                         # index; the queue may be moved
                 red_side = REDUCE_LEFT
 
-                reduce_op(cstate, in_op) || @goto failed
+                reduce_op(cstate, in_op, rd) || @goto failed
 
                 if cstate.side_n > 0
                     prev = side_op(cstate.side_p, rd)
@@ -4036,7 +4156,7 @@ function complex_term(
                 cstate.side_n += 1
                 cstate.side_p += 1
                 if reduce_one_op(
-                    cstate, red_op < 0 ? end_op : side_op(red_op, rd), red_side
+                    cstate, red_op < 0 ? end_op : side_op(red_op, rd), red_side, rd
                 ) == -1
                     @goto failed
                 end
@@ -4071,16 +4191,18 @@ function complex_term(
     @goto next_token
 
     @label start_frame                              # suspend and read `kind'
-    push!(
-        stack,
-        pframe{T}(
-            stop, positions, pin, copy_cterm_state(cstate), copy_op_entry(in_op), maxpri,
-            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0,
-            nothing, 0, 0, "", 0, 0,
-            0, 0, 0
-        )
-    )
-    rc = start_pframe(stack[end], token, req, rd)
+    f = push_pframe!(rd)                            # pushSegStack(&stack, ...)
+    f.stop = stop
+    f.positions = positions
+    f.pin = pin
+    copy_cterm_state!(f.cstate, cstate)
+    copy_op_entry!(f.in_op, in_op)
+    f.maxpri = maxpri
+    f.red_op = red_op
+    f.kind = kind
+    f.after = after
+    f.red_side = red_side
+    rc = start_pframe(f, token, req, rd)
     rc == CTR_SUB && @goto sub_term
     rc != 1 && @goto failed_rc
     @goto frame_done
@@ -4092,21 +4214,22 @@ function complex_term(
     @goto new_level
 
     @label frame_done                               # construct is on the term stack
-    if isempty(stack)
+    if rd.nframes == 0
         @assert false "complex_term: no frame to pop"
         @goto failed
     end
-    frame = pop!(stack)
+    frame = rd.frames[rd.nframes]                   # popSegStack(): the frame stays as it is until the next push
+    rd.nframes -= 1
     stop = frame.stop
     maxpri = frame.maxpri
     positions = frame.positions
     pin = frame.pin
-    cstate = frame.cstate
+    copy_cterm_state!(cstate, frame.cstate)
     end_op.left_pri = maxpri
 
     frame.after == AF_OPERAND && @goto operand
 
-    in_op = frame.in_op                             # [..]/{..} used as operator
+    copy_op_entry!(in_op, frame.in_op)              # [..]/{..} used as operator
     finish_block_op(in_op, rd)
     frame.after == AF_PREFIX_OP && @goto prefix_op
     frame.after == AF_INFIX_OP && @goto infix_op
@@ -4116,8 +4239,8 @@ function complex_term(
 
     @label level_done                               # complete the current level
     rd._unget = true                                # unget_token(): the full-stop or punctuation
-    modify_op(cstate, maxpri) || @goto failed
-    reduce_op(cstate, end_op) || @goto failed
+    modify_op(cstate, maxpri, rd) || @goto failed
+    reduce_op(cstate, end_op, rd) || @goto failed
 
     if cstate.out_n == 1 && cstate.side_n == 0      # simple term
         e = out_op(-1, rd)
@@ -4141,7 +4264,7 @@ function complex_term(
             rc != 1 && @goto failed_rc
         end
 
-        PopOp!(cstate)
+        PopOp!(cstate, rd)
     elseif cstate.side_n == 1 && !side_op(0, rd).isblock &&
         (
             sym_key(op_name(side_op(0, rd), rd)) == sym_key(mk_sym(T, Symbol(","))) ||
@@ -4162,9 +4285,9 @@ function complex_term(
     end
 
     # term is on the term stack
-    isempty(stack) && return 1                      # we completed the whole term
+    rd.nframes == 0 && return 1                     # we completed the whole term
 
-    rc = resume_pframe(stack[end], req, rd)
+    rc = resume_pframe(rd.frames[rd.nframes], req, rd)
     rc == CTR_SUB && @goto sub_term
     rc != 1 && @goto failed_rc
     @goto frame_done
@@ -4172,8 +4295,9 @@ function complex_term(
     @label failed
     rc = 0
     @label failed_rc
-    while !isempty(stack)                           # while( popSegStack(&stack, &frame, pframe) )
-        discard_pframe(pop!(stack))
+    while rd.nframes > 0                            # while( popSegStack(&stack, &frame, pframe) )
+        discard_pframe(rd.frames[rd.nframes])
+        rd.nframes -= 1
     end
     return rc
 end
@@ -5037,7 +5161,7 @@ function simple_term(
         close, is_open = pl_pair_lookup(c)
         close != 0 && is_open && return (1, PF_BRACKET)
         term = alloc_term(rd)
-        _setHandle!(term, mk_sym(T, Symbol(Char(c))), rd)  # PL_put_atom(term, codeToAtom(c))
+        _setHandle!(term, mk_sym(T, _code_symbol(c)), rd)  # PL_put_atom(term, codeToAtom(c))
         return (unify_atomic_position(ld, positions, token) ? 1 : 0, PF_NONE)
     elseif t == TK_QQ_OPEN
         return (1, PF_QQ)
@@ -5437,25 +5561,27 @@ function check_singletons(term::term_t, rd::read_data{T})::Bool where {T}
         end
         return PL_unify_nil(ld, list)
     end
-    singletons = String[]                           # just report
+    singletons = nothing                            # just report; the list is made at the first name
     for var in rd.vt.var_buffer                     # FOR_VARS(var): singletons
         if is_singleton(var, IS_SINGLETON, rd)
+            singletons === nothing && (singletons = String[])
             length(singletons) < MAX_SINGLETONS &&
                 push!(singletons, String(var.name[1:var.namelen]))
         end
     end
-    if !isempty(singletons)
+    if singletons !== nothing
         singletonWarning(term, "singletons", singletons, rd) || return false
     end
     if (rd.styleCheck & MULTITON_CHECK) != 0
-        empty!(singletons)                          # multiple _X*
+        singletons === nothing || empty!(singletons)    # multiple _X*
         for var in rd.vt.var_buffer
             if is_singleton(var, IS_MULTITON, rd)
+                singletons === nothing && (singletons = String[])
                 length(singletons) < MAX_SINGLETONS &&
                     push!(singletons, String(var.name[1:var.namelen]))
             end
         end
-        if !isempty(singletons)
+        if singletons !== nothing && !isempty(singletons)
             singletonWarning(term, "multitons", singletons, rd) || return false
         end
     end
@@ -5759,7 +5885,7 @@ function atom_to_term(
 
     txt = PL_get_text(ld, atom, CVT_ALL | CVT_EXCEPTION)
     txt === nothing && return false
-    oldsrc = ld.read_source
+    oldsrc = copy_source_location(ld.read_source)   # source_location oldsrc = LD->read_source
     stream = Sopen_text(ld, txt, "r")
     stream === nothing && error("atom_to_term: Sopen_text")
 
@@ -5777,7 +5903,7 @@ function atom_to_term(
     end
     free_read_data(rd)
     Sclose(stream, ld)
-    ld.read_source = oldsrc                         # LD->read_source = oldsrc
+    copy_source_location!(ld.read_source, oldsrc)    # LD->read_source = oldsrc
 
     return rval
 end
@@ -6036,7 +6162,7 @@ function PL_put_term_from_chars(
     else
         ((flags & REP_MB) != 0 ? ENC_ANSI : ENC_ISO_LATIN_1)
     end
-    oldsrc = ld.read_source
+    oldsrc = copy_source_location(ld.read_source)   # source_location oldsrc = LD->read_source
 
     rd = init_read_data(gd, ld, stream)
     PL_put_variable(ld, t)
@@ -6050,7 +6176,7 @@ function PL_put_term_from_chars(
     end
     free_read_data(rd)
     Sclose(stream, ld)
-    ld.read_source = oldsrc
+    copy_source_location!(ld.read_source, oldsrc)
 
     return rval
 end
@@ -6074,7 +6200,7 @@ function PL_wchars_to_term(
     text = _wchars_text(-1, s)                          # text.text.w = s; text.length = wcslen(s); ENC_WCHAR
     stream = Sopen_text(ld, text, "r")
     stream === nothing && return false
-    oldsrc = ld.read_source
+    oldsrc = copy_source_location(ld.read_source)   # source_location oldsrc = LD->read_source
     rd = init_read_data(gd, ld, stream)
     PL_put_variable(ld, t)
     rc = read_term(t, rd)
@@ -6083,7 +6209,7 @@ function PL_wchars_to_term(
     end
     free_read_data(rd)
     Sclose(stream, ld)
-    ld.read_source = oldsrc
+    copy_source_location!(ld.read_source, oldsrc)
     return rc
 end
 
@@ -6100,7 +6226,7 @@ function pl_read_term_from_atom3_va(
     txt = PL_get_text(ld, A1, CVT_ATOM | CVT_STRING | CVT_LIST | CVT_EXCEPTION)
     txt === nothing && return FFALSE
 
-    oldsrc = ld.read_source
+    oldsrc = copy_source_location(ld.read_source)   # source_location oldsrc = LD->read_source
     stream = Sopen_text(ld, txt, "r")
     rc = if stream !== nothing
         r = read_term_from_stream(gd, ld, stream, A2, A3)
@@ -6110,7 +6236,7 @@ function pl_read_term_from_atom3_va(
         false
     end
 
-    ld.read_source = oldsrc
+    copy_source_location!(ld.read_source, oldsrc)
 
     return rc ? FTRUE : FFALSE
 end

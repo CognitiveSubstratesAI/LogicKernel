@@ -91,7 +91,7 @@ function lookupSourceFile_unlocked(
         boot = gd.bootsession                       # GD->bootsession&1: system, from_state, resource
         file = SourceFile{T}(
             name, 0.0, 0.0, Procedure{T}[], nothing, SF_MAGIC, 0, UInt32(0), 0, UInt32(0),
-            false, boot, boot, boot, module_t{T}[], nothing,    # reload: NULL
+            false, boot, boot, boot, false, false, module_t{T}[], nothing,    # reload: NULL
             counting_mutex(_source_file_text(name))             # allocSimpleMutex(PL_atom_chars(name))
         )
         _registered_atom_word!(gd.atoms, gd.atom_symbols, name)     # PL_register_atom(file->name)
@@ -401,33 +401,119 @@ function addProcedureSourceFile(sf::SourceFile{T}, proc::Procedure{T})::Nothing 
 end
 
 # ── reconsult: the clause-matching leaf functions (R2 LB6a; pl-srcfile.c:955-1062) ─────────────────
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, 160ced419), taken with the repair it belongs to.
+# SYNC: 11.1.4 160ced419
+"Mark `sf` partially loaded, or not: it was (re)loaded in a transaction that was rolled back (pl-srcfile.c)."
+function setOutdatedSourceFile(sf::SourceFile{T}, outdated::Bool)::Nothing where {T}
+    LOCKSRCFILE(sf)
+    sf.outdated = outdated
+    UNLOCKSRCFILE(sf)
+    return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, 160ced419), taken with the repair it belongs to.
+# SYNC: 11.1.4 160ced419
+"Add a clause from `sf`, recording that `sf` must be reloaded if the transaction that adds it is rolled back (pl-srcfile.c)."
+function assert_source_clause(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::Union{Nothing, SourceFile{T}},
+    proc::Procedure{T}, clause::Clause{T}, before::Union{Nothing, ClauseRef{T}}
+)::Union{Nothing, ClauseRef{T}} where {T}
+    if sf !== nothing && transactional_reload(ld, proc.definition)
+        transaction_changed_source(ld, sf)
+    end
+    return if before === nothing
+        assertProcedure!(gd, ld, proc, clause, CL_END)
+    else
+        assertProcedure!(gd, ld, proc, clause, before)
+    end
+end
+
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, b71f5a8e4), taken with the repair it belongs to.
+# SYNC: 11.1.4 b71f5a8e4
+# DIVERGES: the database and the local data are arguments (`releaseSourceFile`).
+"Drop the back-reference `addProcedureSourceFile` acquired: `proc`, unloaded from `sf`, no longer names it (pl-srcfile.c). The caller holds a reference to `sf`."
+function unlinkProcedureSource(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}, proc::Procedure{T}
+)::Nothing where {T}
+    if (proc.definition.flags & P_MULTIFILE) == 0 &&
+        COMPARE_AND_SWAP_UINT(proc, Val(:source_no), UInt32(sf.index), UInt32(0))
+        releaseSourceFile(gd, ld, sf)
+    end
+    return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, 356ec9cfc), taken with the repair it belongs to.
+# SYNC: 11.1.4 356ec9cfc
+# DIVERGES: the database and the local data are arguments; no `acquire_def`/`release_def` (Julia's memory); `sf.procedures` is a vector.
+"""
+`proc` is about to be abolished because another file redefines it: remove it from the file with number `index`, so that unloading or
+reloading that file leaves the new definition alone (pl-srcfile.c).
+"""
+function unlinkRedefinedProcedure(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, index::Int
+)::Nothing where {T}
+    index == 0 && return nothing
+    sf = acquireIndexSourceFile(gd, index)
+    sf === nothing && return nothing
+    def = proc.definition
+
+    LOCKSRCFILE(sf)
+    try
+        i = findfirst(p -> p === proc, sf.procedures)
+        i === nothing || deleteat!(sf.procedures, i)
+
+        if sf.reload === nothing                    # else set by endReconsult()
+            count = 0
+            c = def.impl_clauses.first_clause
+            while c !== nothing
+                cl = c.clause::Clause{T}
+                if cl.owner_no == index && (cl.flags & CL_ERASED) == 0
+                    count += 1
+                end
+                c = c.next
+            end
+            sf.number_of_clauses -= UInt32(min(count, Int(sf.number_of_clauses)))
+        end
+    finally
+        UNLOCKSRCFILE(sf)
+    end
+
+    unlinkProcedureSource(gd, ld, sf, proc)
+    releaseSourceFile(gd, ld, sf)
+    return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, ba6496011), taken with the repair it belongs to.
+# SYNC: 11.1.4 ba6496011
+"Whether the reload may keep or replace clause `cl`: at a transaction generation, one it hid for `sf` (pl-srcfile.c)."
+function reload_candidate(
+    ld::PL_local_data{T}, sf::SourceFile{T}, cl::Clause{T}, gen::gen_t
+)::Bool where {T}
+    if gen >= GEN_TRANSACTION_BASE
+        pending = ld.transaction.reload_pending
+        return pending !== nothing && get(pending, cl, 0) == sf.index
+    end
+    return GLOBALLY_VISIBLE_CLAUSE(cl, gen) && (cl.flags & CL_ERASED) == 0
+end
+
 # PORT: pl-srcfile.c find_clause
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel cbf4e189, src/pl-srcfile.c:955-964)
-# DIVERGES: `nothing` is upstream's NULL; it is a method of its own, because `T` appears in the argument type only inside a `Union`
-# with `Nothing` and is unbound when the argument is `nothing`.
-"The first clause reference from `cref` on whose clause is globally visible in `generation` (pl-srcfile.c)."
+# DIVERGES: `nothing` is upstream's NULL; the local data is an argument.
+"The first clause reference from `cref` on whose clause the reload may match; with `after`, in a transaction, also the first visible one (pl-srcfile.c)."
 function find_clause(
-    cref::ClauseRef{T}, generation::gen_t
+    ld::PL_local_data{T}, sf::SourceFile{T}, cref::Union{Nothing, ClauseRef{T}},
+    generation::gen_t, after::Bool
 )::Union{Nothing, ClauseRef{T}} where {T}
     while cref !== nothing
-        GLOBALLY_VISIBLE_CLAUSE(cref.clause::Clause{T}, generation) && break
+        cl = cref.clause::Clause{T}
+        reload_candidate(ld, sf, cl, generation) && break
+        # Once in the file's run, retain a following assertz/1 clause as the insertion point, never as a candidate for replacement.
+        after && generation >= GEN_TRANSACTION_BASE && visibleClause(ld, cl, generation) &&
+            break
         cref = cref.next
     end
     return cref
-end
-find_clause(::Nothing, ::gen_t) = nothing
-
-# PORT: pl-srcfile.c advance_clause
-# (swipl-devel cbf4e189, src/pl-srcfile.c:966-981)
-# No `acquire_def`/`release_def`: see THREADS in the header.
-"Move the reload's current clause to the next globally visible clause of its generation (pl-srcfile.c)."
-function advance_clause(r::p_reload{T})::Nothing where {T}
-    cref = r.current_clause
-    if cref !== nothing
-        cref = find_clause(cref.next, r.generation)
-        r.current_clause = cref
-    end
-    return nothing
 end
 
 # PORT: pl-srcfile.c copy_clause_source
@@ -438,7 +524,9 @@ function copy_clause_source(
     gd::PL_global_data{T}, dest::Clause{T}, src::Clause{T},
     ld::Union{Nothing, PL_local_data{T}}=GET_LD(gd)
 )::Nothing where {T}
-    dest.line_no = src.line_no
+    if dest.line_no != src.line_no                      # SYNC: 11.1.4 ba6496011
+        dest.line_no = src.line_no
+    end
     if dest.source_no != src.source_no || dest.owner_no != src.owner_no
         acquireSourceFileNo(gd, src.owner_no)
         src.source_no != src.owner_no && acquireSourceFileNo(gd, src.source_no)
@@ -451,18 +539,40 @@ function copy_clause_source(
 end
 
 # PORT: pl-srcfile.c keep_clause
+# SYNC: 11.1.4 14f77da11
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1001-1013)
+# DIVERGES: the database and the local data are arguments; `nothing` is upstream's NULL (`assertProcedure!`).
 "Keep the old clause `r.current_clause` for the equal new `clause`: it is live again, takes the new source position; the new one is freed (pl-srcfile.c)."
 function keep_clause(
-    gd::PL_global_data{T}, r::p_reload{T}, clause::Clause{T},
-    ld::Union{Nothing, PL_local_data{T}}=GET_LD(gd)
-)::ClauseRef{T} where {T}
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}, r::p_reload{T},
+    clause::Clause{T}
+)::Union{Nothing, ClauseRef{T}} where {T}
     cref = r.current_clause::ClauseRef{T}
     keep = cref.clause::Clause{T}
-    keep.generation_erased = GEN_MAX
+
+    acquire_def(ld, r.predicate)
+    r.current_clause = find_clause(ld, sf, cref.next, r.generation, true)
+    release_def(ld)
+
+    if r.generation >= GEN_TRANSACTION_BASE
+        # A line or include change must not mutate the original clause while the transaction can still be rolled back.
+        if keep.line_no != clause.line_no || keep.source_no != clause.source_no
+            return assert_source_clause(
+                gd, ld, sf, sf.current_procedure::Procedure{T}, clause, cref
+            )   # SYNC: 11.1.4 160ced419
+        end
+        delete!(ld.transaction.reload_pending::IdDict{Clause{T}, Int}, keep)
+    else
+        keep.generation_erased = GEN_MAX
+    end
     copy_clause_source(gd, keep, clause, ld)
+    # The compiler or the QLF reader charged the module for the new copy, which never enters the predicate.
+    ATOMIC_SUB(
+        gd.modules[r.predicate.module_], Val(:code_size),
+        8 * (sizeofClause(length(clause.codes)) + SIZEOF_CREF_CLAUSE)
+    )
     freeClause!(gd, clause, ld)
-    advance_clause(r)
     return cref
 end
 
@@ -515,7 +625,43 @@ function isRedefinedProcedure(proc::Procedure{T}, gen::gen_t)::Bool where {T}
     return false
 end
 
+# A reconsult normally sets the erased generation of the old clauses to GEN_RELOAD and publishes the changes at endReconsult(). For a
+# transactional predicate this file's clauses are hidden in the reloading engine instead (11.1.4, ba6496011).
+# ORIGINAL: upstream's own macro of this name in pl-srcfile.c after our target (11.1.4, ba6496011), taken with the repair it belongs to.
+# SYNC: 11.1.4 ba6496011
+"Whether the reload of `def` goes through the running transaction (pl-srcfile.c)."
+function transactional_reload(ld::PL_local_data{T}, def::Definition{T})::Bool where {T}
+    return ld.transaction.generation != 0 && (def.flags & P_TRANSACT) != 0 &&
+           (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0
+end
+
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, ba6496011), taken with the repair it belongs to.
+# SYNC: 11.1.4 ba6496011
+"Hide the clauses of `def` that `sf` owns and the transaction sees (pl-srcfile.c)."
+function hide_transaction_clauses(
+    ld::PL_local_data{T}, sf::SourceFile{T}, def::Definition{T}
+)::Nothing where {T}
+    tr = ld.transaction
+    acquire_def(ld, def)
+    c = def.impl_clauses.first_clause
+    while c !== nothing
+        cl = c.clause::Clause{T}
+        if cl.owner_no == sf.index && visibleClause(ld, cl, tr.generation)
+            pending = tr.reload_pending
+            if pending === nothing
+                pending = IdDict{Clause{T}, Int}()
+                tr.reload_pending = pending
+            end
+            pending[cl] = sf.index
+        end
+        c = c.next
+    end
+    release_def(ld)
+    return nothing
+end
+
 # PORT: pl-srcfile.c startReconsultFile
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel cbf4e189, src/pl-srcfile.c:900-953)
 # DIVERGES: no allocation failure (`PL_no_memory`); the database and the local data are arguments. `startConsult` calls it
 # on a second consult.
@@ -535,7 +681,9 @@ function startReconsultFile(
     for proc in sf.procedures
         def = proc.definition
 
-        if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0
+        if transactional_reload(ld, def)
+            hide_transaction_clauses(ld, sf, def)
+        elseif (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0
             c = def.impl_clauses.first_clause
             while c !== nothing
                 cl = c.clause::Clause{T}
@@ -559,6 +707,7 @@ function startReconsultFile(
 end
 
 # PORT: pl-srcfile.c reloadContext
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1065-1104)
 # DIVERGES: the table is an `IdDict` (see `sf_reload`); the failure upstream reports as `PL_no_memory()` does not occur; `nothing` is the
 # NULL of a refused `pushPredicateAccessObj!`. The debug messages are not kept.
@@ -573,13 +722,16 @@ function reloadContext(
         reload = p_reload{T}(def, gen_t(0), nothing, nothing, UInt64(0), UInt32(0))
         if (def.flags & (P_THREAD_LOCAL | P_FOREIGN)) != 0
             reload.flags |= P_NO_CLAUSES
-        elseif isRedefinedProcedure(proc, global_generation(gd))
+        elseif transactional_reload(ld, def) ||
+            isRedefinedProcedure(proc, global_generation(gd))
             dref = pushPredicateAccessObj!(ld, gd, def)
             dref.predicate === nothing && return nothing    # freeHeap(reload); return NULL
             reload.generation = dref.generation
+            acquire_def(ld, def)
             reload.current_clause = find_clause(
-                def.impl_clauses.first_clause, reload.generation
+                ld, sf, def.impl_clauses.first_clause, reload.generation, false
             )
+            release_def(ld)
         else
             reload.flags |= P_NEW
         end
@@ -623,6 +775,8 @@ function fix_ssu(r::p_reload{T}, clause::Clause{T})::Nothing where {T}
 end
 
 # PORT: pl-srcfile.c assertProcedureSource
+# SYNC: 11.1.4 160ced419
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel cbf4e189, src/pl-srcfile.c:1108-1204)
 # DIVERGES: `nothing` is upstream's NULL (since SSU1: `assertProcedure!` refused a clause that mixes SSU and normal clauses, its error
 # raised in `ld`, which is an argument for it), and the database is an argument; the debug messages (`DEBUG(MSG_RECONSULT_CLAUSE, ...)`,
@@ -654,14 +808,14 @@ function assertProcedureSource(
         end
 
         if (reload.flags & (P_NEW | P_NO_CLAUSES)) != 0
-            return assertProcedure!(gd, ld, proc, clause, CL_END)
+            return assert_source_clause(gd, ld, sf, proc, clause, nothing)
         end
 
         cref = reload.current_clause
         if cref !== nothing
-            if equal_clause(cref.clause::Clause{T}, clause) &&
-                ((cref.clause::Clause{T}).flags & CL_ERASED) == 0
-                return keep_clause(gd, reload, clause, ld)
+            if reload_candidate(ld, sf, cref.clause::Clause{T}, reload.generation) &&
+                equal_clause(cref.clause::Clause{T}, clause)
+                return keep_clause(gd, ld, sf, reload, clause)
             end
 
             reload.flags |= P_MODIFIED
@@ -670,38 +824,33 @@ function assertProcedureSource(
             cref2 = cref.next
             while cref2 !== nothing
                 c2 = cref2.clause::Clause{T}
-                if GLOBALLY_VISIBLE_CLAUSE(c2, reload.generation) &&
-                    (c2.flags & CL_ERASED) == 0 &&
+                if reload_candidate(ld, sf, c2, reload.generation) &&
                     !((def.flags & P_MULTIFILE) != 0 && c2.owner_no != sf.index) &&
                     equal_clause(c2, clause)
                     # the clauses from `cref` up to `cref2` stay at GEN_RELOAD: `endReconsult` deletes them
                     release_def(ld)
 
                     reload.current_clause = cref2
-                    return keep_clause(gd, reload, clause, ld)
+                    return keep_clause(gd, ld, sf, reload, clause)
                 end
                 cref2 = cref2.next
             end
             release_def(ld)
 
-            cref3 = assertProcedure!(gd, ld, proc, clause, cref)       # inserted before the current clause
-            cref3 === nothing ||
-                ((cref3.clause::Clause{T}).generation_created = rl.reload_gen)
-            return cref3
         else
-            cref3 = assertProcedure!(gd, ld, proc, clause, CL_END)
-            cref3 === nothing ||
-                ((cref3.clause::Clause{T}).generation_created = rl.reload_gen)
-
-            reload.flags |= P_MODIFIED
-
-            return cref3
+            reload.flags |= P_MODIFIED                          # added at the end
         end
+        # assertProcedure!() already assigned a transaction generation and recorded the new clause. Only ordinary reloads need a fixup.
+        cref3 = assert_source_clause(gd, ld, sf, proc, clause, cref)   # inserted before the current clause
+        if cref3 !== nothing && reload.generation < GEN_TRANSACTION_BASE
+            (cref3.clause::Clause{T}).generation_created = rl.reload_gen
+        end
+        return cref3
     elseif sf !== nothing
         sf.number_of_clauses += UInt32(1)
     end
 
-    return assertProcedure!(gd, ld, proc, clause, CL_END)
+    return assert_source_clause(gd, ld, sf, proc, clause, nothing)
 end
 
 # PORT: pl-srcfile.c associateSource
@@ -980,6 +1129,8 @@ function delete_old_predicate(
 end
 
 # PORT: pl-srcfile.c delete_old_predicates
+# SYNC: 11.1.4 ba6496011 (an omitted dynamic predicate may regain its clauses on rollback: it keeps its source link)
+# SYNC: 11.1.4 b71f5a8e4
 # (swipl-devel 18168e62, src/pl-srcfile.c:1500-1524)
 # DIVERGES: `sf.procedures` is a vector (see `unloadFile`): the procedures the reload did not meet are removed from it with `filter!`.
 "Delete the clauses of the predicates `sf` had and the reload did not define again, and drop them from the file's procedures (pl-srcfile.c)."
@@ -990,15 +1141,45 @@ function delete_old_predicates(
     # upstream walks the list newest first, and `sf.procedures` has the newest LAST
     old = copy(sf.procedures)
     for proc in Iterators.reverse(old)
-        if (proc.definition.flags & P_FOREIGN) == 0 && !haskey(rl.procedures, proc)
+        if (proc.definition.flags & P_FOREIGN) == 0 &&
+            !transactional_reload(ld, proc.definition) && !haskey(rl.procedures, proc)
             delete_old_predicate(gd, ld, sf, proc)
+            unlinkProcedureSource(gd, ld, sf, proc)         # SYNC: 11.1.4 b71f5a8e4
         end
     end
     filter!(
-        proc -> (proc.definition.flags & P_FOREIGN) != 0 || haskey(rl.procedures, proc),
+        proc ->
+            (proc.definition.flags & P_FOREIGN) != 0 ||
+            transactional_reload(ld, proc.definition) || haskey(rl.procedures, proc),
         sf.procedures
     )
     return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, ba6496011), taken with the repair it belongs to.
+# SYNC: 11.1.4 ba6496011
+"""
+Retract, through the transaction, the clauses still hidden for `sf` (of `def` only, unless `nothing`): those `keep_clause` did not take out.
+False when a retract raised (pl-srcfile.c).
+"""
+function retract_pending(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T},
+    def::Union{Nothing, Definition{T}}
+)::Bool where {T}
+    pending = ld.transaction.reload_pending
+    rc = true
+    if pending !== nothing && !isempty(pending)
+        for (cl, index) in collect(pending)
+            if index == sf.index && (def === nothing || cl.predicate === def)
+                delete!(pending, cl)
+                transaction_changed_source(ld, sf)          # SYNC: 11.1.4 160ced419
+                if rc && !retractClauseDefinition!(gd, ld, cl.predicate, cl, true)
+                    rc = false
+                end
+            end
+        end
+    end
+    return rc
 end
 
 # PORT: pl-srcfile.c delete_pending_clauses
@@ -1033,6 +1214,7 @@ function delete_pending_clauses(
 end
 
 # PORT: pl-srcfile.c end_reconsult_proc
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel 18168e62, src/pl-srcfile.c:1557-1585)
 # DIVERGES: the database and the local data are arguments; no memory to free (`r.args`, `r`); the debug message is left out.
 "Finish the reload of one predicate; 1 when it held no predicate reference of the reload (pl-srcfile.c)."
@@ -1045,9 +1227,11 @@ function end_reconsult_proc(
     if (r.flags & (P_NEW | P_NO_CLAUSES)) == 0
         def = proc.definition
 
-        delete_pending_clauses(gd, ld, sf, def, r)
+        r.generation < GEN_TRANSACTION_BASE && delete_pending_clauses(gd, ld, sf, def, r)
         fix_attributes(gd, sf, def, r)
-        reconsultFinalizePredicate(gd, ld, sf.reload::sf_reload{T}, def, r)
+        if r.generation < GEN_TRANSACTION_BASE
+            reconsultFinalizePredicate(gd, ld, sf.reload::sf_reload{T}, def, r)
+        end
         if (r.flags & P_CHECK_SSU) != 0
             check_ssu(gd, ld, r)
         end
@@ -1062,6 +1246,7 @@ function end_reconsult_proc(
 end
 
 # PORT: pl-srcfile.c endReconsult
+# SYNC: 11.1.4 ba6496011
 # (swipl-devel 18168e62, src/pl-srcfile.c:1595-1644)
 # DIVERGES: the database and the local data are arguments; the reload's procedures are an `IdDict`, walked in the order of its hash (upstream's
 # table is hashed by address too); the result of
@@ -1071,7 +1256,9 @@ function endReconsult(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
 )::Bool where {T}
     reload = sf.reload
+    rc = true
     if reload !== nothing
+        rc = retract_pending(gd, ld, sf, nothing)
         accessed_preds = length(reload.procedures)
 
         delayEvents(ld)
@@ -1089,19 +1276,26 @@ function endReconsult(
         end
 
         sf.number_of_clauses = reload.number_of_clauses
+        sf.recount = ld.transaction.generation != 0
         sf.reload = nothing
 
         if (ld.reload_nesting -= 1) == 0
             ld.reload_generation = GEN_INVALID
+            pending = ld.transaction.reload_pending
+            if pending !== nothing
+                @assert isempty(pending) "endReconsult: hidden clauses left"
+                ld.transaction.reload_pending = nothing
+            end
         end
 
         pl_garbage_collect_clauses!(gd, ld)
-        return sendDelayedEvents(gd, ld, true) >= 0
+        sendDelayedEvents(gd, ld, true) >= 0 || return false
     end
-    return true
+    return rc
 end
 
 # PORT: pl-srcfile.c startConsult
+# SYNC: 11.1.4 160ced419
 # (swipl-devel 18168e62, src/pl-srcfile.c:1706-1719)
 # DIVERGES: the database and the local data are arguments (`startReconsultFile`).
 "Start consulting the source file `sf`; a second consult starts a reload (pl-srcfile.c)."
@@ -1110,6 +1304,7 @@ function startConsult(
 )::Bool where {T}
     acquireSourceFile(sf)
     sf.ltime = WallTime(ld)
+    setOutdatedSourceFile(sf, false)                # SYNC: 11.1.4 160ced419
     if (sf.count += 1) > 1                          # This is a re-consult
         if !startReconsultFile(gd, ld, sf)
             releaseSourceFile(gd, ld, sf)
@@ -1220,6 +1415,7 @@ function delAllModulesSourceFile__unlocked(
 end
 
 # PORT: pl-srcfile.c unloadFile
+# SYNC: 11.1.4 ba6496011
 # DIVERGES: the database and the local data are arguments (`delayEvents`, `sendDelayedEvents`); `DEBUG(MSG_UNLOAD, …)` is left out;
 # `removeClausesPredicate!` takes `gd` first (src/pl-proc.jl); `sf.procedures` is a vector with the newest LAST (`addProcedureSourceFile` conses
 # onto the front of upstream's list), so it is walked in reverse: the generation of each predicate's erased clauses follows upstream's order.
@@ -1248,11 +1444,17 @@ function unloadFile(
             end
 
             if (def.flags & P_MULTIFILE) == 0
+                unlinkProcedureSource(gd, ld, sf, proc)     # SYNC: 11.1.4 b71f5a8e4
                 clear(def, FILE_ASSIGNED)
                 clear_meta_declaration(def)
             end
         end
-        sf.number_of_clauses -= UInt32(deleted)
+        if sf.recount                                   # the cached count may be smaller
+            sf.number_of_clauses = UInt32(0)
+            sf.recount = false
+        else
+            sf.number_of_clauses -= UInt32(deleted)
+        end
 
         empty!(sf.procedures)                           # freeList(&sf->procedures)
         delAllModulesSourceFile__unlocked(gd, sf)
@@ -1338,6 +1540,7 @@ end
 # (PRED_IMPL("$source_file", 2, source_file, PL_FA_TRANSPARENT); the TABLE says 0 — `PRED_DEF`'s flags
 # win over `PRED_IMPL`'s, so the predicate is NOT transparent: an unqualified head is looked up in
 # `system`, measured on the oracle.) pl-srcfile.c:586-605
+# SYNC: 11.1.4 b71f5a8e4
 "`'\$source_file'(:Head, -File)` (pl-srcfile.c): the file that defines the predicate of `Head`."
 function pl_source_file2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1345,11 +1548,16 @@ function pl_source_file2_va(
     gd = _query_gd(ld)
     descr, file = PL__t0, PL__t0 + 1
     proc = get_procedure(gd, ld, descr, GP_FINDHERE)
-    if proc !== nothing
-        if isDefinedProcedure(gd, proc)
-            sf = indexToSourceFile(gd, Int(proc.source_no))
-            if sf !== nothing && sf.count > 0
-                return PL_unify_atom(ld, file, sf.name) ? FTRUE : FFALSE
+    if proc !== nothing && isDefinedProcedure(gd, proc)
+        index = LOAD_SEQ_CST(proc, Val(:source_no))
+        if index != 0
+            sf = acquireIndexSourceFile(gd, Int(index))
+            if sf !== nothing
+                rc =
+                    LOAD_SEQ_CST(proc, Val(:source_no)) == index && sf.count > 0 &&
+                    PL_unify_atom(ld, file, sf.name)
+                releaseSourceFile(gd, ld, sf)
+                return rc ? FTRUE : FFALSE
             end
         end
     end
@@ -1440,7 +1648,42 @@ function pl_time_source_file3_va(
     return FFALSE
 end
 
+# ORIGINAL: upstream's own function of this name in pl-srcfile.c after our target (11.1.4, ba6496011), taken with the repair it belongs to.
+# SYNC: 11.1.4 ba6496011
+"""
+The number of clauses of `sf`: the loader's count, but after a transactional reconsult the clauses the caller sees, until the next regular load
+(pl-srcfile.c).
+"""
+function source_clause_count(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
+)::Int where {T}
+    sf.recount || return Int(sf.number_of_clauses)
+
+    count = 0
+    LOCKSRCFILE(sf)
+    try
+        for proc in sf.procedures
+            def = proc.definition
+            if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0
+                gen = current_generation(gd, ld, def)
+                acquire_def(ld, def)
+                c = def.impl_clauses.first_clause
+                while c !== nothing
+                    cl = c.clause::Clause{T}
+                    cl.owner_no == sf.index && visibleClause(ld, cl, gen) && (count += 1)
+                    c = c.next
+                end
+                release_def(ld)
+            end
+        end
+    finally
+        UNLOCKSRCFILE(sf)
+    end
+    return count
+end
+
 # PORT: pl-srcfile.c $source_file_property as pl_source_file_property3_va
+# SYNC: 11.1.4 160ced419
 # (PRED_IMPL("$source_file_property", 3, source_file_property, 0)) — pl-srcfile.c:702-733
 # `reloading` reads `sf.reload` (upstream `sf ? sf->reload != NULL : 0`). `loaded` of a file that is not known: c6087acb (swipl 10.1.20,
 # `sf && sf->ltime != 0.0 ? unify : false`) fails there, as does `sf === nothing || sf.ltime == 0.0` here (H10, 10.1.19 read
@@ -1460,8 +1703,10 @@ function pl_source_file_property3_va(
         rc = PL_unify_integer(ld, A3, sf === nothing ? 0 : sf.count)
     elseif _atom_is(ld, property, :reloading)
         rc = PL_unify_bool(ld, A3, sf === nothing ? false : sf.reload !== nothing)   # sf ? sf->reload != NULL : 0
+    elseif _atom_is(ld, property, :outdated)                # SYNC: 11.1.4 160ced419
+        rc = PL_unify_bool(ld, A3, sf !== nothing && sf.outdated)
     elseif _atom_is(ld, property, :number_of_clauses)
-        rc = PL_unify_integer(ld, A3, sf === nothing ? 0 : Int(sf.number_of_clauses))
+        rc = PL_unify_integer(ld, A3, sf === nothing ? 0 : source_clause_count(gd, ld, sf))     # SYNC: 11.1.4 ba6496011
     elseif _atom_is(ld, property, :resource)
         rc = PL_unify_bool(ld, A3, sf === nothing ? false : sf.resource)
     elseif _atom_is(ld, property, :from_state)
@@ -1748,6 +1993,10 @@ function flush_procedure!(
     reload = sf.reload
     if reload !== nothing
         r = get(reload.procedures, proc, nothing)
+        if transactional_reload(ld, proc.definition)        # SYNC: 11.1.4 ba6496011
+            r === nothing || (r.current_clause = nothing)
+            return retract_pending(gd, ld, sf, proc.definition)
+        end
         if r !== nothing
             if (r.flags & (P_NEW | P_NO_CLAUSES)) == 0
                 def = proc.definition

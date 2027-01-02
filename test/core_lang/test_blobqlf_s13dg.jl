@@ -19,6 +19,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rg`, `_rv`, `_rf`, `_RDB`, `_rcall`
+include(joinpath(@__DIR__, "..", "qlf_error_text.jl"))  # `qlf_error_text`
 
 _dg_atom(s) = LK.mk_sym(_R, Symbol(s))
 
@@ -157,7 +158,18 @@ const _DG_WIDE = "αβγ-wide-€"
         @test LK.addClauseWic(gd, ld, st, _dg_put(ld, _rf("dg_w", _rs(_DG_WIDE))), file)
         @test LK.addClauseWic(gd, ld, st, _dg_put(ld, _rf("dg_last", _rs("ok"))), file)
         @test LK.qlfEndPart(st)
-        @test LK.qlfClose(ld, st)       # SIO_FERR of the failed hooks does not stop the flush: true, as swipl's qcompile
+        # writeSourceMarks (pl-qlf.c, f3321f88d): the failed hooks left SIO_FERR on the stream, so no mark is written,
+        # qlfClose answers false and reportStreamError raises io_error(write, Stream) (pl-file.c).
+        @test !LK.qlfClose(ld, st)
+        ex = LK.PL_exception(ld, 0)
+        @test ex != 0
+        formal, op = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
+        LK._PL_get_arg(ld, 1, ex, formal)
+        name, arity = LK.PL_get_name_arity(ld, formal)
+        @test (String(LK.sym_text(name)), arity) == ("io_error", 2)
+        LK._PL_get_arg(ld, 1, formal, op)
+        @test String(LK.sym_text(LK.PL_get_atom(ld, op))) == "write"
+        LK.PL_clear_exception(ld)
         ld.modules_source = wdb.user.index
 
         rdb = _RDB()
@@ -388,10 +400,9 @@ end
         _dg_msg(() -> LK.loadXR(ld, _dg_rstate(bytes)))
     )
     @test runs[] == 1
-    @test occursin(
-        "QLF blob of an unknown type",
-        _dg_msg(() -> LK.loadXR(ld, _dg_rstate(_dg_head("s13dg_nosuch"))))
-    )
+    # pl-qlf.c loadXRc: a type that is not registered is qlfLoadError, and getBlob's 0 goes through with that error pending
+    @test LK.loadXR(ld, _dg_rstate(_dg_head("s13dg_nosuch"))) == 0
+    @test startswith(qlf_error_text(ld), "Invalid QLF record at ")
 end
 
 @testset "the save slot of zipper_blob: the warning with the zipper's number; load_zipper's atom" begin

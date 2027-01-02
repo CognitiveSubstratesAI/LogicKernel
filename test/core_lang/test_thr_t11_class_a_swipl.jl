@@ -198,6 +198,7 @@ end
     ld.statistics.inferences = 16384 - 3
     @test _run_lost(gd, ld, _rf("t11_count", _rg(10)))
     @test ld.statistics.inferences >= 16384
+    @test _peek(ld, "t11_heal")                  # served inside the loop: thread_get_message would serve a queued signal itself
     @test _got(ld, "t11_heal")
     @test ld.thread_sig_head === nothing && !LK.is_signalled(ld) && ld.critical == 0
 end

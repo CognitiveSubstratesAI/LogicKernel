@@ -83,7 +83,7 @@ MUTANTS = [
          new='        v, added = _cov_add!(cov, key, cov_obj{T}(COV_CLAUSE, cref, serial, -1, 0, 0))\n        added || PL_unregister_atom(gd.atoms, blob_handle(cref))    # obj2 != obj: PL_unregister_atom(obj->cref)\n    else\n        # upstream calls lookup_clref for a new record only: its reference is given back\n        nothing\n'),
     dict(id='S13AGCR2-U1 push_undo takes no reference', file='src/pl-undo.jl',
          old='            registerAtomLocally(ld.atoms, a)        # registerAtomLocally(u)',
-         new='            nothing           # nothing\n'),
+         new='            nothing           # nothing'),
     dict(id='S13AGCR2-U2 a run undo goal is not released', file='src/pl-undo.jl',
          old='            PL_unregister_atom(ld.atoms, sched[i], ld)  # PL_unregister_atom(u)\n',
          new='            nothing  # nothing\n'),

@@ -1,7 +1,7 @@
 # ORIGINAL: R2's LB6a gate — the reconsult half of pl-srcfile.c (startReconsultFile, reloadContext, the reload arms of assertProcedureSource, setAttrProcedureSource and setMetapredicateSource, the clause matching, the reload visibility of pl-inline.h) as WHITE-BOX rows; upstream tests it through Prolog (test_reload.pl), which needs the second consult LB6b re-points.
 # test/db/test_reload_blocks_swipl.jl — LB6a's rows (evidence/LB6/plan.md section 3, audit D-0415). LB6a is dead code until LB6b's last commit re-points
 # `startConsult`, so these rows call the functions directly: `startReconsultFile`, `reloadContext`, `assertProcedureSource` on a reload that is set up by hand,
-# `setAttrProcedureSource`, `setMetapredicateSource`, `fix_*`, `check_ssu`, `equal_clause`, `find_clause`/`advance_clause`, `visibleClause`, and the search
+# `setAttrProcedureSource`, `setMetapredicateSource`, `fix_*`, `check_ssu`, `equal_clause`, `find_clause`, `visibleClause`, and the search
 # (`firstClause!`/`nextClause!`) and the database-only functions (`hasClausesDefinition`, `num_visible_clauses`, `getClauses`) while a reload runs.
 # The swipl-compared reload rows (exports, clause lists, `source_file_property` after a second consult) are LB6b's (test/db/test_reload_swipl.jl).
 # EXPECTED VALUES: swipl cannot be asked about a Julia call, so every value below is hand-derived from the upstream code (pl-srcfile.c:889-1405 at cbf4e189,
@@ -620,9 +620,9 @@ end
 end
 
 # ========================================================================================================
-# r14-r16: find_clause, advance_clause, reloadHasClauses, isRedefinedProcedure on lists with erased and invisible clauses
+# r14-r16: find_clause, reloadHasClauses, isRedefinedProcedure on lists with erased and invisible clauses
 # ========================================================================================================
-@testset "r14-r16 find_clause, advance_clause, isRedefinedProcedure, reloadHasClauses" begin
+@testset "r14-r16 find_clause, isRedefinedProcedure, reloadHasClauses" begin
     db = IxDB{_RB}()
     gd, ld = db.gd, db.ld
     sf = _rb_sf(db, "/lb6a/fc.pl")
@@ -635,18 +635,12 @@ end
     @test length(refs) == 4
     @test !LK.GLOBALLY_VISIBLE_CLAUSE(cls[1], g) && LK.GLOBALLY_VISIBLE_CLAUSE(cls[2], g) &&
         !LK.GLOBALLY_VISIBLE_CLAUSE(cls[3], g) && LK.GLOBALLY_VISIBLE_CLAUSE(cls[4], g)    # both sides
-    @test LK.find_clause(refs[1], g) === refs[2]                   # skips the erased one
-    @test LK.find_clause(refs[3], g) === refs[4]                   # skips the one of the future
-    @test LK.find_clause(refs[2], g) === refs[2]                   # a visible one is its own answer
-    @test LK.find_clause(refs[4].next, g) === nothing &&
-        LK.find_clause(nothing, g) === nothing
-    r = LK.p_reload{_RB}(proc.definition, g, refs[2], nothing, UInt64(0), UInt32(0))
-    LK.advance_clause(r)
-    @test r.current_clause === refs[4]                              # past the invisible p(3)
-    LK.advance_clause(r)
-    @test r.current_clause === nothing
-    LK.advance_clause(r)
-    @test r.current_clause === nothing                              # stays at the end
+    @test LK.find_clause(ld, sf, refs[1], g, false) === refs[2]    # skips the erased one
+    @test LK.find_clause(ld, sf, refs[3], g, false) === refs[4]    # skips the one of the future
+    @test LK.find_clause(ld, sf, refs[2], g, false) === refs[2]    # a visible one is its own answer
+    @test LK.find_clause(ld, sf, refs[2].next, g, true) === refs[4]    # past the invisible p(3): no transaction, `after` adds nothing
+    @test LK.find_clause(ld, sf, refs[4].next, g, false) === nothing &&
+        LK.find_clause(ld, sf, nothing, g, false) === nothing
     @test LK.isRedefinedProcedure(proc, g)
     gone = _rb_proc(db, :gone, 1)
     gc = _rb_old!(db, sf, gone, _RB[_rb_p(_RB, :gone, 1)])
@@ -966,17 +960,19 @@ end
     @test LK.equal_clause(old1, new1)                # the precondition: only the flag differs
     cref = _rb_source!(gd, ld, sf, proc, new1)
     @test cref !== nothing && cref.clause === new1   # NOT the erased old clause (A20)
-    @test _rb_same(_rb_list(def), [new1, old1, olds[2]])
+    # find_clause (pl-srcfile.c, ba6496011) asks reload_candidate, which refuses CL_ERASED: the walk starts at p(2), so the new
+    # p(1) goes in before p(2), and the erased old clause keeps the generation the start of the reload gave it
+    @test _rb_same(_rb_list(def), [old1, new1, olds[2]])
     @test new1.generation_created == _RB_RELOAD &&
         old1.generation_erased == _RB_RELOAD
     reload = sf.reload.procedures[proc]
-    @test (reload.flags & LK.P_MODIFIED) != 0 && reload.current_clause.clause === old1
-    # the other side: p(2) equals the live old clause behind it and that one is kept
+    @test (reload.flags & LK.P_MODIFIED) != 0 && reload.current_clause.clause === olds[2]
+    # the other side: p(2) equals the live old clause, and that one is kept
     new2 = _rb_clause(db, sf, proc, _rb_p(_RB, :p, 2))
     cref = _rb_source!(gd, ld, sf, proc, new2)
     @test cref !== nothing && cref.clause === olds[2] &&
         olds[2].generation_erased == LK.GEN_MAX
-    @test _rb_same(_rb_list(def), [new1, old1, olds[2]])
+    @test _rb_same(_rb_list(def), [old1, new1, olds[2]])
     _rb_end!(db)
 end
 

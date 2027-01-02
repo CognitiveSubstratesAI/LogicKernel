@@ -2331,6 +2331,10 @@ load_files(Module:Files, Options) :-
 '$noload'(not_loaded, FullFile, _) :-
     source_file(FullFile),
     !.
+'$noload'(changed, FullFile, _) :-      % load was rolled back
+    '$source_file_property'(FullFile, outdated, true),
+    !,
+    fail.
 '$noload'(changed, Derived, _) :-
     '$derived_source'(_FullFile, Derived, LoadTime),
     time_file(Derived, Modified),
@@ -2833,7 +2837,10 @@ load_files(Module:Files, Options) :-
 '$qend'(state(OldMode, OldModule), Catcher, StageQlf, QlfOut) :-
     '$set_source_module'(_, OldModule),
     '$set_compilation_mode'(OldMode),
-    '$qlf_close',
+    catch('$qlf_close', Error,
+          ( '$install_staged_file'(exception(Error), StageQlf, QlfOut, warn),
+            throw(Error)
+          )),
     '$install_staged_file'(Catcher, StageQlf, QlfOut, warn).
 
 '$set_source_module'(OldModule, Module) :-

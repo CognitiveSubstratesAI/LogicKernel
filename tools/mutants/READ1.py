@@ -26,7 +26,7 @@ def m(i, old, new, targets=READERS, equivalent=None):
 
 
 QQEND = "    _qq_unregister!(rd)                             # the read data is gone: so is its handle (`_QQ_LIVE`)\n"
-BASE = "    rb.base = UInt8[]                               # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)\n"
+BASE = "    rb.base = empty!(rd.nobase)                     # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)\n"
 VARBUF = "    empty!(vt.var_buffer)                           # discardBuffer(&var_name_buffer), discardBuffer(&var_buffer)\n"
 HASH = "    vt.var_hash_size = 0                            # if( var_hash_size ) PL_free(var_buckets)\n"
 OUTQ = "    empty!(rd.op.out_queue)                         # discardBuffer(&_PL_rd->op.out_queue)\n"
@@ -84,20 +84,20 @@ MUTANTS = [
       "        PL_close_foreign_frame(ld, fid)\n        return rval\n",
       equivalent="src/pl-read.jl:read_term_from_stream (the exit): `rd` goes out of scope with the return and holds nothing the answer uses; the freed buffers are garbage either way"),
     m("READ1-atom-to-term-no-free (KILL qk07: the handle outlives the read)",
-      "    free_read_data(rd)\n    Sclose(stream, ld)\n    ld.read_source = oldsrc                         #",
-      "    Sclose(stream, ld)\n    ld.read_source = oldsrc                         #",
+      "    free_read_data(rd)\n    Sclose(stream, ld)\n    copy_source_location!(ld.read_source, oldsrc)    #",
+      "    Sclose(stream, ld)\n    copy_source_location!(ld.read_source, oldsrc)    #",
       targets=["test/core_text/test_quasi_quotation_swipl.jl"]),
     m("READ1-read2-no-free",
       "    free_read_data(rd)\n\n    Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE\n",
       "\n    Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE\n",
       targets=["test/core_text/test_quasi_quotation_swipl.jl"]),   # killed by qk08: the handle outlives the read
     m("READ1-failed-frames-not-discarded",
-      "        discard_pframe(pop!(stack))\n", "        pop!(stack)\n",
-      equivalent="src/pl-read.jl:complex_term (failed_rc): `stack` is a local, its frames are garbage after the return; `discard_pframe` only drops the functor reference of a frame no one reads again"),
+      "        discard_pframe(rd.frames[rd.nframes])\n", "",
+      equivalent="src/pl-read.jl:complex_term (failed_rc): a popped frame is cleared by `push_pframe!` before its next use; `discard_pframe` only drops the functor reference of a frame no one reads again"),
     m("READ1-failed-frames-one-only",
-      "    while !isempty(stack)                           # while( popSegStack(&stack, &frame, pframe) )\n",
-      "    if !isempty(stack)                              # while( popSegStack(&stack, &frame, pframe) )\n",
-      equivalent="src/pl-read.jl:complex_term (failed_rc): the frames left on the local `stack` are garbage after the return either way; only the first one's functor reference is dropped, and nothing reads it"),
+      "    while rd.nframes > 0                            # while( popSegStack(&stack, &frame, pframe) )\n",
+      "    if rd.nframes > 0                               # while( popSegStack(&stack, &frame, pframe) )\n",
+      equivalent="src/pl-read.jl:complex_term (failed_rc): `complex_term` and `free_read_data` set `nframes` to 0, and `push_pframe!` clears a frame before its next use; only the first frame's functor reference is dropped, and nothing reads it"),
 ]
 
 # Every file a mutant above names is run by the baseline (the target rule of tools/mutate_ci.py).

@@ -626,6 +626,14 @@ end
         @test thread() == 0 && put() == [1:4] &&
             (a.dec.state[], a.dec.errmsg) == (X.DEC_ERROR, "cannot decode")
         @test first.(drawn()) == [:Sound_FreeSample]
+        a.dec.state[] = X.DEC_RUNNING                                  # stopped while it decodes: no error
+        fake(:Sound_Decode, p -> begin
+            a.dec.stop = true
+            sample(X.SOUND_SAMPLEFLAG_ERROR)
+            return UInt32(0)
+        end)
+        @test thread() == 0 && a.dec.state[] == X.DEC_RUNNING
+        drawn()
         a.dec.state[], a.dec.stop = X.DEC_RUNNING, true                # stopped: no error, nothing decoded
         @test thread() == 0 && isempty(put()) && a.dec.state[] == X.DEC_RUNNING
         fake(:Sound_NewSample, (args...) -> Ptr{X.Sound_Sample}(C_NULL))
@@ -689,6 +697,9 @@ end
     @test !X.ws_write_audio_stream(as, text("abcd")) && isempty(put()) && isempty(errors())
     @test as.playing == X.OFF && a.stream == C_NULL && X.codeRefsObject(as) == 0
     @test !X.ws_write_audio_stream(as, text("abcd")) && isempty(errors())
+    # a stopped stream takes nothing and says nothing, whatever the data is (sdlaudio.c:1261-1270)
+    @test !X.ws_write_audio_stream(as, X.WCToName(X.charW[X.charW(0x20ac)], 1)) &&
+        isempty(errors())
     X.ws_clear_audio_stream(as)
     @test X.ws_write_audio_stream(as, text("abcd")) && put() == [b"abcd"] &&
         length(OPENED) == 2

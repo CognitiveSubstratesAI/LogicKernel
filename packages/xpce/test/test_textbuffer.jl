@@ -209,6 +209,8 @@ end
     @test name.(syntax_args(tb, 3)) == ["keyword", "comment", "keyword"]
     @test val.(syntax_args(tb, 1)) == [0, 4, 10] && val.(syntax_args(tb, 2)) == [3, 7, 13]
     @test val.(syntax_args(tb, 1, new(:ClassChain, X.NAME_comment))) == [4]
+    # textbuffer.c callSyntaxTextBuffer() tells only the types asked for: the comment is not one of them here
+    @test val.(syntax_args(tb, 1, new(:ClassChain, X.NAME_keyword))) == [0, 10]
 
     tb = buffer("aab")
     @test X.match_syntax(tb, 0, codeunits("aa")) && !X.match_syntax(tb, 0, codeunits("ab"))    # `here` stays, as in C

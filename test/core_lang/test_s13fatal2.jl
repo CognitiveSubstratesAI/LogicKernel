@@ -9,6 +9,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
+include(joinpath(@__DIR__, "..", "qlf_error_text.jl"))  # `qlf_error_text`
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`
 
 "The text `f()` writes to the `user_error` of `ld`."
@@ -146,10 +147,12 @@ end
     tmp = LK.PL_new_term_refs(ld, 3)
     lst = LK.PL_new_term_ref(ld)
     ok = Ref(true)
-    none = Tuple{UInt64, Int, LK.term_t}[]
+    none = ntuple(_ -> (UInt64(0), 0, LK.term_t(0)), LK.MAX_TARGETS)      # no target in use: count 0
     find(l) = system_text(
         () -> (
-            ok[] = LK.find_modules_with_defs(gd, ld, LK.MODULE_user(gd), none, tmp, lst, l)
+            ok[] = LK.find_modules_with_defs(
+                gd, ld, LK.MODULE_user(gd), 0, none, tmp, lst, l
+            )
         ), ld
     )
     @test find(-1) == "system error: OOPS loop in default modules???\n"
@@ -204,12 +207,22 @@ end
     st.load_state.has_moved = true
     st.load_state.save_dir = "/old"
     st.load_state.load_dir = "/" * "y"^LK.PATH_MAX
-    @test fatal_text(() -> LK.qlfFixSourcePath(ld, st, "/old/x"), ld) ==
-        "Path name too long: /old/x"
+    @test LK.qlfFixSourcePath(ld, st, "/old/x") === nothing
+    @test qlf_error_text(ld) == "Path name too long: /old/x"
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE)
     st.load_state.has_moved = false
-    @test fatal_text(() -> LK.qlfFixSourcePath(ld, st, "/" * _S2_LONG), ld) ==
-        "Path name too long: /" * _s2_said(_S2_LONG)
+    @test LK.qlfFixSourcePath(ld, st, "/" * _S2_LONG) === nothing
+    # canonicaliseFileName (pl-os.c) has raised its own error by then, and qlfError keeps a pending one (`PL_exception(0)`)
+    @test st.read_error
+    ex = LK.PL_exception(ld, 0)
+    @test ex != 0
+    formal, what = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
+    LK._PL_get_arg(ld, 1, ex, formal)
+    name, arity = LK.PL_get_name_arity(ld, formal)
+    @test (String(LK.sym_text(name)), arity) == ("representation_error", 1)
+    LK._PL_get_arg(ld, 1, formal, what)
+    @test String(LK.sym_text(LK.PL_get_atom(ld, what))) == "max_path_length"
+    LK.PL_clear_exception(ld)
 end
 
 @testset "pl-init.c:479, :484, :568: a home directory that does not fit" begin

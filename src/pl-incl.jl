@@ -2371,6 +2371,7 @@ mutable struct tr_stack{T}
     clauses::Union{Nothing, Dict{Clause{T}, tr_gen_t}}      # Parent changed clauses
     predicates::Union{Nothing, Dict{Definition{T}, tr_gen_t}}   # Parent changed predicates
     table_trail::Union{Nothing, tbl_trail}                  # Parent changes to tables
+    sources::Union{Nothing, Vector{Int}}                    # Parent changed source files (11.1.4, 160ced419)
     id::Int                                                 # Parent goal (a term_t; 0: none)
     flags::UInt32                                           # TR_* flags
 end
@@ -2391,6 +2392,10 @@ mutable struct ld_transaction{T}
     predicates::Union{Nothing, Dict{Definition{T}, tr_gen_t}}   # Predicates that were changed
     table_trail::Union{Nothing, tbl_trail}                  # Changes to tables (tabling)
     stack::Union{Nothing, tr_stack{T}}                      # Stack of nested transactions
+    # the files whose dynamic predicates this level changed, by index, each referenced (upstream's `tr_source` list, 11.1.4, 160ced419)
+    sources::Union{Nothing, Vector{Int}}
+    # upstream's `LD->reload.pending` (11.1.4, ba6496011): the clauses a reconsult inside a transaction hides, each with the index of its file
+    reload_pending::Union{Nothing, IdDict{Clause{T}, Int}}
 end
 ld_transaction{T}() where {T} =
     ld_transaction{T}(
@@ -2401,6 +2406,8 @@ ld_transaction{T}() where {T} =
         gen_t(0),
         UInt32(0),
         0,
+        nothing,
+        nothing,
         nothing,
         nothing,
         nothing,
@@ -2906,6 +2913,8 @@ mutable struct sourceFile{T}
     system::Bool                                        # system sourcefile: do not reload
     from_state::Bool                                    # Loaded from resource DB state
     resource::Bool                                      # Loaded from resource DB file
+    recount::Bool                                       # transactional reload: count visible clauses (11.1.4, ba6496011)
+    outdated::Bool                                      # (re)load was (partly) rolled back (11.1.4, 160ced419)
     modules::Vector{module_t{T}}                        # modules defined in this file (R2 LB2)
     reload::Union{Nothing, sf_reload{T}}                # Reloading context (R2 LB6a; nothing: NULL)
     const mutex::counting_mutex                         # Mutex to guard procedures
@@ -2918,7 +2927,7 @@ function Base.deepcopy_internal(sf::sourceFile{T}, stay::IdDict) where {T}
     y = sourceFile{T}(
         sf.name, sf.mtime, sf.ltime, Procedure{T}[], nothing, sf.magic, sf.count,
         sf.number_of_clauses, sf.index, (@atomic sf.references), sf.isfile, sf.system,
-        sf.from_state, sf.resource, module_t{T}[], nothing,
+        sf.from_state, sf.resource, sf.recount, sf.outdated, module_t{T}[], nothing,
         Base.deepcopy_internal(sf.mutex, stay)::counting_mutex
     )
     stay[sf] = y

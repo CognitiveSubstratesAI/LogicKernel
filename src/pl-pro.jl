@@ -73,7 +73,7 @@ function callProlog(
     g == 0 && return _callProlog_error(ld, ex)
     ok, m = PL_strip_module(gd, ld, goal, module_, g)
     ok || return false
-    fd = PL_get_functor(ld, g)
+    fd = @inline PL_get_functor(ld, g)                  # the pair in registers (C writes through `&fd`)
     if fd === nothing                                   # !PL_get_functor(g, &fd)
         PL_error(ld, ERR_TYPE, mk_sym(T, :callable), goal)  # ERR_TYPE: `rewrite_callable` strips `goal`'s qualifiers
         ex !== nothing && (ex[] = ld.exception_term)

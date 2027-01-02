@@ -39,6 +39,61 @@ function tr_clause_table(tr::ld_transaction{T})::Dict{Clause{T}, tr_gen_t} where
     return t
 end
 
+# Loading a file inside a transaction updates static code and the administration that the file is loaded globally, while its clauses
+# for dynamic predicates are part of the transaction. The files that changed dynamic predicates are kept, to be marked `outdated` on
+# rollback (11.1.4, 160ced419).
+
+# ORIGINAL: upstream's own function of this name in pl-transaction.c after our target (11.1.4, 160ced419), taken with the repair it belongs to.
+# SYNC: 11.1.4 160ced419
+"Record that `sf` changed a dynamic predicate in the running transaction, holding a reference to it (pl-transaction.c)."
+function transaction_changed_source(
+    ld::PL_local_data{T}, sf::SourceFile{T}
+)::Nothing where {T}
+    tr = ld.transaction
+    sources = tr.sources
+    if sources === nothing
+        sources = Int[]
+        tr.sources = sources
+    end
+    sf.index in sources && return nothing
+    acquireSourceFile(sf)
+    push!(sources, sf.index)
+    return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-transaction.c after our target (11.1.4, 160ced419), taken with the repair it belongs to.
+# SYNC: 11.1.4 160ced419
+"Drop the level's changed files, marking them outdated on a rollback (pl-transaction.c)."
+function finish_sources(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, rollback::Bool
+)::Nothing where {T}
+    sources = ld.transaction.sources
+    sources === nothing && return nothing
+    ld.transaction.sources = nothing
+    for index in sources
+        sf = indexToSourceFile(gd, index)::SourceFile{T}
+        rollback && setOutdatedSourceFile(sf, true)
+        releaseSourceFile(gd, ld, sf)
+    end
+    return nothing
+end
+
+# ORIGINAL: upstream's own function of this name in pl-transaction.c after our target (11.1.4, 160ced419), taken with the repair it belongs to.
+# SYNC: 11.1.4 160ced419
+"Give the parent level the files the nested one changed (pl-transaction.c)."
+function merge_sources(
+    parent::tr_stack{T}, sources::Union{Nothing, Vector{Int}}
+)::Nothing where {T}
+    sources === nothing && return nothing
+    mine = parent.sources
+    if mine === nothing
+        parent.sources = sources
+    else
+        append!(mine, sources)
+    end
+    return nothing
+end
+
 # PORT: pl-transaction.c tr_free_clause_symbol
 # DIVERGES: the database and the engine are arguments; the value, which upstream ignores, is not passed.
 "The `free_symbol` of the changed-clauses table: release the clause `cl` (pl-transaction.c)."
@@ -259,6 +314,7 @@ function transaction_commit(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
 end
 
 # PORT: pl-transaction.c transaction_discard
+# SYNC: 11.1.4 160ced419
 # DIVERGES: the debug messages are not kept; `predicate_update_event` takes `gd` and `ld` and the action as the atom of its name.
 # The walk goes over the entries the table has when it starts (upstream's enumeration: the table it was started on): a listener's own changes
 # go into the table of a nested transaction, not into the walk. The outermost transaction (`generation` is 0 by now) sets its tables
@@ -319,17 +375,25 @@ function transaction_discard(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool 
         tr.clauses = nothing
         tr.predicates = nothing
     end
+    finish_sources(gd, ld, true)                            # SYNC: 11.1.4 160ced419
     return rc
 end
 
 # PORT: pl-transaction.c merge_clause_tables
+# SYNC: 11.1.4 34cfa8828
+# A clause the parent asserted and the nested transaction retracted keeps the parent's assertion entry; the local erase is
+# finished as for retract/1 while the nested transaction's state is still the current one.
 "Merge the changed clauses of a nested transaction into its parent's table (pl-transaction.c)."
 function merge_clause_tables(
-    into::Dict{Clause{T}, tr_gen_t}, from::Dict{Clause{T}, tr_gen_t}
+    gd::PL_global_data{T}, ld::PL_local_data{T}, into::Dict{Clause{T}, tr_gen_t},
+    from::Dict{Clause{T}, tr_gen_t}
 )::Nothing where {T}
     for (cl, v) in from
-        if get!(into, cl, v) == v
+        old = get!(into, cl, v)
+        if old == v
             acquire_clause(cl)                              # new in outer table
+        elseif v == GEN_NESTED_RETRACT && IS_ASSERT_GEN(old)
+            retract_clause!(gd, ld, cl, cl.generation_erased)
         else
             into[cl] = v                                    # already in outer table
         end
@@ -461,6 +525,7 @@ function transaction(
     if tr.generation != 0                                   # nested transaction
         parent = tr_stack{T}(
             tr.stack, tr.gen_nest, tr.generation, tr.clauses, tr.predicates, tr.table_trail,
+            tr.sources,
             tr.id, tr.flags
         )
 
@@ -471,6 +536,7 @@ function transaction(
         tr.gen_nest = tr.generation
         tr.flags = flags
         tr.table_trail = nothing
+        tr.sources = nothing                                # SYNC: 11.1.4 160ced419
         rc = callProlog(gd, ld, 0, goal, PL_Q_PASS_EXCEPTION)
         if rc && constraint != 0
             rc = callProlog(gd, ld, 0, constraint, PL_Q_PASS_EXCEPTION)
@@ -487,16 +553,6 @@ function transaction(
                     parent.table_trail = tr_ttrail
                 end
             end
-            tr_preds = tr.predicates                        # a field read twice is not narrowed: bind it first
-            if tr_preds !== nothing
-                parent_preds = parent.predicates
-                if parent_preds !== nothing
-                    merge_pred_tables(parent_preds, tr_preds)
-                else
-                    parent.predicates = tr_preds
-                end
-            end
-
             tr_clauses = tr.clauses
             if tr_clauses !== nothing
                 parent_clauses = parent.clauses
@@ -508,12 +564,27 @@ function transaction(
                         end
                     end
                     if !discard
-                        merge_clause_tables(parent_clauses, tr_clauses)
+                        merge_clause_tables(gd, ld, parent_clauses, tr_clauses)
                         tr_destroy_clause_table(gd, ld, tr_clauses)
                     end
                 else
                     parent.clauses = tr_clauses
                 end
+            end
+
+            # Finishing a local erase above can update the predicate table (SYNC: 11.1.4 34cfa8828). The C's
+            # `goto nested_discard` of a refused bulk update passes this by.
+            if !discard
+                tr_preds = tr.predicates                        # a field read twice is not narrowed: bind it first
+                if tr_preds !== nothing
+                    parent_preds = parent.predicates
+                    if parent_preds !== nothing
+                        merge_pred_tables(parent_preds, tr_preds)
+                    else
+                        parent.predicates = tr_preds
+                    end
+                end
+                merge_sources(parent, tr.sources)           # SYNC: 11.1.4 160ced419
             end
         end
         if discard
@@ -525,6 +596,7 @@ function transaction(
         tr.clauses = parent.clauses
         tr.predicates = parent.predicates
         tr.table_trail = parent.table_trail
+        tr.sources = parent.sources                         # SYNC: 11.1.4 160ced419
         tr.stack = parent.parent
         tr.id = parent.id
         tr.flags = parent.flags
@@ -573,6 +645,7 @@ function transaction(
         end
         tr.id = 0
         tr.generation = 0
+        finish_sources(gd, ld, false)                       # committed. SYNC: 11.1.4 160ced419
         tr.gen_max = 0
         tr.gen_base = GEN_INFINITE
         tr.gen_start = 0
@@ -638,6 +711,7 @@ function _transaction_unwind!(
         trans.clauses = parent.clauses
         trans.predicates = parent.predicates
         trans.table_trail = parent.table_trail
+        trans.sources = parent.sources
         trans.stack = parent.parent
         trans.id = parent.id
         trans.flags = parent.flags

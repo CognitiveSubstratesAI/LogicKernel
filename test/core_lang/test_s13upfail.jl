@@ -13,6 +13,10 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include("up_tests_runner.jl")
 include(joinpath(@__DIR__, "..", "child_run.jl"))
 
+# All children together: after one that waited for ever the others get what is left, a minute at least (a planted fault that makes every
+# child wait was cut at the target's 1500 s and had no verdict: S13UPFAIL-3, 1 January 2027; a healthy file takes 15 s).
+const _UPF_END = time() + 900
+
 "Run `goal` over the file `path` in a child of the kernel's command line; its exit status and all it wrote."
 function _upf_run(tmp::String, path::String, goal::String)::Tuple{Int, String}
     exe = pk_prolog_executable(tmp)
@@ -21,7 +25,8 @@ function _upf_run(tmp::String, path::String, goal::String)::Tuple{Int, String}
     # an end of its own: a child that waits for ever (a sleep of the alarm's scheduler that does not end) fails here in minutes,
     # not at the target's limit. With the precompile workload off a child compiles what it runs first, several minutes of it.
     p, _ = lk_run_child(
-        "test_s13upfail: $goal", cmd; seconds=480.0, stdin=devnull, stdout=out, stderr=out
+        "test_s13upfail: $goal", cmd; seconds=clamp(_UPF_END - time(), 60.0, 480.0),
+        stdin=devnull, stdout=out, stderr=out
     )
     return (p.exitcode, read(out, String))
 end

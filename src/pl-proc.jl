@@ -789,7 +789,7 @@ past `MAXARITY`, or the name is no callable atom: then `type_error(callable, Hea
 function get_head_functor(
     ld::PL_local_data{T}, head::term_t, how::Int
 )::Tuple{T, Int} where {T}
-    fd = PL_get_functor(ld, head)
+    fd = @inline PL_get_functor(ld, head)                       # the pair in registers (C writes through `fdef`)
     if fd === nothing                                           # !PL_get_functor(head, fdef)
         if (how & GP_TYPE_QUIET) == 0
             PL_error(ld, ERR_TYPE, mk_sym(T, :callable), head)
@@ -3653,6 +3653,7 @@ end
 
 
 # PORT: pl-proc.c redefineProcedure
+# SYNC: 11.1.4 356ec9cfc
 # DIVERGES: the database `gd` is an argument; the warnings go to `printMessage`. A definition another file — or C — made is abolished (`abolishProcedure!`: a second file defining a
 # predicate, a foreign predicate redefined) after its warning; for a thread-local predicate that is the
 # `thread_local_procedure` permission error of abolishProcedure (since LB2, now by `abolishProcedure!` itself).
@@ -3683,7 +3684,8 @@ function redefineProcedure(
         first === nothing && return true            # (*) see above
 
         cl = first.clause::Clause{T}
-        if cl.owner_no == sf.index
+        owner = Int(cl.owner_no)                    # SYNC: 11.1.4 356ec9cfc
+        if owner == sf.index
             sf.reload !== nothing && !reloadHasClauses(sf, proc) && return true      # (**) see above
             if ((ld.debugstatus_styleCheck & ~suppress) & DISCONTIGUOUS_STYLE) != 0 &&
                 (def.flags & P_DISCONTIGUOUS) == 0 && sf.current_procedure !== nothing
@@ -3708,6 +3710,10 @@ function redefineProcedure(
             # pl-proc.c:4014 (`ison(def, P_THREAD_LOCAL)` -> ERR_MODIFY_THREAD_LOCAL_PROC) is dead upstream: `def` is the local
             # definition there, which has P_THREAD_LOCAL cleared (pl-proc.c:8102); measured on swipl 10.1.19: the warning
             # `Redefined static procedure`, then abolishProcedure()'s permission_error (pl-proc.c:1537), here `abolishProcedure!`'s.
+            unlinkRedefinedProcedure(gd, ld, proc, owner)           # SYNC: 11.1.4 356ec9cfc
+            if proc.source_no != owner
+                unlinkRedefinedProcedure(gd, ld, proc, Int(proc.source_no))
+            end
             return abolishProcedure!(gd, ld, proc, gd.modules[def.module_])
         end
     end
@@ -4565,6 +4571,10 @@ get_procedure_resolve(
 ) where {T} =
     get_procedure(gd, ld, descr, GP_RESOLVE)
 
+# PORT: pl-proc.c FUNCTOR_gdiv2
+"The functor word of `///2` (pl-funct.ih `FUNCTOR_gdiv2`)."
+const FUNCTOR_gdiv2 = builtin_functor("gdiv", 2)
+
 # PORT: pl-proc.c get_functor as get_functor_procedure
 # (the body of `get_functor` after the module is stripped; `how` as upstream's: `GF_PROCEDURE`, `GF_NAMEARITY`)
 # DIVERGES: returns `(name, arity)`, arity -1 with the error raised where upstream returns false and writes `fdef`; no `h`.
@@ -4574,8 +4584,10 @@ function get_functor_procedure(
     ld::PL_local_data{T}, head::term_t, how::Int=GF_PROCEDURE
 )::Tuple{T, Int} where {T}
     dcgpi = false
-    if PL_is_functor(ld, head, mk_sym(T, :/), 2) ||
-        (dcgpi = PL_is_functor(ld, head, mk_sym(T, :(//)), 2))
+    k, w, _ = _deref_loc(ld, -(head + 1))               # PL_is_functor: the compound's functor word, no term is built
+    f = k == DU_WORD && _is_gcompound(w) ? ld.gstack[valPtr(w)] : word(0)
+    if f == FUNCTOR_divide2 ||                          # PL_is_functor(head, FUNCTOR_divide2)
+        (dcgpi = f == FUNCTOR_gdiv2)                    # (dcgpi=PL_is_functor(head, FUNCTOR_gdiv2))
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, head, a)
         name = PL_get_atom_ex(ld, a)                    # PL_get_atom_ex(a, &name)
@@ -6301,6 +6313,23 @@ unprotectCRef(::ClauseRef)::Nothing = nothing
 # pl-proc.c:84, and never calls it outside `DEBUG(0, ...)`); with no table of protected references the answer is false.
 "Whether a clause reference is protected: never, with no protection table (pl-proc.c)."
 isProtectedCRef(::ClauseRef)::Bool = false
+
+# ORIGINAL: upstream's own function of this name in pl-proc.c after our target (11.0.4, 1c573f218), taken with the repair it
+# belongs to.
+# SYNC: 11.1.4 abf0a5006
+"""
+`countNewClause` accounts for a new clause that is not created by the compiler: the counterpart of `unallocClause!`. The caller must have set
+`c.source_no` and `c.owner_no` (pl-proc.c).
+"""
+function countNewClause(gd::PL_global_data{T}, c::Clause{T})::Nothing where {T}
+    ATOMIC_ADD(gd, Val(:statistics_codes), length(c.codes))     # ATOMIC_ADD(&GD->statistics.codes, c->code_size)
+    ATOMIC_ADD(gd, Val(:statistics_clauses), 1)                 # ATOMIC_INC(&GD->statistics.clauses)
+    if c.source_no != 0
+        acquireSourceFileNo(gd, c.source_no)
+        c.owner_no != c.source_no && acquireSourceFileNo(gd, c.owner_no)
+    end
+    return nothing
+end
 
 # PORT: pl-proc.c unallocClause
 # (swipl-devel 18168e629eab, src/pl-proc.c:1731-1748)

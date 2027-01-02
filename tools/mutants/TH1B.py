@@ -15,9 +15,10 @@ I = "src/pl-incl.jl"
 S = "src/pl-setup.jl"
 LOCK_LINE = "    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id + 1])\n"
 UNLOCK_LINE = "    (id == L_THREAD || gd.thread_enabled) && countingMutexUnlock(gd.mutexes[id + 1])\n"
-# a fault these rows plant breaks the boot: the child-process boot runs first, so the run ends with a failing test
+# a fault these rows plant can break the boot: the child-process boot runs FIRST. A test file that boots outside a testset ends with a
+# bare LoadError, which mutate_drive.judge reads as "does not load"; the child makes the broken boot a failing test.
 BOOT = ["test/core_lang/test_boot_child.jl"]
-TARGETS = TARGETS + BOOT
+TARGETS = BOOT + TARGETS
 
 MUTANTS = [
     # the ids and the table

@@ -200,7 +200,8 @@ end
 # search holds both in its `index_context`). The form without `tr` (and so without a transaction) is for the callers that have no local data
 # (the first-clause search of pl-proc.jl, pl-supervisor.jl, pl-wrap.jl): inside a transaction they see the global generations only.
 # `rgen` is GEN_INVALID (0) outside a reload, and then the two tests are skipped: the kernel's generations start at 0, where upstream's start at 1, so a clause of generation 0 must not match.
-# DIVERGES (representation): the `rgen != GEN_INVALID` guard is this port's, upstream has none.
+# DIVERGES (representation): upstream's `LD->reload.pending` is `tr.reload_pending`: it holds clauses only inside a transaction.
+# SYNC: 11.1.4 ba6496011 (the `rgen != GEN_INVALID` guard is upstream's too from here on)
 "True when clause `cl` is visible in generation `gen`, with `rgen` the generation being reloaded and `tr` the transaction state (pl-inline.h)."
 function visibleClause(
     cl::Clause{T}, gen::gen_t, rgen::gen_t, tr::Union{Nothing, ld_transaction{T}}
@@ -214,6 +215,12 @@ function visibleClause(
         end
         if c == rgen
             return true
+        end
+        # A transactional reconsult must not change the shared generations of clauses it may yet keep (startReconsultFile).
+        # SYNC: 11.1.4 ba6496011
+        if tr !== nothing
+            pending = tr.reload_pending
+            pending !== nothing && haskey(pending, cl) && return false
         end
     end
     if c <= gen && e > gen

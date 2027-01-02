@@ -111,3 +111,5 @@ t(t73, L) :- r(uri_query_components('a=1&flag', Q), Q, L).
 t(t74, L) :- r(uri_query_components('&', Q), Q, L).
 t(t75, L) :- r(uri_query_components('a=1;noval;b=2', Q), Q, L).
 t(t76, L) :- r(uri_query_components('&a=1&&b=x=y&c=&', Q), Q, L).
+% a % that encodes nothing: as it is in an IRI, %25 in a URI
+t(t77, L) :- r(findall(N-M, ( member(X, ['http://a.b/c%zz', 'http://a.b/c%', 'http://a.b/c%4', 'http://a.b/c?q=%zz', 'http://a.b/%zz%25%2f']), uri_normalized_iri(X, N), uri_normalized(X, M) ), Es), Es, L).

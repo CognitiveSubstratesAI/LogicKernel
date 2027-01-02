@@ -98,6 +98,37 @@ end
     @test places(pb, (1, 2, 3)) == [0, 8, 92]              # hfill
 end
 
+@testset "a justified paragraph's ends are not stretched" begin   # parbox.c fill_line, justify_line
+    sp = content(textbox(100, "a b"), 2)
+    br = held(
+        X.HBox(
+            new(
+                :ClassHBox,
+                int(0),
+                int(12),
+                int(4),
+                rubber(int(1), int(0), int(0), X.NAME_force)
+            )
+        )
+    )
+    pb = parbox(100, X.NAME_justify, tbox("a"), sp, tbox("b"))   # the last line
+    compute(pb)
+    @test places(pb, (1, 3)) == [0, 16]
+    pb = parbox(100, X.NAME_justify, tbox("a"), sp, tbox("b"), br, tbox("c"))
+    compute(pb)                                            # a line that a forced break ends
+    @test places(pb, (1, 3, 5)) == [0, 16, 0]
+end
+
+@testset "a graphical at a side of a line with a hfill" begin   # parbox.c justify_line
+    fill_ = held(
+        X.HBox(new(:ClassHBox, int(0), int(0), int(0), rubber(int(3), int(1), int(0))))
+    )
+    gr = box(0, 0, 30, 40)
+    pb = parbox(100, X.NAME_left, grbox(gr, X.NAME_left), tbox("a"), fill_, tbox("b"))
+    compute(pb)
+    @test places(pb, (2, 4)) == [35, 92]                   # the graphical takes no room in the line
+end
+
 @testset "a graphical at a side" begin                     # parbox.c PlaceAlignedGr, push_shape_graphicals
     gr = box(0, 0, 30, 40)
     pb = parbox(100, X.NAME_left, grbox(gr, X.NAME_left))
@@ -140,6 +171,7 @@ end
     X.add_left_margin(s, 0, 20, 30)
     X.add_left_margin(s, 0, 15, 50)
     @test s.ln == 3 && s.left[1:2] == [X.shape_cell(0, 10, 10), X.shape_cell(0, 15, 55)]
+    @test s.left[3] == X.shape_cell()                      # the cell that was there is not moved up
     # C: the third cell is what the stack held; here it bounds no line
     X.add_right_margin(s, 0, 10, 90)
     @test margins(0) == (55, 30)

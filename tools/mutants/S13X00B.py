@@ -12,8 +12,8 @@ N = "packages/xpce/src/ker/name.jl"
 S = "packages/xpce/src/ker/self.jl"
 
 
-def m(n, what, file, old, new, targets):
-    return dict(id='S13X00B-%s %s' % (n, what), file=file, old=old, new=new, targets=targets)
+def m(n, what, file, old, new, targets, **more):
+    return dict(id='S13X00B-%s %s' % (n, what), file=file, old=old, new=new, targets=targets, **more)
 
 
 MUTANTS = [
@@ -100,7 +100,9 @@ MUTANTS = [
     m('S16', 'getMaxGoalDepthPce shows the number', S, 'depth == NO_MAX_GOAL_DEPTH ? NIL : toInt(depth)', 'toInt(depth)', TS),
     m('S17', 'getFdPce counts the open ones', S, 'fstat_self(i, buf) == -1', 'fstat_self(i, buf) == 0', TS),
     m('S18', 'wsVersionPart, major', S, 'toInt(div == 10000 ? v : v % 100)', 'toInt(v)', TS),
-    m('S19', 'wsVersionPart of no number', S, 'v = isInteger(pce.window_system_version) ?', 'v = true ?', TS),
+    m('S19', 'wsVersionPart of no number', S, 'v = isInteger(pce.window_system_version) ?', 'v = true ?', TS,
+      equivalent='whatever is no number here is nothing or an address, whose bits valNum reads as a number near 0 '
+                 'and valInt makes 0 of (kernel.jl:139-152): both arms give 0'),
     m('S20', 'count_subclasses leaves the class out', S, 'rval::PceInt = ONE\n', 'rval::PceInt = ZERO\n', TB),
     m('S21', 'cpu time, user', S, 'Float32(Float32(utime) / 60.0)', 'Float32(Float32(utime) / 100.0)', TS),
     m('S22', 'cpu time, system', S, 'Float32(Float32(stime) / 60.0)', 'Float32(Float32(utime) / 60.0)', TS),
@@ -108,7 +110,7 @@ MUTANTS = [
     m('S24', 'getMinIntegerPce', S, 'return toInt(PCE_MIN_INT)', 'return toInt(PCE_MIN_INT + 1)', TS),
     m('S25', 'the date keeps its newline', S, 'tmp = first(text, 24)', 'tmp = text', TB),
     m('S26', 'the group id is the user id', S, 'return toInt(pwd.pw_gid)', 'return toInt(pwd.pw_uid + 1)', TS),
-    m('S27', 'the home directory is the shell', S, 'CtoName(unsafe_string(pwd.pw_dir))', 'CtoName(unsafe_string(pwd.pw_shell))', TS),
+    m('S27', 'the home directory is the shell', S, 'CtoName(unsafe_string(pwd.pw_dir))', 'CtoName(unsafe_string(pwd.pw_shell))', TB),
     m('S28', 'a named user is the current one', S, 'ptr = if isDefault(user)', 'ptr = if true', TS),
     m('S29', 'syntaxPce keeps the flags of the old separator', S, 'char_flags[GD.syntax.word_separator + 1] = PU', 'nothing', TB),
     m('S30', 'syntaxPce does not set the new separator', S, 'char_flags[valInt(ws) + 1] = WS', 'nothing', TB),
@@ -118,7 +120,9 @@ MUTANTS = [
     m('S34', 'resetPce keeps the debugger on', S, '    if notNil(pce)\n        debuggingPce(pce, OFF)\n', '    if notNil(pce)\n', TB),
     m('S35', 'resetPce keeps the caught errors', S, '        clearChain(pce.catched_errors)\n', '', TB),
     m('S36', 'resetPce keeps the level of changes', S, '    GD.changedLevel = 0\n', '', TB),
-    m('S37', 'defineClassPce loses its message', S, '        @assign class make_class_message msg\n', '', TB),
+    m('S37', 'defineClassPce loses its message', S, '        @assign class make_class_message msg\n', '', TB,
+      equivalent='dead branch: it needs <-realised to be @default and nothing sets that: resetSlotsClass fills the pce '
+                 'slots with CLASSDEFAULT (class.jl:26-40), later writes are @on or @off (self.c:1069 is the same)'),
     m('S38', 'getVersionPce, a dot at the end', S, "if q > 0 && s[q] == UInt8('.')", 'if false', TS),
     m('S39', 'getVersionPce reads two numbers', S, '        for _ in 1:3\n            while q < len', '        for _ in 1:2\n            while q < len', TS),
     m('S40', 'getVersionPce, the number', S, 'major * 10000 + minor * 100 + patchlevel', 'major * 10000 + minor * 100', TS),

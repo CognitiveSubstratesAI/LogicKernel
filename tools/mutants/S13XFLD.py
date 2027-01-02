@@ -30,7 +30,9 @@ MUTANTS = [
     m('P5', 'the media sources: a plain call', 'callField(Bool, S.media_sources[i])', 'S.media_sources[i]()', SRC + "sdl/sdlaudio.jl"),
     m('P6', 'the characters of a line: a plain call', 'callField(Int, (ti.fetch::FetchFunction).f, ti.text, tc)',
       '(ti.fetch::FetchFunction).f(ti.text, tc)', SRC + "txt/textimage.jl"),
-    m('P7', 'the answer of hostQuery is not C\'s int', 'callField(hostInt, f, what, value)', 'callField(Bool, f, what, value)',
+    # only outside a build: the build itself asks, and a tree that does not load has no verdict
+    m('P7', 'the answer of hostQuery is not C\'s int', 'callField(hostInt, f, what, value)',
+      'callField(ccall(:jl_generating_output, Cint, ()) == 0 ? Bool : hostInt, f, what, value)',
       SRC + "itf/interface.jl"),
     # the list and its check
     m('L1', 'a place is not in the list', '    ("ker/trace.jl", :writeGoal, :writeGoalArgs, "Bool", :callField, "ker/trace.c:250"),\n', '', L),

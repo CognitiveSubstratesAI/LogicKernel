@@ -1145,13 +1145,11 @@ end
 "Append the multibyte sequence of `c` in the process locale to `buf`; false if it cannot be represented (pl-text.c)."
 function wctobuffer(c::Int, mbs::Vector{UInt8}, buf::Vector{UInt8})::Bool
     ansi_locale_init()
-    b = zeros(UInt8, PL_MB_LEN_MAX)
-    n = ansi_wcrtomb(c, mbs, b)
-    n < 0 && return false                                   # cannot represent
-    for i in 1:n
-        push!(buf, b[i])
-    end
-    return true
+    n0 = length(buf)                                        # char b[PL_MB_LEN_MAX]: the room is the end of `buf`
+    resize!(buf, n0 + PL_MB_LEN_MAX)
+    n = GC.@preserve buf ansi_wcrtomb(c, mbs, pointer(buf, n0 + 1))
+    resize!(buf, n0 + max(n, 0))
+    return n >= 0                                           # false: cannot represent
 end
 
 # ORIGINAL (Y1): upstream hands a C string to its callers (`PL_get_nchars` with `REP_FN`/`REP_UTF8`); the

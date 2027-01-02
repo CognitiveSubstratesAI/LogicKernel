@@ -1605,7 +1605,9 @@ end
 
 # ORIGINAL (PORT-F3): libc's `wcrtomb(b, (wchar_t)c, state)` through `ccall`; `wchar_t` is a 32-bit int on Linux.
 "The bytes of the multibyte sequence of `c` under the process LC_CTYPE, written to `b`: their count, or -1 (`(size_t)-1`)."
-function ansi_wcrtomb(c::Int, state::Vector{UInt8}, b::Vector{UInt8})::Int
+function ansi_wcrtomb(
+    c::Int, state::Vector{UInt8}, b::Union{Vector{UInt8}, Ptr{UInt8}}
+)::Int
     n = ccall(
         (:wcrtomb, LIBC), Csize_t, (Ptr{UInt8}, Cint, Ptr{UInt8}), b, c % Cint, state
     )

@@ -270,6 +270,12 @@ hidden(b) =
     # a line feed on the bottom row of a region
     b = feed(folded_screen(), "\e[2;4r\e[4;1H\nXX")
     @test (shown(b), hidden(b)) == (["top", "?- two.", "t1", "XX", "t2", "t3"], kept)
+    # a region that starts below the fold: its first line is the one its first row shows
+    b = feed(folded_screen(), "\e[3;5r\e[T")
+    @test (shown(b), hidden(b)) == (["top", "?- one.", "", "?- two.", "t1", "t3"], kept)
+    # CUU counts rows over a closed fold: what is written lands on the marker's line, not on a hidden one
+    b = feed(folded_screen(), "\e[3;1H\e[AXX")
+    @test (shown(b), hidden(b)) == (["top", "XX one.", "?- two.", "t1", "t2", "t3"], kept)
     # IL and DL
     b = feed(folded_screen(), "\e[2;4r\e[2;1H\e[L")
     @test (shown(b), hidden(b)) == (["top", "", "?- one.", "?- two.", "t2", "t3"], kept)

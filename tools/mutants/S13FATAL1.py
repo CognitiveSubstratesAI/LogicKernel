@@ -48,8 +48,7 @@ MUTANTS = [
     m("sys-form", "src/pl-init.jl", "    Base.invokelatest(sysError, _query_gd(ld), ld, msg)\n", "", [N]),
     m("api-form", "src/pl-init.jl", "    Base.invokelatest(PL_api_error, _query_gd(ld), ld, msg)\n", "", [N]),
     # a site that raises again
-    m("raise", "src/pl-qlf.jl", 'fatalError_noreturn(ld, "Unexpected EOF in UCS atom")', 'error("Unexpected EOF in UCS atom")', [Q]),
-    m("raise-double", "src/pl-qlf.jl", 'fatalError_noreturn(ld, "Unexpected end-of-file in QLT file")', 'error("Unexpected end-of-file in QLT file")', [N, Q]),
+    m("raise", "src/pl-qlf.jl", "            if c < 0\n                qlfReadError(s)\n                break\n", "            if c < 0\n                break\n", [Q]),
     # a condition moved by one
     m("endif", "src/pl-qlf.jl", "                if cond.depth == 0\n                    fatalError", "                if cond.depth < 0\n                    fatalError", [QS]),
     m("opcode", "src/pl-qlf.jl", "    if op >= _PIN_I_HIGHEST\n", "    if op > _PIN_I_HIGHEST\n", [Q]),
@@ -69,5 +68,4 @@ MUTANTS = [
         [N],
     ),
     # a text changed
-    m("load-error", "src/pl-qlf.jl", '        "$(state.wicFile): QLF format', '        "QLF format', [C]),
 ]

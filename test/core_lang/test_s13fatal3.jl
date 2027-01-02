@@ -119,9 +119,8 @@ end
     ) == "system error: in the hook"
 end
 
-# SWIPL: `qcompile('a.pl')`, 40 bytes cut from the end of a.qlf, `catch(load_files('b.qlf'), E, true)`: "[FATAL ERROR: at ...\n\t.../b.qlf: QLF format error at index
-# = 22 (...pl-qlf.c:1147)]", status 134; the catch/3 does not see it. The index and the line are of its own file.
-@testset "a process end inside a query: no catch/3 sees it, and the query is not unwound" begin
+# A cut .qlf file raises qlf_format_error (pl-qlf.c, abf0a5006): catch/3 sees it and the query ends normally.
+@testset "a cut .qlf file inside a query: catch/3 sees the format error" begin
     db = _RDB()
     dir = mktempdir()
     file(n) = joinpath(dir, n)
@@ -129,13 +128,11 @@ end
     @test length(_rcall(db, _rf("qcompile", _rs(file("a.pl"))))) == 1
     bytes = read(file("a.qlf"))
     write(file("b.qlf"), bytes[1:(end - 40)])
-    goal = _rf("catch", _rf("load_files", _rs(file("b.qlf"))), _rv(1), _rs("true"))
+    catcher = _rf("error", _rf("qlf_format_error", _rv(1), _rv(2)), _rv(3))
+    goal = _rf("catch", _rf("load_files", _rs(file("b.qlf"))), catcher, _rs("true"))
     before = db.ld.query
-    @test startswith(
-        fatal_text(() -> _rcall(db, goal), db.ld),
-        file("b.qlf") * ": QLF format error at index = "
-    )
-    @test db.ld.query != before                                 # upstream unwinds nothing: the query is open
+    @test length(_rcall(db, goal)) == 1
+    @test db.ld.query == before
 end
 
 # The third report (an asynchronous handler function that leaves an exception, pl-setup.c:607) has no row: no handler function of the kernel raises.

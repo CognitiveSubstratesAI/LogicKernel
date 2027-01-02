@@ -53,9 +53,9 @@ MUTANTS = [
     m("S13CLIT-static-double (KILL assertz refused)", C, STATIC, STATIC + STATIC),
     # a thread-local instance: rows TGH-3 to TGH-5 of tools/mutants/S13TGTHOLD.py
     m("S13CLIT-keep-leak (KILL reconsult: unchanged clause)", S,
-      "    freeClause!(gd, clause, ld)\n    advance_clause(r)\n", "    advance_clause(r)\n"),
+      "    freeClause!(gd, clause, ld)\n    return cref\n", "    return cref\n"),
     m("S13CLIT-keep-double (KILL reconsult: unchanged clause)", S,
-      "    freeClause!(gd, clause, ld)\n    advance_clause(r)\n", "    freeClause!(gd, clause, ld)\n    freeClause!(gd, clause, ld)\n    advance_clause(r)\n"),
+      "    freeClause!(gd, clause, ld)\n    return cref\n", "    freeClause!(gd, clause, ld)\n    freeClause!(gd, clause, ld)\n    return cref\n"),
     m("S13CLIT-copy-no-register (KILL copy_predicate_clauses)", P,
       "                    register_atom_clause(a, gd, ld)\n                end, gd, copy_cl,\n", "                    true\n                end, gd, copy_cl,\n", [N]),
     m("S13CLIT-qlf-xr-kept (KILL qlfLoad: one reference)", Q,

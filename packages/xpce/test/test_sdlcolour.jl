@@ -58,6 +58,13 @@ end
     end
 end
 
+@testset "add_system_colour: a name that is there keeps its value (sdlcolour.c:67-88)" begin
+    names = X.LoadColourNames()
+    X.add_system_colour(names, "sys_test_kept", UInt32(7))
+    X.add_system_colour(names, "sys_test_kept", UInt32(8))
+    @test X.valInt(member(names, "sys_test_kept")) == 7
+end
+
 @testset "ws_reload_system_colours (sdlcolour.c:233-254)" begin
     X.realiseClass(X.GD.ClassColour)     # makes ColourTable (colour.c), which the loop reads (sdlcolour.c:231)
     @test X.ws_reload_system_colours() == 0

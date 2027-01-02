@@ -111,7 +111,7 @@ MUTANTS = [
       "            @atomicreplace a.references ATOM_PRE_DESTROY_REFERENCE => ATOM_PRE_DESTROY_REFERENCE\n            return false                                # foreign hooks says `no'"),
     M(17, "invalidateAtom: the invalidated atom keeps the pre-destroy word",
       '    @atomic :release a.references = ATOM_DESTROY_REFERENCE\n\n    a.type.flags & PL_BLOB_UNIQUE != 0',
-      '    @atomic :release a.references = ATOM_PRE_DESTROY_REFERENCE\n\n    if a.type.flags & PL_BLOB_UNIQUE != 0'),
+      '    @atomic :release a.references = ATOM_PRE_DESTROY_REFERENCE\n\n    a.type.flags & PL_BLOB_UNIQUE != 0'),
     M(18, "invalidateAtom: every atom is unlinked, not only the unique ones",
       INV_HEAD.split("\n", 1)[0] + "\n        @label redo\n        table = @atomic atoms.table",
       "    if true\n        @label redo\n        table = @atomic atoms.table"),

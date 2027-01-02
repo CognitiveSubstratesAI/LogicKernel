@@ -1,6 +1,6 @@
 # ORIGINAL: white-box rows of the 26 class-A functions of pl-qlf.c that QLF2 ported (zigzag_decode, qlfGet4BytesInt, qlfPut4BytesInt, qlfPutUInt32,
 # qlfPutString, qlfPutStringW, getMagicString, putMagic, hashStreamContent; clauseFlags, predicateFlags, src_file_status; initXR, destroyXR,
-# lookupXrId, initSourceMarks, closePredicateWic, qlfLoadError_ctx, init_rlabels, exit_rlabels, push_rlabel, init_wlabels, exit_wlabels,
+# lookupXrId, initSourceMarks, closePredicateWic, init_rlabels, exit_rlabels, push_rlabel, init_wlabels, exit_wlabels,
 # freeMapping, get_id, runInitialization, and the structs they take): no swipl-devel counterpart for the C calls (swipl cannot be asked for a static
 # function of pl-qlf.c), so a row calls the Julia function. The bytes of the state file are checked against a state file swipl 10.1.20 wrote itself
 # (`qcompile/1` of a two-clause file: evidence/QLF2A/oracle_qlf_bytes.txt): its magic line and its two trailing 4-byte part marks.
@@ -15,6 +15,7 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rf`, `_rnil`, `_RDB_unbooted`, `_radd!`
+include(joinpath(@__DIR__, "..", "qlf_error_text.jl"))  # `qlf_error_text`
 
 "The atom `name` of the term type `T`."
 _qa_atom(::Type{T}, name::String) where {T} = lk_sym(T, Symbol(name))
@@ -93,18 +94,20 @@ end
     end
 end
 
-@testset "qlfGet4BytesInt (pl-qlf.c:696): four bytes, the most significant first, as an int" begin
+@testset "qlfGet4BytesInt (pl-qlf.c, f3321f88d): four bytes, the most significant first, unsigned" begin
     get(bytes) = LK.qlfGet4BytesInt(_qa_in(bytes))
     @test get(UInt8[0x00, 0x00, 0x01, 0x02]) == 258
-    @test get(UInt8[0xff, 0xff, 0xff, 0xfe]) == -2                 # the sign bit is bit 31
-    @test get(UInt8[0x80, 0x00, 0x00, 0x00]) == typemin(Int32)
+    @test get(UInt8[0xff, 0xff, 0xff, 0xfe]) == 0xfffffffe         # bit 31 is no sign
+    @test get(UInt8[0x80, 0x00, 0x00, 0x00]) == 0x80000000
     @test get(UInt8[0x7f, 0xff, 0xff, 0xff]) == typemax(Int32)
     @test get(UInt8[0x00, 0x00, 0x00, 0x00]) == 0
     @test get(UInt8[0x01, 0x00, 0x00, 0x00]) == 16777216           # the first byte is the high one
     @test get(UInt8[0x00, 0x01, 0x00, 0x00]) == 65536
     @test get(UInt8[0x00, 0x00, 0x01, 0x00]) == 256
-    @test get(UInt8[0x00, 0x00, 0x00, 0x01]) == 1
-    @test get(UInt8[0x00, 0x00, 0x00, 0x01]) isa Int32
+    @test get(UInt8[0x00, 0x00, 0x00, 0x01]) === UInt32(1)
+    # the end of the stream inside the four bytes
+    @test get(UInt8[]) === nothing
+    @test get(UInt8[0x00, 0x00, 0x01]) === nothing
     # the marks swipl wrote at the end of a state file: 0x5a, then 1 (the first stream byte is consumed by the first call)
     s = _qa_in(_QA_QLF_TAIL)
     @test LK.qlfGet4BytesInt(s) == 0x5a
@@ -115,29 +118,28 @@ end
     @test LK.Sgetc(s) == 0x42
 end
 
-@testset "qlfPut4BytesInt (pl-qlf.c:2395): four bytes, the most significant first" begin
-    put(v) = _qa_bytes(w -> LK.qlfPut4BytesInt(Int32(v), w))
+@testset "qlfPut4BytesInt (pl-qlf.c, f3321f88d): four bytes, the most significant first; true when written" begin
+    put(v) = _qa_bytes(w -> LK.qlfPut4BytesInt(UInt32(v), w))
     @test put(0x5a) == UInt8[0x00, 0x00, 0x00, 0x5a]               # the first mark of swipl's state file (oracle)
     @test put(1) == UInt8[0x00, 0x00, 0x00, 0x01]                  # the second one (oracle)
     @test put(258) == UInt8[0x00, 0x00, 0x01, 0x02]
-    @test put(-2) == UInt8[0xff, 0xff, 0xff, 0xfe]                 # `(v>>24)&0xff` of the arithmetic shift
-    @test put(typemin(Int32)) == UInt8[0x80, 0x00, 0x00, 0x00]
-    @test put(typemax(Int32)) == UInt8[0x7f, 0xff, 0xff, 0xff]
+    @test put(0xfffffffe) == UInt8[0xff, 0xff, 0xff, 0xfe]
+    @test put(0x80000000) == UInt8[0x80, 0x00, 0x00, 0x00]
     @test put(16777216) == UInt8[0x01, 0x00, 0x00, 0x00]
     @test put(65536) == UInt8[0x00, 0x01, 0x00, 0x00]
     @test put(256) == UInt8[0x00, 0x00, 0x01, 0x00]
-    r, _ = _qa_written(w -> LK.qlfPut4BytesInt(Int32(5), w))
-    @test r === nothing
+    r, _ = _qa_written(w -> LK.qlfPut4BytesInt(UInt32(5), w))
+    @test r === true
     # write and read agree
-    for v in
-        (Int32(0), Int32(1), Int32(-1), Int32(123456789), typemin(Int32), typemax(Int32))
-        @test LK.qlfGet4BytesInt(_qa_in(put(v))) == v
+    for v in (0x00000000, 0x00000001, 0xffffffff, UInt32(123456789), 0x80000000)
+        @test LK.qlfGet4BytesInt(_qa_in(put(v))) === v
     end
     # the oracle marks, written back
     @test _qa_bytes(
-        w -> (LK.qlfPut4BytesInt(Int32(0x5a), w); LK.qlfPut4BytesInt(Int32(1), w))
-    ) ==
-        _QA_QLF_TAIL
+        w -> (
+            LK.qlfPut4BytesInt(UInt32(0x5a), w); LK.qlfPut4BytesInt(UInt32(1), w)
+        )
+    ) == _QA_QLF_TAIL
 end
 
 @testset "qlfPutUInt32 (pl-qlf.c:2371): a varint, 7 bits a byte, the low group first, 0x80 on the last byte" begin
@@ -460,7 +462,8 @@ end
     @test st.load_state === qs && st.parent isa LK.wic_state{_R}
 end
 
-@testset "lookupXrId (pl-qlf.c:393): ids 1..7 in the preallocated block; the id 2^idx up to 2^(idx+1)-1 at 1.. of block idx" begin
+@testset "lookupXrId (pl-qlf.c): ids 1..7 in the preallocated block; the id 2^idx up to 2^(idx+1)-1 at 1.. of block idx" begin
+    _, ld = _qa_db(_R)
     st = LK.wic_state{_R}()
     t = LK.xr_table(nothing)
     st.XR = t
@@ -471,38 +474,19 @@ end
     t.blocks[5] = UInt64[300 + i for i in 0:15]                                # ids 16..31
     t.blocks[6] = UInt64[400 + i for i in 0:31]                                # ids 32..63
     for i in 1:7
-        @test LK.lookupXrId(st, UInt32(i)) == 100 + i
+        @test LK.lookupXrId(ld, st, UInt32(i)) == 100 + i
     end
-    @test LK.lookupXrId(st, UInt32(8)) == 200                      # idx 3: the first place of its block
-    @test LK.lookupXrId(st, UInt32(9)) == 201
-    @test LK.lookupXrId(st, UInt32(15)) == 207
-    @test LK.lookupXrId(st, UInt32(16)) == 300
-    @test LK.lookupXrId(st, UInt32(31)) == 315
-    @test LK.lookupXrId(st, UInt32(32)) == 400
-    @test LK.lookupXrId(st, UInt32(63)) == 431
-    @test LK.lookupXrId(st, UInt32(4)) isa UInt64
-    # a block that was never made: the lookup raises (the TypeAssert of `DEBUG(CHK_SECURE, assert(t->blocks[idx]))`)
-    @test_throws TypeError LK.lookupXrId(st, UInt32(64))
-end
-
-@testset "qlfLoadError_ctx (pl-qlf.c:426): fatalError '<file>: QLF format error at index = N (f:l)'; false is never returned" begin
-    ld = fatal_engine()
-    st = LK.wic_state{_R}()
-    st.wicFile = "foo.qlf"
-    s = LK.Sopen_string(Vector{UInt8}(codeunits("abcdef")), 6, "r")
-    s.position = s.posbuf                                          # a stream that keeps its position: Stell is byteno
-    s.posbuf.byteno = 7
-    st.wicFd = s
-    @test fatal_text(() -> LK.qlfLoadError_ctx(ld, st, "pl-qlf.c", 1234), ld) ==
-        "foo.qlf: QLF format error at index = 7 (pl-qlf.c:1234)"
-    s = LK.Sopen_string(Vector{UInt8}(codeunits("abcdef")), 6, "r")    # (the end of the process closed the files)
-    s.position = s.posbuf
-    st.wicFd = s
-    ld = fatal_engine()
-    s.posbuf.byteno = 0
-    st.wicFile = "bar.qlf"
-    @test fatal_text(() -> LK.qlfLoadError_ctx(ld, st, "x.c", 9), ld) ==
-        "bar.qlf: QLF format error at index = 0 (x.c:9)"
+    @test LK.lookupXrId(ld, st, UInt32(8)) == 200                      # idx 3: the first place of its block
+    @test LK.lookupXrId(ld, st, UInt32(9)) == 201
+    @test LK.lookupXrId(ld, st, UInt32(15)) == 207
+    @test LK.lookupXrId(ld, st, UInt32(16)) == 300
+    @test LK.lookupXrId(ld, st, UInt32(31)) == 315
+    @test LK.lookupXrId(ld, st, UInt32(32)) == 400
+    @test LK.lookupXrId(ld, st, UInt32(63)) == 431
+    @test LK.lookupXrId(ld, st, UInt32(4)) isa UInt64
+    # a block that was never made: 0 and a qlf_format_error
+    @test LK.lookupXrId(ld, st, UInt32(64)) == 0
+    @test qlf_error_text(ld) == "Undeclared QLF symbol 64"
 end
 
 @testset "closePredicateWic (pl-qlf.c:3114): 'X' to the state file and the predicate forgotten; nothing without a predicate" begin

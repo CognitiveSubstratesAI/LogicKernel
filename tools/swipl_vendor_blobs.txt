@@ -413,3 +413,11 @@
 100644 blob bdd1bf2820e0335289ac64ba7fd93e18ed2a9b97	library/sandbox.pl
 100644 blob e2ff78901be660f7060cb791a93b29a925ee893a	library/strings.pl
 100644 blob 5fa98a7bd29f5c634f216d16b7bc8bd54cba96e5	tests/unprotected/test_sandbox.pl
+# S13UPFIX8M: 0944232a5, boot/messages.pl.
+100644 blob 993cc81abbd14ad1b0b3df5bc4c7b7abafff7b44	boot/messages.pl
+# S13UPFIX8M: f3321f88d, 160ced419, boot/init.pl.
+100644 blob eb515367ca4b9f047b635e133ccf18269c912a20	boot/init.pl
+# S13UPFIX8M: 160ced419, library/make.pl.
+100644 blob 8e384cc5755cbe1f764a287af0369f452f834ce6	library/make.pl
+# S13UPFIX8M: abf0a5006, boot/qlf.pl.
+100644 blob 9ac030529fbcd4d0e7c08ca0c628c5d72abe53e2	boot/qlf.pl

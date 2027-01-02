@@ -298,10 +298,10 @@ end
     inner = tr.clauses
     outer = typeof(inner)(c2 => LK.GEN_ASSERTZ)
     LK.acquire_clause(c2)                                    # the hold of `outer`
-    LK.merge_clause_tables(outer, inner)
+    LK.merge_clause_tables(gd, ld, outer, inner)
     @test _ho_count(c1) == 4                                 # new in the outer table
-    LK.merge_clause_tables(outer, typeof(inner)(c2 => LK.GEN_NESTED_RETRACT))
-    @test _ho_count(c2) == 2 && outer[c2] == LK.GEN_NESTED_RETRACT       # already there: the value moves, no new hold
+    LK.merge_clause_tables(gd, ld, outer, typeof(inner)(c2 => LK.tr_gen_t(7)))
+    @test _ho_count(c2) == 2 && outer[c2] == LK.tr_gen_t(7)              # already there: the value moves, no new hold
     LK.tr_destroy_clause_table(gd, ld, outer)
     @test _ho_count(c1) == 3 && _ho_count(c2) == 1
     tr.clauses = nothing

@@ -62,8 +62,8 @@ MUTANTS = [
     m("table-not-released (KILL h01 h_once, h06)", T, "        tr_free_clause_symbol(gd, ld, cl)\n", "        nothing\n", [H, TRANS]),
     m("table-last-value (KILL h06: GEN_ASSERTA)", T, "    get!(tr_clause_table(ld.transaction), clause, lgen)\n",
       "    tr_clause_table(ld.transaction)[clause] = lgen\n", [H, TRANS]),
-    m("merge-holds-twice (KILL h01 h_two, h06)", T, "        if get!(into, cl, v) == v\n            acquire_clause(cl)                              # new in outer table\n        else\n",
-      "        if get!(into, cl, v) == v\n            acquire_clause(cl)                              # new in outer table\n        else\n            acquire_clause(cl)\n", [H, TRANS]),
+    m("merge-holds-twice (KILL h01 h_two, h06)", T, "            into[cl] = v                                    # already in outer table\n",
+      "            into[cl] = v                                    # already in outer table\n            acquire_clause(cl)\n", [H, TRANS]),
     m("merge-does-not-hold (KILL h01 h_innerd, h06)", T, "            acquire_clause(cl)                              # new in outer table\n", "", [H, TRANS]),
     # the end of a thread: tools/mutants/S13TGTHOLD.py (S13TGTHOLD2: the instance goes to clause GC, as destroyDefinition does)
     # D-1707 item 1: the references of an index inside a list hold their clause, those of the predicate's own indexes are not counted (IR1 to IR7)

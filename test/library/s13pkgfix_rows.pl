@@ -45,8 +45,15 @@ row(udp_unwind_is_silent) :-
     Level == silent.
 row(cql_meta_declared_first) :-
     src_before('cql/cql_database.pl', "resolve_deadlock(0).", "cql_transaction(Schema, AccessToken, Goal):-").
+% A server whose socket takes 0.4 s to close: the first wait (0.1 s) is over before the answer comes, and nothing of it stays in the queue.
 row(httpd_stop_names_the_thread) :-
-    src_has('http/thread_httpd.pl', "thread_get_message(Stopper, http_stopped(Thread), [timeout(0.1)])").
+    use_module(library(http/thread_httpd)),
+    use_module(library(prolog_wrap)),
+    http_server([_]>>true, [port(localhost:Port), workers(1), silent(true)]),
+    wrap_predicate(thread_httpd:close_server_socket(_), slow_stop, Closed, (sleep(0.4), Closed)),
+    call_cleanup(http_stop_server(Port, []),
+                 unwrap_predicate(thread_httpd:close_server_socket/1, slow_stop)),
+    \+ thread_peek_message(http_stopped(_)).
 row(http_open_unix_socket_conditional) :-
     src_has('http/http_open.pl', ":- if(current_predicate(unix_domain_socket/1)).\nhttp:http_connection_over_proxy(unix_socket(Path)").
 row(doc_man_core_matches) :-

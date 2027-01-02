@@ -37,7 +37,9 @@ MUTANTS = [
     _m('I17 the two bytes change places', I, '        column[c1 + 1] = rgb\n', '        column[c2 + 1] = rgb\n'),
     _m('I18 three bytes per pixel are read as two', I, '    elseif cpp == 2\n', '    elseif cpp >= 2\n'),
     _m('I19 alpha stays multiplied', I, 'unpremultiply_pixel(unsafe_load(src_row, x))', 'unsafe_load(src_row, x)'),
-    _m('I20 the extension of a directory', I, "if !occursin('/', ext)", "if true || !occursin('/', ext)"),
+    dict(_m('I20 the extension of a directory', I, "if !occursin('/', ext)", "if true || !occursin('/', ext)"),
+         equivalent='the loop below (sdlimage.jl:958) compares the whole extension for equality and no save_formats extension '
+                    '(sdlimage.jl:935-945) holds a path separator: an extension that holds one gives "png" with or without the test'),
     _m('I21 the case of an extension counts', I, 'e == lowercase(ext)', 'e == ext'),
     _m('I22 webp has no quality', I, 'if format == "webp" && SDL_IMAGE', 'if false && SDL_IMAGE'),
     _m('I23 an open image is cleared', I, '    if image.ws_ref === nothing\n        w = valInt(image.size.w)\n', '    if true\n        w = valInt(image.size.w)\n'),

@@ -22,7 +22,7 @@ MUTANTS = [
          targets=T),
     dict(id='ATOMGAP1-U4 unregister_atom: a drop never reported (margin rows)', file=AT,
          old='                    dropped = true\n                end\n            end\n            (@atomicreplace p.references oldref => newref).success && break',
-         new='                dropped = false\n            end\n            (@atomicreplace p.references oldref => newref).success && break',
+         new='                    dropped = false\n                end\n            end\n            (@atomicreplace p.references oldref => newref).success && break',
          targets=T),
     dict(id='ATOMGAP1-U5 unregister_atom: no-drop and drop answers swapped (rows: 2->1 with a spent margin, margin rows)', file=AT,
          old='dropped || return false',

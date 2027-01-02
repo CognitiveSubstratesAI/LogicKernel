@@ -120,7 +120,7 @@ end
 "A frame of `kind` holding `functor` as its compound functor (3 arguments) and `bf` as its bracket functor."
 function _r1_frame(kind, functor, bf)
     gd, ld, s, rd = _r1_rd("a.")
-    cs = LK.cterm_state{_R1}(rd, 0, 0, 0, 0)
+    cs = LK.cterm_state()
     return LK.pframe{_R1}(
         nothing, 0, 0, cs, LK.op_entry{_R1}(), 1200, 0, kind, LK.AF_OPERAND, LK.REDUCE_LEFT,
         0, functor, 3, 0, 0, nothing, 0, 0, 0, bf, 7, 8, "", 0, 0, 0, 0, 0

@@ -81,6 +81,13 @@ end
     @test X.scan_fragment_icons(m, stop_at(99), X.NAME_forAll, X.NIL) !== nothing &&
         seen == [0, 3, 0, 3, 12]
 
+    # a negative gap: the icon-line starts where the wrapped icon was placed, not below the one above it, so the
+    # line at -6 opens a new icon-line (textmargin.c scan_fragment_icons())
+    up = margin(X.Size(X.NIL))
+    up.gap = size_(5, -20)
+    up.editor.text_image.map.lines[2].y = -6
+    @test places(up) == [(3, 0, 0), (3, -4, 3), (3, -8, 12)]
+
     # the lines before map.skip are not displayed
     m.editor.text_image.map.skip = 1
     m.editor.text_image.map.length = 1

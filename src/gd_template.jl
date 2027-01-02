@@ -540,11 +540,42 @@ end
 "The template of `T` for this process: a copy of the state of the package image, with this process's keys and values, where the state is current, else a boot."
 function _state_or_boot(::Type{T})::PL_global_data{T} where {T}
     state = get(_GD_TEMPLATES.states, T, nothing)::Union{Nothing, boot_state{T}}   # the caller holds the registry's lock
-    (state !== nothing && _state_current(state, _plhome())) || return boot_global_data(T)
+    if state !== nothing && _state_current(state, _plhome())
+        return _state_database(state)
+    end
+    return boot_global_data(T)
+end
+
+"A copy of the kept state `state` for this process: its keys (`adopt_global_data`) and its values (`_init_process_values!`)."
+function _state_database(state::boot_state{T})::PL_global_data{T} where {T}
     Threads.atomic_max!(_KERNEL_VAR_COUNTER, state.var_counter)
     gd = adopt_global_data(state.gd)
     _init_process_values!(gd)
     return gd
+end
+
+# ORIGINAL (S13START4): upstream's process has one database, and its state is loaded into it once (pl-init.c:1653
+# `loadWicFromStream`). `PL_global_data{T}()` copies a template that is itself a copy of the state: two copies of the whole database,
+# each 130-500 ms (measured 1 January 2027). The command's process makes one database, so it takes the copy of the state itself.
+"""
+    process_global_data(T) -> PL_global_data{T}
+
+The database of the command's one program: one copy of the kept state, where it is current and no template of `T` is built; else
+`PL_global_data{T}()`. No template is made, so a later `PL_global_data{T}()` copies the state again.
+"""
+function process_global_data(::Type{T})::PL_global_data{T} where {T}
+    reg = _GD_TEMPLATES
+    lock(reg.lock)
+    try
+        state = get(reg.states, T, nothing)::Union{Nothing, boot_state{T}}
+        if !haskey(reg.templates, T) && state !== nothing &&
+            _state_current(state, _plhome())
+            return _init_encoding_flag!(_state_database(state), process_encoding())
+        end
+    finally
+        unlock(reg.lock)
+    end
+    return PL_global_data{T}()
 end
 
 """

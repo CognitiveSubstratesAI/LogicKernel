@@ -412,7 +412,7 @@ end
     )
     for n in limits
         key = _tgs(n)
-        @test LK.tbl_is_restraint_flag(key)
+        @test LK.tbl_is_restraint_flag(_TG, key)
         t = LK.PL_new_term_ref(ld)
         @test !LK.tbl_get_restraint_flag(ld, t, key)                    # unlimited: fails (tsd01-05)
         v = LK.PL_new_term_ref(ld)
@@ -428,7 +428,7 @@ end
     end
     for n in map(l -> l * "_action", limits)
         key = _tgs(n)
-        @test LK.tbl_is_restraint_flag(key)
+        @test LK.tbl_is_restraint_flag(_TG, key)
         g = LK.PL_new_term_ref(ld)
         @test LK.tbl_get_restraint_flag(ld, g, key)
         @test sym_text(LK.PL_get_atom(ld, g)) == "error"                # (tsd06-10)
@@ -454,7 +454,7 @@ end
     LK.PL_put_atom(ld, e, _tgs("error"))
     @test LK.tbl_set_restraint_flag(ld, e, key)
     # a name that is no restraint flag
-    @test !LK.tbl_is_restraint_flag(_tgs("max_answers"))
+    @test !LK.tbl_is_restraint_flag(_TG, _tgs("max_answers"))
 end
 
 @testset "the restraint and graph rows are not vacuous" begin

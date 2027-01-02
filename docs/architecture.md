@@ -2719,6 +2719,7 @@ graph LR
     pl_arith --> os_pl_text
     pl_arith --> os_pl_os
     pl_arith --> pl_setup
+    pl_arith --> pl_srcfile
     pl_arith --> pl_init
     pl_arith --> pl_tabling
     pl_arith --> pl_read
@@ -2787,6 +2788,7 @@ graph LR
     os_pl_prologflag --> os_pl_file
     os_pl_prologflag --> pl_setup
     os_pl_prologflag --> pl_proc
+    os_pl_prologflag --> pl_srcfile
     os_pl_prologflag --> pl_main
     os_pl_prologflag --> pl_trace
     os_pl_prologflag --> pl_pro
@@ -3218,6 +3220,7 @@ graph LR
     pl_srcfile --> pl_proc
     pl_srcfile --> pl_supervisor
     pl_srcfile --> pl_event
+    pl_srcfile --> pl_transaction
     pl_srcfile --> pl_tabling
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
@@ -3240,6 +3243,7 @@ graph LR
     pl_main --> pl_pro
     pl_main --> pl_init
     pl_main --> ___packages_sgml_sgml2pl
+    pl_main --> ___packages_libedit_libedit4pl
     pl_main_win --> default_term
     pl_main_win --> pl_global
     pl_main_win --> pl_fli
@@ -3427,6 +3431,7 @@ graph LR
     pl_init --> ___packages_semweb_rdf_db_types
     pl_init --> ___packages_nlp_porter_stem
     pl_init --> ___packages_nlp_stemmer_modules_utf8
+    pl_init --> ___packages_libedit_libedit4pl
     pl_init --> pl_nt_win
     pl_init --> pl_dde_win
     pl_init --> pl_load
@@ -3480,6 +3485,7 @@ graph LR
     pl_transaction --> pl_dbref
     pl_transaction --> os_pl_option
     pl_transaction --> pl_proc
+    pl_transaction --> pl_srcfile
     pl_transaction --> pl_pro
     pl_transaction --> pl_event
     pl_transaction --> pl_mutex
@@ -4068,6 +4074,7 @@ graph LR
     pl_qlf --> pl_dde
     pl_qlf --> pl_read
     pl_qlf --> ___packages_clib_uri
+    pl_qlf --> ___packages_sgml_parser
     pl_qlf --> ___packages_sgml_sgml2pl
     pl_qlf --> ___packages_sgml_prolog
     pl_qlf --> ___packages_swipy_janus_call
@@ -8795,11 +8802,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 425 | 0 | 0 | 0 | 0 |
+| predicates (C-defined, reached by the boot) | 428 | 0 | 0 | 0 | 0 |
 | refusal sites | 0 | 6 | 0 | 0 | 5 |
 | Prolog flags | 75 | 0 | 14 | 0 | 14 |
 | VM instructions | 239 | 0 | 0 | 0 | 0 |
-| **total** | 739 | 6 | 14 | 0 | 19 |
+| **total** | 742 | 6 | 14 | 0 | 19 |
 
 #### The boot and library files
 
@@ -8810,25 +8817,25 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/init.pl` | loaded | 162 | 0 | 0 |
 | `boot/load.pl` | loaded | 5 | 0 | 0 |
 | `boot/gc.pl` | loaded | 9 | 0 | 0 |
-| `boot/expand.pl` | loaded | 55 | 0 | 0 |
+| `boot/expand.pl` | loaded | 56 | 0 | 0 |
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
 | `boot/syspred.pl` | loaded | 115 | 0 | 0 |
 | `boot/messages.pl` | loaded | 89 | 0 | 0 |
 | `boot/toplevel.pl` | loaded | 101 | 0 | 0 |
-| `boot/attvar.pl` | loaded | 31 | 0 | 0 |
-| `boot/bags.pl` | loaded | 22 | 0 | 0 |
+| `boot/attvar.pl` | loaded | 33 | 0 | 0 |
+| `boot/bags.pl` | loaded | 23 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
 | `boot/history.pl` | loaded | 21 | 0 | 0 |
 | `boot/dwim.pl` | loaded | 31 | 0 | 0 |
-| `boot/autoload.pl` | loaded | 77 | 0 | 0 |
+| `boot/autoload.pl` | loaded | 78 | 0 | 0 |
 | `boot/iri.pl` | loaded | 3 | 0 | 0 |
-| `boot/qlf.pl` | loaded | 10 | 0 | 0 |
+| `boot/qlf.pl` | loaded | 11 | 0 | 0 |
 | `boot/rc.pl` | loaded | 22 | 0 | 0 |
 | `boot/predopts.pl` | loaded | 11 | 0 | 0 |
 | `boot/packs.pl` | loaded | 23 | 0 | 0 |
 | `boot/dicts.pl` | loaded | 22 | 0 | 0 |
-| `boot/engines.pl` | loaded | 10 | 0 | 0 |
+| `boot/engines.pl` | loaded | 11 | 0 | 0 |
 | `boot/tabling.pl` | loaded | 137 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
 | `boot/threads.pl` | loaded | 0 | 0 | 0 |
@@ -10061,7 +10068,7 @@ explicit error, term positions refused until needed.
   plain value, an unbound cell, or a variable record — where upstream holds term references; a
   list is built when it ends from the elements kept in its frame (each made a value where upstream
   places it), where upstream extends it cell by cell through a tail reference; `op_entry` and
-  `cterm_state` are copied where upstream copies the struct; an operator's block is the term
+  `cterm_state` are copied where upstream copies the struct (in place, into the read data's kept records); an operator's block is the term
   itself; `read_data` carries the database (`gd`); `bad_operator` moves the position past the
   operator's name by its UTF-8 length (upstream: its stored text's, Latin-1 for an atom with no
   wide character — the same for every ASCII name); `bind_variable_names` builds the list and

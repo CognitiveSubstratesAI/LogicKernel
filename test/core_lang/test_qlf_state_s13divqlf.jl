@@ -12,6 +12,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))      # `fatal_text`: the process end, behind the halt seam
+include(joinpath(@__DIR__, "..", "qlf_error_text.jl"))  # `qlf_error_text`
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rg`, `_rv`, `_rf`, `_RDB`, `_rcall`
 
 "What `f(w)` answers and the bytes it wrote to a memory stream."
@@ -241,7 +242,10 @@ end
     gd, ld = db.gd, db.ld
     other = _qs_in(Vector{UInt8}("abc"))
     loads = (
-        s13divqlf_int=(ld_, fd) -> LK._atom_word!(ld_, LK.PL_qlf_get_atom(ld_, fd)::_R),
+        s13divqlf_int=(ld_, fd) -> begin
+            a = LK.PL_qlf_get_atom(ld_, fd)
+            a === nothing ? UInt64(0) : LK._atom_word!(ld_, a)
+        end,
         s13divqlf_other=(ld_, fd) ->
             LK._atom_word!(ld_, LK.PL_qlf_get_atom(ld_, other)::_R),
         s13divqlf_raise=(ld_, fd) -> error("the hook raises")
@@ -251,8 +255,11 @@ end
     end
     _, int = _qs_fd(s -> LK.qlfPutInt64(Int64(5), s))
     entry(name) = vcat(_qs_head(name), UInt8[LK.XR_INT], int)
+    # an entry that is no atom: the hook's NULL, and the error is pending
+    @test LK.loadXR(ld, _qs_rstate(entry("s13divqlf_int"))) == 0
+    @test qlf_error_text(ld) == "Expected atom in QLF blob"
+    @test ld.qlf_read_state === nothing
     for (name, text) in (
-        ("s13divqlf_int", "PL_qlf_get_atom(): atom expected at index "),
         (
             "s13divqlf_other",
             "PL_qlf_get_atom() can only be used from a blob load function (at index "

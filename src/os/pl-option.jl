@@ -203,7 +203,7 @@ function PL_scan_options(
         end
         count += 1
 
-        na = PL_get_name_arity(ld, head)
+        na = @inline PL_get_name_arity(ld, head)          # the pair in registers (C writes through two pointers)
         itemerror = na === nothing
         name = mk_nil(T)
         if !itemerror
@@ -243,7 +243,7 @@ function PL_scan_options(
                     PL_error(ld, ERR_TYPE, mk_sym(T, :option), head)   # goto itemerror
                     return nothing
                 end
-                ok, v = get_optval(ld, s, val)
+                ok, v = @inline get_optval(ld, s, val)    # as above: no boxed pair
                 ok || return nothing
                 values[n] = v
                 if (s.type & OPT_TYPE_MASK) in (OPT_TERM, OPT_LOCALE)

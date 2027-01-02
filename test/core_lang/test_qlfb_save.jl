@@ -567,6 +567,7 @@ end
     @test_throws AssertionError bits(255, 2)
     @test_throws AssertionError bits(256, 1)
     # round trip with qlf_mpz_load (header, then the bytes)
+    _, ld = _qs_db()
     for n in (
         BigInt(1),
         BigInt(-1),
@@ -580,7 +581,7 @@ end
             size = LK.put_mpz_size(w, n)
             LK.put_mpz_bits(w, n, size)
         end
-        @test LK.qlf_mpz_load(_qs_in(bytes)) == n
+        @test LK.qlf_mpz_load(ld, _qs_in(bytes)) == n
     end
 end
 

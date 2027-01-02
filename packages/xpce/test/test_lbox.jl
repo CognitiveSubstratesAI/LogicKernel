@@ -55,6 +55,8 @@ end
 @testset "width" begin                                     # lbox.c geometryLBox
     lb, item_ = lbox(300), box(0, 0, 30, 20)
     X.appendLBox(lb, X.DEFAULT, item_)
+    @test compute(lb)                                      # nothing waits: the new width lays the items out itself
+    @test numbers(item_.area) == (40, 5, 240, 20)
     @test X.geometryLBox(lb, X.DEFAULT, X.DEFAULT, int(200), X.DEFAULT)
     @test lb.area.w == int(200) && numbers(item_.area) == (40, 5, 140, 20) &&
         lb.area.h == int(30)

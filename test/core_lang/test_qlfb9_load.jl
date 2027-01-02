@@ -357,6 +357,7 @@ end
         @test LK.PL_exception(ld3, 0) != 0
         LK.PL_clear_exception(ld3)
         @test s3.encoding == LK.ENC_UTF8 && ld3.modules_source == rdb3.user.index
+        @test s3.locks == 0                                         # released with its error (PL_release_stream_noerror)
         LK.Sclose(s3)
 
         # an argument that is no stream: false (SH_ERRORS raises)

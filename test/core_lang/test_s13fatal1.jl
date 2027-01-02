@@ -8,6 +8,7 @@ using Test, LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "fatal_seam.jl"))
+include(joinpath(@__DIR__, "..", "qlf_error_text.jl"))  # `qlf_error_text`
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`
 
 "A load state that reads `bytes`."
@@ -112,30 +113,26 @@ end
 
 @testset "pl-qlf.c: cut and malformed input of the load functions" begin
     ld = fatal_engine()
-    said(f, bytes) = fatal_text(() -> f(_sf_state(bytes)), ld)
-    # 0x84 is the length 2 (zigzag_encode, pl-qlf.c:589, with the end bit 0x80); 0x83 is -2, a huge `size_t`
-    @test startswith(
-        said(st -> LK.qlfGetString(ld, st.wicFd, false), UInt8[0x84, 0x61]),
-        "Unexpected EOF on QLF file at offset "
-    )
-    @test startswith(
-        said(st -> LK.getAtom(ld, st.wicFd, nothing), UInt8[0x84, 0x61]),
-        "Unexpected EOF on intermediate code file at offset "
-    )
+    # 0x84 is the length 2 (zigzag_encode, with the end bit 0x80); 0x83 is -2
+    st = _sf_state(UInt8[0x84, 0x61])
+    @test LK.qlfGetString(ld, st.wicFd, false) === nothing && LK.Sferror(st.wicFd) != 0
+    st = _sf_state(UInt8[0x84, 0x61])
+    @test LK.getAtom(ld, st, nothing) == 0
+    @test qlf_error_text(ld) == "Truncated QLF atom"
     @test LK.qlfGetString(ld, _sf_state(UInt8[0x83, 0x61]).wicFd, false) === nothing
-    @test said(st -> LK.getAtom(ld, st.wicFd, nothing), UInt8[0x83, 0x61]) ==       # allocHeapOrHalt(len) (pl-qlf.c:537)
-        "Could not allocate memory: Cannot allocate memory"
-    @test startswith(
-        said(st -> LK.loadXR(ld, st), UInt8[99]), "Illegal XR entry at index "
-    )
-    # the API function has no engine: the calling task's
-    @test fatal_text(() -> LK.PL_qlf_get_double(_sf_state(UInt8[0x01]).wicFd)) ==
-        "Unexpected end-of-file in QLT file"
+    st = _sf_state(UInt8[0x83, 0x61])
+    @test LK.getAtom(ld, st, nothing) == 0
+    @test qlf_error_text(ld) == "Invalid QLF atom size"
+    @test LK.loadXR(ld, _sf_state(UInt8[99])) == 0
+    @test qlf_error_text(ld) == "Illegal QLF symbol tag 99"
+    # the API function has no engine: false, and the error on the stream
+    st = _sf_state(UInt8[0x01])
+    @test LK.PL_qlf_get_double(st.wicFd) === (false, 0.0)
 end
 
 @testset "qlfFixSourcePath (pl-qlf.c:1801): a path longer than PATH_MAX" begin
     ld = fatal_engine()
     long = "/" * "x"^LK.PATH_MAX
-    @test fatal_text(() -> LK.qlfFixSourcePath(ld, _sf_load_state(), long), ld) ==
-        "Path name too long: $long"
+    @test LK.qlfFixSourcePath(ld, _sf_load_state(), long) === nothing
+    @test qlf_error_text(ld) == "Path name too long: $long"
 end

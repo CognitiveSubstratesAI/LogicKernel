@@ -104,6 +104,20 @@ VMI(A_ADD, 0, 0, ())
     @test ":<" in first.(oc) && "\\=@=" in first.(oc) && ("is", 2, 1) in oc &&
         ("=", 2, 1) in oc && ("dynamic", 1, 1) in oc
     @test !(":-" in first.(oc)) && ("q", 0, 1) in oc
+    # an atom that is a goal argument of a control predicate is a call; one that is a plain argument is none
+    mc = r2_calls(
+        only(
+            r2_clauses(
+                r2_tokenize(
+                    "p :- catch('\$a', b, c), setup_call_cleanup(d, e, f), findall(x, g, y), foo(h, i).\n"
+                )
+            )
+        )
+    )
+    @test issubset(
+        [("\$a", 0, 1), ("c", 0, 1), ("d", 0, 1), ("e", 0, 1), ("f", 0, 1), ("g", 0, 1)], mc
+    )
+    @test !any(n -> n in first.(mc), ("b", "x", "y", "h", "i"))
 end
 
 @testset "r2_status: load.pl's consult lists, conditions and the library closure" begin

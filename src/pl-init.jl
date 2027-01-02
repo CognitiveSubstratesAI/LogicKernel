@@ -893,15 +893,17 @@ end
 # ORIGINAL: upstream's process has an empty database until `PL_initialise` loads a state into it: that of the system (boot.prc) or the one
 # `-x` names. Here a database is the copy of the booted template (src/gd_template.jl), which stands for the system's state; for a
 # saved state, which holds the system's modules itself, it is one that has no program yet (`setupProlog`).
-"A new database for a process started with the command line `argv`: the booted template's copy, or without a program where `argv` has `-x state` or the program carries a state (`carried`)."
+"A new database for a process started with the command line `argv`: the booted template's copy (`command`, for the command's one database: the kept state's, `process_global_data`), or without a program where `argv` has `-x state` or the program carries a state (`carried`)."
 function _new_database(
-    ::Type{T}, argv::AbstractVector{<:AbstractString}; carried::Bool=false
+    ::Type{T}, argv::AbstractVector{<:AbstractString}; carried::Bool=false,
+    command::Bool=false
 )::PL_global_data{T} where {T}
     (; traditional, state) = _argv_options(argv)
     # a state in the program itself: for class(runtime), the default, the command line holds only arguments of the program
     carried && return setupProlog(T, false)
     state && return setupProlog(T, traditional)
-    return traditional ? traditional_global_data(T) : PL_global_data{T}()
+    traditional && return traditional_global_data(T)
+    return command ? process_global_data(T) : PL_global_data{T}()
 end
 
 # ORIGINAL: upstream opens its executable as a zip before it knows what the database will hold (pl-init.c :1517); here the database is

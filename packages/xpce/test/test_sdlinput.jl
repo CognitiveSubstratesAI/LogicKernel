@@ -160,3 +160,18 @@ end
     X.forget_record(r)
     @test X.record_of(q) === nothing
 end
+
+@testset "the handed table keeps a living object (headers.jl object_pointer)" begin
+    o = area(1, 2, 3, 4)
+    p = X.object_pointer(o)
+    X.S_handed.limit = length(X.S_handed.objects)
+    X.object_pointer(area(5, 6, 7, 8))                             # full: only the freed ones go
+    @test X.object_of(p) == X.instance(o)
+end
+
+@testset "a claimed watch starts empty (sdlinput.c claim_watch)" begin
+    w = X.FDWatch()
+    w.fd = 9
+    @test X.claim_watch(w)
+    @test w.fd == 0 && state(w) == X.WATCH_RESERVED
+end

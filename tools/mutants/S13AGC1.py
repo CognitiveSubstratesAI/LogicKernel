@@ -15,7 +15,7 @@ REG = '''        p = fetchAtomArray(ld.atoms, index)
 MUTANTS = [
     dict(id='S13AGC1-L1 lookupBlob: a found atom takes no reference', file=AT,
          old='if indexAtom(a.atom) >= atoms.builtin && !(',
-         new='if false'),
+         new='if false && !('),
     dict(id='S13AGC1-L2 lookupBlob: the first atom after the built-in ones is not counted', file=AT,
          old='if indexAtom(a.atom) >= atoms.builtin && !(',
          new='if indexAtom(a.atom) > atoms.builtin && !('),
