@@ -26,7 +26,7 @@ MUTANTS = [
       "        _waitpid(proc, Cint(0))\n", "        nothing\n"),
     m("S13SHELL-6 the environment given is not used (KILL env: PROLOGCHILD)", S,
       "envp = env === nothing ? environ : pointer(envv)", "envp = environ"),
-    m("S13SHELL-7 the child keeps the signal mask of the thread (KILL signals, psignals: SigBlk)", S,
+    m("S13SHELL-7 the child keeps the signal mask of the thread (KILL mask, pmask: SigBlk of the shell itself)", S,
       "    flags |= _PROC_SPAWN_SETSIGMASK\n", ""),
     m("S13SHELL-8 the status of a shell is the whole wait status (KILL exit3, exit200, notfound)", O,
       "return (status >> 8) & 0xff", "return status"),

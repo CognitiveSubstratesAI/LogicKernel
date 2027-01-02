@@ -19,9 +19,12 @@ parent_int 0
 SigBlk:	0000000000000000
 SigIgn:	0000000000001000
 signals 0
+SigBlk: 0000000000000000
+mask 0
 0 1 2 3 
 fds 0
 psignals "SigBlk:\t0000000000000000\nSigIgn:\t0000000000001000\n"
+pmask "SigBlk: 0000000000000000\n"
 penv "[] sh a b\n"
 pstdin "from_stdin\n"
 fds_open "0 1 2 3 "

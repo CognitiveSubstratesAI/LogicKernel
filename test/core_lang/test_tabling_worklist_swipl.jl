@@ -564,3 +564,17 @@ end
     @test LK.PL_unify_atom(ld, a + 1, _tws("final"))
     LK.PL_close_foreign_frame(ld, fid)
 end
+
+# TB2-S1 (pl-tabling.c sindex_candidates at af9e2e7e: `if ( c->at > first ) first = c->at;`): the first candidate is the highest
+# member a cursor is at. A variable answer is wild for the path, so the cursor is at `all` (white-box).
+@testset "sindex_candidates answers the highest member (white-box)" begin
+    gd = LK.PL_global_data{_TW}()
+    ld = LK.PL_local_data{_TW}(gd)
+    fid = LK.PL_open_foreign_frame(ld)
+    answer = LK.PL_new_term_ref(ld)
+    path = LK.sindex_path(UInt32(0), Dict{UInt32, Int}(), 2)
+    cursors = [LK.sindex_cursor(-1, Int[]) for _ in 1:2]
+    ix = LK.sindex_table([-1, -1, -1], [-1, 0, 1], 0, 3, cursors, 1, [path])
+    @test LK.sindex_candidates(ld, ix, answer) == 2
+    LK.PL_close_foreign_frame(ld, fid)
+end
