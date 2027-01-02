@@ -148,14 +148,22 @@ const _UU_NAMED = (
     ("oid(abc)", "5557cd36-6b67-38ac-83fe-825f5905fc15"),
     ("x500(abc), version(3)", "589392cb-93e1-392c-a846-367c45ed1ecc"),
     ("dns(abc), format(integer)", "122073187107961797828640834553953854878"),
-    ("version(1), dns(abc)", "5bd670ce-29c8-3369-a8a1-10ce44c7259e")
+    ("version(1), dns(abc)", "5bd670ce-29c8-3369-a8a1-10ce44c7259e"),
+    # SYNC: 11.1.3 fc16309: any text, hashed as UTF-8 (Python's uuid module; 11.1.0 takes atoms only)
+    ("dns(\"abc\")", "5bd670ce-29c8-3369-a8a1-10ce44c7259e"),
+    ("dns([a,b,c])", "5bd670ce-29c8-3369-a8a1-10ce44c7259e"),
+    ("version(5), dns(\"www.swi-prolog.org\")", "e5f6b3bb-4ff4-5f5a-91fe-d5291a856fc1"),
+    (
+        "version(5), url(\"https://example.org/caf\\u00e9\")",
+        "277a1537-6be0-5f8f-a54f-e346dcd07e4e"
+    )
 )
 const _UU_ERRORS = (
     ("version(6)", "domain_error(uuid_version,6)"),
     ("version(a)", "type_error(integer,a)"),
     ("format(text)", "domain_error(uuid_format,text)"),
     ("format(1)", "type_error(atom,1)"),
-    ("dns(1)", "type_error(atom,1)"),
+    ("dns(1)", "type_error(string,1)"),                 # SYNC: 11.1.3 fc16309
     ("version(3)", "existence_error(uuid_context,[version(3)])")
 )
 

@@ -26,7 +26,50 @@ pin="$(sed -n 's/^commit: \([0-9a-f]*\)$/\1/p' "$pinfile")"
 [ "${#pin}" = 40 ] || { echo "vendor_packages: no commit in ${pinfile#"$root/"}" >&2; exit 2; }
 # files with a later repair of upstream, `blob id<TAB>path` (test/test_vendored_packages.jl has the same rows, _VK_SYNCED):
 # doc_library.pl: swipl-devel 730dceb9e = packages-pldoc 3abaaf9c6 (V11.1.3)
-SYNCED=$'2545ff40587177fc7caa83ba2ed7f3258e61eddf\tpackages/pldoc/doc_library.pl'
+# S13PKGFIXP, upstream's fixes in the package files after 11.1.0, each the whole file at the last package commit taken:
+# chr 44cbeb2 fc747eb; clib 5b42736 8d81939; cql 243ffb9; pldoc 035c4e0 20f86f1 1ec712b 0904e05 5f917d5 b20e55e
+# d07595e 7cc0682; semweb ad017be; sgml 92ee6a9; xpce 7cc033e7a
+# S13PKGJ: clib 1eb5348 (test_socket.pl; socket.pl has no row), http 418f22c, xpce 92f78f8ed,
+# libedit 9207684, ssl 3d73eb0 (ssl.pl and tests/*.cnf)
+SYNCED=$'2545ff40587177fc7caa83ba2ed7f3258e61eddf\tpackages/pldoc/doc_library.pl
+faef9f24966b67d9b0489b157d6ee9f5e7f32635\tpackages/chr/chr_swi.pl
+7ab3fbec10e63c485afeeacef8a63645f335c259\tpackages/clib/filesex.pl
+b00c1c4369b649e10c0c882777b160bcf9c47e4b\tpackages/clib/test_filesex.pl
+06708bc91d4876260d529346516d86e32849a120\tpackages/clib/test_udp_sockets.pl
+a42c20dbb123ac04405658784724889ea4c5c102\tpackages/cql/cql_database.pl
+75b01a0f99d2549ab4aa7230028f9c0d203c2cd4\tpackages/pldoc/doc_html.pl
+dbebfd2b8793a2c1edd01832d1ee08cc50c4c008\tpackages/pldoc/doc_htmlsrc.pl
+4b270a600473f251b9426452ced26740cfe6a04d\tpackages/pldoc/doc_http.pl
+6880109e1584ee45fc92b8dc549621f38380f36a\tpackages/pldoc/doc_man.pl
+7de8110d2b70763c69b90ecc1165f44932123752\tpackages/pldoc/doc_search.pl
+06e8485e3d8cbc19b194194c8dc4375904e3c9ab\tpackages/pldoc/pllisting.css
+3e67fd20be29037e5920d7c3311a548361a8ab96\tpackages/semweb/rdf_prefixes.pl
+df3d783ddfc52f43fc598e42c3443269c3356531\tpackages/semweb/turtle.pl
+3f144c071867b24afb342f28a6d7b5ff901e75d0\tpackages/sgml/sgml_write.pl
+a6e211bf4859df0c84d06ed934782a6911f7ebe5\tpackages/sgml/test_sgml_write.pl
+cac52319c17513a7d042c3aac27f1e74fd0ae0cb\tpackages/xpce/prolog/boot/pce_principal.pl
+aa3011bf85a6a8fbc18f89d983dc4866958982ee\tpackages/clib/test_socket.pl
+2d01c47b740c147b03fc23c1ac0ca3fe670d90c8\tpackages/http/http_wrapper.pl
+7cd4e4e6597e596f02972131ab733d818a46607a\tpackages/xpce/prolog/lib/epilog_safe.pl
+d70a428d926fac6aac2ee2ef7bee3b2a324fd061\tpackages/libedit/editline.pl
+ded7563cf78bd181473dc6746ce238c7cefd9a32\tpackages/ssl/ssl.pl
+5f4b91437e69c6a43d4305de9619c7fa7371d6fe\tpackages/ssl/tests/12.cnf
+a11f62e81eb54c2101fa17e262883cfb36a5282d\tpackages/ssl/tests/13.cnf
+cc4cdc3753e1c97681f8dbceef12be99181c3d4e\tpackages/ssl/tests/14_tail.cnf
+5735a47394202f7b1e75b2e5ded2bf2921badaee\tpackages/ssl/tests/15.cnf
+5735a47394202f7b1e75b2e5ded2bf2921badaee\tpackages/ssl/tests/16.cnf
+1743f91e5f4bafe7d09ae7924c9f0e82a52f85a9\tpackages/ssl/tests/17.cnf
+ce71e32382626243d22139c57b7af4131613ff6c\tpackages/ssl/tests/18_tail.cnf
+1751cce358f6b3e164a2ef488d7c2b3bda0614ad\tpackages/ssl/tests/19_tail.cnf
+af6122a7914639591c915aa88b2e010443f56870\tpackages/ssl/tests/20_tail.cnf
+b0ba211887aff178f7611feccfc47d2efbeb83ce\tpackages/ssl/tests/21_tail.cnf
+f2e3653e098392aab91711b690571dff375afa2c\tpackages/ssl/tests/22_tail.cnf
+eff617b73eba59a361eaaf4b3f369feb835a4517\tpackages/ssl/tests/23.cnf
+eff617b73eba59a361eaaf4b3f369feb835a4517\tpackages/ssl/tests/24.cnf
+6ca9db87d752c669901b1ea1f80c280189f0bc14\tpackages/ssl/tests/25_tail.cnf
+2d6260bf6d905a3d3ef5345facde7201c2f69ba1\tpackages/ssl/tests/26_tail.cnf
+d47596eab2065640aca987209e496cdf6a10dd0d\tpackages/ssl/tests/27_tail.cnf
+e99c49b65ce5875fb6f99c564aa086e06ec8786e\tpackages/ssl/tests/server.cnf'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

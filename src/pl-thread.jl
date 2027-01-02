@@ -3971,8 +3971,39 @@ function pl_debug_reset_from_class0_va(
     return FTRUE
 end
 
+# ORIGINAL: upstream's own function of this name in pl-thread.c after our target (11.1.3, b99e09437), taken with the repair it belongs to.
+# SYNC: 11.1.3 b99e09437
+"""
+`set_thread(self, alias([]))`: the calling thread gives up its alias, e.g., in an at_exit goal, so it can create its replacement under the
+same alias. Only the thread itself may do so, as other code may address a running thread by its alias, and not the main thread (pl-thread.c).
+"""
+function unalias_self(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, id::term_t
+)::Bool where {T}
+    if info !== ld.thread_info || info.pl_tid == 1      # not `main`
+        return PL_permission_error(ld, "unalias", "thread", id)
+    end
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    try
+        lock(gd.thread.handle_mutex)                    # see free_thread_info()
+        try
+            if info.symbol != 0
+                th = symbol_thread_handle(gd, info.symbol)
+                th === nothing || unalias_thread!(gd, th)
+            end
+        finally
+            unlock(gd.thread.handle_mutex)
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)
+    end
+    return true
+end
+
 # PORT: pl-thread.c set_thread as pl_set_thread2_va
 # (PRED_IMPL("set_thread", 2, set_thread, 0), pl-thread.c:3050-3097)
+# SYNC: 11.1.3 b99e09437: `alias([])` gives up the alias.
 # SYNC: 10.1.21: the alias is entered for the thread `A1` names; `debug_mode` and `class` of a thread that ended raise an existence error.
 # DIVERGES: `acquire_ldata(info)` is `_acquire_ldata`, `release_ldata` has nothing to release.
 "`set_thread(+Thread, +Property)`: set `alias(Alias)`, `debug(Bool)`, `debug_mode(Bool)` or `class(Class)` of a thread; `Thread` may be `self` (pl-thread.c)."
@@ -3999,6 +4030,9 @@ function pl_set_thread2_va(
         key = sym_key(name)
 
         if key == sym_key(mk_sym(T, :alias))
+            if PL_get_nil(ld, arg)
+                return unalias_self(ld, info, A1) ? FTRUE : FFALSE
+            end
             alias = PL_get_atom_ex(ld, arg)
             if alias !== nothing
                 if info_alias(_query_gd(ld), info) !== nothing

@@ -331,10 +331,10 @@ search_header(For, Title, Options) -->
 %!  matching_object_table(+Objects, +Options)// is det.
 %
 %   Show a list of matching objects,   similar  to a result-set from
-%   search.
+%   search.  Objects for which there is no summary are omitted.
 
 matching_object_table(Objects, Options) -->
-    { maplist(obj_cat_sec, Objects, Pairs),
+    { convlist(obj_cat_sec, Objects, Pairs),
       group_hits(Pairs, Organized),
       option(format(Format), Options, summary)
     },
@@ -970,3 +970,17 @@ is_numbered_var(VarName, Search) :-
     number_string(_, NS),
     sub_atom(VarName, 0, 1, _, First),
     char_type(First, prolog_var_start).
+
+
+                 /*******************************
+                 *            MESSAGES          *
+                 *******************************/
+
+:- multifile
+    http:bad_request_error/2,
+    prolog:error_message//1.
+
+http:bad_request_error(bad_search(_), _).
+
+prolog:error_message(bad_search(only_not)) -->
+    [ 'A search must contain at least one term that is not negated' ].

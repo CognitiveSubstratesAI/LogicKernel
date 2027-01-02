@@ -55,6 +55,10 @@ A hotplug display was removed.  Its frames move to the display the window system
 primary display.  If there is no other display, d stays as parking place for its frames, so there is always a
 display.  ->removed is sent again to removed displays after a display is added and when the last frame leaves a
 removed display.  Moving the last frame may re-enter this method and free d, hence the code reference.
+
+A frame that is not yet created is normally not in d.frames, but it does refer to d, so d is not freed at once:
+it is disconnected and freeing is left to the reference count.  Such a frame moves to a live display when it is
+created.
 """
 @pce function removedDisplay(d::DisplayObj)::status
     @assign d removed ON
@@ -62,8 +66,12 @@ removed display.  Moving the last frame may re-enter this method and free d, hen
     if live !== nothing && isOff(live.removed)
         addCodeReference(d)
         ws_rehome_frames_display(d, live)
-        if !isFreedObj(d) && emptyChain(d.frames)
-            freeObject(d)
+        if !isFreedObj(d) && emptyChain(d.frames)           # SYNC: packages-xpce 5fb738c6a, after 11.1.3
+            deleteDisplayManager(d.display_manager, d)
+            ws_close_display(d)
+        end
+        if !isFreedObj(d)                                   # before dropping our reference
+            freeableObj(d)
         end
         delCodeReference(d)
     end

@@ -25,7 +25,8 @@ const _IDX_HELP = [
 ]
 # Lines upstream's index got after 11.1.0 with changes this tree holds (swipl 11.1.3 has them), each with its commit.
 const _IDX_LATER = [
-    "INDEX.pl\t(:)/2 pio pio"                   # swipl-devel 5e1598561: a library that re-exports says so
+    "INDEX.pl\t(:)/2 pio pio",                  # swipl-devel 5e1598561: a library that re-exports says so
+    "INDEX.pl\tsafe_goal/2 sandbox sandbox"      # swipl-devel 78a57d791
 ]
 const _IDX_GPL = "ext/http/http/INDEX.pl\tserver_health/1 http_server_health http_server_health"
 

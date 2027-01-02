@@ -129,7 +129,9 @@ function pl_uuid2_va(
         nsarg = x500
     end
     if nsarg != 0
-        s = PL_get_chars(ld, nsarg, UInt32(CVT_ATOM | CVT_EXCEPTION))
+        s = PL_get_chars(                                   # SYNC: 11.1.3 fc16309 (any text, hashed as UTF-8)
+            ld, nsarg, UInt32(CVT_ATOM | CVT_STRING | CVT_LIST | REP_UTF8 | CVT_EXCEPTION)
+        )
         s === nothing && return FFALSE
         str = push!(collect(UInt8, s), 0x00)
         if mode == UUID_MAKE_V1

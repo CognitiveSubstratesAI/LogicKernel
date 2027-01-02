@@ -761,8 +761,31 @@ LSPEC=(
     'packages/xpce/test/test_s13xrows_reflect_4_swipl.out:r(pce,send(cra''sh))	send(pce,cra''sh,[])'
     'packages/xpce/test/test_s13xrows_reflect_5_swipl.out:r(var,var('\''_global_value'\''))	var(var,'\''_global_value'\'',type(any),access(get),init(@(nil)),group(abo''rt))'
     'test/static_analysis_xpce.jl:_row(XP.cra''shPce, Tuple{XP.Pce})'
+    'packages/protobufs/protobufs.pl:    exclude(unknown_field(MessageType), Seg''ments, KnownSeg''ments),'
+    'packages/protobufs/protobufs.pl:    maplist(seg''ment_to_term(MessageType, MaxDepth), KnownSeg''ments, MsgFields),'
+    'packages/protobufs/protobufs.pl:    wire_repeat(Declared, Type, Seg''ment, RepeatOptional),'
+    'packages/protobufs/protobufs.pl:        exclude(unknown_field(ContextType), MsgSeg''ments, KnownSeg''ments),'
+    'packages/protobufs/protobufs.pl:        maplist(seg''ment_to_term(ContextType, Depth1), KnownSeg''ments, MsgFields),'
+    'packages/protobufs/protobufs.pl:unknown_field(_ContextType, _Seg''ment) :-'
+    'packages/protobufs/protobufs.pl:unknown_field(ContextType, Seg''ment) :-'
+    'packages/protobufs/protobufs.pl:    seg''ment_type_tag(Seg''ment, _, Tag),'
+    'packages/protobufs/protobufs.pl:wire_repeat(norepeat, _Type, _Seg''ment, RepeatOptional) =>'
+    'packages/protobufs/protobufs.pl:wire_repeat(Declared, Type, Seg''ment, RepeatOptional) =>'
+    'packages/protobufs/protobufs.pl:    ;   seg''ment_type_tag(Seg''ment, length_delimited, _)'
+    # S13PKGJ: packages/clib/form.jl:101, our own line
+    'packages/clib/form.jl:        if e == p                                               # empty seg''ment: skip the &'
+    # S13PKGJ: packages/clib/form.jl:91, our own line
+    'packages/clib/form.jl:    # SYNC: packages-clib 1cdbe1c (after 11.1.3): the seg''ment ends at `&` first; an empty one is skipped, one without'
+    # S13PKGJ: packages/clib/uri.jl:808, our own line
+    'packages/clib/uri.jl:        value.stop == name.start && continue                    # empty seg''ment'
+    # S13PKGJ: tools/mutants/S13PKGFIXC.py:25, our own line
+    'tools/mutants/S13PKGFIXC.py:         old="        value.stop == name.start && continue                    # empty seg''ment\n",'
+    # S13PKGJ: tools/mutants/S13PKGFIXP.py:86, our own line
+    'tools/mutants/S13PKGFIXP.py:         new='\'':- else.\nunknown_field_x(ContextType, Seg''ment) :-\n'\''),'
+    # S13PKGJ: tools/mutants/S13PKGFIXP.py:85, our own line
+    'tools/mutants/S13PKGFIXP.py:         old='\'':- else.\nunknown_field(ContextType, Seg''ment) :-\n'\'','
 )
-LSPEC_N=190
+LSPEC_N=207
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi
@@ -962,7 +985,7 @@ echo "no commit" > "$UPT/vendor/swipl-devel/PIN"
 uprow "UP-p8: a pin file without a commit is not passed over" 0 "$(upentries "$PINX $G")"
 rm "$UPT/vendor/swipl-devel/PIN"
 uprow "UP-p9: in a tree without vendor/swipl-devel/PIN the pin is tools/SWIPL_VERSION's" 3 "$(upentries "$PINX $G")"
-[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = 977af6acf6cac9d6 ] && ok "UP-p10: the reviewed lists are these four" || bad "UP-p10: the reviewed lists are others"
+[ "$(. "$TOOLS/githooks/dterm.sh"; printf '%s' "$D0164_LIST_SHA256" | sha256sum | cut -c1-16)" = cafc7b90792a257a ] && ok "UP-p10: the reviewed lists are these five" || bad "UP-p10: the reviewed lists are others"
 
 # the two moved files of the real list (audit D-1674 item 1), read with the real list; the files are this repository's
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

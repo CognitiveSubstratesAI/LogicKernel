@@ -142,3 +142,17 @@ end
     end
     @test LK.nbio_closesocket(ld, shut) == -1
 end
+
+@testset "S13PKGFIXC: redis4pl.c protocol_error leaves a stream's own error (redis 7d9f58d)" begin
+    gd = LK.PL_global_data{_R1}()
+    ld = LK.PL_local_data{_R1}(gd)
+    s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(UInt8[0x2b]), Ref(1), "r")
+    @test !LK.protocol_error(ld, s, "unexpected_eof")
+    @test LK.PL_exception(ld, 0) != 0                   # a protocol error
+    LK.PL_clear_exception(ld)
+    s.flags |= LK.SIO_FERR
+    @test !LK.protocol_error(ld, s, "unexpected_eof")
+    @test LK.PL_exception(ld, 0) == 0                   # left to PL_release_stream
+    s.flags &= ~LK.SIO_FERR
+    LK.Sclose(s)
+end

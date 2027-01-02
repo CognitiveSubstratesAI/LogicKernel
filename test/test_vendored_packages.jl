@@ -17,6 +17,19 @@ const _VK_ROOT = joinpath(@__DIR__, "..")
 # three tables tools/gen_*.py write, and the rules of the xpce port
 const _VK_OURS = [
     "packages/chr/chr_translate.pl",
+    # S13PKGJ: semweb ad017be's tests as hunks
+    "packages/semweb/test_rdf_db.pl",
+    # S13PKGJ: pengines a7e3258 taken as hunks (the file changed otherwise upstream): no upstream blob
+    "packages/pengines/pengines.pl",
+    "packages/pengines/test_pengines.pl",
+    # S13PKGFIXP: upstream's fixes after 11.1.0 taken as hunks (the file changed otherwise upstream): no upstream blob
+    "packages/clib/udp_broadcast.pl",
+    "packages/http/http_open.pl",
+    "packages/http/test_http.pl",
+    "packages/http/thread_httpd.pl",
+    "packages/pldoc/doc_wiki.pl",
+    "packages/protobufs/protobufs.pl",
+    "packages/protobufs/test_protobufs.pl",
     "packages/chr/guard_entailment.pl",
     "packages/http/jquery.pl",
     "packages/semweb/unicode_map.txt",
@@ -69,10 +82,9 @@ const _VK_NOROW = [
     "packages/chr/Examples/listdom.chr" => "09978c0a648eeeb13f6268a3b1c3b2bb0f86be9e",
     "packages/chr/Examples/primes.chr" => "7fa0ffb7af3f0d599472b4480f09f0b88737f1ec",
     "packages/chr/Tests/sandbox_debug.chr" => "8a46a30e695ed060f7860a0175a2bc264c9ea392",
-    "packages/clib/cgi.pl" => "f8912d703838c4fe4537ac5b35951af12c54f4e4",
+    "packages/clib/cgi.pl" => "552a512dcfd33ec303fd008384568558c3181d8e",
     "packages/clib/crypt.pl" => "8ba51c75632fc595a77c3a9a1a5d8342a5014f3d",
     "packages/clib/desktop.pl" => "7a476ece65edff7135e082153a7be3d3154cf8a7",
-    "packages/clib/filesex.pl" => "9d5f97c9833ac8804e316bfcd0f84fa4446b5788",
     "packages/clib/hash_stream.pl" => "4a8883e88eb6644b502c317d93a38c17cb88a4c0",
     "packages/clib/mallocinfo.pl" => "7bb9e062b9aa624023df6e0f61b3298e730006c7",
     "packages/clib/md5.pl" => "40295924dbfe483408e1e0c2a0fc3cb8e7784351",
@@ -83,16 +95,15 @@ const _VK_NOROW = [
     "packages/clib/rlimit.pl" => "504a250b4be1c5769f8db5d81cee8a3d9a095af8",
     "packages/clib/sched.pl" => "8731a897dbf6aebe76cf1ea710f2ba3a0762e8ca",
     "packages/clib/sha.pl" => "a542fc1e55c3b2910bc3bd77ec85e612106c78ac",
-    "packages/clib/socket.pl" => "ad42b973976e61df8dc9a5d81500c340d366b6bc",
+    "packages/clib/socket.pl" => "afa7562b25772cedad1ca390af50e7e735cd6b53",
     "packages/clib/streaminfo.pl" => "9cb49ba5ed1b68b049289f09c61b7f95f10e5840",
     "packages/clib/streampool.pl" => "ab24df5050c49f3d3c8eede5698d65778d1082a0",
     "packages/clib/syslog.pl" => "20e1e80487d0fa8621f56f0084973269b9d107f6",
     "packages/clib/time.pl" => "134e1c746a8da218969646daf03abefa23eb8ff9",
-    "packages/clib/udp_broadcast.pl" => "a5ee44855f3cbc3f0341c14da8d4a2a7c260384c",
     "packages/clib/uid.pl" => "bb750132e387dabced2976293519c3b818b2987e",
     "packages/clib/unix.pl" => "356b325f409bb88acb2668ea3d15b44b098a8fc5",
-    "packages/clib/uri.pl" => "2936f214b9311742fa2e83e158bbd155686f1195",
-    "packages/clib/uuid.pl" => "8a5ec5c30da3a2ac92f271bb8c3bd2a1f584e086",
+    "packages/clib/uri.pl" => "5552371442ad35d125ffdad7f697902feea21a1a",
+    "packages/clib/uuid.pl" => "4feead8b9d3504d07025b97f8da795154c934530",
     "packages/graphviz/graphviz.pl" => "1f1d2e89e7ff03b8f09d21bc7797ac97b0081a0a",
     "packages/graphviz/test_graphviz.pl" => "61f1e45cbbde34002111ab6a4dcde4dc090d453e",
     "packages/jpl/jpl_config.pl" => "679cd59b8ac11d6aff1b78ee2b64301a23d64e5a",
@@ -348,7 +359,53 @@ const _VK_CI = get(ENV, "CI", "") == "true"
 # files with a later repair of upstream, path => blob id of the repaired file (tools/vendor_packages.sh has the same rows):
 # doc_library.pl: swipl-devel 730dceb9e = packages-pldoc 3abaaf9c6 (V11.1.3), the file of that commit byte for byte
 const _VK_SYNCED = Dict(
-    "packages/pldoc/doc_library.pl" => "2545ff40587177fc7caa83ba2ed7f3258e61eddf"
+    "packages/libedit/editline.pl" => "d70a428d926fac6aac2ee2ef7bee3b2a324fd061",
+    "packages/ssl/ssl.pl" => "ded7563cf78bd181473dc6746ce238c7cefd9a32",
+    "packages/ssl/tests/12.cnf" => "5f4b91437e69c6a43d4305de9619c7fa7371d6fe",
+    "packages/ssl/tests/13.cnf" => "a11f62e81eb54c2101fa17e262883cfb36a5282d",
+    "packages/ssl/tests/14_tail.cnf" => "cc4cdc3753e1c97681f8dbceef12be99181c3d4e",
+    "packages/ssl/tests/15.cnf" => "5735a47394202f7b1e75b2e5ded2bf2921badaee",
+    "packages/ssl/tests/16.cnf" => "5735a47394202f7b1e75b2e5ded2bf2921badaee",
+    "packages/ssl/tests/17.cnf" => "1743f91e5f4bafe7d09ae7924c9f0e82a52f85a9",
+    "packages/ssl/tests/18_tail.cnf" => "ce71e32382626243d22139c57b7af4131613ff6c",
+    "packages/ssl/tests/19_tail.cnf" => "1751cce358f6b3e164a2ef488d7c2b3bda0614ad",
+    "packages/ssl/tests/20_tail.cnf" => "af6122a7914639591c915aa88b2e010443f56870",
+    "packages/ssl/tests/21_tail.cnf" => "b0ba211887aff178f7611feccfc47d2efbeb83ce",
+    "packages/ssl/tests/22_tail.cnf" => "f2e3653e098392aab91711b690571dff375afa2c",
+    "packages/ssl/tests/23.cnf" => "eff617b73eba59a361eaaf4b3f369feb835a4517",
+    "packages/ssl/tests/24.cnf" => "eff617b73eba59a361eaaf4b3f369feb835a4517",
+    "packages/ssl/tests/25_tail.cnf" => "6ca9db87d752c669901b1ea1f80c280189f0bc14",
+    "packages/ssl/tests/26_tail.cnf" => "2d6260bf6d905a3d3ef5345facde7201c2f69ba1",
+    "packages/ssl/tests/27_tail.cnf" => "d47596eab2065640aca987209e496cdf6a10dd0d",
+    "packages/ssl/tests/server.cnf" => "e99c49b65ce5875fb6f99c564aa086e06ec8786e",
+    "packages/xpce/prolog/lib/epilog_safe.pl" => "7cd4e4e6597e596f02972131ab733d818a46607a",
+    "packages/clib/test_socket.pl" => "aa3011bf85a6a8fbc18f89d983dc4866958982ee",
+    "packages/http/http_wrapper.pl" => "2d01c47b740c147b03fc23c1ac0ca3fe670d90c8",
+    "packages/pldoc/doc_library.pl" => "2545ff40587177fc7caa83ba2ed7f3258e61eddf",
+    "packages/chr/chr_swi.pl" => "faef9f24966b67d9b0489b157d6ee9f5e7f32635",
+    "packages/clib/filesex.pl" => "7ab3fbec10e63c485afeeacef8a63645f335c259",
+    "packages/clib/test_filesex.pl" => "b00c1c4369b649e10c0c882777b160bcf9c47e4b",
+    "packages/clib/test_udp_sockets.pl" => "06708bc91d4876260d529346516d86e32849a120",
+    "packages/cql/cql_database.pl" => "a42c20dbb123ac04405658784724889ea4c5c102",
+    "packages/pldoc/doc_html.pl" => "75b01a0f99d2549ab4aa7230028f9c0d203c2cd4",
+    "packages/pldoc/doc_htmlsrc.pl" => "dbebfd2b8793a2c1edd01832d1ee08cc50c4c008",
+    "packages/pldoc/doc_http.pl" => "4b270a600473f251b9426452ced26740cfe6a04d",
+    "packages/pldoc/doc_man.pl" => "6880109e1584ee45fc92b8dc549621f38380f36a",
+    "packages/pldoc/doc_search.pl" => "7de8110d2b70763c69b90ecc1165f44932123752",
+    "packages/pldoc/pllisting.css" => "06e8485e3d8cbc19b194194c8dc4375904e3c9ab",
+    "packages/semweb/rdf_prefixes.pl" => "3e67fd20be29037e5920d7c3311a548361a8ab96",
+    "packages/semweb/turtle.pl" => "df3d783ddfc52f43fc598e42c3443269c3356531",
+    "packages/sgml/sgml_write.pl" => "3f144c071867b24afb342f28a6d7b5ff901e75d0",
+    "packages/sgml/test_sgml_write.pl" => "a6e211bf4859df0c84d06ed934782a6911f7ebe5",
+    "packages/xpce/prolog/boot/pce_principal.pl" => "cac52319c17513a7d042c3aac27f1e74fd0ae0cb"
+)
+# the same for files of `_VK_NOROW`, each the file of its commit byte for byte (V11.1.3):
+# uuid.pl = packages-clib fc16309, cgi.pl = 1cdbe1c, uri.pl = 158284f, socket.pl = 1eb5348
+const _VK_SYNCED_NOROW = Dict(
+    "packages/clib/socket.pl" => "afa7562b25772cedad1ca390af50e7e735cd6b53",
+    "packages/clib/uri.pl" => "5552371442ad35d125ffdad7f697902feea21a1a",
+    "packages/clib/cgi.pl" => "552a512dcfd33ec303fd008384568558c3181d8e",
+    "packages/clib/uuid.pl" => "4feead8b9d3504d07025b97f8da795154c934530"
 )
 if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
     @testset "tools/package_blobs.txt is upstream's tree at the package commits the pin records" begin
@@ -393,8 +450,16 @@ if _VK_CI || isdir(joinpath(_VK_UP, ".git"))
             end
             @test issubset(keys(_VK_SYNCED), Set(r[3] for r in rows))
             for (up, blob) in _VK_NOROW
-                @test any(m -> "$m blob $blob\t$up" in tree, ("100644", "100755"))
+                there = any(m -> "$m blob $blob\t$up" in tree, ("100644", "100755"))
+                if haskey(_VK_SYNCED_NOROW, up)
+                    @test blob == _VK_SYNCED_NOROW[up]
+                    @test !there
+                    @test any(endswith("\t$up"), tree)
+                else
+                    @test there
+                end
             end
+            @test issubset(keys(_VK_SYNCED_NOROW), Set(first(r) for r in _VK_NOROW))
             for (mode, blob, up) in pk_pending_rows()
                 @test "$mode blob $blob\t$up" in tree
             end

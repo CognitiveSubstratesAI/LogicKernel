@@ -244,7 +244,8 @@ protobuf_parse_from_codes(WireCodes, MessageType0, Term) :-
     % instead use segment_to_term/3 call protobuf_segment_convert/2 to
     % change segments that were guessed incorrectly.
     !,
-    maplist(segment_to_term(MessageType, MaxDepth), Segments, MsgFields),
+    exclude(unknown_field(MessageType), Segments, KnownSegments),
+    maplist(segment_to_term(MessageType, MaxDepth), KnownSegments, MsgFields),
     !, % TODO: remove
     combine_fields(MsgFields, MessageType{}, Term),
     !. % TODO: remove? - but proto_meta might have left choicepoints if loaded twice
@@ -1325,7 +1326,8 @@ proto_meta_enum_value_(ContextType, EnumValue, IntValue) :-
 %       protobuf_segment_message/2 (and thereby avoid the use of protobuf_segment_convert/2)
 segment_to_term(ContextType0, Depth, Segment, FieldAndValue) =>
     segment_type_tag(Segment, _, Tag),
-    field_and_type(ContextType0, Tag, FieldName, _FqnName, ContextType, RepeatOptional, Type),
+    field_and_type(ContextType0, Tag, FieldName, _FqnName, ContextType, Declared, Type),
+    wire_repeat(Declared, Type, Segment, RepeatOptional),
     (   RepeatOptional = repeat_packed
     ->  convert_segment_packed(Type, ContextType, Tag, Segment, Value)
     ;   nested_segment(Type, Tag, MsgSegment, MsgSegments)
@@ -1335,15 +1337,49 @@ segment_to_term(ContextType0, Depth, Segment, FieldAndValue) =>
             resource_error(protobuf_max_depth(MaxDepth))
         ),
         segment_convert(Segment, MsgSegment),
-        maplist(segment_to_term(ContextType, Depth1), MsgSegments, MsgFields),
+        exclude(unknown_field(ContextType), MsgSegments, KnownSegments),
+        maplist(segment_to_term(ContextType, Depth1), KnownSegments, MsgFields),
         combine_fields(MsgFields, ContextType{}, Value)
     ;   convert_segment(Type, ContextType, Tag, Segment, Value)
     ),
     !, % TODO: get rid of this?
     FieldAndValue = field_and_value(FieldName,RepeatOptional,Value).
 
+% Skip fields added by a newer version of the message.  Debug mode keeps
+% them, so field_and_type_error/7 can show them.
+:- if(current_prolog_flag(protobufs_protoc_debug,true)).
+unknown_field(_ContextType, _Segment) :-
+    fail.
+:- else.
+unknown_field(ContextType, Segment) :-
+    proto_meta_message_type(ContextType, _, _),
+    segment_type_tag(Segment, _, Tag),
+    Tag > 0,
+    \+ proto_meta_field_name(ContextType, Tag, _, _).
+:- endif.
+
 nested_segment('TYPE_MESSAGE', Tag, message(Tag, MsgSegments), MsgSegments).
 nested_segment('TYPE_GROUP',   Tag, group(Tag, MsgSegments),   MsgSegments).
+
+:- det(wire_repeat/4).
+% Packed and unpacked input are both valid, so go by the wire type.
+wire_repeat(norepeat, _Type, _Segment, RepeatOptional) =>
+    RepeatOptional = norepeat.
+wire_repeat(Declared, Type, Segment, RepeatOptional) =>
+    (   \+ packable_type(Type)
+    ->  RepeatOptional = Declared
+    ;   segment_type_tag(Segment, length_delimited, _)
+    ->  RepeatOptional = repeat_packed
+    ;   RepeatOptional = repeat
+    ).
+
+packable_type(Type) :-
+    \+ unpackable_type(Type).
+
+unpackable_type('TYPE_STRING').
+unpackable_type('TYPE_BYTES').
+unpackable_type('TYPE_MESSAGE').
+unpackable_type('TYPE_GROUP').
 
 % :- det(convert_segment_packed/5). % TODO: "succeeded with a choicepoint"
 %! convert_segment_packed(+Type:atom, +ContextType:atom, +Tag:atom, ?Segment, ?Values) is det.

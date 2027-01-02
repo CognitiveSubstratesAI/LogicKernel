@@ -215,10 +215,16 @@ function ssl_ssl_bio(
                 param = ccall(
                     (:SSL_get0_param, libssl), Ptr{Cvoid}, (Ptr{Cvoid},), instance.ssl
                 )
-                # This could in theory be user-configurable (see the comment in ssl4pl.c).
+                # OpenSSL 4.1 no longer matches the subject CN by default (RFC 9525);
+                # always_check_subject(true) restores that (SYNC: 11.1.3 3d73eb0)
                 ccall(
                     (:X509_VERIFY_PARAM_set_hostflags, libcrypto), Cvoid,
-                    (Ptr{Cvoid}, Cuint), param, 0
+                    (Ptr{Cvoid}, Cuint), param,
+                    if config.always_check_subject
+                        X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT
+                    else
+                        Cuint(0)
+                    end
                 )
                 if host !== nothing &&
                     ccall(

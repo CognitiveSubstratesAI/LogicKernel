@@ -198,8 +198,7 @@ chr_expand(end_of_file, FinalProgram) :-
     findall(T, retract(chr_term(File,_Line,T)), CHR0),
     CHR0 \== [],
     prolog_load_context(module, Module),
-    add_debug_decl(CHR0, CHR1),
-    add_optimise_decl(CHR1, CHR2),
+    add_debug_decl(CHR0, CHR2),
     call_preprocess(CHR2, CHR3),
     CHR4 = [ (:- module(Module, [])) | CHR3 ],
     findall(P, retract(chr_pp(File, P)), Preprocessors),
@@ -230,6 +229,13 @@ delete_header([(:- module(_,_))|T0], T) :-
     delete_header(T0, T).
 delete_header(L, L).
 
+%!  add_debug_decl(+CHR0, -CHR) is det.
+%
+%   Add a default for the CHR option `debug`.  As debugging and
+%   optimization exclude each other, this is `off` if the Prolog flag
+%   `optimise` is `true` (``swipl -O``).  Setting `debug` to `off`
+%   implies `optimize` is `full`.
+
 add_debug_decl(CHR, CHR) :-
     member(option(Name, _), CHR), Name == debug,
     !.
@@ -237,7 +243,8 @@ add_debug_decl(CHR, CHR) :-
     member((:- chr_option(Name, _)), CHR), Name == debug,
     !.
 add_debug_decl(CHR, [(:- chr_option(debug, Debug))|CHR]) :-
-    (   chr_current_prolog_flag(generate_debug_info, true)
+    (   chr_current_prolog_flag(generate_debug_info, true),
+	\+ chr_current_prolog_flag(optimise, true)
     ->  Debug = on
     ;   Debug = off
     ).
@@ -245,14 +252,6 @@ add_debug_decl(CHR, [(:- chr_option(debug, Debug))|CHR]) :-
 %% SWI begin
 chr_current_prolog_flag(Flag,Val) :- current_prolog_flag(Flag,Val).
 %% SWI end
-
-add_optimise_decl(CHR, CHR) :-
-    \+(\+(memberchk((:- chr_option(optimize, _)), CHR))),
-    !.
-add_optimise_decl(CHR, [(:- chr_option(optimize, full))|CHR]) :-
-    chr_current_prolog_flag(optimize, full),
-    !.
-add_optimise_decl(CHR, CHR).
 
 %!  call_preprocess(+CHR0, -CHR) is det.
 %
@@ -569,6 +568,10 @@ chr_var(Name) :- sub_atom(Name, 0, _, _, 'chr').
 %
 %   Colourisation of a toplevel term as read from the file.
 
+term_colours(Var, _) :-
+    var(Var),
+    !,
+    fail.
 term_colours((_Name @ Rule), delimiter - [ identifier, RuleColours ]) :-
     !,
     term_colours(Rule, RuleColours).
@@ -584,6 +587,9 @@ term_colours((Head ==> Body), delimiter - [ HeadColours, BodyColours ]) :-
     chr_head(Head, HeadColours),
     chr_body(Body, BodyColours).
 
+chr_head(Var, head) :-
+    var(Var),
+    !.
 chr_head(_C#_Id, delimiter - [ head, identifier ]) :- !.
 chr_head((A \ B), delimiter - [ AC, BC ]) :-
     !,
@@ -595,6 +601,9 @@ chr_head((A, B), functor - [ AC, BC ]) :-
     chr_head(B, BC).
 chr_head(_, head).
 
+chr_body(Var, body) :-
+    var(Var),
+    !.
 chr_body((Guard|Goal), delimiter - [ GuardColour, GoalColour ]) :-
     !,
     chr_body(Guard, GuardColour),

@@ -1319,7 +1319,7 @@ function pl_wrap5_va(
     histsize = vals[2] === nothing ? 100 : (vals[2]::Int)
     el_flags = pipes ? EPILOG : UInt32(0)
     alert = vals[3] === nothing ? 0 : (vals[3]::Int)
-    alert == 0 || (el_signals[1] = alert)
+    el_signals[1] = alert                                   # 0: no alert signal (SYNC: 11.1.3 9207684)
 
     rc = false
     in = PL_get_stream(ld, PL__t0 + 1, SIO_INPUT)
@@ -1562,7 +1562,7 @@ end
 # signals are taken by libuv handles of `el_signal_state` (pl-setup.jl `set_sighandler`), and `el_sighandler` runs when the read
 # loop takes a turn of the event loop (`el_run_signals`: a wait slice of `do_read`, and the end of `el_siggets`), not inside the
 # interrupted code. So a signal is served up to one slice late; `SIGTSTP` stops the process then. A signal that Julia keeps
-# (`OS_SIGNALS_LEFT`, among them SIGUSR2, the default `alert_signo`) gets no handler. The contexts are those of one database
+# (`OS_SIGNALS_LEFT`, among them SIGUSR2, Prolog's alert signal) gets no handler. The contexts are those of one database
 # (`gd.el_clist`), where upstream's `el_clist` is the process's.
 
 # PORT: libedit4pl.c sigstate as el_signal_state
@@ -1575,9 +1575,9 @@ const always_signals = [EL_SIGWINCH]
 # PORT: libedit4pl.c always_signals_prepared
 const always_signals_prepared = Ref(false)
 # PORT: libedit4pl.c el_signals
-# the first one is the alert signal (`el_wrap/5` `alert_signo`)
+# the first one is the alert signal (`el_wrap/5` `alert_signo`), 0 for none (SYNC: 11.1.3 9207684)
 const el_signals = [
-    EL_SIGUSR2, EL_SIGINT, EL_SIGTSTP, EL_SIGCONT, EL_SIGTTOU, EL_SIGTTIN, EL_SIGALRM,
+    0, EL_SIGINT, EL_SIGTSTP, EL_SIGCONT, EL_SIGTTOU, EL_SIGTTIN, EL_SIGALRM,
     EL_SIGTERM,
     EL_SIGQUIT
 ]

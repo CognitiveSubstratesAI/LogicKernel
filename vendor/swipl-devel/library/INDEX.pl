@@ -811,6 +811,7 @@ index(:(op,op(1150,fx,record)), record, record).
 index(with_rwlock(+,0,+), rwlocks, rwlocks).
 index(with_rwlock(+,0,+,+), rwlocks, rwlocks).
 index(safe_goal(:), sandbox, sandbox).
+index(safe_goal(:,+), sandbox, sandbox).
 index(safe_call(0), sandbox, sandbox).
 index(setting(:,+,+,+), settings, settings).
 index(setting(:,?), settings, settings).

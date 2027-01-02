@@ -487,7 +487,7 @@ function py_from_prolog_guarded(
                         @ccall gc_safe = true $(py.Py_DecRef)(tp::PyObjectPtr)::Cvoid
                         return false
                     end
-                    ccall(py.Py_IncRef, Cvoid, (PyObjectPtr,), py_arg[])
+                    # PyTuple_SetItem takes the reference over (SYNC: 11.1.3 d554b7d)
                     ccall(
                         py.PyTuple_SetItem, Cint, (PyObjectPtr, Cssize_t, PyObjectPtr),
                         tp, i, py_arg[]

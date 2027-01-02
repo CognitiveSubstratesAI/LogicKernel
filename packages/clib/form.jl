@@ -88,19 +88,29 @@ function break_form_argument(
     ld::PL_local_data{T}, formdata::Vector{UInt8}, func::F, closure::term_t
 )::Bool where {T, F}
     p = 1
+    # SYNC: packages-clib 1cdbe1c (after 11.1.3): the segment ends at `&` first; an empty one is skipped, one without
+    # `=` is a name with the empty value
     while _form_at(formdata, p) != 0x00
-        eq = _form_strchr(formdata, p, UInt8('='))
-        eq == 0 && break
-        nlen = eq - p
-        eq += 1
-        e = _form_strchr(formdata, eq, UInt8('&'))
-        if e == 0                                               # end = eq+strlen(eq)
-            e = eq
+        e = _form_strchr(formdata, p, UInt8('&'))
+        if e == 0                                               # end = formdata+strlen(formdata)
+            e = p
             while _form_at(formdata, e) != 0x00
                 e += 1
             end
         end
-        value = form_argument_decode(formdata, eq, e)
+        if e == p                                               # empty segment: skip the &
+            p += 1
+            continue
+        end
+        eq = _form_strchr(formdata, p, UInt8('='))              # memchr(formdata, '=', end-formdata)
+        if eq != 0 && eq < e
+            nlen = eq - p
+            val = eq + 1
+        else                                                    # no =: name with empty value
+            nlen = e - p
+            val = e
+        end
+        value = form_argument_decode(formdata, val, e)
         value === nothing && return PL_syntax_error(ld, "cgi_value", nothing)
         func(ld, view(formdata, p:(p + nlen - 1)), view(value, 1:length(value)), closure) ||
             return false

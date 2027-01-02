@@ -102,3 +102,12 @@ t(t68, L) :- r(findall(N, ( member(X, ['urn:a%3Ab:c%2Fd%41', 'URN:x:%C0%80']), u
 % the goals of the comparison of the packages that ended the run: an encoded two byte character in each part, and a wrong second argument
 t(t69, L) :- r(findall(N, ( member(X, ['HTTP://WWW.Example.ORG/%7Ea/%c3%a9', 'http://h/%e4%b8%ad', 'http://h/%f0%9f%98%80']), uri_normalized(X, N) ), Es), Es, L).
 t(t70, L) :- r(uri_iri('http://a/%C3%A9', [a|b]), x, L).
+% SYNC: packages-clib 158284f: a parameter without `=` has the empty value, an empty one is skipped (read from uri.c;
+% swipl 11.1.0 raises syntax_error(illegal_uri_query) for t71 and t73-t75 and answers ['flag&key'=val], ['&a'='1','&b'='x=y',c='']
+% in the others)
+t(t71, L) :- r(uri_query_components('a%20b', Q), Q, L).
+t(t72, L) :- r(uri_query_components('flag&key=val', Q), Q, L).
+t(t73, L) :- r(uri_query_components('a=1&flag', Q), Q, L).
+t(t74, L) :- r(uri_query_components('&', Q), Q, L).
+t(t75, L) :- r(uri_query_components('a=1;noval;b=2', Q), Q, L).
+t(t76, L) :- r(uri_query_components('&a=1&&b=x=y&c=&', Q), Q, L).

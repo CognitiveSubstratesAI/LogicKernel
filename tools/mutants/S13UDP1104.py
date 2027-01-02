@@ -20,4 +20,13 @@ MUTANTS = [
     dict(id="S13UDP1104-4 every id is a made one", file=F, targets=T,
          old='info.made_tid == 0 ? info.tid : info.made_tid',
          new='info.made_tid == 0 ? SHARED_OS_ID_BASE + info.pl_tid : info.made_tid'),
+    dict(id="S13UDP1104-5 unalias_self: another thread's alias goes too", file=F, targets=T,
+         old='    if info !== ld.thread_info || info.pl_tid == 1      # not `main`\n',
+         new='    if info.pl_tid == 1                                 # not `main`\n'),
+    dict(id="S13UDP1104-6 unalias_self: main gives up its alias", file=F, targets=T,
+         old='    if info !== ld.thread_info || info.pl_tid == 1      # not `main`\n',
+         new='    if info !== ld.thread_info                          # not `main`\n'),
+    dict(id="S13UDP1104-7 unalias_self: the alias stays", file=F, targets=T,
+         old='                th === nothing || unalias_thread!(gd, th)\n',
+         new='                nothing\n'),
 ]

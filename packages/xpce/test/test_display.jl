@@ -30,19 +30,27 @@ fakeable(
     @test X.unlinkDisplay(d)
 end
 
-@testset "a removed display (display.c:102-117)" begin
+@testset "a removed display (display.c removedDisplay, packages-xpce 5fb738c6a)" begin
     d, live = a_display(0, 0, 8, 6), a_display(0, 0, 8, 6)
+    X.clearFlag(d, X.F_PROTECTED)                           # `placed` protects its records, and nobody counts references to those
     d.display_manager = managing(d, live)
     fakenote(:ws_rehome_frames_display)
     free = FAKES[:freeObject]
     fakenote(:freeObject, true)
+    fakenote(:ws_close_display)
     fake(:getPrimaryDisplayManager, dm -> live)
     drawn()
     fr = a_frame(d, 0, 0, 1, 1)
     @test X.removedDisplay(d) && d.removed == X.ON
     @test drawn() == [(:ws_rehome_frames_display, d, live)]      # a frame is left: kept
     X.deleteChain(d.frames, fr)
-    @test X.removedDisplay(d) && first.(drawn()) == [:ws_rehome_frames_display, :freeObject]
+    X.addRefObj(d)                                          # as a frame that is not yet created: disconnected, not freed
+    @test X.removedDisplay(d) &&
+        first.(drawn()) == [:ws_rehome_frames_display, :ws_close_display]
+    @test elements(d.display_manager.members) == [live] && !X.isFreedObj(d)
+    X.delRefObj(d)
+    @test X.removedDisplay(d) &&
+        first.(drawn()) == [:ws_rehome_frames_display, :ws_close_display, :freeObject]
     live.removed = X.ON
     @test X.removedDisplay(d) && isempty(drawn())          # nowhere to go
     fake(:freeObject, free)                                # doneObject() of the later sets calls it

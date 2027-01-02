@@ -143,8 +143,10 @@ end
 #                    ******************************
 
 # PORT: redis4pl.c protocol_error
-"Raise the syntax error `msg` of the stream; false (redis4pl.c)."
+# A stream in error state holds the I/O error or the exception raised while waiting; `PL_release_stream` reports it.
+"Raise the syntax error `msg` of the stream, not for a stream in error state; false (redis4pl.c)."
 function protocol_error(ld::PL_local_data{T}, in::IOSTREAM, msg::String)::Bool where {T}
+    Sferror(in) != 0 && return false                        # SYNC: 11.1.3 7d9f58d
     PL_syntax_error(ld, msg, in)
     return false
 end
@@ -1072,8 +1074,8 @@ function pl_redis_read_msg5_va(
             redis_read_stream(ld, s, msg, error_t, tail, rt, 1, 0) != 0 &&
             PL_unify_nil(ld, tail)
 
-        if rc
-            rc = PL_release_stream(ld, s)
+        if rc || Sferror(s) != 0                            # SYNC: 11.1.3 7d9f58d
+            rc = PL_release_stream(ld, s) && rc
         else
             PL_release_stream_noerror(ld, s)
         end
@@ -1129,8 +1131,8 @@ function pl_redis_resync2_va(
             end
         end
 
-        if rc
-            rc = PL_release_stream(ld, s)
+        if rc || Sferror(s) != 0                            # SYNC: 11.1.3 7d9f58d
+            rc = PL_release_stream(ld, s) && rc
         else
             PL_release_stream_noerror(ld, s)
         end

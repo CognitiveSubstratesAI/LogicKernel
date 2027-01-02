@@ -303,3 +303,21 @@ end
     @test LK.winconsole4pl_extension === ()
     @test !LK._is_static_extension("winconsole4pl", LK.static_extensions)
 end
+
+@testset "process.c win_create_process: a job that refuses breaking away (clib 4501cd6)" begin
+    breakaway = LK.CREATE_BREAKAWAY_FROM_JOB
+    seen = UInt32[]
+    refuse(err) = (
+        create_process=(exe, line, flags, env, cwd, si) ->
+            (push!(seen, flags); flags & breakaway != 0 ? nothing : 7),
+        get_last_error=() -> UInt32(err)
+    )
+    start(w, flags) = LK.win_create_process(
+        w, UInt16[], UInt16[], flags, nothing, nothing, LK.StartupInfoW()
+    )
+    @test start(refuse(5), breakaway | UInt32(0x10)) == 7       # ERROR_ACCESS_DENIED: again without the flag
+    @test seen == [breakaway | UInt32(0x10), UInt32(0x10)]
+    empty!(seen)
+    @test start(refuse(2), breakaway) === nothing               # another error: as it was
+    @test seen == [breakaway]
+end

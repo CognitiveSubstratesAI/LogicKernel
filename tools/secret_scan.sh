@@ -32,7 +32,7 @@ KNOWN=(
     # a password and its hash as the manuals of crypt(3) print them
     'd71ff0c7b78f8c9b7ce59da093645af751219c08125cfab69150618b48b8715f 12 generic-api-key test/library/test_s13clibc_swipl.jl'
     # the git blob id of upstream's packages/pldoc/test_doc_access.pl, in the table of the vendored files
-    'a6ac8c8433c44ff588748714d51cf7a030d806bfbba33815f1eddc0e1f648f2e 99 generic-api-key test/test_vendored_packages.jl'
+    'a6ac8c8433c44ff588748714d51cf7a030d806bfbba33815f1eddc0e1f648f2e 110 generic-api-key test/test_vendored_packages.jl'
 )
 ARG="${1:-}"
 case "$ARG" in '') echo "usage: tools/secret_scan.sh --check | <commit range, e.g. origin/main..HEAD>" >&2; exit 64 ;; esac

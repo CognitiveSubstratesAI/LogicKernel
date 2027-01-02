@@ -111,7 +111,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `packages/cpp/likes.cpp` | code | `264f8d3b74d5` | `packages/cpp/likes.jl` | 2 | 0 |
 | swipl-devel `packages/cpp/test_cpp.cpp` | code | `264f8d3b74d5` | `packages/cpp/test_cpp.jl` | 216 | 12 |
 | swipl-devel `packages/cpp/test_ffi.c` | code | `264f8d3b74d5` | `packages/cpp/test_ffi.jl` | 46 | 4 |
-| swipl-devel `packages/graphviz/graphviz4pl.c` | code | `c44e7eaba592` | `packages/graphviz/graphviz4pl.jl` | 24 | 11 |
+| swipl-devel `packages/graphviz/graphviz4pl.c` | code | `c44e7eaba592` | `packages/graphviz/graphviz4pl.jl` | 24 | 10 |
 | swipl-devel `packages/http/cgi_stream.c` | code | `445e5152c5f7` | `packages/http/cgi_stream.jl` | 29 | 23 |
 | swipl-devel `packages/http/http_chunked.c` | code | `445e5152c5f7` | `packages/http/http_chunked.jl` | 23 | 13 |
 | swipl-devel `packages/http/http_stream.c` | code | `445e5152c5f7` | `packages/http/cgi_stream.jl` | 2 | 1 |
@@ -1050,7 +1050,7 @@ checkout is pulled.
 | swipl-devel `packages/cpp/likes.cpp` | `264f8d3b74d5` | 0 | 0 | 0 | packages/cpp/likes.jl |
 | swipl-devel `packages/cpp/test_cpp.cpp` | `264f8d3b74d5` | 0 | 0 | 0 | packages/cpp/test_cpp.jl |
 | swipl-devel `packages/cpp/test_ffi.c` | `264f8d3b74d5` | 38 | 40 | 3 | packages/cpp/test_ffi.jl |
-| swipl-devel `packages/graphviz/graphviz4pl.c` | `c44e7eaba592` | 22 | 24 | 9 | packages/graphviz/graphviz4pl.jl |
+| swipl-devel `packages/graphviz/graphviz4pl.c` | `c44e7eaba592` | 22 | 24 | 8 | packages/graphviz/graphviz4pl.jl |
 | swipl-devel `packages/http/cgi_stream.c` | `445e5152c5f7` | 25 | 25 | 22 | packages/http/cgi_stream.jl |
 | swipl-devel `packages/http/http_chunked.c` | `445e5152c5f7` | 18 | 18 | 13 | packages/http/http_chunked.jl |
 | swipl-devel `packages/http/http_stream.c` | `445e5152c5f7` | 3 | 3 | 3 | packages/http/cgi_stream.jl, packages/http/http_stream.jl |
@@ -1667,7 +1667,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `af9e2e7ed0be` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `af9e2e7ed0be` | 16 | 24 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `af9e2e7ed0be` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **15487** | **16775** | **5419** | |
+| **total** | | **15487** | **16775** | **5418** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream

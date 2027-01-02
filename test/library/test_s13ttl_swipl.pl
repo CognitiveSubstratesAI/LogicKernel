@@ -93,3 +93,7 @@ t(iri_prefix, A) :-
     term_to_atom(Ps, A).
 % 10.1.21 (packages-semweb b8907ab): a code above 0x10ffff. Expected value from turtle.c.
 t(uchar_too_large, A) :- rd('<s:a> <s:p> "\\U00110000" .', [on_error(error)], A).
+% SYNC: 11.1.3 ad017be: the empty prefix is among the prefixes. Expected value from swipl 11.1.3 (11.1.0: [a-'http://a/']).
+t(empty_prefix, A) :-
+    open_string('@prefix : <http://e/x#> . @prefix a: <http://a/> . :s a:p :o .', S),
+    create_turtle_parser(P, S, []), turtle_parse(P, _, []), turtle_prefixes(P, Ps), term_to_atom(Ps, A).

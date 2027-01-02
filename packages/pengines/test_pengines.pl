@@ -309,6 +309,23 @@ sbx_safe(G) :-
     psbx:use_module(library(pengines)),
     safe_goal(psbx:G).
 
+:- dynamic sbx_victim:secret/1.
+sbx_victim:secret(1).
+
+ask_once(Goal, Event) :-
+    pengine_create([ask(Goal)]),
+    pengine_event(create(_, Options), [timeout(10)]),
+    option(answer(Answer), Options),
+    (   Answer = destroy(_, Event0)
+    ->  Event = Event0
+    ;   Event = Answer
+    ).
+
+test(own_module, Event = success(_,_,_,_,_)) :-
+    ask_once(assertz(secret(2)), Event).
+test(other_module, [Event,Xs] = [error(_, error(permission_error(_,_,_),_)),[1]]) :-
+    ask_once(sbx_victim:assertz(secret(2)), Event),
+    findall(X, sbx_victim:secret(X), Xs).
 test(src_predicates) :-
     sbx_safe(pengine_create([src_predicates([foo/1])])).
 test(src_predicates, error(permission_error(list, qualified_predicate, _))) :-
@@ -348,6 +365,7 @@ test(listing, error(permission_error(list, qualified_predicate, _))) :-
 test(listing, error(permission_error(list, qualified_predicate, _))) :-
     pengines_io:pengine_listing([foo/1, lists:append/3]).
 test(foreign_pengine, Error = error(permission_error(access, pengine, A), _)) :-
+    destroy_test_pengines,
     pengine_create([id(A)]),
     call_cleanup(
         ( pengine_create([ id(B),
@@ -359,6 +377,7 @@ test(foreign_pengine, Error = error(permission_error(access, pengine, A), _)) :-
         ),
         pengine_destroy(A)).
 test(own_child, Answer == true) :-
+    destroy_test_pengines,
     pengine_create([ id(B),
                      ask(( pengine_create([id(C)]),
                            pengine_destroy(C),
@@ -367,6 +386,19 @@ test(own_child, Answer == true) :-
                      template(Answer)
                    ]),
     first_answer(B, Answer).
+
+destroy_test_pengines :-
+    forall(pengines:child(_, Id),
+           catch(pengine_destroy(Id, [force(true)]), _, true)),
+    drain_pengine_events,
+    retractall(pengines:child(_, _)).
+
+drain_pengine_events :-
+    pengine_event(Event, [timeout(0)]),
+    Event \== timeout,
+    !,
+    drain_pengine_events.
+drain_pengine_events.
 
 first_answer(Pengine, Answer) :-
     pengine_event(Event, [listen(Pengine), timeout(10)]),

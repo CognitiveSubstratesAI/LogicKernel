@@ -79,6 +79,8 @@ function app_fclose(fp::Ptr{Cvoid}, f_fclose::Ptr{Cvoid}=applink(APPLINK_FCLOSE)
 end
 
 # No upstream twin: C's `SSL_CONFIG_MAGIC`, `SSL_MAX_CERT_KEY_PAIRS` and `SSL_CERT_VERIFY_MORE`.
+"`X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT` of <openssl/x509v3.h>."
+const X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT = Cuint(1)
 const SSL_CONFIG_MAGIC = 0x539dbe3a
 const SSL_MAX_CERT_KEY_PAIRS = 12
 const SSL_CERT_VERIFY_MORE = 0
@@ -159,6 +161,7 @@ mutable struct PL_SSL{T} <: AbstractSfilter
     magic::Int
     role::PL_SSL_ROLE
     close_parent::Bool
+    always_check_subject::Bool                  # also match the host against the subject CN (SYNC: 11.1.3 3d73eb0)
     atom::word                                  # atom_t
     close_notify::Bool
     ctx::Ptr{Cvoid}                             # SSL_CTX *
@@ -2212,6 +2215,7 @@ function ssl_new(gd::PL_global_data{T})::PL_SSL{T} where {T}
         SSL_CONFIG_MAGIC,                               # magic
         PL_SSL_NONE,                                    # role
         false,                                          # close_parent
+        false,                                          # always_check_subject
         0,                                              # atom
         false,                                          # close_notify
         C_NULL,                                         # ctx

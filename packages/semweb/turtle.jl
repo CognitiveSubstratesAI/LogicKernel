@@ -2706,6 +2706,17 @@ function pl_turtle_prefixes2_va(
         end
     end
 
+    empty = ts.empty_prefix                             # @prefix : <...> (SYNC: 11.1.3 ad017be)
+    if empty !== nothing
+        PL_unify_list(ld, tail, head, tail) &&
+        PL_unify_term(
+            _query_gd(ld), ld, head, PL_FUNCTOR, pair,
+            PL_NWCHARS, 0, UInt32[0],
+            PL_NWCHARS, ttl_wcslen(empty), empty
+        ) ||
+            return FFALSE
+    end
+
     return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
 end
 

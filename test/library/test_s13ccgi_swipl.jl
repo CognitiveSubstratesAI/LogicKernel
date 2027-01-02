@@ -1,8 +1,9 @@
 # ORIGINAL: a differential of library(cgi)'s cgi_get_form/1 (packages/clib/cgi.c, form.c) against swipl at the pin
 # test/library/test_s13ccgi_swipl.jl — GET and multipart rows through ONE program (test_s13ccgi_swipl.pl: rows t(Name, Line)), the
 # kernel's lines compared with test_s13ccgi_swipl.out: rows t01..t33 written from swipl 10.1.20, rows t34..t47 by the cgi.c
-# and form.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20. The POST rows redirect the standard input of
-# this process (and of swipl) to a file.
+# and form.c of 10.1.21 (packages-clib 5ff56f1), loaded in swipl 10.1.20, rows t10, t12, t14 and
+# t48..t50 by the cgi.c and form.c of packages-clib 1cdbe1c, compiled and loaded in swipl 11.1.3 (all 50 rows agree).
+# The POST rows redirect the standard input of this process (and of swipl) to a file.
 # NOT RUN when written (edit-only, S13CCGI): every expectation on the kernel is UNVERIFIED: gate decides.
 
 using Test, LogicKernel
@@ -14,8 +15,9 @@ const _CG = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _CG_PL = joinpath(@__DIR__, "test_s13ccgi_swipl.pl")
 const _CG_OUT = joinpath(@__DIR__, "test_s13ccgi_swipl.out")
-const _CG_NROWS = 47
-const _CG_NPIN = 33                              # the rows 10.1.20 answers in the same way
+const _CG_NROWS = 50
+const _CG_NPIN = 33                              # the rows the pinned swipl is asked
+const _CG_LATER = r"^t1[024] "                   # of these, the three that 1cdbe1c answers otherwise
 const _CG_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
@@ -81,7 +83,7 @@ end
     want = readlines(_CG_OUT)
     # non-vacuity: every row answered, successes, failures and errors among them
     @test length(want) == _CG_NROWS && !any(endswith("NOROW"), want)
-    @test count(contains(" yes("), want) == 34 && count(endswith(" no"), want) == 1
+    @test count(contains(" yes("), want) == 37 && count(endswith(" no"), want) == 1
     @test count(contains(" ex("), want) == 12
     withenv(_CG_CLEAN...) do
         _cg_same(_cg_kernel(_CG), want)
@@ -90,8 +92,8 @@ end
 
 @testset "S13CCGI oracle: swipl prints the .out again" begin
     # the inert-testset guard (audit D-0411 item 8): an assertion without swipl too
-    pinned = readlines(_CG_OUT)[1:_CG_NPIN]
-    @test length(pinned) == _CG_NPIN
+    pinned = filter(l -> !occursin(_CG_LATER, l), readlines(_CG_OUT)[1:_CG_NPIN])
+    @test length(pinned) == _CG_NPIN - 3
     if _CG_SWIPL === nothing
         @test_skip "swipl not on PATH (the pin: test_s13ccgi_swipl.out)"
     else
@@ -105,7 +107,7 @@ end
                 )
             )
         end
-        _cg_same(live, pinned)
+        _cg_same(filter(l -> !occursin(_CG_LATER, l), live), pinned)
     end
 end
 

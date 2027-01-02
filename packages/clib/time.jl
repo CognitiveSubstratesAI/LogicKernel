@@ -443,7 +443,7 @@ function alarm_loop(ld::PL_local_data{T}, sched::clib_schedule{T})::Nothing wher
             lock(sched.cond)
         end
     finally
-        unlock(sched.cond)
+        unlock(sched.cond)                              # SYNC: 11.1.3 38454c5 (every way out gives the mutex back)
     end
     return nothing
 end

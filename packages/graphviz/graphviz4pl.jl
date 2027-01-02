@@ -217,8 +217,7 @@ gv_unify_atom_text(ld::PL_local_data{T}, t::term_t, s::Vector{UInt8}) where {T} 
     PL_unify_chars(ld, t, Int(PL_ATOM) | Int(REP_UTF8), -1, s)
 
 # PORT: graphviz4pl.c unify_clusters as gv_unify_clusters
-# DIVERGES: a cluster without the layout record is skipped, as upstream's own later source does (packages-graphviz 84c2fdf): at
-# this commit the C reads the fields without asking, which has no defined answer to copy.
+# SYNC: packages-graphviz 84c2fdf: only clusters the engine laid out have the layout record; the others are skipped.
 "Add `cluster(Name, BB, Label)` to the list `clusters` for each cluster below `g`, outer clusters first (graphviz4pl.c)."
 function gv_unify_clusters(
     ld::PL_local_data{T}, clusters::term_t, g::Ptr{Cvoid}
