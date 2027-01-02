@@ -387,9 +387,7 @@ end
 end
 
 @testset "two clauses with rational first arguments: no key, S_STATIC, both answers" begin
-    # docs/upstream_reports.md #4 (upstream defect, fixed in 97370c0e): pl-comp.c `arg1Key` listed
-    # H_MPZ but not H_MPQ, so `listSupervisor` reached its `assert(0)` on the first call of
-    # `p(1r3, a). p(2r3, b).` H_MPQ is as H_MPZ: no key, so the predicate gets S_STATIC. The
+    # pl-comp.c `arg1Key` (97370c0e): H_MPQ is as H_MPZ: no key, so the predicate gets S_STATIC. The
     # answers are those of upstream's own unit (tests/rational/test_rational.pl `first_arg`):
     # findall(X-Y, rat_arg1(X, Y), L), L == [1r3-a, 2r3-b].
     Q = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})

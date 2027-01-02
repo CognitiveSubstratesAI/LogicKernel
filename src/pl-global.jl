@@ -38,6 +38,24 @@ mutable struct source_location{T}
     position::IOPOS             # Line, line pos, char and byte
 end
 
+# `*d = *s`: upstream assigns the struct. `LD->read_source` and a read's `start_of_term` are one record each, written in place.
+function copy_source_location!(
+    d::source_location{T}, s::source_location{T}
+)::source_location{T} where {T}
+    d.file = s.file
+    p, q = d.position, s.position
+    p.byteno = q.byteno
+    p.charno = q.charno
+    p.lineno = q.lineno
+    p.linepos = q.linepos
+    p.esc_state = q.esc_state
+    return d
+end
+
+# `source_location oldsrc = LD->read_source;`: the copy a caller keeps over a read and writes back with `copy_source_location!`.
+copy_source_location(s::source_location{T}) where {T} =
+    copy_source_location!(source_location{T}(nothing, IOPOS()), s)
+
 # PORT: pl-global.h hook as event_hooks
 # DIVERGES: GD's `event.hook` struct as a mutable struct of its own (a list is created at its first listener, as
 # `get_event_list` does).
@@ -1052,6 +1070,36 @@ cell_export{T}() where {T} = cell_export{T}(
     Tuple{Int, Vector{T}}[], Set{Int}()
 )
 
+# PORT: pl-comp.c av_frame
+# DIVERGES: `base`/`off`/`next` stand for `head_next`, a pointer into the arguments; `obv` is
+# whether a branch buffer existed when the frame was pushed (upstream keeps the pointer); no
+# `depth_before_entry` (the depth is the number of frames, see `analyseVariables2!`).
+"A compound whose arguments the analysis is walking (pl-comp.c `av_frame`)."
+struct av_frame{N}
+    kind::Int               # AV_ARG_LOOP, AV_SUBCLAUSE_LOOP, AV_SEMI_AFTER_LEFT, …RIGHT, AV_NOT_AFTER
+    base::N                 # the compound (the enclosing term `f` for SEMI/NOT)
+    off::Int                # child index of its argument 0 (see `_comp_shape`)
+    next::Int               # next argument (0-based)
+    argn_next::Int          # argn to pass for the next iteration
+    remaining::Int          # args still to process (incl. current)
+    control::Bool           # control flag to pass down
+    obv::Bool               # a previous ci->branch_vars existed (SEMI/NOT)
+    start_vars::Int         # entries when frame was pushed (SEMI/NOT)
+    at_branch_vars::Int     # entries after left branch (SEMI only)
+end
+
+# PORT: pl-comp.c ca_frame
+"A resume point of `compileArgument!` (pl-comp.c `ca_frame`)."
+struct ca_frame{N}
+    kind::Int           # CA_MIDDLE or CA_LAST_POP
+    where_::Int         # args' where flag (A_ARG set)
+    isright::Bool       # isright from OLD where
+    args_base::N        # for CA_MIDDLE: the compound
+    off::Int            # for CA_MIDDLE: child index of args[0] (see `_comp_shape`)
+    next_idx::Int       # for CA_MIDDLE: next arg index
+    last_idx::Int       # for CA_MIDDLE: arity-1
+end
+
 # ORIGINAL (S13BENCHW): the buffers of one compilation. Upstream's `compileClause` has a `compileInfo` on the C stack whose buffers
 # (`initBuffer`) have their space inside it, and `LD->comp.vardefs` stays with the thread: a clause compiles without the allocator.
 # Here they are one record the local data keeps. `_take_comp_buffers!` takes it out, so a compilation inside a compilation makes its
@@ -1073,13 +1121,18 @@ struct comp_buffers{T, N}
     held_functors::Vector{word}
     procs::Vector{Procedure{T}}
     ex::cell_export{T}
+    av_stack::Vector{av_frame{N}}           # (upstream: the analysis' stack of `av_frame`s, on the C stack)
+    ca_stack::Vector{ca_frame{N}}           # (`compileArgument`'s stack of `ca_frame`s)
+    shared_vds::Vector{VarDef}              # the branch-local variables of the clause, in slot order
+    slot_key::Vector{UInt64}                # the records by slot (upstream walks `LD->comp.vardefs` in slot order)
+    slot_used::BitVector
 end
 comp_buffers{T, N}() where {T, N} = comp_buffers{T, N}(
     code[], Dict{UInt64, VarDef}(), falses(0), T[], Procedure{T}[], Dict{Int, N}(),
     an_node[an_node(-1, -1)],                               # node 0 (the clause): `analyseVariables2!` called alone sees it
     an_disj{N}[], an_occ[], Int[], Dict{UInt64, Tuple{Int, Int}}(), word[], word[],
     Procedure{T}[],
-    cell_export{T}()
+    cell_export{T}(), av_frame{N}[], ca_frame{N}[], VarDef[], UInt64[], falses(0)
 )
 "The buffers of a compilation from a term of type `T`."
 comp_buffers{T}() where {T} = comp_buffers{T, T}()

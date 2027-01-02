@@ -15,8 +15,11 @@ t :-
     setenv('S13SHELL_V', 'a b'), st(setenv, 'echo "$S13SHELL_V"'),
     st(parent_int, 'kill -INT $PPID; echo survived'),
     st(signals, 'grep -E "^Sig(Ign|Blk)" /proc/self/status'),
+    % the shell's own mask, by builtins: a command the shell starts may have its mask cleared by the shell
+    st(mask, 'while read a b; do case $a in SigBlk:) echo $a $b;; esac; done </proc/self/status'),
     st(fds, 'ls /proc/self/fd | tr "\\n" " "; echo'),
     rd(psignals, 'grep -E "^Sig(Ign|Blk)" /proc/self/status'),
+    rd(pmask, 'while read a b; do case $a in SigBlk:) echo $a $b;; esac; done </proc/self/status'),
     rd(penv, 'echo "[$PROLOGCHILD]" $0 "$S13SHELL_V"'),
     rd(pstdin, 'cat'),
     open('/dev/null', read, F), open(pipe('sleep 0.1'), write, W0),

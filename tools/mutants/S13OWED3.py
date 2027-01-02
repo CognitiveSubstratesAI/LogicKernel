@@ -48,7 +48,8 @@ _CAUGHT_BY = {
     'test/core_lang/test_q10b_swipl.jl': (
         'Q10B-B9', 'Q10B-B10', 'Q10B-G2', 'Q10B-A10',
     ),
-    'test/core_lang/test_thr_b1_swipl.jl': (
+    # S13OWED9: test_thr_b1_swipl.jl waits for ever under T11-M2; its testsets b16 stand in a file of their own
+    'test/core_lang/test_s13owed9_b16_wb.jl': (
         'T11-M2',
     ),
     'test/core_lang/test_thr_t11_class_a_swipl.jl': (

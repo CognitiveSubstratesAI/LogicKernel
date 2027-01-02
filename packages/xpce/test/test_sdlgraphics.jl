@@ -175,3 +175,13 @@ end
     @test X.unlinkSdlCanvas(c) && X.isNil(l.device) && isempty(members(c.layers))
     @test calls() == [(:ws_destroy_sdl_canvas, c)]
 end
+
+@testset "the same mesh again keeps the order of its layers (sdlgraphics.c:274-290)" begin
+    m, w = mesh(), window()
+    a, b = layer(), layer()
+    foreach(l -> X.attachSdlLayer(w, w.layers, l), (a, b))
+    X.meshSdlLayer(a, m)
+    X.meshSdlLayer(b, m)
+    X.meshSdlLayer(a, m)
+    @test same(members(m.layers), [a, b])
+end

@@ -323,7 +323,7 @@ MUTANTS = [
          new='return isCurrentArithFunction(T, sym_key(fd[1]), fd[2]) == 0 ? FTRUE : FFALSE'),
     dict(id='AR1-CF4 current_arithmetic_function: every built-in functor is an answer (KILL t1..t8: the set)', file=A, targets=TC,
          old='if isCurrentArithFunction(T, sym_key(f), fd.arity) != 0 &&',
-         new='if'),
+         new='if true &&'),
     dict(id='AR1-C5 current_arithmetic_function: a variable head is taken for a bound one (KILL t1, t8 and every enumerating row)', file=A, targets=TC,
          old='if PL_is_variable(ld, head)',
          new='if !PL_is_variable(ld, head)'),

@@ -1463,13 +1463,7 @@ function Sread_terminal(
     size::Int
 )::Int where {T}
     rs = ld.read_source
-    oldpos = rs.position
-    oldsrc = source_location{T}(                        # source_location oldsrc = LD->read_source
-        rs.file,
-        IOPOS(
-            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state
-        )
-    )
+    oldsrc = copy_source_location(rs)                   # source_location oldsrc = LD->read_source
     so = Soutput(ld)
 
     if isSinput(s)                                      # Sinput->handle == handle
@@ -1482,7 +1476,7 @@ function Sread_terminal(
 
         if !PL_dispatch(gd, ld, s, PL_DISPATCH_WAIT)    # a signal or an event callback raised an exception
             Sset_exception(ld, s, PL_exception(ld, 0))
-            ld.read_source = oldsrc
+            copy_source_location!(ld.read_source, oldsrc)
             return -1
         end
         rc = S_read_wrapped(s, mem, from, size)         # (*GD->os.org_terminal.read)(handle, buf, size)
@@ -1497,7 +1491,7 @@ function Sread_terminal(
             ld.prompt_next = true
         end
 
-        ld.read_source = oldsrc
+        copy_source_location!(ld.read_source, oldsrc)
     else
         rc = S_read_wrapped(s, mem, from, size)
     end

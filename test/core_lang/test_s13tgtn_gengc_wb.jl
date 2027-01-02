@@ -139,7 +139,7 @@ end
 "A frame of the given kind, as `complex_term` pushes it."
 function _gn_frame(rd, kind::LK.pf_kind)
     return LK.pframe{_GN}(
-        nothing, 0, 0, LK.cterm_state{_GN}(rd, 0, 0, 0, 0), LK.op_entry{_GN}(), 0, 0,
+        nothing, 0, 0, LK.cterm_state(), LK.op_entry{_GN}(), 0, 0,
         kind, LK.AF_OPERAND, LK.REDUCE_LEFT,
         0, nothing, 0,                  # compound
         0, 0, nothing, 0,               # blob

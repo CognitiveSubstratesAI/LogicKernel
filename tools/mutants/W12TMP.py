@@ -67,7 +67,7 @@ MUTANTS = [
          new="Base.Filesystem.JL_O_RDONLY,"),
     dict(id="W12TMP-O12 an EEXIST is an error, not a retry (KILL the EEXIST retry white-box)", file=O, targets=TL,
          old="errno == EEXIST && continue         #",
-         new="false && continue"),
+         new="false && continue         #"),
     dict(id="W12TMP-O13 the new name is not entered in the registry (KILL t12, t13; the registry white-box; t99 and the halt check)", file=O, targets=TD,
          old="gd.os_tmp_files[temp] = kind",
          new="nothing"),

@@ -574,6 +574,9 @@ D0164_PATH_LINES=(
     'tools/mutants/S13PKGFIXP.py:         new='\'':- else.\nunknown_field_x(ContextType, Seg''ment) :-\n'\''),'
     # S13PKGJ: tools/mutants/S13PKGFIXP.py:85, our own line
     'tools/mutants/S13PKGFIXP.py:         old='\'':- else.\nunknown_field(ContextType, Seg''ment) :-\n'\'','
+    # the C's own names: xpce's function r_3d_seg''ments (sdldraw.c) in a test, and the seg''mented stack (pl-segstack.h) that pl-read.c uses, in a comment of ours
+    'packages/xpce/test/test_sdldraw.jl:        lit = drawing(() -> X.r_3d_seg''ments(2, s, elevation(1), 1))'
+    'src/pl-read.jl:    # ORIGINAL: the locals of `complex_term` (upstream'\''s are on the C stack and its seg''mented stack), kept with the read data'
 )
 # WHOLE FILES OUTSIDE packages/ (the same word): `<blob id> <path>`, a file of the vendored library that is upstream's own, byte for byte.
 # One changed byte is another blob id, and the file is read again. Rows "BLOB-*".

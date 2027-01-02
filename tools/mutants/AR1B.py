@@ -19,6 +19,16 @@ TD3 = ["test/compile/test_body_code_swipl.jl", "test/core_lang/test_arith_vmi_sw
 TCB = ["test/core_lang/test_cont_boot_swipl.jl"]  # AR1-D8/D9: the opcode-order testset and the code-table rows (it reads the pinned swipl-devel checkout)
 # TARGETS (below the list): the union of the own `targets` of the mutants of THIS list, as the one list AR1 had it before the split.
 A = "src/pl-arith.jl"
+# These rows' faults end a test file OUTSIDE a testset (a boot or a consult at top level), which mutate_drive.judge reads as "does not
+# load". First the child-process boot, then the file whose consults are all inside testsets: a fault there is a failing test.
+AR_BOOT_FIRST = [
+    "test/core_lang/test_boot_child.jl",
+    "test/core_lang/test_arith_compile_swipl.jl",
+    "test/core_lang/test_arith_vmi_swipl.jl",
+    "test/compile/test_body_code_swipl.jl",
+    "test/compile/test_decompile.jl",
+]
+
 MUTANTS = [
     dict(id='AR1-E1 A_INTEGER pushes the operand plus one (KILL the A_INTEGER 7 row)', file='src/pl-wam.jl', targets=TV2,
          old='ai_n.i = reinterpret(Int64, PCc[PC])',
@@ -167,7 +177,7 @@ MUTANTS = [
     dict(id='AR1-E44 A_FIRSTVAR_IS does not skip its operand (KILL the A_FIRSTVAR_IS rows)', file='src/pl-wam.jl', targets=TV2,
          old='    afv_slot = Int(PCc[PC])\n    PC += 1\n',
          new='    afv_slot = Int(PCc[PC])\n'),
-    dict(id='AR1-E45 A_FIRSTVAR_IS leaves the rounding mode (KILL the roundtoward + first-var row)', file='src/pl-wam.jl', targets=TV2,
+    dict(id='AR1-E45 A_FIRSTVAR_IS leaves the rounding mode (KILL the roundtoward + first-var row)', file='src/pl-wam.jl', targets=["test/core_lang/test_arith_vmi_swipl.jl"],
          old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    setSlotValue!(ld, varFrameP',
          new='    setSlotValue!(ld, varFrameP'),
     dict(id='AR1-E46 A_FIRSTVAR_IS pops nothing (KILL the top = 1 rows)', file='src/pl-wam.jl', targets=TV2,
@@ -203,7 +213,7 @@ MUTANTS = [
     dict(id='AR1-E56 compileArith is/2: first-variable and plain swapped (KILL every is row)', file='src/pl-comp.jl', targets=TD3,
          old='        if isvar != 0\n',
          new='        if isvar == 0\n'),
-    dict(id='AR1-E57 compileArith is/2: the plain ending is A_EQ (KILL the A_IS rows)', file='src/pl-comp.jl', targets=TD3,
+    dict(id='AR1-E57 compileArith is/2: the plain ending is A_EQ (KILL the A_IS rows)', file='src/pl-comp.jl', targets=AR_BOOT_FIRST,
          old='Output_0!(ci, A_IS)',
          new='Output_0!(ci, A_EQ)'),
     dict(id='AR1-E58 compileArith is/2: the right side compiles the left operand again (KILL the is rows)', file='src/pl-comp.jl', targets=TD3,
@@ -215,10 +225,10 @@ MUTANTS = [
     dict(id='AR1-E60 compileArith: a comparison ends in A_IS (KILL the comparison rows)', file='src/pl-comp.jl', targets=TD3,
          old='    Output_0!(ci, a_func)',
          new='    Output_0!(ci, A_IS)'),
-    dict(id='AR1-E61 compileArith is/2: A_ENTER is not the first instruction of the is/2 expression (KILL the is rows)', file='src/pl-comp.jl', targets=TD3,
+    dict(id='AR1-E61 compileArith is/2: A_ENTER is not the first instruction of the is/2 expression (KILL the is rows)', file='src/pl-comp.jl', targets=AR_BOOT_FIRST,
          old='        Output_0!(ci, A_ENTER)\n        compileArithArgument!',
          new='        Output_0!(ci, A_IS)\n        compileArithArgument!'),
-    dict(id="AR1-E62 compileArith: a comparison's A_ENTER is another instruction (KILL the comparison rows)", file='src/pl-comp.jl', targets=TD3,
+    dict(id="AR1-E62 compileArith: a comparison's A_ENTER is another instruction (KILL the comparison rows)", file='src/pl-comp.jl', targets=AR_BOOT_FIRST,
          old='    Output_0!(ci, A_ENTER)\n    if !compileArithArgument!',
          new='    Output_0!(ci, A_IS)\n    if !compileArithArgument!'),
     dict(id='AR1-E63 compileArith is/2: A_FIRSTVAR_IS names the next slot (KILL the A_FIRSTVAR_IS rows)', file='src/pl-comp.jl', targets=TD3,
@@ -230,13 +240,13 @@ MUTANTS = [
     dict(id='AR1-E65 arithVarOffset: a first-occurrence variable is read (KILL the first-occurrence error rows)', file='src/pl-comp.jl', targets=TD3,
          old='if index < ci.arity || !first              # shared in the head or not first',
          new='if index < ci.arity || first               # shared in the head or not first'),
-    dict(id='AR1-E66 arithVarOffset: slot 0 is no variable (KILL the A_VAR0 rows)', file='src/pl-comp.jl', targets=TD3,
+    dict(id='AR1-E66 arithVarOffset: slot 0 is no variable (KILL the A_VAR0 rows)', file='src/pl-comp.jl', targets=AR_BOOT_FIRST,
          old='        if index >= 0\n            first = isFirstVarSet!(ci.used_var, index)',
          new='        if index > 0\n            first = isFirstVarSet!(ci.used_var, index)'),
     dict(id='AR1-E67 compileArithArgument: the three inline variable slots are two (KILL the A_VAR2 row)', file='src/pl-comp.jl', targets=TD3,
          old='            if index < 3\n                Output_0!(ci, A_VAR0 + code(index))',
          new='            if index < 2\n                Output_0!(ci, A_VAR0 + code(index))'),
-    dict(id='AR1-E68 compileArithArgument: A_VARn names the next slot (KILL the A_VAR0/1 rows)', file='src/pl-comp.jl', targets=TD3,
+    dict(id='AR1-E68 compileArithArgument: A_VARn names the next slot (KILL the A_VAR0/1 rows)', file='src/pl-comp.jl', targets=AR_BOOT_FIRST,
          old='Output_0!(ci, A_VAR0 + code(index))',
          new='Output_0!(ci, A_VAR0 + code(index + 1))'),
     dict(id="AR1-E69 compileArithArgument: A_VAR's operand is the next slot (KILL the A_VAR row)", file='src/pl-comp.jl', targets=TD3,
@@ -257,7 +267,7 @@ MUTANTS = [
     dict(id='AR1-E74 compileArithArgument: an operand that is no variable raises as an unknown function (KILL the unknown-function rows)', file='src/pl-comp.jl', targets=TD3,
          old='    index = indexArithFunction(T, fname, ar)\n    if index < 0',
          new='    index = indexArithFunction(T, fname, ar)\n    if index < -1'),
-    dict(id='AR1-E75 compileArithArgument: every binary function is roundtoward/2 (KILL the A_FUNC2 rows)', file='src/pl-comp.jl', targets=TD3,
+    dict(id='AR1-E75 compileArithArgument: every binary function is roundtoward/2 (KILL the A_FUNC2 rows)', file='src/pl-comp.jl', targets=AR_BOOT_FIRST,
          old='if fname == names.atom_roundtoward && ar == 2              # FUNCTOR_roundtoward2',
          new='if ar == 2                                                 # FUNCTOR_roundtoward2'),
     dict(id='AR1-E76 compileArithArgument: a mode that is no atom counts as mode 1 (KILL the mode-variable row)', file='src/pl-comp.jl', targets=TD3,
@@ -480,7 +490,7 @@ MUTANTS = [
     dict(id='AR1-E147 _vmi_a_is!: AR_END does not put the mode back (KILL t20)', file='src/pl-wam.jl', targets=TRO,
          old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    ais_cmp = ',
          new='    ais_cmp = '),
-    dict(id='AR1-E148 _vmi_a_firstvar_is!: AR_END does not put the mode back (KILL t21)', file='src/pl-wam.jl', targets=TRO,
+    dict(id='AR1-E148 _vmi_a_firstvar_is!: AR_END does not put the mode back (KILL t21)', file='src/pl-wam.jl', targets=["test/core_lang/test_arith_vmi_swipl.jl"],
          old='    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()\n    setSlotValue!(ld, varFrameP(ld.frames[FR].base, afv_slot) + 1, afv_w)',
          new='    setSlotValue!(ld, varFrameP(ld.frames[FR].base, afv_slot) + 1, afv_w)'),
     dict(id='AR1-E149 ar_throw: AR_CLEANUP does not put the mode back (KILL t15, t16: the 1/3.0 after the caught error reads the leaked to_positive)', file='src/pl-wam.jl', targets=TRO,

@@ -1,5 +1,6 @@
 # S13XRED6: the repairs of xpce found on the build of ed2515e21.
-TR = ["packages/xpce/test/test_s13xrows3.jl"]
+# test_interface.jl: what needs neither the reference nor SDL3 (the mutation runner has no SDL3: the rows are skipped)
+TR = ["packages/xpce/test/test_s13xrows3.jl", "packages/xpce/test/test_interface.jl"]
 TARGETS = TR
 
 F = 'packages/xpce/src/itf/srcsink.jl'

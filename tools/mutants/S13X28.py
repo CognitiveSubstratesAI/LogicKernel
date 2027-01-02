@@ -2,13 +2,12 @@
 # tools/mutants/S13X28.py — the mutation battery of packages/xpce/src/sdl/sdldraw.jl from my_cairo_rounded_rectangle() on, of
 # sdlcursor.jl and of the start of sdlimage.jl.
 #   tools/mutate.sh run tools/mutants/S13X28.py packages/xpce/test/test_sdldraw.jl
-# The format is mutate_drive.py's. The tests of gra/ and men/ replace these functions; test_draw.jl and test_cursor.jl reach some.
+# The format is mutate_drive.py's. The tests of gra/ and men/ replace these functions; test_cursor.jl reaches some.
 SDL = "packages/xpce/src/sdl/"
 TARGETS = [
     "packages/xpce/test/test_sdldraw.jl",
     "packages/xpce/test/test_sdlcursor.jl",
     "packages/xpce/test/test_sdlfont.jl",
-    "packages/xpce/test/test_draw.jl",
     "packages/xpce/test/test_cursor.jl",
 ]
 

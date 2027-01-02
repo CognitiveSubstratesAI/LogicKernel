@@ -1155,11 +1155,20 @@ is_stream_pair_data(ref::stream_ref)::Bool = ref.read != 0 && ref.write != 0
 data_stream_ref(s::IOSTREAM, ctx::Int)::stream_ref =
     (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)
 
+# ORIGINAL: the word at offset `o` of the payload, little-endian, read without a copy of the bytes.
+function _stream_ref_word(b::Vector{UInt8}, o::Int)::Int
+    v = UInt64(0)
+    for i in 8:-1:1
+        v = (v << 8) | b[o + i]
+    end
+    return Int(reinterpret(Int64, v))
+end
+
 # PORT: pl-file.c blob_stream_ref
 "The `stream_ref` the stream blob of the atom word `aref` holds (pl-file.c `blob_stream_ref`)."
 function blob_stream_ref(ld::PL_local_data, aref::word)::stream_ref
-    v = reinterpret(Int64, atomValue(ld.atoms, aref).name[1:16])
-    return stream_ref(Int(v[1]), Int(v[2]))
+    name = atomValue(ld.atoms, aref).name
+    return stream_ref(_stream_ref_word(name, 0), _stream_ref_word(name, 8))   # the two words, read in place
 end
 
 # ORIGINAL: the payload bytes of a `stream_ref` (upstream stores the struct's memory).

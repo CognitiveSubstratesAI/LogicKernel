@@ -235,7 +235,13 @@ end
 
 # PORT: pl-fli.c PL_unify_nil
 "Unify term reference `l` with `[]` (pl-fli.c)."
-PL_unify_nil(ld::PL_local_data{T}, l::term_t) where {T} = PL_unify_atom(ld, l, mk_nil(T))
+function PL_unify_nil(ld::PL_local_data{T}, l::term_t)::Bool where {T}
+    k, c, q = _deref_loc(ld, -(l + 1))                      # deRef(p): with the word ATOM_nil, no term is built
+    if k == DU_CELL || k == DU_ATTVAR                       # canBind(*p)
+        return bindConst(ld, q, ATOM_nil)
+    end
+    return k == DU_WORD && c == ATOM_nil                    # *p == ATOM_nil
+end
 
 # PORT: pl-fli.c PL_skip_list
 # SYNC: 11.1.0 f9f5f6231
@@ -363,7 +369,8 @@ end
 # SYNC: 11.1.0 f9f5f6231
 "Make term reference `l` hold `[]` (pl-fli.c)."
 function PL_put_nil(ld::PL_local_data{T}, l::term_t)::Bool where {T}
-    return PL_put_atom(ld, l, mk_nil(T))                # setHandle(l, ATOM_nil)
+    ld.slots[l + 1] = ATOM_nil                          # setHandle(l, ATOM_nil)
+    return true
 end
 
 # PORT: pl-fli.h PL_put_int64
@@ -2740,7 +2747,7 @@ As `PL_strip_module_ex`, but do not pin the module. The caller must call `releas
 function PL_strip_module_ex_ref(
     gd::PL_global_data{T}, ld::PL_local_data{T}, raw::term_t, m::Int, plain::term_t
 )::Tuple{Bool, Int, Union{Nothing, module_t{T}}} where {T}
-    return strip_module_ex(gd, ld, raw, m, plain, true)
+    return @inline strip_module_ex(gd, ld, raw, m, plain, true)     # the triple in registers (C writes through pointers)
 end
 
 # PORT: pl-fli.c has_emergency_space as has_emergency_space_local

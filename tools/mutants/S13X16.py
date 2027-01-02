@@ -206,7 +206,7 @@ MUTANTS = [
         sendPCE(g, NAME_cancel, ev)
 '''),
     dict(id="P2 a long click stays up", file=EVT + "popupgesture.jl", targets=POPUP,
-         old='valInt(getClickTimeEvent(ev)) < 400 &&', new=''''''),
+         old='valInt(getClickTimeEvent(ev)) < 400 &&', new='true &&'),
     dict(id="P3 the second release changes nothing", file=EVT + "popupgesture.jl", targets=POPUP,
          old='&&\n            getAttributeObject(g, NAME_Stayup) != ON', new=''''''),
     dict(id="P4 the button is not put back", file=EVT + "popupgesture.jl", targets=POPUP,

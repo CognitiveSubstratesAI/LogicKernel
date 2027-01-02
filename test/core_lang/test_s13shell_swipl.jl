@@ -13,7 +13,7 @@ include(ARGS[1])
 const T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 gd = LK.PL_global_data{T}()
 ld = LK.PL_local_data{T}(gd)
-# a signal blocked on this thread: the rows `signals` and `psignals` ask that the program started has none blocked (SIGWINCH,
+# a signal blocked on this thread: the rows `mask` and `pmask` ask that the shell started has none blocked (SIGWINCH,
 # which Julia does not use; SIG_BLOCK is 0)
 blocked = zeros(UInt64, 16)
 ccall(:sigemptyset, Cint, (Ptr{UInt64},), blocked)

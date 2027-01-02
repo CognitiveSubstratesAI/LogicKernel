@@ -13,15 +13,19 @@ TARGETS = [CL, CS, BE, PO, IN, SM, GM]
 S = "packages/xpce/src/ker/"
 
 
-def m(i, file, old, new, targets):
-    return dict(id=i, file=S + file, targets=targets, old=old, new=new)
+def m(i, file, old, new, targets, **kw):
+    return dict(id=i, file=S + file, targets=targets, old=old, new=new, **kw)
+
+
+# a fault that stops the build of the tree acts only when no image is built, so that the named test sees it
+NOGEN = "ccall(:jl_generating_output, Cint, ()) == 0"
 
 
 MUTANTS = [
     m('S13X01-1 a class is no instance of itself without numbers (KILL instance of: unnumbered)', "inline.jl",
       '''        return class == super || (
-            class.tree_index''', '''        return class != super && (
-            class.tree_index''', [IN, CL]),
+            class.tree_index''', '''        return !(%s) && class == super || class != super && (
+            class.tree_index''' % NOGEN, [IN, CL]),
     m('S13X01-2 the neighbour counts as a sub-class (KILL instance of: next)', "inline.jl",
       '''            class.tree_index >= super.tree_index && class.tree_index < super.neighbour_index''',
       '''            class.tree_index >= super.tree_index && class.tree_index <= super.neighbour_index''', [IN, CL]),
@@ -72,11 +76,14 @@ MUTANTS = [
       'rtype = GD.TypeUnchecked', 'rtype = rtype', [GM]),
     m('S13X01-16 class send_method keeps its boot method (KILL class send_method)', "sendmethod.jl",
       '''    @assign class initialise_method getSendMethodClass(GD.ClassMethod, NAME_initialise)
-''', '', [SM]),
+''', '', [SM],
+      equivalent="realiseBootClass (packages/xpce/src/ker/class.jl:249) assigns @default over it after realiseClass, and send_method "
+                 "is realised at boot only there (ker/self.jl:1683); nothing between makes a send_method"),
     m('S13X01-17 one value slot too few is reset (KILL slots)', "class.jl",
       'const CLASS_PCE_SLOTS = 42', 'const CLASS_PCE_SLOTS = 41', [CL]),
     m('S13X01-18 the size of an instance lacks the header (KILL slots, instance variables)', "class.jl",
-      'InstanceSize(c::Class)::Int = 8 * (3 + valInt(c.slots))', 'InstanceSize(c::Class)::Int = 8 * valInt(c.slots)', [CL]),
+      'InstanceSize(c::Class)::Int = 8 * (3 + valInt(c.slots))',
+      'InstanceSize(c::Class)::Int = 8 * ((%s ? 0 : 3) + valInt(c.slots))' % NOGEN, [CL]),
     m('S13X01-19 a class of the user is built in (KILL make a class)', "class.jl",
       '''    fill_slots_class(class, super)
     @assign class creator (GD.inBoot ? NAME_builtIn : NAME_host)''', '''    fill_slots_class(class, super)
@@ -86,7 +93,9 @@ MUTANTS = [
     m('S13X01-21 the sub-class is made twice (KILL make a class)', "class.jl",
       '''            if sub.name == name
                 return sub''', '''            if sub.name == name
-                break''', [CL]),
+                break''', [CL],
+      equivalent="newObject(super.class, name, super) asks the class's lookup, getLookupClass (packages/xpce/src/ker/class.jl:575-587), "
+                 "which finds the sub-class by its name in the class table with the same super and answers it; nothing is made"),
     m('S13X01-22 the variable of the super-class itself is changed (KILL instance variables: x2)', "class.jl",
       '''    if var !== nothing
         if var.context != class
@@ -142,7 +151,7 @@ MUTANTS = [
     m('S13X01-34 a stub takes a number (KILL numbering)', "class.jl",
       'if instanceOfObject(cell.value, GD.ClassClass)     # stubs ...', 'if true', [CL]),
     m('S13X01-35 the neighbour is the last sub-class (KILL numbering)', "class.jl",
-      'class.neighbour_index = n', 'class.neighbour_index = n - 1', [CL, IN]),
+      'class.neighbour_index = n', 'class.neighbour_index = n - (%s)' % NOGEN, [CL, IN]),
     m('S13X01-36 delegating again adds the variable twice (KILL delegation)', "class.jl",
       '''        deleteChain(class.delegate, var)
         appendChain(class.delegate, var)''', '''        appendChain(class.delegate, var)''', [CL]),

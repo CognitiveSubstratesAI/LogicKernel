@@ -14,8 +14,8 @@ def box(id, file, old, new):
     return dict(id=id, file=BOX + file + ".jl", targets=BOX_TARGETS, old=old, new=new)
 
 
-def fmt(id, file, old, new):
-    return dict(id=id, file=FMT + file + ".jl", targets=FMT_TARGETS, old=old, new=new)
+def fmt(id, file, old, new, **kw):
+    return dict(id=id, file=FMT + file + ".jl", targets=FMT_TARGETS, old=old, new=new, **kw)
 
 
 MUTANTS = [
@@ -120,7 +120,9 @@ MUTANTS = [
         'return SUCCEED'),
     fmt('I2 the manager asks itself to compute', 'layoutitf',
         ' && itf.layout_manager.request_compute != NAME_computing',
-        ''),
+        '',
+        equivalent="requestComputeLayoutManager(mgr, @default) returns at once for any request_compute that is not nil "
+                   "(packages/xpce/src/fmt/layoutmgr.jl:35-40), and NAME_computing is not nil"),
     fmt('M1 the device keeps a freed manager', 'layoutmgr',
         '    notNil(mgr.device) && @assign mgr.device layout_manager NIL\n',
         ''),

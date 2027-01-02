@@ -64,7 +64,7 @@ ST_PROMPT = "            PL_write_prompt(gd, ld, true)\n"
 ST_FLUSH_IF = "        elseif so !== nothing && (so.flags & SIO_ISATTY) != 0\n"
 ST_FLUSH = "            uo === nothing || Sflush(uo)\n"
 ST_DISPATCH = "        if !PL_dispatch(gd, ld, s, PL_DISPATCH_WAIT)    # a signal or an event callback raised an exception\n"
-ST_RESTORE_FAIL = "            ld.read_source = oldsrc\n"
+ST_RESTORE_FAIL = "            copy_source_location!(ld.read_source, oldsrc)\n"
 ST_RETURN_FAIL = "            return -1\n        end\n        rc = S_read_wrapped"
 ST_READ = "        rc = S_read_wrapped(s, mem, from, size)         # (*GD->os.org_terminal.read)(handle, buf, size)\n"
 ST_READ_ELSE = "        rc = S_read_wrapped(s, mem, from, size)\n    end\n\n    return rc\n"
@@ -72,8 +72,8 @@ ST_EOF_IF = "        if rc == 0                                      # end-of-fi
 ST_SAME = "            if s === ui\n"
 ST_CLEAR = "                Sclearerr(s, ld)\n                ld.prompt_next = true\n"
 ST_NL = "        elseif rc > 0 && mem[from + rc - 1] == UInt8('\\n')\n            ld.prompt_next = true\n        end\n"
-ST_RESTORE = "        ld.read_source = oldsrc\n    else\n"
-ST_COPY = "        IOPOS(oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state)\n"
+ST_RESTORE = "        copy_source_location!(ld.read_source, oldsrc)\n    else\n"
+ST_COPY = "    oldsrc = copy_source_location(rs)                   # source_location oldsrc = LD->read_source\n"
 
 
 MUTANTS = [
@@ -258,22 +258,20 @@ MUTANTS = [
       ST_NL, ST_NL.replace("== UInt8('\\n')", "!= UInt8('\\n')")),
     o("LOCGAP1-term-newline-cr (KILL Sread_terminal: the newline byte)",
       ST_NL, ST_NL.replace("UInt8('\\n')", "UInt8('\\r')")),
-    o("LOCGAP1-term-source-not-restored (KILL Sread_terminal: read_source is restored as a copy)",
-      ST_RESTORE, "    else\n"),
-    o("LOCGAP1-term-source-restored-in-plain-read (KILL Sread_terminal: the plain read leaves read_source alone)",
-      ST_READ_ELSE, "        rc = S_read_wrapped(s, mem, from, size)\n        ld.read_source = oldsrc\n    end\n\n    return rc\n"),
+    m("LOCGAP1-term-source-not-restored (KILL Sread_terminal: read_source is restored as a copy)",
+      O, ST_RESTORE, "    else\n", D4),
     o("LOCGAP1-term-plain-read-from-start (KILL Sread_terminal: the plain read starts at `from`)",
       ST_READ_ELSE, "        rc = S_read_wrapped(s, mem, 1, size)\n    end\n\n    return rc\n"),
     o("LOCGAP1-term-plain-read-eof-logic (KILL Sread_terminal: the plain read is no terminal read)",
       ST_READ_ELSE, "        rc = S_read_wrapped(s, mem, from, size)\n        rc == 0 && (ld.prompt_next = true)\n    end\n\n    return rc\n"),
-    o("LOCGAP1-term-copy-aliases-position (KILL Sread_terminal: read_source is a deep copy)",
-      "        IOPOS(\n            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state\n        )\n", "        oldpos\n"),
+    m("LOCGAP1-term-copy-aliases-position (KILL Sread_terminal: read_source is a deep copy)",
+      O, ST_COPY, "    oldsrc = rs\n", D4),
     o("LOCGAP1-term-copy-swaps-line-and-column (KILL Sread_terminal: every position field)",
-      "IOPOS(\n            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state\n        )", "IOPOS(\n            oldpos.byteno, oldpos.charno, oldpos.linepos, oldpos.lineno, oldpos.esc_state\n        )"),
+      ST_COPY, ST_COPY + "    oldsrc.position.lineno, oldsrc.position.linepos = oldsrc.position.linepos, oldsrc.position.lineno\n"),
     o("LOCGAP1-term-copy-drops-byte (KILL Sread_terminal: every position field)",
-      "IOPOS(\n            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state\n        )", "IOPOS(\n            0, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state\n        )"),
+      ST_COPY, ST_COPY + "    oldsrc.position.byteno = 0\n"),
     o("LOCGAP1-term-copy-drops-escape (KILL Sread_terminal: every position field)",
-      "IOPOS(\n            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, oldpos.esc_state\n        )", "IOPOS(\n            oldpos.byteno, oldpos.charno, oldpos.lineno, oldpos.linepos, 0\n        )"),
+      ST_COPY, ST_COPY + "    oldsrc.position.esc_state = 0\n"),
     o("LOCGAP1-term-copy-drops-file (KILL Sread_terminal: the file atom)",
-      "        rs.file,\n        IOPOS(\n            oldpos", "        nothing,\n        IOPOS(\n            oldpos"),
+      ST_COPY, ST_COPY + "    oldsrc.file = nothing\n"),
 ]

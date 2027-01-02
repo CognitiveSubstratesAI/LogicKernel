@@ -12,7 +12,7 @@ MUTANTS = [
          old="        s[q + 1] += UInt8('a') - UInt8('A')\n", new=''),
     dict(id="REDIS-3 a nil bulk is the empty string", file=R, targets=T,
          old='        rc = read_bulk(ld, in, cb)\n        if rc == -1\n            rc = Int(PL_unify_atom(ld, message, mk_sym(T, :nil)))\n',
-         new='            rc = Int(unify_bulk(ld, message, error_t, 0, cb, rt, ti))\n'),
+         new='        rc = read_bulk(ld, in, cb)\n        if rc == -1\n            rc = Int(unify_bulk(ld, message, error_t, 0, cb, rt, ti))\n'),
     dict(id="REDIS-4 an array of length -1 is the empty list", file=R, targets=T,
          old='v == -1 && return PL_unify_atom(ld, array, mk_sym(T, :nil))', new=''),
     dict(id="REDIS-5 pairs from an array do not halve the length", file=R, targets=T,

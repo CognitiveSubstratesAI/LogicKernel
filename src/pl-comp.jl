@@ -315,6 +315,7 @@ mutable struct compileInfo{T, N}
     held_functors::Vector{word}                             # (its functors: `_ci_functor!`)
     procs::Vector{Procedure{T}}                             # Referenced procedures; see release_compile_procs()
     const gd::PL_global_data{T}                             # (GD: its atom table, L1b C6b)
+    const buffers::comp_buffers{T, N}                       # the record the vectors above are from; the walks' stacks
 end
 
 # PORT: pl-comp.c resetVarDefs as compileInfo
@@ -343,7 +344,7 @@ compileInfo{T}(
         b.an_occs, b.an_slots, b.an_index, false,               # no slot sets yet (`an_slot_sets!`)
         false, b.held_atoms, b.held_functors,                   # ci->local_atoms: compileClause's; nothing held
         b.procs,                                                # initBuffer(&ci->procs)
-        gd
+        gd, b
     )
 
 # ── the term interface on the cells (S13CELLCOMP) ────────────────────────────────────────────────
@@ -504,6 +505,9 @@ function _give_comp_buffers!(
     empty!(b.held_atoms)
     empty!(b.held_functors)
     empty!(b.procs)
+    empty!(b.av_stack)
+    empty!(b.ca_stack)
+    empty!(b.shared_vds)
     empty!(b.ex.vars)
     empty!(b.ex.cells)
     empty!(b.ex.done)
@@ -1224,24 +1228,6 @@ const AV_SEMI_AFTER_RIGHT = 3
 "`av_frame` kind: `(\\+ A)` after A (pl-comp.c `av_kind`)."
 const AV_NOT_AFTER = 4
 
-# PORT: pl-comp.c av_frame
-# DIVERGES: `base`/`off`/`next` stand for `head_next`, a pointer into the arguments; `obv` is
-# whether a branch buffer existed when the frame was pushed (upstream keeps the pointer); no
-# `depth_before_entry` (the depth is the number of frames, see `analyseVariables2!`).
-"A compound whose arguments the analysis is walking (pl-comp.c `av_frame`)."
-struct av_frame{N}
-    kind::Int               # AV_ARG_LOOP, AV_SUBCLAUSE_LOOP, AV_SEMI_AFTER_LEFT, …RIGHT, AV_NOT_AFTER
-    base::N                 # the compound (the enclosing term `f` for SEMI/NOT)
-    off::Int                # child index of its argument 0 (see `_comp_shape`)
-    next::Int               # next argument (0-based)
-    argn_next::Int          # argn to pass for the next iteration
-    remaining::Int          # args still to process (incl. current)
-    control::Bool           # control flag to pass down
-    obv::Bool               # a previous ci->branch_vars existed (SEMI/NOT)
-    start_vars::Int         # entries when frame was pushed (SEMI/NOT)
-    at_branch_vars::Int     # entries after left branch (SEMI only)
-end
-
 # PORT: pl-comp.c CYCLE_CHECK_AT
 # (the default build's; 1000 under `O_TIGHT_CSTACK`, a debug or sanitizer build)
 "The depth at which the variable analysis tests a compound for a cycle (pl-comp.c)."
@@ -1415,7 +1401,7 @@ function analyseVariables2!(
     control::Bool
 )::Int where {T, N}
     cf = gd.functors_control                                   # valueFunctor(f)'s CONTROL_F
-    stack = av_frame{N}[]
+    stack = empty!(ci.buffers.av_stack)
     @label next_head
     if kind(head) === VAR
         vd = get(ci.vardefs, var_key(head), nothing)
@@ -1857,16 +1843,21 @@ function analyse_variables!(
     body_voids = 0
     nshared = 0                                                # # branch-local variables
     next_slot = arity                                          # next non-shared body slot
-    shared_vds = VarDef[]                                      # the branch-local variables, in slot order
+    shared_vds = empty!(ci.buffers.shared_vds)                 # the branch-local variables, in slot order
     ci.branch_vars = nothing
     ci.singletons = 0
-    ci.an_nodes = an_node[]                                    # initBuffer(&ci->an_nodes), (&ci->an_disjs)
-    ci.an_disjs = an_disj{N}[]
-    ci.an_occs = an_occ[]                                      # initBuffer(&ci->an_occs), (&ci->an_slots); an_index = NULL
-    ci.an_slots = Int[]
+    empty!(ci.an_disjs)                                        # initBuffer(&ci->an_nodes), (&ci->an_disjs)
+    empty!(ci.an_occs)                                         # initBuffer(&ci->an_occs), (&ci->an_slots); an_index = NULL
+    empty!(ci.an_slots)
     isempty(ci.an_index) || empty!(ci.an_index)
     ci.an_valid = false
-    an_new_node!(ci, -1, -1)                                   # node 0: the clause
+    resize!(ci.an_nodes, 1)                                    # node 0: the clause, the kept record again (`comp_buffers`)
+    node0 = ci.an_nodes[1]
+    node0.parent, node0.disj = -1, -1
+    node0.own =
+        node0.acc =
+            node0.size = node0.own_next = node0.disj_next = node0.slots = node0.nslots = 0
+    ci.an_cur = 0
     nvars = head === nothing ? 0 : analyseVariables2!(gd, ci, head, 0, -1, false)
     nvars < 0 && return nvars                                  # (c:1333-1334; CHECK_INTERRUPT, AVARS_MAX)
     if body !== nothing
@@ -1881,8 +1872,8 @@ function analyse_variables!(
     share = !ci.islocal && length(ci.an_nodes) > 1
     # upstream walks LD->comp.vardefs[n] for n in slot order; here the records are keyed by
     # `var_key`, so index them by slot first (a slot without a variable is `!vd->address`)
-    slot_key = zeros(UInt64, arity + nvars)
-    slot_used = falses(arity + nvars)
+    slot_key = fill!(resize!(ci.buffers.slot_key, arity + nvars), UInt64(0))
+    slot_used = fill!(resize!(ci.buffers.slot_used, arity + nvars), false)
     for (key, vd) in ci.vardefs
         slot_key[vd.index + 1] = key
         slot_used[vd.index + 1] = true
@@ -1953,18 +1944,6 @@ const CA_MIDDLE = 0
 # PORT: pl-comp.c CA_LAST_POP
 "`ca_frame` kind: emit H_POP/B_POP after the last arg (pl-comp.c)."
 const CA_LAST_POP = 1
-
-# PORT: pl-comp.c ca_frame
-"A resume point of `compileArgument!` (pl-comp.c `ca_frame`)."
-struct ca_frame{N}
-    kind::Int           # CA_MIDDLE or CA_LAST_POP
-    where_::Int         # args' where flag (A_ARG set)
-    isright::Bool       # isright from OLD where
-    args_base::N        # for CA_MIDDLE: the compound
-    off::Int            # for CA_MIDDLE: child index of args[0] (see `_comp_shape`)
-    next_idx::Int       # for CA_MIDDLE: next arg index
-    last_idx::Int       # for CA_MIDDLE: arity-1
-end
 
 # PORT: pl-comp.c FUNCTOR_dot2
 # (the handle itself is generated into pl-funct.ih from src/ATOMS; pl-comp.c uses it)
@@ -2262,7 +2241,7 @@ compound's last argument `A_RIGHT` (`*_RFUNCTOR`, no pop of its own), resume poi
 stack.
 """
 function compileArgument!(ci::compileInfo{T, N}, arg::N, where_::Int)::Bool where {T, N}
-    stack = ca_frame{N}[]
+    stack = empty!(ci.buffers.ca_stack)
     isright = false
     @label next_arg
     k = kind(arg)
@@ -5732,6 +5711,19 @@ function pl_fetch_vm4_va(
 end
 
 # ── assert/1, assertz/1, asserta/1 (pl-comp.c) ───────────────────────────────────────────────
+
+# PORT: pl-comp.c FUNCTOR_prove2
+"The functor word of `:-/2` (pl-funct.ih `FUNCTOR_prove2`): the same in every database."
+const FUNCTOR_prove2 = builtin_functor("prove", 2)
+
+# PORT: pl-comp.c FUNCTOR_ssu_commit2
+"The functor word of `=>/2` (pl-funct.ih `FUNCTOR_ssu_commit2`)."
+const FUNCTOR_ssu_commit2 = builtin_functor("ssu_commit", 2)
+
+# PORT: pl-comp.c FUNCTOR_ssu_choice2
+"The functor word of `?=>/2` (pl-funct.ih `FUNCTOR_ssu_choice2`)."
+const FUNCTOR_ssu_choice2 = builtin_functor("ssu_choice", 2)
+
 # PORT: pl-comp.c is_neck
 # DIVERGES: returns `(neck, flags)` where upstream returns the Boolean and writes `*flags` through a
 # pointer (since SSU1; before it, the SSU necks were refused): `flags` is `SSU_COMMIT_CLAUSE` for
@@ -5742,15 +5734,10 @@ end
 function is_neck(ld::PL_local_data{T}, t::term_t)::Tuple{Bool, UInt32} where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))                      # Word p = valTermRef(t); deRef(p)
     (k == DU_WORD && _is_gcompound(w)) || return (false, UInt32(0))   # isTerm(*p)
-    prove, commit = mk_sym(T, Symbol(":-")), mk_sym(T, Symbol("=>"))
-    choice = mk_sym(T, Symbol("?=>"))
     f = ld.gstack[valPtr(w)]                                # functor_t f = functorTerm(*p)
-    fs = ld.functors
-    f == lookupFunctorDef(fs, _atom_word!(ld, prove), 2) && return (true, UInt32(0))   # FUNCTOR_prove2
-    f == lookupFunctorDef(fs, _atom_word!(ld, commit), 2) &&                           # FUNCTOR_ssu_commit2
-        return (true, SSU_COMMIT_CLAUSE)
-    f == lookupFunctorDef(fs, _atom_word!(ld, choice), 2) &&                           # FUNCTOR_ssu_choice2
-        return (true, SSU_CHOICE_CLAUSE)
+    f == FUNCTOR_prove2 && return (true, UInt32(0))
+    f == FUNCTOR_ssu_commit2 && return (true, SSU_COMMIT_CLAUSE)
+    f == FUNCTOR_ssu_choice2 && return (true, SSU_CHOICE_CLAUSE)
     return (false, UInt32(0))
 end
 

@@ -140,8 +140,8 @@ MUTANTS = [
          old="    for c in (@atomic :acquire m.supers)\n        s = gd.modules[c]\n",
          new="    for c in Int[]\n        s = gd.modules[c]\n"),
     dict(id="MOD5a-D4 more than ten targets are taken (KILL d08)", file=M, targets=TS,
-         old="if length(targets) >= MAX_TARGETS",
-         new="if length(targets) > MAX_TARGETS"),
+         old="if tcount >= MAX_TARGETS\n",
+         new="if tcount > MAX_TARGETS\n"),
     dict(id="MOD5a-D5 MAX_TARGETS is nine (KILL d17)", file=M, targets=TS,
          old="const MAX_TARGETS = 10",
          new="const MAX_TARGETS = 9"),
@@ -155,8 +155,8 @@ MUTANTS = [
          old="m = gd.modules[ld.modules_source]",
          new="m = MODULE_user(gd)"),
     dict(id="MOD5a-D9 the loop guard counts up (EQUIVALENT: `l` is only read by `l < 0`)", file=M, targets=TS,
-         old="find_modules_with_defs(gd, ld, s, targets, tmp, mlist, l - 1)",
-         new="find_modules_with_defs(gd, ld, s, targets, tmp, mlist, l + 1)",
+         old="find_modules_with_defs(gd, ld, s, count, targets, tmp, mlist, l - 1)",
+         new="find_modules_with_defs(gd, ld, s, count, targets, tmp, mlist, l + 1)",
          equivalent="`l` starts at 100 and is read only by the `l < 0` guard of a loop in the default modules; no row builds a "
                     "chain of 100 default modules or a loop (src/pl-modul.jl find_modules_with_defs)"),
     # ── registration flags (PL_FA_TRANSPARENT: the destination / source module is the context module) ──

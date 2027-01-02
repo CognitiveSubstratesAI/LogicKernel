@@ -24,7 +24,7 @@
 TW = "test/core_lang/test_tabling_worklist_swipl.jl"
 TCR = "test/core_lang/test_cont_run_swipl.jl"
 TCL = "test/core_lang/test_cleanup_swipl.jl"
-TARGETS = [TW, TCR, TCL, "test/core_text/test_synb_fixes.jl", "test/core_lang/test_tabling_wfs_swipl.jl", "test/core_lang/test_tabling_engine_finding_cleanup_throw_swipl.jl"]                  # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
+TARGETS = [TW, TCR, TCL, "test/core_text/test_synb_fixes.jl", "test/core_lang/test_tabling_wfs_swipl.jl", "test/core_lang/test_tabling_engine_finding_cleanup_throw_swipl.jl", "test/core_lang/test_tabling_a1_guard.jl"]                  # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
 TAB = "src/pl-tabling.jl"
 WAM = "src/pl-wam.jl"
 CONT = "src/pl-cont.jl"
@@ -50,8 +50,8 @@ MUTANTS = [
          file=TAB, targets=[TW],
          old="    c.worklist = merge_worklists(ld, c.worklist, m.worklist)\n",
          new="    c.worklist = c.worklist\n"),
-    dict(id="TB2-C5 merge_worklists forgets the members of the second set (KILL twm05/twm06: the merged worklists of the created set are never completed)",
-         file=TAB, targets=[TW],
+    dict(id="TB2-C5 merge_worklists forgets the members of the second set (KILL the white-box testset `TB2-C5 white-box: ...` of test_tabling_a1_guard.jl; a tabled program runs on without an end)",
+         file=TAB, targets=["test/core_lang/test_tabling_a1_guard.jl"],
          old="        append!(into.members, from.members)         # addMultipleBuffer()\n        free_worklist_set(ld, from, Int(WLFS_FREE_NONE))\n",
          new="        free_worklist_set(ld, from, Int(WLFS_FREE_NONE))\n"),
     dict(id="TB2-C6 wl_set_component leaves a worklist executing (KILL twm05: `potentially_add_to_global_worklist` never schedules it again, answers added later are not propagated)",

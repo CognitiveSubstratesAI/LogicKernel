@@ -119,6 +119,15 @@ end
     )
     @test letters(apple, apricot, quit) == ["\\ep", "\\er", "\\eq"]
 
+    # a word whose letter is taken: the next word is tried, xpce answers \es for "File save" beside a fixed f
+    xray, filesave = button("xray"), button("file_save")
+    X.acceleratorDialogItem(xray, name("f"))
+    taken = zeros(UInt8, X.ACC_CHARSETSIZE)
+    @test X.assignAcceleratorsTaken(
+        objects(xray, filesave), name("\\e"), X.NAME_label, taken
+    )
+    @test letters(xray, filesave) == ["\\ef", "\\es"]
+
     # buttons first, then the others
     item = X.DialogItem(new(:ClassDialogItem, name("quit")))
     @test X.assignAccelerators(objects(item, quit), name("\\e"), X.NAME_label)

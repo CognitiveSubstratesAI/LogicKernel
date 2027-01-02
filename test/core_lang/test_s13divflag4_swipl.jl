@@ -175,3 +175,40 @@ end
     @test LK.PL_exception(ld, 0) == 0                           # Sset_exception took it
     @test in.exception !== nothing && (in.flags & LK.SIO_FERR) != 0
 end
+
+# LK-ONLY: no program installs a hook; `oldsrc = LD->read_source` is written back after a read that was made
+@testset "Sread_terminal: the source location is written back after the read" begin
+    gd, ld = df4_dbs()
+    in = LK.Suser_input(ld)
+    calls = Ref(0)
+    line = ld.read_source.position.lineno
+    # the stream's own read takes the text from a buffer; descriptor 0, an empty pipe, is what the dispatch loop polls
+    in.handle = LK.Sjulia_io(IOBuffer("x\n"), false)
+    p = Pipe()
+    Base.link_pipe!(p; reader_supports_async=false, writer_supports_async=true)
+    hook = @cfunction(
+        $(
+            function (::LK.IOSTREAM)
+                calls[] += 1
+                ld.read_source.position.lineno += 7
+                write(p.in, "x\n")                        # the input the dispatch loop waits for
+                flush(p.in)
+                return Cint(0)
+            end
+        ), Cint, (Ref{LK.IOSTREAM},))
+    old = ccall(:dup, Cint, (Cint,), 0)
+    ccall(:dup2, Cint, (Cint, Cint), Base._fd(p.out), 0)        # descriptor 0: an empty pipe, so there is no input
+    try
+        GC.@preserve hook begin
+            LK.PL_dispatch_hook(gd, Base.unsafe_convert(Ptr{Cvoid}, hook))
+            @test LK.Sread_terminal(gd, ld, in, zeros(UInt8, 8), 1, 8) == 2
+        end
+    finally
+        LK.PL_dispatch_hook(gd, C_NULL)
+        ccall(:dup2, Cint, (Cint, Cint), old, 0)
+        ccall(:close, Cint, (Cint,), old)
+        close(p)
+    end
+    @test calls[] == 1
+    @test ld.read_source.position.lineno == line                # LD->read_source = oldsrc
+end

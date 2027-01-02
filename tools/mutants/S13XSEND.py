@@ -17,6 +17,8 @@ MUTANTS = [
     m('W2', 'callGet is a plain call: the methods of its caller\'s world', '_get_result(\n    Base.invokelatest(fp.f, args...)\n)', '_get_result(\n    fp.f(args...)\n)', TH + TP),
     m('R1', 'a view is no result of a get method', '    v isa PcePtr && return getfield(v, :o)::instance\n', '', TH + TP),
     m('R2', 'a pointer gets a new record each time', '    known === nothing || return known::instance\n', '', TH),
-    m('L1', 'the first method of a void function names no file', 'Expr(:block, __source__, body, :(return nothing))', 'Expr(:block, body, :(return nothing))', TH, O),
+    # equivalent: packages/xpce/src/h/objects.jl:364 puts `__source__` before this same body, and a method's file is the first one
+    dict(m('L1', 'the first method of a void function names no file', 'Expr(:block, __source__, body, :(return nothing))', 'Expr(:block, body, :(return nothing))', TH, O),
+         equivalent='h/objects.jl:364 prepends __source__ to the same body: the method names the definition file either way'),
     m('L2', 'the converting method names the macro', 'Expr(:block, __source__, metas..., :($f($(conv...))))', 'Expr(:block, metas..., :($f($(conv...))))', TH, O),
 ]

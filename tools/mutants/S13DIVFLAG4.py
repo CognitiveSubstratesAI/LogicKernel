@@ -53,6 +53,6 @@ MUTANTS = [
     m("S13DF4-T1 the terminal's read calls no hook (KILL: calls == 1)",
       "        if !PL_dispatch(gd, ld, s, PL_DISPATCH_WAIT) ", "        if !PL_dispatch(s, PL_DISPATCH_WAIT) ", [F, W], O),
     m("S13DF4-T2 the exception stays pending (KILL: PL_exception == 0)",
-      "            Sset_exception(ld, s, PL_exception(ld, 0))\n            ld.read_source = oldsrc\n",
-      "            ld.read_source = oldsrc\n", [F, W], O),
+      "            Sset_exception(ld, s, PL_exception(ld, 0))\n            copy_source_location!(ld.read_source, oldsrc)\n",
+      "            copy_source_location!(ld.read_source, oldsrc)\n", [F, W], O),
 ]

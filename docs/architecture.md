@@ -2719,6 +2719,7 @@ graph LR
     pl_arith --> os_pl_text
     pl_arith --> os_pl_os
     pl_arith --> pl_setup
+    pl_arith --> pl_srcfile
     pl_arith --> pl_init
     pl_arith --> pl_tabling
     pl_arith --> pl_read
@@ -2787,6 +2788,7 @@ graph LR
     os_pl_prologflag --> os_pl_file
     os_pl_prologflag --> pl_setup
     os_pl_prologflag --> pl_proc
+    os_pl_prologflag --> pl_srcfile
     os_pl_prologflag --> pl_main
     os_pl_prologflag --> pl_trace
     os_pl_prologflag --> pl_pro
@@ -3240,6 +3242,7 @@ graph LR
     pl_main --> pl_pro
     pl_main --> pl_init
     pl_main --> ___packages_sgml_sgml2pl
+    pl_main --> ___packages_libedit_libedit4pl
     pl_main_win --> default_term
     pl_main_win --> pl_global
     pl_main_win --> pl_fli
@@ -3427,6 +3430,7 @@ graph LR
     pl_init --> ___packages_semweb_rdf_db_types
     pl_init --> ___packages_nlp_porter_stem
     pl_init --> ___packages_nlp_stemmer_modules_utf8
+    pl_init --> ___packages_libedit_libedit4pl
     pl_init --> pl_nt_win
     pl_init --> pl_dde_win
     pl_init --> pl_load
@@ -10061,7 +10065,7 @@ explicit error, term positions refused until needed.
   plain value, an unbound cell, or a variable record — where upstream holds term references; a
   list is built when it ends from the elements kept in its frame (each made a value where upstream
   places it), where upstream extends it cell by cell through a tail reference; `op_entry` and
-  `cterm_state` are copied where upstream copies the struct; an operator's block is the term
+  `cterm_state` are copied where upstream copies the struct (in place, into the read data's kept records); an operator's block is the term
   itself; `read_data` carries the database (`gd`); `bad_operator` moves the position past the
   operator's name by its UTF-8 length (upstream: its stored text's, Latin-1 for an atom with no
   wide character — the same for every ASCII name); `bind_variable_names` builds the list and

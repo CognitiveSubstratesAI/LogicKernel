@@ -190,6 +190,11 @@ end
 "Is the atom `a` the symbol `name`?"
 _atom_is(a::T, name::String) where {T} = (!is_blob(a) && sym_text(a) == name)::Bool
 
+# ORIGINAL: `a == ATOM_name`: C compares atom handles; the atoms of two terms are the same when their keys are, and no text is built.
+"Is `a` the text atom `name`?"
+_atom_is(::Type{T}, a::T, name::Symbol) where {T} =
+    (sym_key(a) == sym_key(mk_sym(T, name)))::Bool
+
 # ORIGINAL: the same for an atom that is compared with several names: C compares atom handles, which a blob has too.
 "The text of the atom `a`, to compare with names that are not empty; empty for a blob."
 _atom_name(a::T) where {T} = (is_blob(a) ? "" : sym_text(a))::String

@@ -1061,3 +1061,13 @@ end
     X.rlc_redraw(b, 0, 0, 400, 48, area(0, 0, 400, 48))
     @test (marks(), b.changed) == ([false, false, false], X.CHG_RESET)
 end
+
+@testset "an answer to the client leaves a scrolled view (terminal.c rlc_input_to_screen)" begin
+    # the client asks while it writes (in_output), and the answer is input: the user's view stays where it is
+    b = terminal((line("$i") for i in 1:5)...; window_start=0)
+    b.screen_start = 3
+    b.detached = true
+    b.in_output = true
+    X.rlc_input_to_screen(b)
+    @test (b.window_start, b.detached) == (0, true)
+end

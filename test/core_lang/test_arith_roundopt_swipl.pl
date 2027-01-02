@@ -71,3 +71,10 @@ k2(R) :- after_throw(w0, R).
 k3(R) :- after_throw(w1, R).
 k4(R) :- after_throw(h5, _), Y is 1/3.0, Z is -1/3.0, R = Y-Z.
 k5(R) :- after_throw(h7, R).
+% Rows k6, k7: k2 and k3 again in clauses compiled WITHOUT optimise, so `_ is E` is the predicate is/2 and the evaluation is the
+% one outside the clause's own instructions (src/pl-arith.jl evalExpression_cells). swipl 11.1.0: the innermost mode stays.
+:- set_prolog_flag(optimise, false).
+w2 :- E = roundtoward(1/0, to_negative), _ is E.
+w3 :- E = roundtoward(roundtoward(roundtoward(1/0, to_positive), to_zero), to_negative), _ is E.
+k6(R) :- after_throw(w2, R).
+k7(R) :- after_throw(w3, R).

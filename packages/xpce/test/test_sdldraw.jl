@@ -128,6 +128,11 @@ end
     write(1)
     @test (buf.size, buf.allocated) == (8193, 16384)
     @test buf.data[1:8193] == [bytes; bytes[1:3192]; bytes[1]]
+    # a chunk below twice the room, but what is held and the chunk together above it: the room doubles once more
+    buf = X.d_buffer()
+    write(4000)
+    write(5000)
+    @test (buf.size, buf.allocated, length(buf.data)) == (9000, 16384, 16384)
 end
 
 if HAVE_CAIRO
@@ -279,6 +284,9 @@ text(s) = X.StringObj(X.CtoString(s)).data
     line = UInt8[9, 7, 0, 7, 0, 7]     # every second byte
     GC.@preserve line X.box_blur_line(pointer(line), 3, 2, 1, tmp)
     @test line == [3, 7, 3, 7, 0, 7]
+    line = UInt8[0, 0, 5, 0, 0]        # (5 + 1) / 3 is 2: the sum is rounded (C 1447)
+    GC.@preserve line X.box_blur_line(pointer(line), 5, 1, 1, tmp)
+    @test line == [0, 2, 2, 2, 0]
 end
 
 @testset "geometry (sdldraw.c:1836-1849, 2123-2167, 2455-2467, 2535-2549)" begin
@@ -349,6 +357,15 @@ if HAVE_CAIRO
             BLACK_PX
         px = drawing(() -> (paint(); X.r_clear_outside(0, 0, 20, 20, 5, 5, 10, 10, 0)))
         @test px(5, 5) == px(14, 14) == RED_PX && px(4, 4) == px(15, 15) == 0
+        # a radius over half the width or the height is cut to it: the path stays in the rectangle
+        for (w, h) in ((10, 30), (30, 10))
+            r = [Ref(0.0) for _ in 1:4]
+            drawing(; w=40, h=40) do
+                X.my_cairo_rounded_rectangle(X.CR(), 2, 2, w, h, 100, false)
+                X.cairo_path_extents(X.CR(), r...)
+            end
+            @test all(isapprox.(getindex.(r), [2, 2, 2 + w, 2 + h]; atol=0.1))
+        end
     end
 
     # SYNC 11.0.4: cab68f5a8
@@ -438,6 +455,9 @@ if HAVE_CAIRO
         px = drawing(() -> X.r_3d_segments(2, s, elevation(1), 0))
         @test px(5, 3) != 0 && px(8, 6) != 0 && px(12, 9) == 0              # the third is not drawn
         @test px(8, 2) != 0            # the corner of one line; two lines would leave it empty
+        # light takes the relief colour (white), else the shadow colour (black)
+        lit = drawing(() -> X.r_3d_segments(2, s, elevation(1), 1))
+        @test px(5, 3) & 0x00ffffff == 0 && lit(5, 3) & 0x00ffffff != 0
         seen, old = String[], X.GD.TheCallbackFunctions.vCprintf
         X.GD.TheCallbackFunctions.vCprintf = (fmt, args) -> (push!(seen, fmt); nothing)
         try
@@ -480,6 +500,9 @@ if HAVE_CAIRO
         @test px(10, 10) == RED_PX && px(10, 6) == 0
         px = arc(90, X.NAME_chord)
         @test px(11, 4) != 0 && px(9, 6) == 0
+        # with a pen the chord itself is stroked: pixel 10,4 has its centre on it
+        px = drawing(() -> X.r_arc(2, 2, 12, 12, 0, 90, X.NAME_chord, RED); pen=2.0)
+        @test px(10, 4) == BLACK_PX
         line(f) = drawing(() -> (X.r_colour(RED); X.d_offset(1, 0); f()); pen=2.0)
         px = line(() -> X.r_line(2, 5, 10, 5))
         @test px(3, 4) == px(10, 5) == RED_PX && px(2, 4) == px(11, 5) == 0
@@ -493,6 +516,12 @@ if HAVE_CAIRO
 
     @testset "paths (sdldraw.c:2081-2660)" begin
         square = points((0, 0), (10, 0), (10, 10), (0, 10))
+        # a move point starts a new run (C 2094), any other point goes on with a line
+        moved = points((0, 0), (10, 0))
+        X.appendChain(moved, new(:ClassMovePoint, int(5), int(5)))
+        X.appendChain(moved, new(:ClassPoint, int(7), int(5)))
+        @test [n.kind for n in X.path_nodes(moved, false, 0.0, 0.0)] ==
+            [X.PN_MOVE, X.PN_LINE, X.PN_MOVE, X.PN_LINE]
         area(ch, closed, pen; radius=0) = begin
             r = [Ref(0.0) for _ in 1:4]
             if X.r_path_extents(ch, radius, closed, pen, X.NAME_none, r...)
@@ -678,6 +707,9 @@ if HAVE_PANGO
         @test scaled != first_ && X.S_sdldraw.pango_sync.xx == 2.0
         show_("abc")
         @test serial() == scaled
+        X.cairo_scale(X.CR(), 1.5, 1.0)                   # the scale across alone counts
+        show_("abc")
+        @test serial() != scaled && X.S_sdldraw.pango_sync.xx == 3.0
         X.pango_cairo_update_context(X.CR(), X.S_sdlfont.context)   # someone else
         show_("abc")
         @test X.S_sdldraw.pango_sync.serial == serial()

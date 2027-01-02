@@ -1411,12 +1411,23 @@ function _manifest_index(T)
         (LK._init_process_values!, Tuple{GD}, false),
         (LK._state_current, Tuple{LK.boot_state{T}, String}, false),
         (LK._state_or_boot, Tuple{Type{T}}, false),
+        (LK._state_database, Tuple{LK.boot_state{T}}, false),
+        (LK.process_global_data, Tuple{Type{T}}, false),
         (LK.keep_boot_state!, Tuple{Type{T}}, false),
         (LK._set_stack_limit_bytes!, Tuple{LD, Int}, false),
         (
             Core.kwcall,
             Tuple{
                 @NamedTuple{carried::Bool}, typeof(LK._new_database), Type{T},
+                Vector{String}
+            },
+            false
+        ),
+        (
+            Core.kwcall,
+            Tuple{
+                @NamedTuple{carried::Bool, command::Bool}, typeof(LK._new_database),
+                Type{T},
                 Vector{String}
             },
             false
@@ -1709,7 +1720,10 @@ function _manifest_index(T)
         (LK.import_, Tuple{GD, LD, Int, Int}, false),
         (
             LK.find_modules_with_defs,
-            Tuple{GD, LD, MOD, Vector{Tuple{UInt64, Int, Int}}, Int, Int, Int},
+            Tuple{
+                GD, LD, MOD, Int, NTuple{LK.MAX_TARGETS, Tuple{UInt64, Int, Int}}, Int, Int,
+                Int
+            },
             false
         ),
         (
@@ -1968,6 +1982,7 @@ function _manifest_index(T)
         (LK.lookupVariable, Tuple{Int64, Int64, LK.read_data{T}}, false),
         # SURGE-S10 — pl-read.c class A (src/pl-read.jl)
         (LK.save_var_name, Tuple{Int64, Int64, LK.read_data{T}}, false),
+        (LK.save_var_name, Tuple{Int64, Int64, LK.read_data{T}, Vector{UInt8}}, false),
         (LK.varInfo, Tuple{UInt64, LK.read_data{T}}, false),
         (LK.unify_ptr_location, Tuple{Int64, LK.read_data{T}}, false),
         (LK.makeErrorTerm, Tuple{String, Nothing, Nothing, LK.read_data{T}}, false),
@@ -2059,7 +2074,21 @@ function _manifest_index(T)
         # R1d — the parser (src/pl-read.jl), the quoting rule it asks (pl-write.jl), the text a
         # term holds (os/pl-text.jl, os/pl-codelist.jl), term_to_atom/2 and its kin
         (LK.raw_read_quasi_quotation, Tuple{Int64, LK.read_data{T}}, false),
-        (LK.copy_op_entry, Tuple{LK.op_entry{T}}, false),
+        (LK.copy_op_entry!, Tuple{LK.op_entry{T}, LK.op_entry{T}}, false),
+        (LK.reset_op_entry!, Tuple{LK.op_entry{T}}, false),                     # S13RDSP2
+        (
+            LK.copy_source_location!,
+            Tuple{LK.source_location{T}, LK.source_location{T}},
+            false
+        ),
+        (LK.copy_source_location, Tuple{LK.source_location{T}}, false),
+        (LK._copy_iopos!, Tuple{LK.IOPOS, LK.IOPOS}, false),
+        (LK._bytes_string, Tuple{Vector{UInt8}}, false),
+        (LK._code_symbol, Tuple{Int64}, false),
+        (LK._stream_ref_word, Tuple{Vector{UInt8}, Int64}, false),
+        (LK.push_pframe!, Tuple{LK.read_data{T}}, false),
+        (LK._shrink_spare!, Tuple{Vector{LK.pframe{T}}}, false),
+        (LK._shrink_spare!, Tuple{Vector{LK.op_entry{T}}}, false),
         (LK.init_term_stack, Tuple{LK.read_data{T}}, false),
         (LK.free_read_data, Tuple{LK.read_data{T}}, false),         # READ1
         (LK.discard_pframe, Tuple{LK.pframe{T}}, false),            # READ1
@@ -2109,15 +2138,19 @@ function _manifest_index(T)
         (LK.pl_read_clause3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.getInputStream, Tuple{LD, Int64, Int64}, false),
         (LK.getTextInputStream, Tuple{LD, Int64}, false),
-        (LK.copy_cterm_state, Tuple{LK.cterm_state{T}}, false),
+        (LK.copy_cterm_state!, Tuple{LK.cterm_state, LK.cterm_state}, false),
         (LK.isOp, Tuple{LK.op_entry{T}, Int64, LK.read_data{T}}, false),
-        (LK.PopOp!, Tuple{LK.cterm_state{T}}, false),
-        (LK.modify_op, Tuple{LK.cterm_state{T}, Int64}, false),
+        (LK.PopOp!, Tuple{LK.cterm_state, LK.read_data{T}}, false),
+        (LK.modify_op, Tuple{LK.cterm_state, Int64, LK.read_data{T}}, false),
         (LK.bad_operator, Tuple{Int64, LK.op_entry{T}, LK.read_data{T}}, false),
         (LK.can_reduce, Tuple{LK.op_entry{T}, Int64, Int64, LK.read_data{T}}, false),
         (LK.must_reduce, Tuple{LK.op_entry{T}, LK.op_entry{T}, LK.reduce_side}, true),
-        (LK.reduce_one_op, Tuple{LK.cterm_state{T}, LK.op_entry{T}, LK.reduce_side}, false),
-        (LK.reduce_op, Tuple{LK.cterm_state{T}, LK.op_entry{T}}, false),
+        (
+            LK.reduce_one_op,
+            Tuple{LK.cterm_state, LK.op_entry{T}, LK.reduce_side, LK.read_data{T}},
+            false
+        ),
+        (LK.reduce_op, Tuple{LK.cterm_state, LK.op_entry{T}, LK.read_data{T}}, false),
         (LK._token_atom, Tuple{LK.token{T}}, false),
         (LK.is_name_token, Tuple{LK.token{T}, Bool, LK.read_data{T}}, false),
         (LK.name_token, Tuple{LK.token{T}, LK.op_entry{T}, LK.read_data{T}}, false),
@@ -2361,7 +2394,7 @@ function _manifest_index(T)
         (LK.setPrologFlag, Tuple{GD, LD, String, UInt32, Int64}, false),
         (LK.put_oneof, Tuple{LD, Int64, LK.oneof_t{T}}, false),
         (LK.initClauseIndexing!, Tuple{GD}, false),
-        (LK.ci_is_flag, Tuple{T}, false),
+        (LK.ci_is_flag, Tuple{Type{T}, T}, false),
         (LK.ci_get_flag, Tuple{GD, LD, Int64, T}, false),
         (LK.ci_set_flag, Tuple{GD, LD, Int64, T}, false),
         (
@@ -2416,7 +2449,7 @@ function _manifest_index(T)
         (LK.atom_text_to_nfc, Tuple{GD, String}, false),
         (LK.initMalloc, Tuple{GD}, false),
         (LK.initArith!, Tuple{GD}, false),
-        (LK.is_arith_flag, Tuple{T}, false),
+        (LK.is_arith_flag, Tuple{Type{T}, T}, false),
         (LK.get_arith_flag, Tuple{LD, Int64, T}, false),
         # arith-c (AR1): set_arith_flag and its helpers, the rounding-mode tables
         (LK.set_arith_flag, Tuple{LD, Int64, T}, false),
@@ -2537,7 +2570,7 @@ function _manifest_index(T)
         ),
         (LK.new_prolog_flag, Tuple{LD, Int64, UInt32}, false),
         (LK.set_flag_value, Tuple{GD, LD, LK.prolog_flag{T}, MOD, T, Int64}, false),
-        (LK.tbl_is_restraint_flag, Tuple{T}, false),
+        (LK.tbl_is_restraint_flag, Tuple{Type{T}, T}, false),
         (LK.check_flag_write_access, Tuple{LD, LK.prolog_flag{T}, T, UInt32}, false),
         (LK.check_create_flag, Tuple{GD, LD, T, UInt32}, false),
         (
@@ -3995,6 +4028,7 @@ function _manifest_index(T)
             false
         ),
         (LK._atom_is, Tuple{T, String}, false),
+        (LK._atom_is, Tuple{Type{T}, T, Symbol}, false),
         (LK._atom_name, Tuple{T}, false),
         # CT1 LOCALE — locale_create/3, locale_property/2, locale_destroy/1, set_locale/1, current_locale/1 (src/os/pl-locale.jl; pl-locale.c)
         [

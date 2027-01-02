@@ -184,7 +184,8 @@ MUTANTS = [
 ]
 
 # The file that caught each row (GitHub run 53122603586, 1 January 2027; its starting run was cut in test_s13plt_clib.jl): a row runs that
-# file alone. The last three rows passed their own files and were cut in test_s13plt_clib.jl, whose child processes need the workload.
+# file alone. SYNCV-R6 passed every file (run 53195207054); row t77 was written for it. The last
+# two rows passed their own files and were cut in test_s13plt_clib.jl, whose child processes need the workload.
 _CAUGHT_BY = {
     'test/library/test_s13cproc_swipl.jl': (
         'SYNCV-P1', 'SYNCV-P3', 'SYNCV-P4', 'SYNCV-P5', 'SYNCV-P6', 'SYNCV-P7', 'SYNCV-P9',
@@ -196,13 +197,13 @@ _CAUGHT_BY = {
         'SYNCQ-L2',
     ),
     'test/library/test_s13curi_swipl.jl': (
-        'SYNCV-R1', 'SYNCV-R2', 'SYNCV-R3', 'SYNCV-R4', 'SYNCV-R5', 'SYNCV-R7', 'SYNCV-R8',
+        'SYNCV-R1', 'SYNCV-R2', 'SYNCV-R3', 'SYNCV-R4', 'SYNCV-R5', 'SYNCV-R6', 'SYNCV-R7', 'SYNCV-R8',
     ),
     'test/library/test_s13sockgc_wb.jl': (
         'SYNCV-K6',
     ),
 }
-_CHILDREN = ('SYNCQ-L1', 'SYNCV-R6', 'SYNCV-P2')
+_CHILDREN = ('SYNCQ-L1', 'SYNCV-P2')
 _FILES = {i: t for t, v in _CAUGHT_BY.items() for i in v}
 MUTANTS = [dict(r, targets=["test/library/test_s13plt_clib.jl"], workload="on") if r["id"].split()[0] in _CHILDREN else
            dict(r, targets=[_FILES[r["id"].split()[0]]]) for r in MUTANTS]

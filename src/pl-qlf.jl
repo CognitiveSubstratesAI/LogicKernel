@@ -3331,7 +3331,7 @@ end
 # PORT: pl-qlf.c loadPredicate
 # (pl-qlf.c:1424-1745)
 # DIVERGES: the instructions of a clause are `_qlf_instruction!`'s (the kernel's opcodes and operand tables, see "operands are the kernel's"),
-# the clause is built at the end from the three vectors of the `qlf_clause_code` (no `tmp_buffer`, no `memcpy`), `statistics.codes` is
+# the `tmp_buffer` is the three vectors of one `qlf_clause_code` for the record, emptied per clause and copied into the clause, `statistics.codes` is
 # counted by `assertDefinition!`, as every clause's; the dicts of a clause with a dict functor are re-sorted (`has_dicts`, `resortDictsInClause`) before it is asserted.
 # `lookupProcedureToDefine` answering `nothing` (an exception is set) returns false where upstream goes on with a NULL `proc`; a source
 # file word of 0 for `sf` takes no `acquireSourceFile` or `addProcedureSourceFile` (upstream's NULL test is on `sf` for the first and on `of`
@@ -3365,6 +3365,7 @@ function loadPredicate(
         addProcedureSourceFile(sf0, proc)
     end
     loadPredicateFlags(ld, state, def, skip)
+    b = qlf_clause_code(gd.modules[def.module_], skip)   # the `tmp_buffer` of every clause of this record
 
     while true
         c = Qgetc(fd)
@@ -3373,11 +3374,16 @@ function loadPredicate(
         elseif c == Int('L')
             loadInclude(ld, state, false)
         elseif c == Int('C')                            # next clause
-            b = qlf_clause_code(gd.modules[def.module_], skip)
+            empty!(b.codes)                             # emptyBuffer(&buf)
+            empty!(b.literals)
+            empty!(b.procedures)
+            b.ctx = gd.modules[def.module_]
+            b.body_context = false
+            b.has_dicts = 0
             init_rlabels(b.lstate)
-            clause = Clause{T}(
-                def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), code[], T[],
-                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0),
+            clause = Clause{T}(                          # the three vectors are the scratch ones until the clause is copied out
+                def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), b.codes,
+                b.literals, b.procedures, UInt32(0), UInt32(0), UInt32(0),
                 clsize_t(0)                             # clause->shared_base = 0
             )
             clause.line_no = qlfGetUInt32(fd)
@@ -3411,9 +3417,9 @@ function loadPredicate(
             end
 
             if !skip
-                clause.codes = b.codes
-                clause.literals = b.literals
-                clause.procedures = b.procedures
+                clause.codes = copy(b.codes)             # memcpy: the clause owns its vectors
+                clause.literals = copy(b.literals)
+                clause.procedures = copy(b.procedures)
                 register_clause_symbols(gd, clause, false, ld)
                 if b.has_dicts != 0                     # the key order is the atom order of this process
                     resortDictsInClause(ld, clause) || outOfCore()

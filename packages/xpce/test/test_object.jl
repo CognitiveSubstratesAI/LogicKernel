@@ -294,6 +294,8 @@ const One = classof("one", variable("a", 0), variable("b", 1))
     X.setFlag(o, X.F_INSPECT)
     X.assignField(o, 1, int(3))
     @test calls() == [(:changed, o, 1)]
+    X.assignField(o, 1, int(3))                         # object.c assignField(): an unchanged value is no change
+    @test isempty(calls())
 end
 
 @testset "xpce ker/object: assigning ends the state `answer`" begin
@@ -466,6 +468,13 @@ end
     @test GD.deferredUnalloced == before + 1 && X.objectAt(k.address) === k
     X.delCodeReference(k)                               # inline.c:142 has the checkDeferredUnalloc()
     @test GD.deferredUnalloced == before && X.objectAt(k.address) === nothing
+    # object.c freeObject(): the lock and the name association go
+    l = plain(; flags=X.OBJ_MAGIC | X.F_LOCKED | X.F_ASSOC)
+    X.addCodeReference(l)                               # its memory stays, so that its flags can be read
+    calls()
+    @test X.freeObject(l)
+    @test !X.onFlag(l, X.F_LOCKED) && :deleteAssoc in [c[1] for c in calls()]
+    X.delCodeReference(l)
     # an alien slot is not touched
     al = classof("alien", variable("p", 0; type=T_alien))
     x = object(al, X.Alien{Int}(4))
@@ -638,6 +647,7 @@ end
     @test X.onFlag(b, X.F_HYPER)
     X.unlinkHypersObject(b)
     @test X.isFreedObj(h) && !X.onFlag(b, X.F_HYPER)
+    @test X.getMemberHashTable(GD.ObjectHyperTable, b) === nothing     # object.c: its row of the table goes
     @test last(filter(c -> c[1] === :sendv, calls()))[3] == X.NAME_unlinkTo
     h2 = hyper(a, b, name("child"), name("parent"))
     @test X.freeHypersObject(a, name("parent"), X.DEFAULT) && !X.isFreedObj(h2)

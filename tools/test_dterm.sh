@@ -784,8 +784,10 @@ LSPEC=(
     'tools/mutants/S13PKGFIXP.py:         new='\'':- else.\nunknown_field_x(ContextType, Seg''ment) :-\n'\''),'
     # S13PKGJ: tools/mutants/S13PKGFIXP.py:85, our own line
     'tools/mutants/S13PKGFIXP.py:         old='\'':- else.\nunknown_field(ContextType, Seg''ment) :-\n'\'','
+    'packages/xpce/test/test_sdldraw.jl:        lit = drawing(() -> X.r_3d_seg''ments(2, s, elevation(1), 1))'
+    'src/pl-read.jl:    # ORIGINAL: the locals of `complex_term` (upstream'\''s are on the C stack and its seg''mented stack), kept with the read data'
 )
-LSPEC_N=207
+LSPEC_N=209
 if [ "${#LSPEC[@]}" = "$LSPEC_N" ] && [ "${#D0164_PATH_LINES[@]}" = "$LSPEC_N" ] && [ "${D0164_PATH_LINES[*]}" = "${LSPEC[*]}" ]; then
     ok "LINE-list: the lines are the reviewed list ($LSPEC_N entries, in order)"
 else bad "LINE-list: the lines differ from the reviewed list" "has ${#D0164_PATH_LINES[@]}, want $LSPEC_N"; fi

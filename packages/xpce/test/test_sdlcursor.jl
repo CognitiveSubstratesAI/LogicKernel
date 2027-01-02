@@ -105,6 +105,8 @@ end
     @test seen() == [:create => id, :set => made(id), :show]
     X.ws_set_cursor(wait)              # it has its cursor now
     @test seen() == [:set => made(id), :show]
+    # ws_create_cursor() makes none for a cursor that has one (C 420)
+    @test X.ws_create_cursor(wait, nothing) && isempty(seen())
     for c in (nothing, X.NIL, X.DEFAULT)
         X.ws_set_cursor(c)
         @test seen() == [:set => DEFAULT_CURSOR, :show]

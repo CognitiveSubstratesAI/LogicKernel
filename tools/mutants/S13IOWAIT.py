@@ -34,3 +34,8 @@ MUTANTS = [
       "                deleteat!(clock.waits, i)\n                pending = true\n",
       "                pending = true\n", [W]),
 ]
+
+# The targets start the kernel in processes of their own: without the precompile workload each compiles what it runs, past the
+# tests' time limits, and the starting run ends red.
+for row in MUTANTS:
+    row["workload"] = "on"

@@ -309,17 +309,14 @@ end
     ld.prompt_next = false
     @test LK.Sread_terminal(gd, ld, ui, mem, 1, 8) == 3
     rs2 = ld.read_source
-    @test rs2 !== rs1                                              # `LD->read_source = oldsrc`: a restored copy
-    @test rs2.position !== rs1.position
-    @test rs2.file === rs1.file
-    p1, p2 = rs1.position, rs2.position
+    @test rs2 === rs1                                              # `LD->read_source = oldsrc`: written into the engine's record
+    p2 = rs2.position
     @test (p2.byteno, p2.charno, p2.lineno, p2.linepos, p2.esc_state) ==
         (21, 22, 23, 24, 25)
-    p1.byteno = 99                                                 # the restored one does not alias the saved one
-    @test p2.byteno == 21
+    @test LK.sym_text(rs2.file) == "g.pl"
     # the same on the end-of-file path
     gd, ld, ui, uo, outb = _lg_streams("")
     ld.read_source = rs1
     @test LK.Sread_terminal(gd, ld, ui, mem, 1, 8) == 0
-    @test ld.read_source !== rs1 && ld.read_source.position.lineno == 23
+    @test ld.read_source === rs1 && ld.read_source.position.lineno == 23
 end

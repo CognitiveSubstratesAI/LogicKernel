@@ -9,10 +9,7 @@ TARGETS = [S, H, W, RS, P]
 R = "src/pl-read.jl"
 MUTANTS = [
     dict(id="S13READ5-L1 raw_read2 leaves the source line (KILL raw_location)", file=R, targets=[S],
-         old="            src.position.byteno, src.position.charno, -1, src.position.linepos,\n",
-         new="            src.position.byteno, src.position.charno, src.position.lineno, src.position.linepos,\n"),
-    dict(id="S13READ5-L2 raw_read2 writes into the record a caller kept (KILL location)", file=R, targets=[S],
-         old="    src = rd.ld.read_source  ", new="    rd.ld.read_source.position.lineno = -1; src = rd.ld.read_source  "),
+         old="    rd.ld.read_source.position.lineno = -1          # source_line_no = -1\n", new=""),
     dict(id="S13READ5-E1 the start of a block comment has no escape state (KILL H, the escape state)", file=R, targets=[H],
          old="                IOPOS(p.byteno, p.charno - 1, p.lineno, p.linepos - 1, p.esc_state)\n            else\n                nothing\n            end\n            c = getchr__(rd)\n",
          new="                IOPOS(p.byteno, p.charno - 1, p.lineno, p.linepos - 1, 0)\n            else\n                nothing\n            end\n            c = getchr__(rd)\n"),

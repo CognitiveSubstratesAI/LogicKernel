@@ -4133,18 +4133,16 @@ function initArith!(gd::PL_global_data{T})::Nothing where {T}
 end
 
 # PORT: pl-arith.c is_arith_flag
-# DIVERGES: the key is the atom (`sym_text`), where upstream compares atom handles.
 "Whether the atom `k` names a flag that lives in the arithmetic state (pl-arith.c)."
-function is_arith_flag(k::T)::Bool where {T}
-    name = _atom_name(k)
-    return name == "max_rational_size" ||
-           name == "max_rational_size_action" ||
-           name == "max_integer_size" ||
-           name == "float_overflow" ||
-           name == "float_zero_div" ||
-           name == "float_undefined" ||
-           name == "float_underflow" ||
-           name == "float_rounding"
+function is_arith_flag(::Type{T}, k::T)::Bool where {T}
+    return _atom_is(T, k, :max_rational_size) ||
+           _atom_is(T, k, :max_rational_size_action) ||
+           _atom_is(T, k, :max_integer_size) ||
+           _atom_is(T, k, :float_overflow) ||
+           _atom_is(T, k, :float_zero_div) ||
+           _atom_is(T, k, :float_undefined) ||
+           _atom_is(T, k, :float_underflow) ||
+           _atom_is(T, k, :float_rounding)
 end
 
 # PORT: pl-arith.c get_arith_flag

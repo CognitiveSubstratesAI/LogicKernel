@@ -21,8 +21,9 @@
 #   8. The data of a `pce` blob are the 8 bytes of the object's address (C: the pointer itself); `S_pl2xpce.blob_objects` leads from the
 #      address to the object as long as a blob exists. So the length of the blob is 8, not the size of the object, and the type has no
 #      `gc_margin`, which counts these lengths.
-#      The kernel finds a `PL_BLOB_NOCOPY` atom by the identity of its data (pl-atom.c same_name: `s == a->name`), so an object has one
-#      vector of these bytes as long as it lives, `S_pl2xpce.blob_data`.
+#      The kernel finds a `PL_BLOB_NOCOPY` atom by the bytes of its data (src/pl-atom.jl same_name compares `length` bytes; in C,
+#      pl-atom.c same_name, `s == a->name` compares the pointer). The bytes here are the address, so one object is one atom whatever
+#      vector holds them; `S_pl2xpce.blob_data` keeps one vector for an object and hands it out at every call.
 #   9. `LOCK()` and `UNLOCK()` are written out: `pceMTLock()`, `pceMTUnlock()` (ker/passing.c has functions of these names).
 #  10. An atom that may be 0 is `nothing` for 0. Out parameters are `Ref`s where the other side is xpce; the kernel's `PL_get_*` return them.
 #  11. No memory runs out here: the `malloc` branches that raise a resource error are left out.

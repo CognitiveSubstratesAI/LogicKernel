@@ -91,10 +91,12 @@ for _m in MUTANTS:
 _T11 = 'test/core_lang/test_thr_t11_class_a_swipl.jl'
 for _m in MUTANTS:
     _i = _m['id'].split()[0]
-    if _i in ('T11-M3', 'T11-M4'):
+    if _i == 'T11-M2':  # S13OWED9: the file whose rows all end under this fault (b1's earlier testsets wait for ever)
+        _m['targets'] = ['test/core_lang/test_s13owed9_b16_wb.jl']
+    elif _i in ('T11-M3', 'T11-M4'):
         _t = list(_m.get('targets') or TARGETS)
         _m['targets'] = [_T11, *[x for x in _t if x != _T11]]
     elif _i == 'T11-M6':
         _m['targets'] = [_T11]
 TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
-TARGETS = list(dict.fromkeys(TARGETS))
+TARGETS = list(dict.fromkeys(TARGETS + ['test/core_lang/test_s13owed9_b16_wb.jl']))

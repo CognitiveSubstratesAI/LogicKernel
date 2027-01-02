@@ -13,10 +13,11 @@ def m(n, what, file, old, new, targets):
 MUTANTS = [
     m(1, 'a field that may be NULL reads its word without its type', F,
       'return w === nothing ? nothing : slotword(Base.nonnothingtype(U), w)',
-      'return w === nothing ? nothing : w', TV),
+      # only outside a build: the build itself reads such fields, and a tree that does not load has no verdict
+      'return w === nothing ? nothing : ccall(:jl_generating_output, Cint, ()) == 0 ? w : slotword(Base.nonnothingtype(U), w)', TV),
     m(2, 'a field that may be NULL is not set', F,
       'v === nothing ? (o.slots[i + 1] = nothing) : slotset!(Base.nonnothingtype(U), o, i, v)',
-      'v === nothing && (o.slots[i + 1] = nothing)', TV),
+      'v === nothing ? (o.slots[i + 1] = nothing) : ccall(:jl_generating_output, Cint, ()) == 0 || slotset!(Base.nonnothingtype(U), o, i, v)', TV),
     m(3, 'no thread runs the loop that watches SIGCHLD', 'packages/xpce/src/unx/process.jl',
       '                start_child_watch_thread(loop)\n', '', TP),
 ]

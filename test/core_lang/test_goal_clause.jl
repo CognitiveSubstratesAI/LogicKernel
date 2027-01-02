@@ -78,6 +78,18 @@ end
 # its two arguments are one variable; separate puts would answer twice, as `pair(X, Y)` does — the
 # dropped map of L1b 1b passed 13 files. Hand-written: a property of the test helper, not of the
 # kernel against swipl (swipl: `findall(p(X,X), p(X,X), L)` → `[p(1,1)]`).
+# The goal clause owns its literal table (pl-comp.c compileClause, NULL head): the compiler's buffer is used again by the next compile.
+# A float of a goal is a literal of its clause (an atom is a word in the code). The inner call/1 compiles a goal clause of its own while
+# the outer one still has `R = 2.5` to run. swipl 11.1.0 binds R = 2.5.
+@testset "a goal clause keeps its literals while an inner goal is compiled" begin
+    db = _rdb([(_rf("c2", _rv(1), _rv(2)), _rf("call", _rv(1)))])
+    R = _rv(1)
+    goal = _rconj(
+        _rf("call", _rconj(_rf("atom", _rs("zzz")), _rs("true"))), _rf("=", R, _rg(2.5))
+    )
+    got = first.(_rcall(db, _rf("c2", goal, R)))
+    @test length(got) == 1 && endswith(only(got), ",2.5)")
+end
 @testset "_rcall shares a goal's variables across its arguments" begin
     db = _rdb([
         (_rf("lk_rpair", _rg(1), _rg(1)), nothing),

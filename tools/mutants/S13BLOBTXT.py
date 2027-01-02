@@ -38,5 +38,5 @@ MUTANTS = [
     m("S13BLOBTXT-10 spacing(Blob) reads the text (KILL its row)", WR, [OWN],
       "_sym_of_text(_atom_name(vals[22]::T))", "_sym_of_text(sym_text(vals[22]::T))"),
     m("S13BLOBTXT-11 the value of a flag named by a blob reads the text (KILL the flag rows)", FLG, FLG_T,
-      "    name = _atom_name(key)\n    mdl = ", "    name = sym_text(key)\n    mdl = "),
+      "    mdl = gd.modules[m]\n    if _atom_is(T, key, :character_escapes)\n", "    sym_text(key)\n    mdl = gd.modules[m]\n    if _atom_is(T, key, :character_escapes)\n"),
 ]

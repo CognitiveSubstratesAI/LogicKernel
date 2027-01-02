@@ -13,10 +13,10 @@ const _UR = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}
 
 const _UR_PL = joinpath(@__DIR__, "test_s13curi_swipl.pl")
 const _UR_OUT = joinpath(@__DIR__, "test_s13curi_swipl.out")
-const _UR_NROWS = 76
+const _UR_NROWS = 77
 # the rows 10.1.20 answers in the same way; the .out is written with the clib C of 10.1.21 (packages-clib 5ff56f1), t36 and
 # t71..t76 by uri.c of packages-clib 158284f
-const _UR_PINNED = setdiff(1:70, (36, 50, 55, 57, 59, 60, 61, 62, 63, 66, 68))
+const _UR_PINNED = setdiff([1:70; 77], (36, 50, 55, 57, 59, 60, 61, 62, 63, 66, 68))
 const _UR_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )

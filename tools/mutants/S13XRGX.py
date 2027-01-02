@@ -10,8 +10,8 @@ TARGETS = ["packages/xpce/test/test_rgx.jl"]
 _R = "packages/xpce/src/rgx/"
 
 
-def _m(n, what, name, old, new):
-    return dict(id="XRGX-%d %s" % (n, what), file=_R + name, old=old, new=new, targets=TARGETS)
+def _m(n, what, name, old, new, **more):
+    return dict(id="XRGX-%d %s" % (n, what), file=_R + name, old=old, new=new, targets=TARGETS, **more)
 
 
 MUTANTS = [
@@ -26,7 +26,9 @@ MUTANTS = [
     _m(5, "the extension starts at the end always (KILL: the REG_EXPECT rows)", "regexec.jl",
        "        so = cold != NOPTR ? OFF(v, cold) : OFF(v, v.stop)\n", "        so = OFF(v, v.stop)\n"),
     _m(6, "a repeated back reference may exceed its maximum (KILL: (a)\\1{2,3} on six a)", "regexec.jl",
-       "    while p <= stop && (i < max || max == INFINITY)\n", "    while p <= stop\n"),
+       "    while p <= stop && (i < max || max == INFINITY)\n", "    while p <= stop\n",
+       equivalent="regexec.jl cbrdissect tests the range again after the loop (`min <= i && (i <= max || max == INFINITY)`), "
+                  "as regexec.c does: counting past max ends in the same REG_NOMATCH; only the cost differs"),
     _m(7, "a back reference ignores its minimum (KILL: (a)\\1{2,3}, random rows)", "regexec.jl",
        "    min <= i && (i <= max || max == INFINITY) && return REG_OKAY\n", "    return REG_OKAY\n"),
     _m(8, "case is not ignored in a back reference (KILL: (A)\\1 with REG_ICASE)", "regexec.jl",

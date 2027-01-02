@@ -218,4 +218,10 @@ end
     precompile(start_swipl, (Vector{String}, String))
     precompile(_exit_await_threads, ())                             # S13HALT2: Julia's exit calls it, no code of the kernel does
     precompile(_await_thread_tasks, (Vector{PL_global_data}, Float64))
+    # S13START4 (`--trace-compile` of `bin/swipl -g halt`, 1 January 2027: four methods, 244 ms): what bin/swipl's `-e` line and
+    # `start_swipl`'s `invokelatest` run, which the workload does not call, and Julia's own exit, compiled again once this package is loaded
+    precompile(_start_swipl, (Vector{String}, String))
+    precompile(getindex, (Vector{String}, UnitRange{Int}))
+    precompile(lastindex, (Vector{String},))
+    precompile(Base._atexit, (Int32,))
 end

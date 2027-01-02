@@ -789,7 +789,7 @@ past `MAXARITY`, or the name is no callable atom: then `type_error(callable, Hea
 function get_head_functor(
     ld::PL_local_data{T}, head::term_t, how::Int
 )::Tuple{T, Int} where {T}
-    fd = PL_get_functor(ld, head)
+    fd = @inline PL_get_functor(ld, head)                       # the pair in registers (C writes through `fdef`)
     if fd === nothing                                           # !PL_get_functor(head, fdef)
         if (how & GP_TYPE_QUIET) == 0
             PL_error(ld, ERR_TYPE, mk_sym(T, :callable), head)
@@ -4565,6 +4565,10 @@ get_procedure_resolve(
 ) where {T} =
     get_procedure(gd, ld, descr, GP_RESOLVE)
 
+# PORT: pl-proc.c FUNCTOR_gdiv2
+"The functor word of `///2` (pl-funct.ih `FUNCTOR_gdiv2`)."
+const FUNCTOR_gdiv2 = builtin_functor("gdiv", 2)
+
 # PORT: pl-proc.c get_functor as get_functor_procedure
 # (the body of `get_functor` after the module is stripped; `how` as upstream's: `GF_PROCEDURE`, `GF_NAMEARITY`)
 # DIVERGES: returns `(name, arity)`, arity -1 with the error raised where upstream returns false and writes `fdef`; no `h`.
@@ -4574,8 +4578,10 @@ function get_functor_procedure(
     ld::PL_local_data{T}, head::term_t, how::Int=GF_PROCEDURE
 )::Tuple{T, Int} where {T}
     dcgpi = false
-    if PL_is_functor(ld, head, mk_sym(T, :/), 2) ||
-        (dcgpi = PL_is_functor(ld, head, mk_sym(T, :(//)), 2))
+    k, w, _ = _deref_loc(ld, -(head + 1))               # PL_is_functor: the compound's functor word, no term is built
+    f = k == DU_WORD && _is_gcompound(w) ? ld.gstack[valPtr(w)] : word(0)
+    if f == FUNCTOR_divide2 ||                          # PL_is_functor(head, FUNCTOR_divide2)
+        (dcgpi = f == FUNCTOR_gdiv2)                    # (dcgpi=PL_is_functor(head, FUNCTOR_gdiv2))
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, head, a)
         name = PL_get_atom_ex(ld, a)                    # PL_get_atom_ex(a, &name)

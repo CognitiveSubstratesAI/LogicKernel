@@ -93,3 +93,23 @@ end
         @test ld.tabling.in_answer_completion == flag
     end
 end
+
+# The row stands here, in a file without a tabled program: with worklists forgotten a tabled program runs on without an end.
+@testset "TB2-C5 white-box: merge_worklists keeps the members of both sets (pl-tabling.c merge_worklists)" begin
+    gd = LK.PL_global_data{_TA1}()
+    ld = LK.PL_local_data{_TA1}(gd)
+    a, b, c = (LK.tbl_worklist{_TA1}() for _ in 1:3)
+    set(wls...) =
+        LK.worklist_set{LK.tbl_worklist{_TA1}}(collect(LK.tbl_worklist{_TA1}, wls))
+    into, from = set(a), set(b, c)
+    @test LK.merge_worklists(ld, into, from) === into
+    @test length(into.members) == 3 &&
+        into.members[1] === a &&
+        into.members[2] === b &&
+        into.members[3] === c
+    @test isempty(from.members)                            # the set itself is given back (WLFS_FREE_NONE: its worklists stay)
+    only = set(b)
+    @test LK.merge_worklists(ld, nothing, only) === only && length(only.members) == 1
+    @test LK.merge_worklists(ld, only, nothing) === only && length(only.members) == 1
+    @test LK.merge_worklists(ld, nothing, nothing) === nothing
+end

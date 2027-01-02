@@ -450,6 +450,17 @@ operator_count(gd) =
     @test count(!isnothing, taken.stream_table) == 0
     @test count(!isnothing, taken.thread.infos) == count(!isnothing, booted.thread.infos)
     @test LK._KERNEL_VAR_COUNTER[] >= state.var_counter
+    # S13START4: the command's database is one copy of the kept state, and makes no template
+    LK.reset_gd_templates!()
+    own = LK.process_global_data(_P)
+    @test !LK.gd_template_built(_P)
+    @test own !== state.gd && isempty(_aliased_objects(own, state.gd))
+    @test flag_rows(own) == flag_rows(booted)
+    @test rows(own) == rows(booted)
+    @test LK.current_prolog_flag(state.gd, "pid").i == 1                            # the kept state is as it was
+    again = LK.PL_global_data{_P}()                                         # a later request: a template, as before
+    @test LK.gd_template_built(_P) && isempty(_aliased_objects(again, own))
+    @test rows(LK.process_global_data(_P)) == rows(booted)                  # with a template built: its copy
     kept_rows = gd_digest(taken)
     a, b = LK.PL_global_data{_P}(), LK.PL_global_data{_P}()
     for (_, mutate!) in lb4b1_mutations()
