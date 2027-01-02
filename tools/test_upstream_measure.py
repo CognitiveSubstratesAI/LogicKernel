@@ -598,7 +598,7 @@ class Wiring(unittest.TestCase):
         # the options of run_swipl (but the goal, which the worker calls itself), the OS signals, and only then the exit seam off
         src = re.sub(r"(?m)^\s*#.*$", "", slurp(os.path.join(HERE, "upstream_worker.jl")))
         run = src[src.index("function upstream_run_file("):src.index("function upstream_progress(")]
-        start = re.search(r"PL_initialise!\(\s*gd, ld, (\[[^\]]*\]); os_signals=true\s*\)", run)
+        start = re.search(r"PL_initialise!\(\s*gd, ld, (\[[^\]]*\]);\s*os_signals=true\s*\)", run)
         self.assertEqual(json.loads(start.group(1)), ["swipl", "-f", "none", "-q", "-g", "true", "-t", "halt"])
         self.assertIn('[swipl, "-f", "none", "-q", "-g", goal, "-t", "halt"]', slurp(os.path.join(HERE, "upstream_measure.py")))
         self.assertLess(start.end(), run.index("gd.halt_exit = false"))
