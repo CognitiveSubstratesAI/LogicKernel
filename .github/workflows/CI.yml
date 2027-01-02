@@ -126,7 +126,7 @@ jobs:
       - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1  # v1
       - run: mkdir -p pkgtest-out
       - id: runtest
-        uses: julia-actions/julia-runtest@6e050c8013b833b1195105ff2fce9cd802f53271  # v1
+        uses: julia-actions/julia-runtest@e89ac6c957d7c4d7e0cb3162f12d8290a008f9d1  # v1
         with:
           check_bounds: 'yes'
       # the verdict row the gather reads (a job that died before writing one is NO VERDICT there)
@@ -176,7 +176,7 @@ jobs:
       # is fast-forwarded to the same SHA later, so Codecov's main view stayed at 12ddbf7 — the last
       # commit pushed to main directly. The upload on main re-files the commit under main.
       - id: upload_coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         continue-on-error: ${{ github.ref != 'refs/heads/main' }}
         with:
           files: lcov.info
@@ -190,7 +190,7 @@ jobs:
       - name: Upload test results to Codecov
         id: upload_results
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         continue-on-error: ${{ github.ref != 'refs/heads/main' }}
         with:
           report_type: test_results
