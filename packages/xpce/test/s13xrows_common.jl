@@ -152,6 +152,16 @@ function _xr_libm_digit(
 end
 
 """
+Whether the row `key` is answered in the FIRST HOUR of the day: its sample `1` is read as the hour 1:00 of today (getdate-source.y:402-425, a
+number alone), so a date made now is after it from 01:00 on and not before. It was recorded later in the day; on a run of 2 January 2027, 00:49Z, it differed.
+The hour a minute ago counts too: the row may have run just before the hour ended.
+"""
+function _xr_first_hour(key::AbstractString, got::AbstractString; now::Float64=time())::Bool
+    key == "c(date,call(s,after,ok))" && got == "date-s-after-ok-false" || return false
+    return any(t -> Libc.strftime("%H", t) == "00", (now, now - 60))
+end
+
+"""
 Run the rows of `file` in the order they stand and print each differing one at once, so that a row that ends or blocks the process
 leaves the report of the rows before it. Returns (rows, differing rows); the known differences are counted apart and said at the end.
 """
@@ -163,7 +173,7 @@ function _xr_compare(ld, file::String)::Tuple{Int, Int}
         n += 1
         if got != want && (
             _xr_memory_word(want, got) || _xr_behind_object(key, got) ||
-            _xr_libm_digit(key, want, got)
+            _xr_first_hour(key, got) || _xr_libm_digit(key, want, got)
         )
             known += 1
         elseif got != want

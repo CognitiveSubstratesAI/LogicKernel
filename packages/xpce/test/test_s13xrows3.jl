@@ -29,6 +29,16 @@ end
     )
 end
 
+@testset "S13XROWS3: the one row that the first hour of the day changes" begin
+    at(h, m) = Libc.time(Libc.TmStruct(0, m, h, 2, 0, 127, 0, 0, -1))             # 2 January 2027, local time
+    f(now; key="c(date,call(s,after,ok))", got="date-s-after-ok-false") =
+        _xr_first_hour(key, got; now)
+    @test f(at(0, 0)) && f(at(0, 49)) && f(at(1, 0) - 1) && f(at(1, 0) + 30)
+    @test !f(at(1, 2)) && !f(at(12, 0)) && !f(at(23, 59))
+    @test !f(at(0, 49); got="date-s-after-ok-ok(wrong)")
+    @test !f(at(0, 49); key="c(date,call(s,after,more))")
+end
+
 @testset "S13XROWS3: what another C library may change, and what not" begin
     f(want, got; key="c(colour,call(g,distance,ok))", other=true) =
         _xr_libm_digit(key, want, got; other)
