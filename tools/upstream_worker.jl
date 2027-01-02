@@ -62,7 +62,8 @@ function upstream_run_file(file::String, out::String, harness::String)
                 ld = LogicKernel.PL_local_data{T}(gd)
                 try
                     ok = LogicKernel.PL_initialise!(
-                        gd, ld, ["swipl", "-f", "none", "-q", "-g", "true", "-t", "halt"]; os_signals=true
+                        gd, ld, ["swipl", "-f", "none", "-q", "-g", "true", "-t", "halt"];
+                        os_signals=true
                     )
                     gd.halt_exit = false
                     st = ok ? LogicKernel.load_file!(gd, ld, harness)[1] : :not_initialised
